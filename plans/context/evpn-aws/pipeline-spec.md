@@ -364,21 +364,15 @@ Deliver the collection outside Konflux, as the networking org's
 migration/rollback integration on AWS clusters, all in OpenShift CI. Publish from a
 GitHub release through ansible-content-actions' `release_ah.yaml`, the path
 `hashicorp.vault` and the validated `redhat-cop/network.*` collections use
-([examples](prior-art.md#collection-and-lifecycle-references)). That needs GitHub
-Actions on the repository, which the `openshift` org enables at the owner's request
-(PCO-1330); the SDN-migration collection never ran its configured workflows and
-reached Automation Hub another way (DPP-17276). The workflow rebuilds from the tag.
-That is acceptable because rebuilding one commit changes tarball bytes but not
-`MANIFEST.json`/`FILES.json`, which collection signatures and `ansible-galaxy
-collection verify` check: compare the rebuilt manifest digest with the tested one
-before publishing, pin the workflow by SHA and restrict its credential environment
-to approved release tags. CORENET-7499's interim "internal publishing workflow" is
-task breakdown §1.5.16's "internal Automation Hub": the private Automation Hub in
-the disposable AAP that 7509 needs can serve it and doubles as the isolated trial
-destination. Label its contents unsupported. Use RHTAS's Konflux carrier only if
-the collection must travel in the Snapshot. The [collection
-contract](ci-bootstrap-spec.md#collection-and-ee-artifacts)
-holds the packaging, dependency, retry and signature checks; shipping an EVPN EE
+([examples](prior-art.md#collection-and-lifecycle-references)), under the [publication
+contract](ci-bootstrap-spec.md#collection-and-ee-artifacts) (manifest-digest comparison, SHA
+pinning, a restricted credential environment). That needs GitHub Actions on the repository, which
+the `openshift` org enables at the owner's request (PCO-1330); the SDN-migration collection never
+ran its configured workflows (no workflow runs, checked 2026-10-01) and reached Automation Hub
+another way (DPP-17276). CORENET-7499's interim "internal publishing workflow" is task breakdown
+§1.5.16's "internal Automation Hub": the private Automation Hub in the disposable AAP that 7509
+needs can serve it and doubles as the isolated trial destination. Label its contents unsupported.
+Use RHTAS's Konflux carrier only if the collection must travel in the Snapshot; shipping an EVPN EE
 remains optional.
 
 CORENET-7507 requires an approved Hub or Galaxy destination. Agree the content
@@ -391,11 +385,9 @@ is a role-only Red Hat collection supported both from Automation Hub and as an
 RPM ([delivery](https://access.redhat.com/articles/3050101)); agree which model
 applies before choosing the publisher.
 CDN/RPM delivery would require a separate scope decision.
-AAP's Zuul publisher and a Konflux tenant publisher are alternatives; the latter
-must meet the credential boundary in the contract. Prove any path at an isolated
-trial destination first: Hub's staging approval queue is not that isolation.
-Require successful import/approval, a customer-visible matching manifest and signed
-installation. Native Konflux collection publishing remains unfinished (KONFLUX-5470).
+AAP's Zuul publisher and a Konflux tenant publisher are alternatives; the contract holds the
+trial-destination, approval and signature checks. Native Konflux collection publishing remains
+unfinished (KONFLUX-5470).
 
 ## 2. Bootc and disk builds
 

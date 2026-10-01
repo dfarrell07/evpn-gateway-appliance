@@ -133,40 +133,21 @@ for `main` (it expected 5.1.0); the label was still applied, and the story's own
 version. The onboarding pull request creates no test, so nothing in CI runs the checkers below
 yet ([first Prow test](ci-bootstrap-spec.md#first-prow-test)); run them yourself.
 
-These checkers predate the rule to [use maintained tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small);
-the plan says which tool replaces each and in what order, and they keep running until it does.
+The checkers in `tools/` predate the rule to [use maintained
+tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small); the plan says which tool
+replaces each and in what order, and each keeps running until its replacement passes the same
+cases. Run `tools/check-all.sh` (or `--offline` without network) before committing and again before
+pushing. `--history RANGE` sets the commits the scanner reads (`origin/main..HEAD` by default;
+`--no-history` skips that scan for a job with no pull request), and `--allow-skip` turns a missing
+`jq` into a warning; nothing else may skip.
 
-Five checkers live in `tools/`; run them before committing and again before pushing
-(`tools/check-all.sh`, or `tools/check-all.sh --offline`, runs them all). `--history RANGE`
-sets the commits the scanner reads (`origin/main..HEAD` by default; `--no-history` skips that
-scan for a job with no pull request), and `--allow-skip` turns a missing `jq` into a warning;
-nothing else may skip:
-
-- `check-pins.py` confirms that every pinned GitHub link still resolves (all did on
-  2026-09-29). It proves the path exists at that revision, not that the claim made
-  about it holds.
-- `check-links.py` does the same for relative links, in-repo anchors and public
-  external URLs, including their `#fragments`. It retries rate-limited or timed-out hosts and
-  reports a persistent failure as "unreachable" rather than broken, but the run still fails,
-  so rerun it before editing a link and keep `--offline` for automation.
-- `test-snippets.py` extracts the three shell snippets the plan tells agents to copy (the Snapshot
-  completeness check, the fail-closed `TEST_OUTPUT` helper and the collection tarball assertion)
-  and runs them on complete, incomplete and malformed synthetic inputs, so the published text is
-  the tested text. A missing `bash` or `jq` fails the run, because skipped cases must not look
-  like a pass.
-- `check-public-safe.py` fails on email addresses, non-documentation IPv4 addresses,
-  AWS account IDs, cloud/API tokens, private and SSH keys, support-case numbers,
-  secret assignments and links to internal chat, private documents or ServiceNow tickets.
-  It scans every text file of the repository, so it also vets a source snapshot before an
-  import (`--allow-private` skips RFC 1918 lab addresses). With `--git RANGE` it instead reads
-  what pushing those commits would publish: each commit message (sign-off trailers excepted)
-  and every line added or removed, since a credential deleted in a later commit stays in the
-  history. It prints only the first characters of a credential, so a public job log does not
-  republish it. It cannot recognize customer, partner or account names; keep
-  those in a private file outside the repository and pass it with `--terms FILE`.
-- `test-scanner.py` builds throwaway repositories to prove that the scanner finds a credential
-  added and removed inside a range, ignores sign-off trailers, honors the `public-safe: ok`
-  marker, redacts what it prints and treats a range it cannot resolve as an error.
+| Checker | Checks |
+| --- | --- |
+| `check-public-safe.py` | Emails, non-documentation IPv4 addresses, AWS account IDs, tokens, private and SSH keys, support-case numbers, secret assignments, and internal chat, document or ServiceNow links, in every text file. `--git RANGE` reads each commit message (sign-offs excepted) and every added or removed line, since a deleted credential stays in history. It prints only the first characters of a credential. `--allow-private` skips RFC 1918 lab addresses, so it can vet a source snapshot before an import. Customer, partner and account names cannot be matched by pattern: keep them in a private file and pass `--terms FILE` |
+| `test-scanner.py` | Builds throwaway repositories to prove the scanner's range, trailer, marker, redaction and unresolvable-range behavior |
+| `test-snippets.py` | Extracts the three shell snippets the plan tells agents to copy (Snapshot completeness, fail-closed `TEST_OUTPUT`, tarball assertion) and runs them on complete, incomplete and malformed inputs, so the published text is the tested text; a missing `bash` or `jq` fails |
+| `check-links.py` | Relative links, in-repo anchors and public external URLs with their `#fragments`; a host that stays rate limited is "unreachable", and the run fails, so rerun before editing a link and use `--offline` in automation |
+| `check-pins.py` | Every pinned GitHub link still resolves (proves the path exists at that revision, not that the claim holds); needs an authenticated `gh` |
 
 `tools/jira-status.py` is not part of `check-all.sh` because it needs an authenticated `acli`. Run
 it before a review or release decision to list the current status of every Jira issue the plan
