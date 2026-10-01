@@ -31,7 +31,7 @@ what blocks it. Stop at the first row that is not done; later rows assume the ea
 | 2 | Secret scanning and push protection | No code; stops a provider-format token at push time | GitHub settings | A test push of a fake token is blocked or alerted |
 | 3 | **The tool image and a roll-call test** | Rows 1 and 4 fail closed on a missing tool only if the tools are proven present | `ci-operator` image, pinned binaries | The roll-call lists each tool's path and version and fails below a floor |
 | 4 | Maintained tools in place of the custom checkers: `lychee` offline, `pre-commit` hygiene hooks, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` added to `make verify` | Linters beyond the secret and link checks ([tool choices](#tool-choices)) | `pre-commit`, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` | Each lint passes on this tree or carries dated debt |
-| 5 | Collection source checks, once #3 lands: `ansible-lint` (production profile, one dated skip), `--syntax-check`, build, tarball allowlist, clean-environment install, `galaxy-importer` | Catches packaging defects that running from the source tree hides; the baseline is measured | `ansible-lint`, `ansible-galaxy`, `galaxy-importer`, reuse #3's files | The built tarball installs outside the checkout and every skip has an owner and expiry |
+| 5 | Collection source checks, once #3 lands, as `antsibull-nox` sessions: `ansible-lint` (production profile, one dated skip), `yamllint`, docs and license checks, build with `galaxy-importer`, `ansible-test sanity`, plus the tarball allowlist and a clean-environment install | Catches packaging defects that running from the source tree hides; the baseline is measured | `antsibull-nox` ([audit row 4](#custom-logic-audit)) | The built tarball installs outside the checkout and every skip has an owner and expiry |
 | 6 | **Prove the gate**: bot pull requests, retries, replacement commits and path filters cannot slip a change past the required check | A green check that a change can bypass is worse than none | Prow, `tide` | A canary pull request for each case is blocked or runs the job |
 | 7 | Update automation for the tool image, hook revisions and (if enabled) action SHAs | Pinned tools rot without it | Dependabot or Renovate | A bump pull request opens and passes the gate |
 | 8 | Scheduled checks, never merge-blocking: link liveness, pinned-link resolution, fresh-resolution collection compatibility | Results that move without a commit must not fail unrelated pull requests ([what may block](#what-may-block-a-pull-request)) | `lychee`, a scheduled Prow or Actions job | A broken link opens an issue and blocks nothing |
@@ -227,17 +227,37 @@ Parity with the deleted Python scanner, measured on 2026-10-01 against its own t
 | Whole-repository scan | Covers every file |
 | Removal commit scanned on its own range | Not reported by `gitleaks`; not needed, since the addition is in an earlier commit that is either in the range, and caught, or already published |
 
-#### Custom-logic budget
+#### Custom-logic audit
 
-| Item | Why it is ours | Replace by |
-| --- | --- | --- |
-| `.gitleaks.toml` rules for email, IPv4, account ID, SSH key, internal links, case numbers | Patterns specific to what must not be published here; declarative | Nothing |
-| `Makefile` `secrets` guards: range must resolve and be nonempty, commit messages piped to `gitleaks stdin` | `gitleaks` fails open on a bad range and skips messages | An upstream fix |
-| Tarball allowlist (#3's `ansible/tools/check-collection-tarball.sh`, a few lines) | `build_ignore` cannot express an allowlist | A collection-build option if one appears |
-| The three shell snippets in the pipeline and CI plans (Snapshot completeness, `TEST_OUTPUT`, tarball assertion) | Sketches, untested here since the Python harness was deleted | Conforma's `release/test`, `required_tasks` and `test_attestation` rules for required results, where they fit; otherwise `bats` tests beside the script in the product repository |
+Every place this repository or the plans have us write logic, with the shared tool that replaces it
+or the reason it stays. "Run" means exercised on 2026-10-01 in this repository or a throwaway
+collection; "docs" means read from the tool's documentation or source and not run here.
 
-Reuse the collection checks drafted in #3 (`ega-ansible-ci.yml`) and fix the `zizmor` findings
-before that workflow holds a credential.
+| # | Logic | Replace with | Evidence | If it stays, why |
+| --- | --- | --- | --- | --- |
+| 1 | Secret and public-safety scan | `gitleaks`, GitHub push protection | Run | Patterns for email, IPv4, account ID, internal links and case numbers are declarative rules in `.gitleaks.toml`, not a program |
+| 2 | Range and commit-message guards in the `Makefile` (two lines) | Nothing found: the `gitleaks` pre-commit hook scans only staged changes (nothing in CI), `trufflehog` is AGPL and verifies against live services, push protection covers provider tokens only | Run | `gitleaks` exits 0 on an unresolvable or empty range and does not read commit messages. File upstream issues and delete the guards when fixed |
+| 3 | Link checking, Jira lookup | `lychee`, `acli` | Run | None |
+| 4 | Collection lint, docs, license, build, importer, `ansible-test`, Molecule and EE checks, and the glue in #3's workflow | **`antsibull-nox`** (ansible-community; one `antsibull-nox.toml` adds the `lint`, `docs-check`, `license-check`, `extra-checks`, `build-import-check`, `ansible-lint`, `ansible-test-*`, `molecule` and `ee-check` sessions; the same `nox` command runs locally and in Prow or Actions) | Run: `build-import-check` built a tarball and ran galaxy-importer in 32 s; the `ansible-lint` session reported two real metadata findings. Others docs | None, but pin the versions and the importer config for Automation Hub |
+| 5 | Tarball allowlist (a few lines) | Nothing found: `extra-checks` flags unwanted files only under `plugins/` (docs), `build_ignore` is a deny list, and the importer accepted a tarball that shipped a stray root file, `noxfile.py` and `antsibull-nox.toml` | Run | Nothing else fails a tarball that ships files nobody approved |
+| 6 | Publishing to Automation Hub | `ansible-content-actions` `release_ah.yaml`, pinned by SHA, or the partner-certification-checker for pre-checks | Docs | Only the rebuilt-manifest digest comparison before publish is ours (a few lines) |
+| 7 | `TEST_OUTPUT` helper (was a plan snippet) | `make_result_json` in `konflux-ci/konflux-test` `test/utils.sh` (Apache-2.0, bats-tested; validates `result`, writes an ISO timestamp and the counters) | Docs and source read | The fail-closed rule is one comparison: pass `-r FAILURE` when fewer cases ran than expected |
+| 8 | Required-evidence and policy gates (named suites, approved revisions, no missing or skipped results) | Conforma rules `release/test`, `release/test_attestation` and `pipeline/required_tasks` in `conforma/policy` | Docs | Only the data (which suites are required) is ours |
+| 9 | Lint and tests for any Tekton Tasks we author | `konflux-ci/task-repo-shared-ci` (cruft template: task lint, `yamllint`, Checkton, task tests with `tkn`, trusted-artifact and kustomize checks) | Docs | None |
+| 10 | Prow-backed qualification adapter | `openshift/konflux-tasks` (run Prowjob, ephemeral cluster provisioning) | Docs | Case-level result collection and cancellation cleanup, which its stock task lacks (see Test placement) |
+| 11 | AWS boot and lifecycle test | `osbuild/cloud-image-val`, MAPT with cloud-importer, the catalog's `kind-aws-spot` provisioner, the tmt and Testing Farm adapter, the RHEL AI test pipelines | Docs | The EVPN-specific assertions |
+| 12 | Orphan reaper and exclusive leases | `osbuild/cloud-cleaner`, Cloud Custodian or `aws-nuke` with owner-tag and age filters, scheduled; Boskos for shared Prow labs; per-run ephemeral infrastructure on Konflux | Docs | The ownership tags and the policy, as configuration |
+| 13 | Single-appliance health check with stable check IDs | `tmt` tests (stable names, JSON and JUnit results, any guest by `provision --how connect`) as the one definition, reused by Molecule and the candidate boot test | Proposal; spike first | The checks themselves |
+| 14 | Dashboards and alert rules | `promtool check rules` and `promtool test rules`; `grafana/dashboard-linter` for dashboards | Docs | None |
+| 15 | Simulated EVPN topology and convergence | openperouter's containerlab lanes, FRR `bgp_evpn_mh` topotests, OVN-K EVPN utilities, `kube-burner-ocp` | Docs | The appliance-specific scenarios |
+| 16 | FIPS and payload checks | `check-payload`, the `fips-operator-check-step-action`, `bootc container lint` | Docs | None |
+| 17 | Customer readback in `finalPipeline` | `skopeo`, `cosign`, `oras`, `ansible-galaxy collection install` with signature verification, Conforma on the published pullspec, `cloudimg` for AMIs | Docs | Composing them into the pipeline |
+| 18 | Candidate set check (the Snapshot completeness `jq` sketch) | Nothing found that asserts an exact component set: Conforma validates each Component against policy, and AAP's `select-compliant-snapshot` is specific to its nudge graph | Not run | A short `jq` check on the Snapshot; test it with `bats` beside its script |
+| 19 | Publication ledger | The Release object's status, the managed pipeline results and KubeArchive, not a new store | Unchecked | Decide with the release owners before building anything |
+| 20 | Tool-image roll-call test | BGP Cloud Connector's `e2e-runner-image` pattern | Docs | A short shell loop |
+
+Reuse the collection checks drafted in #3 (`ega-ansible-ci.yml`) only until row 4 replaces them,
+and fix the `zizmor` findings before any workflow holds a credential.
 
 ### What may block a pull request
 
@@ -296,11 +316,11 @@ green container scenario is not read as covering them. Give validation its own n
 scenarios: an invalid VNI, ASN or transport input must fail before any host change, with the
 host left unchanged and the failure report asserted (7499, 7501, 7507).
 
-Define the single-appliance health check once, as check definitions with stable IDs and the list
-of checks a run must report, and reuse it for Molecule verification, the simulated topology, the
+Define the single-appliance health check once, as `tmt` tests with stable names and the list of
+checks a run must report ([audit row 13](#custom-logic-audit)), and reuse it for Molecule verification, the simulated topology, the
 candidate boot test ([BIB contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle))
-and the health-check and upgrade templates (7509, 7510). Apply the fail-closed rule of the
-`emit_test_output` helper below: a check missing from the output, or reported only as a warning,
+and the health-check and upgrade templates (7509, 7510). Apply the fail-closed rule for
+`TEST_OUTPUT` below: a check missing from the output, or reported only as a warning,
 fails the gate. The three-node `health-check.yml` stays a topology test.
 
 CORENET-7508's simulated topology needs kernel networking but no credentials.
@@ -346,7 +366,8 @@ AAP's own ephemeral-instance configuration-as-code testing is in progress under
 [ANSTRAT-2281](https://redhat.atlassian.net/browse/ANSTRAT-2281).
 
 Ship dashboards and alert rules as versioned source. Check rule syntax and alert
-unit tests in source CI, and assert in candidate tests that every queried series
+unit tests in source CI with `promtool check rules` and `promtool test rules` (and
+`grafana/dashboard-linter` for dashboards), and assert in candidate tests that every queried series
 exists on the running appliance.
 
 Place Konflux tests as the [pipeline plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure)
@@ -362,20 +383,10 @@ pipeline with no test results. Check required task/assertion coverage and truthf
 result counters; an aggregate green status is insufficient. Emit results from the
 test Task, with infrastructure errors failing the gate, and retain detailed logs.
 
-A `TEST_OUTPUT` helper that fails closed (nothing ran, or fewer cases than expected, is a
-failure) and passes the service's own JSON schema, checked against the schema in
-`integration-service` (`result` is case-sensitive; `timestamp` is a 10-digit epoch or ISO
-date-time):
-
-```bash
-emit_test_output() {  # successes failures warnings expected_cases
-  local s=$1 f=$2 w=$3 want=$4 result=SUCCESS
-  (( f > 0 || s < want )) && result=FAILURE
-  jq -cn --arg r "$result" --argjson s "$s" --argjson f "$f" --argjson w "$w" \
-    --arg ts "$(date +%s)" \
-    '{result:$r,timestamp:$ts,successes:$s,failures:$f,warnings:$w}'
-}
-```
+Emit `TEST_OUTPUT` with `make_result_json` from `konflux-ci/konflux-test` (`test/utils.sh`, in the
+`konflux-test` image), not a hand-built JSON string; it accepts only `SUCCESS`, `FAILURE`, `ERROR`,
+`WARNING` and `SKIPPED`, writes an ISO timestamp and numeric counters, and has its own `bats` tests.
+Make it fail closed with one comparison: nothing ran, or fewer cases than expected, is `-r FAILURE`.
 [Controller contract](https://github.com/konflux-ci/integration-service/blob/11cc455b/helpers/integration.go).
 For external test backends, verify the actual deployed image/digest and installed
 collection from runtime evidence. An override parameter or echoed install command
@@ -424,6 +435,9 @@ a successful local import is not certification. Add the required sanity/core-ver
 matrix separately, using AAP's agreed requirements rather than stale example pins;
 for certified content, the Ansible partner team's SHA-pinned certification checker
 bundles importer, production-profile lint and sanity-matrix jobs.
+Run the checks below as `antsibull-nox` sessions ([audit row 4](#custom-logic-audit)): its
+`build-import-check` builds the tarball and runs the importer, and its `ee-check` builds an
+execution environment with `ansible-builder` and runs the collection in it.
 
 ### Measured collection build and import behavior
 
