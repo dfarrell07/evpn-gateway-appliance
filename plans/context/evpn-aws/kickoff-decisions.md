@@ -89,7 +89,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   nudge PRs merge automatically or by owned review ([merge
   policy](ci-bootstrap-spec.md#konflux-implementation-checks)). GitHub Actions is off by default in
   the `openshift` org and enabled per repository at the owner's request (a June 2026 PCO-1330
-  comment, not yet formally announced); request it for hosted KVM lanes or `release_ah.yaml`.
+  comment, not yet formally announced); `openshift` peers' workflow files have no runs, so make Prow
+  the required gate ([peer evidence](ci-bootstrap-spec.md#findings-that-change-the-design)); request it for hosted KVM lanes or `release_ah.yaml`.
   Installing the Konflux GitHub App on an `openshift` repository takes a DPP ticket (CORENET-7409).
   *Owner: Engineering / Networking.*
 - **Collection.** *Owner: Architecture / AAP content.*
