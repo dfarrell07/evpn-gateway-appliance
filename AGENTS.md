@@ -10,8 +10,8 @@ not product source; check the tree before assuming code exists.
   else in those documents is a proposal.
 - This repository is public. Commit no customer or support material, credentials, private
   lab inventories, raw Jira exports or internal chat. Run
-  `plans/context/evpn-aws/tools/check-all.sh` before committing and again before pushing (add
-  `--offline` without network access); it runs the public-safety scanner over the tree and over
-  the commits you would publish.
+  `make verify` before committing and again before pushing; it runs `gitleaks` over the tree, the
+  commits you would publish and their messages, and `lychee` over the plans' links. It needs both
+  tools installed; the rules are in `.gitleaks.toml`.
 - Never push the internal prototype's git history here; import a reviewed snapshot
   (`plans/context/evpn-aws/source-audit.md#0-public-import`).

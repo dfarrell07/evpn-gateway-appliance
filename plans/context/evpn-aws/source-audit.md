@@ -31,13 +31,15 @@ history:
   over the imported tree, and record the source commit the snapshot came from.
   A scanner alone is not enough: `detect-secrets` reports nothing on this tree, so
   also assert that no `authorized_keys` line, tracked inventory or public IP remains.
-- Vet the snapshot with this directory's `tools/check-public-safe.py --allow-private
-  <snapshot>`, which scans every text file, Containerfiles and Terraform included. On
+- Vet the snapshot with `gitleaks dir <snapshot> --config .gitleaks.toml --redact` from this
+  repository's root, which scans every text file, Containerfiles and Terraform included (RFC 1918
+  lab addresses are reported too; review them). On
   `1c8e88873af8` it reports exactly: two public addresses in `ansible/inventory/hosts.yml`;
   the baked key at `image/Containerfile:169`, whose comment also names an internal lab
   host; and two AWS account IDs that are the public Red Hat and CentOS AMI owners
   (`hack/terraform/main.tf`, `evpn_aws_infra/tasks/main.yml`), which are false positives.
-  Vendor and DX-partner names cannot be found by pattern, so pass a `--terms` list for them.
+  Vendor and DX-partner names cannot be found by pattern: keep a private term list outside the
+  repository and `grep -rFif` it over the snapshot.
 
 ## 1. Security & Identity Findings
 

@@ -289,9 +289,8 @@ updated derivative ([Snapshot behavior](https://konflux-ci.dev/docs/testing/inte
   while the collection shares the image repository; a separate collection repository
   needs that input or an RHTAS-style carrier Component.
 
-A minimal check for the component-set part of "Reject inconsistent sets", tested on synthetic
-Snapshots (complete,
-missing, extra and tag-pinned components, and a recorded omission); it does not bind a disk's
+A minimal, untested sketch for the component-set part of "Reject inconsistent sets" (complete,
+missing, extra and tag-pinned components, and a recorded omission are the cases to test); it does not bind a disk's
 input digest to the bootc image, which the disk-input checks above still require:
 
 ```bash

@@ -1,0 +1,11 @@
+# Link checking for the Markdown plans. `make links` runs offline (relative links and anchors);
+# `make links-online` also fetches external URLs and belongs in a scheduled job, never in the
+# merge path. Jira and internal GitLab need authentication, so they are not fetched.
+include_fragments = "anchor-only"
+no_progress = true
+max_retries = 4
+retry_wait_time = 10
+host_concurrency = 3
+host_request_interval = "250ms"
+timeout = 25
+exclude = ['^https://(redhat\.atlassian\.net|gitlab\.cee\.redhat\.com)/']

@@ -27,10 +27,10 @@ what blocks it. Stop at the first row that is not done; later rows assume the ea
 
 | # | Add | Why here | Tools | Done when |
 | --- | --- | --- | --- | --- |
-| 1 | **A required Prow `verify` test** running `check-all.sh --offline` against the pull request's range ([first Prow test](#first-prow-test)) | The repository is public and a scanner already exists, but nothing runs it | Existing `tools/` | A pull request with a seeded fake credential fails; a docs-only pull request still runs the job |
+| 1 | **A required Prow `verify` test** running `make verify` against the pull request's range ([first Prow test](#first-prow-test)) | The repository is public and the check exists, but nothing runs it | `gitleaks`, `lychee` | A pull request with a seeded fake credential fails; a docs-only pull request still runs the job |
 | 2 | Secret scanning and push protection | No code; stops a provider-format token at push time | GitHub settings | A test push of a fake token is blocked or alerted |
 | 3 | **The tool image and a roll-call test** | Rows 1 and 4 fail closed on a missing tool only if the tools are proven present | `ci-operator` image, pinned binaries | The roll-call lists each tool's path and version and fails below a floor |
-| 4 | Maintained tools in place of the custom checkers: `lychee` offline, the `gitleaks` wrapper with its parity suite, `pre-commit` hygiene hooks, `make verify` | Less code to keep alive; same or better coverage ([tool choices](#tool-choices)) | `gitleaks`, `lychee`, `pre-commit`, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` | Every old test case passes on the new tool, then the old check is deleted |
+| 4 | Maintained tools in place of the custom checkers: `lychee` offline, `pre-commit` hygiene hooks, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` added to `make verify` | Linters beyond the secret and link checks ([tool choices](#tool-choices)) | `pre-commit`, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` | Each lint passes on this tree or carries dated debt |
 | 5 | Collection source checks, once #3 lands: `ansible-lint` (production profile, one dated skip), `--syntax-check`, build, tarball allowlist, clean-environment install, `galaxy-importer` | Catches packaging defects that running from the source tree hides; the baseline is measured | `ansible-lint`, `ansible-galaxy`, `galaxy-importer`, reuse #3's files | The built tarball installs outside the checkout and every skip has an owner and expiry |
 | 6 | **Prove the gate**: bot pull requests, retries, replacement commits and path filters cannot slip a change past the required check | A green check that a change can bypass is worse than none | Prow, `tide` | A canary pull request for each case is blocked or runs the job |
 | 7 | Update automation for the tool image, hook revisions and (if enabled) action SHAs | Pinned tools rot without it | Dependabot or Renovate | A bump pull request opens and passes the gate |
@@ -125,9 +125,11 @@ Do not let the test job mutate AWS or depend on a developer workstation.
 
 ### Use maintained tools; keep custom checks small
 
-Prefer a maintained tool, pinned in the tool image, to a script this project must keep alive;
-write custom code only for a rule no tool expresses, and say why beside it. The checkers in
-`plans/context/evpn-aws/tools/` predate this rule. Evidence below comes from 27 peer repositories'
+Prefer a maintained tool, pinned in the tool image, to a program this project must keep alive.
+This repository's checks follow the rule: `make verify` calls `gitleaks` and `lychee` with
+configuration (`.gitleaks.toml`, `lychee.toml`) and contains no program of ours; the Python checkers
+that preceded it are deleted. Anything custom needs an entry in the budget below, with the reason.
+Evidence below comes from 27 peer repositories'
 default branches and their Actions run history on 2026-10-01; a configuration file proves what
 authors wrote, not that it runs.
 
@@ -162,10 +164,10 @@ No peer file read uses a link checker or a bespoke public-safety scanner.
   see a committed credential through that hook. Run `gitleaks` as explicit CI commands, as the
   Konflux catalog does.
 - **`gitleaks` fails open on a bad range and skips commit messages.** `--log-opts
-  "deadbeef..HEAD"` and an empty range both print "0 commits scanned, no leaks found" and exit 0
-  (`check-public-safe.py --git` exits 2); a token only in a commit message exits 0. The wrapper
-  must resolve the range with `git rev-parse` and `git rev-list` first, fail when it does not
-  resolve or lists no commit although the pull request has one, and scan `git log --format=%B`.
+  "deadbeef..HEAD"` and an empty range both print "0 commits scanned, no leaks found" and exit 0;
+  a token only in a commit message exits 0. The Makefile therefore counts the range's commits
+  with `git rev-list` first, failing when it does not resolve or is empty, and pipes `git log
+  --format=%B` to `gitleaks stdin`.
 - **The staged workflow breaks this plan's own baseline.** `actionlint` 1.7.12 is clean on
   `ega-ansible-ci.yml`, but `zizmor` 1.30.1 reports 4 high `unpinned-uses` errors, 3
   `excessive-permissions` and 2 `artipacked` warnings, against the [workflow
@@ -183,7 +185,7 @@ No peer file read uses a link checker or a bespoke public-safety scanner.
 | Concern | Use | Keep custom |
 | --- | --- | --- |
 | Entry point | `.pre-commit-config.yaml` of pinned hooks, with `repo: local` and `language: system` hooks so the tool image supplies the binaries (whether Prow pods can fetch hook repositories is unchecked); `make verify` runs it and the commands below | |
-| Secrets and public-safety patterns (email, IPv4, account ID, internal links, case numbers) | GitHub secret scanning with push protection (an organization setting); `gitleaks` 8.30.1 with a `.gitleaks.toml` that extends the defaults and adds the patterns as custom rules; `detect-private-key` | The range-resolving, commit-message wrapper; the private customer-terms list, which cannot live in the repository |
+| Secrets and public-safety patterns (email, IPv4, account ID, internal links, case numbers) | GitHub secret scanning with push protection (an organization setting); `gitleaks` 8.30.1 with a `.gitleaks.toml` that extends the defaults and adds the patterns as custom rules; `detect-private-key` | The two `Makefile` guards below. Customer and partner names cannot be matched by pattern: keep a private term list outside the repository and `grep -rFif` it locally, since CI cannot hold it |
 | Links | `lychee` 0.24.2: `--offline --include-fragments` on every PR; online and pinned-GitHub links on a schedule, never merge-blocking ([what may block](#what-may-block-a-pull-request)) | |
 | YAML, shell, Markdown, spelling | `yamllint` (relaxed, 120 columns), differential ShellCheck (only findings in changed lines fail while the prototype's 16 SC2086 are fixed), `markdownlint-cli2` with `MD013` off, `codespell`, Checkton for shell in Tekton YAML | |
 | Workflows (if Actions is enabled) | `actionlint`, `zizmor`, SHA-pinned actions | |
@@ -194,35 +196,48 @@ No peer file read uses a link checker or a bespoke public-safety scanner.
 | Commit hygiene | `commitlint` or `gitlint`, or a Jira-key check, for the `CORENET-` convention | Optional |
 | Source security | Prow's optional `openshift-ci-security` (Snyk); CodeQL and OpenSSF Scorecard if Actions is enabled; none blocks, as at the peers | |
 | The plan's three copied shell snippets | ShellCheck and `bats` on the script files | The snippets, kept as files with the Markdown copy verified identical |
-| Jira statuses in the plan | Nothing suitable | `tools/jira-status.py`, outside CI |
+| Jira statuses in the plan | `acli` | `make jira-status`, one command |
 
 Measured on 2026-10-01 (`gitleaks` 8.30.1, `lychee` 0.24.2, release binaries):
 
-- **lychee offline** reports no errors on this corpus, like `check-links.py --offline`, and on a
-  seeded file reported a missing anchor, an anchor in another file and a missing target. It
-  excludes `http(s)` links offline (724 of 1,008 here), so the external pass stays scheduled.
+- **lychee offline** reports no errors on this corpus and, on a copy with a seeded bad anchor and a
+  missing file, reported both. It reads `lychee.toml`, not a dotted `.lychee.toml`, which it ignores
+  silently (a first run with the dotted name checked no anchors). It excludes `http(s)` links
+  offline (740 of 1,041 here), so the external pass stays scheduled.
 - **gitleaks** finds a token added and removed within one range, honors `gitleaks:allow`, prints
   only `REDACTED` with `--redact`, and ported rules for email, IPv4 (documentation ranges
   allowlisted), account IDs, internal links and case numbers each fired on a seeded line.
 - **Its default rules are entropy-filtered** and find nothing on this tree. A one-character
-  token, as `test-scanner.py` uses, is not reported while a random one is, so the parity suite
-  needs random-looking credentials, and the custom rules carry the `authorized_keys`, public-IP
-  and account-ID checks that `detect-secrets` also missed on the prototype.
+  token is not reported while a random one is, so tests need random-looking credentials, and the
+  custom rules carry the `authorized_keys`, public-IP and account-ID checks that `detect-secrets`
+  also missed on the prototype. It also decodes percent-encoding: a link to a file named
+  `el98-src%40fips.sh` matched the email rule until one narrow allowlist entry was added.
 - **Candidate lint tools on this tree:** `yamllint` default 43 warnings (42 `line-length`);
-  `markdownlint` 908 (900 `MD013`); `codespell` 1; `ruff` on `tools/` 12 (5 auto-fixable);
-  ShellCheck clean on `check-all.sh` and one SC2154 in the Markdown snippets (a variable the
-  caller sets).
+  `markdownlint` 908 (900 `MD013`); `codespell` 1.
 
-Migrate the old checkers in rows 2 to 4 above: each keeps running until its replacement passes the
-same cases. `lychee --offline --include-fragments` replaces `check_relative`, and the scheduled
-online pass replaces the rest of `check-links.py` and `check-pins.py` once it covers every pinned
-link. `.gitleaks.toml` and the wrapper replace the Python scanner when `test-scanner.py`'s cases
-(random-looking credentials) all pass, keeping the commit-message and terms-list steps. The three
-snippets move into script files with ShellCheck and `bats` tests and a check that the plan's copies
-match. `check-all.sh` becomes `make verify`. The collection checks are drafted in #3
-(`ega-ansible-ci.yml`, `ansible/tools/check-collection-tarball.sh`): reuse them, keep the tarball
-assertion in one file that CI and the tests share, and fix the `zizmor` findings before the
-workflow holds a credential.
+Parity with the deleted Python scanner, measured on 2026-10-01 against its own test cases, with
+`make verify` (`RANGE` set to the case's commits):
+
+| Case | Result |
+| --- | --- |
+| Credential added then removed within the range; output never echoes it | Fails, redacted |
+| Address in a commit message; sign-off trailer with an address | Fails; passes |
+| Public address; the same line with `gitleaks:allow` | Fails; passes |
+| Unresolvable range; empty range | Fail (a guard in the Makefile) |
+| Whole-repository scan | Covers every file |
+| Removal commit scanned on its own range | Not reported by `gitleaks`; not needed, since the addition is in an earlier commit that is either in the range, and caught, or already published |
+
+#### Custom-logic budget
+
+| Item | Why it is ours | Replace by |
+| --- | --- | --- |
+| `.gitleaks.toml` rules for email, IPv4, account ID, SSH key, internal links, case numbers | Patterns specific to what must not be published here; declarative | Nothing |
+| `Makefile` `secrets` guards: range must resolve and be nonempty, commit messages piped to `gitleaks stdin` | `gitleaks` fails open on a bad range and skips messages | An upstream fix |
+| Tarball allowlist (#3's `ansible/tools/check-collection-tarball.sh`, a few lines) | `build_ignore` cannot express an allowlist | A collection-build option if one appears |
+| The three shell snippets in the pipeline and CI plans (Snapshot completeness, `TEST_OUTPUT`, tarball assertion) | Sketches, untested here since the Python harness was deleted | Conforma's `release/test`, `required_tasks` and `test_attestation` rules for required results, where they fit; otherwise `bats` tests beside the script in the product repository |
+
+Reuse the collection checks drafted in #3 (`ega-ansible-ci.yml`) and fix the `zizmor` findings
+before that workflow holds a credential.
 
 ### What may block a pull request
 
@@ -233,19 +248,17 @@ schedule and at the release gate, and file a finding as an issue. The plan alrea
 vulnerability acceptance, a separate gate ([agent
 guide](agent-guide.md#verified-facts-that-are-easy-to-get-wrong), Policy row), and for
 fresh-resolution compatibility, a scheduled check ([collection
-contract](#collection-and-ee-artifacts)). The checkers in this repository follow the split:
-`check-all.sh --offline` needs no network, while the online run fails on a URL that stays
-unreachable.
+contract](#collection-and-ee-artifacts)). `make verify` follows the split: its link check is
+offline, and `make links-online` belongs in a scheduled job.
 
 ### First Prow test
 
 No CI test exists yet. The onboarding skeleton
 ([#86165](https://github.com/openshift/release/pull/86165) at `84e63776`) sets a build root,
 promotion and resources but no `tests`, so no presubmit runs and the public-safety scan, link
-checks and snippet tests depend on each author running them. Make the first test a container test
-that runs `plans/context/evpn-aws/tools/check-all.sh --offline --history
-"${PULL_BASE_SHA}..HEAD"`. It is hermetic (about a second on 2026-09-30) and it is the control
-that guards a public repository. Leave `optional` unset so tide requires it, and keep the online
+checks depend on each author running them. Make the first test a container test that runs
+`make verify RANGE="${PULL_BASE_SHA}..HEAD"`. It is hermetic (about half a second on 2026-10-01)
+and it is the control that guards a public repository. Leave `optional` unset so tide requires it, and keep the online
 checks out of the merge path ([what may block](#what-may-block-a-pull-request)).
 
 - **Shape.** Follow BGP Cloud Connector's `lint` test: `commands` plus `container.from: src`
@@ -253,11 +266,9 @@ checks out of the merge path ([what may block](#what-may-block-a-pull-request)).
   Do not copy its `skip_if_only_changed`, whose `\.md$` alternative exempts every Markdown file;
   here Markdown under `plans/` is what the job checks, so that filter would skip it.
 - **Tools.** The skeleton's build root is `rhel-9-release-golang-1.26-openshift-5.1`. Whether it
-  carries `jq`, `python3`, `gitleaks` or `lychee` is not checked here (BGP Cloud Connector installs
-  `jq` into its own runner image); the [maintained-tools plan](#use-maintained-tools-keep-custom-checks-small)
-  needs the last two in the tool image. Prove the tools with a roll-call test before relying on the job, or build a small
-  tool image as the SDN-migration collection does, and do not pass `--allow-skip`: a missing tool
-  must fail the job.
+  carries `make`, `git`, `gitleaks` or `lychee` is not checked here (BGP Cloud Connector installs
+  `jq` into its own runner image), so build the [tool image](#key-ci-infrastructure) and prove its
+  tools with a roll-call test before relying on the job: a missing tool must fail the job.
 - **Range.** Container tests receive `PULL_BASE_SHA`; more than a hundred in `openshift/release`
   read it (checked 2026-09-30). The clone may lack that commit, though:
   `openshift-online/ocm-common`'s `commit-validation` falls back to `HEAD~1` when it is absent

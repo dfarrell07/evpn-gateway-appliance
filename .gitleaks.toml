@@ -1,0 +1,50 @@
+# Public-safety rules for this public repository. Extends gitleaks' maintained defaults
+# (cloud and API tokens, private keys, generic secrets) with the patterns that must not be
+# published here. Accept a known false positive with a `gitleaks:allow` comment on the line.
+title = "EVPN Gateway Appliance public-safety rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "email-address"
+description = "email address"
+regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'''
+keywords = ["@"]
+[[rules.allowlists]]
+description = "a file named el98-src@fips.sh in a MicroShift link, which gitleaks decodes from %40"
+regexTarget = "secret"
+regexes = ['''^el98-src@fips\.sh$''']
+
+[[rules]]
+id = "ipv4-address"
+description = "IPv4 address outside documentation and loopback ranges"
+regex = '''(?:^|[^\w.])((?:\d{1,3}\.){3}\d{1,3})(?:[^\w.]|$)'''
+secretGroup = 1
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:127\.|0\.0\.0\.0|169\.254\.169\.254|203\.0\.113\.|198\.51\.100\.|192\.0\.2\.)''']
+
+[[rules]]
+id = "aws-account-id"
+description = "12-digit AWS account ID"
+regex = '''(?:^|[^\w.-])(\d{12})(?:[^\w.-]|$)'''
+secretGroup = 1
+
+[[rules]]
+id = "ssh-public-key"
+description = "SSH public key"
+regex = '''\bssh-(?:rsa|ed25519|dss)\s+AAAA[0-9A-Za-z+/=]{20,}'''
+keywords = ["ssh-"]
+
+[[rules]]
+id = "internal-link"
+description = "internal chat or private document link"
+regex = '''https?://[\w.-]*(?:slack\.com/archives|docs\.google\.com/(?:document|spreadsheets|presentation|forms)|drive\.google\.com|sharepoint\.com|hub\.redhat\.com/hub\?)[^\s)>"`]*'''
+keywords = ["slack.com", "google.com", "sharepoint.com", "hub.redhat.com"]
+
+[[rules]]
+id = "support-case"
+description = "support case number"
+regex = '''(?i)\b(?:support case|sfdc case|case (?:number|no\.?|#))\s*:?\s*0?\d{6,8}\b'''
+keywords = ["case"]
