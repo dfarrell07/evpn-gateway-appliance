@@ -30,7 +30,7 @@ what blocks it. Stop at the first row that is not done; later rows assume the ea
 | 1 | **A required Prow `verify` test** running `make verify` against the pull request's range ([first Prow test](#first-prow-test)) | The repository is public and the check exists, but nothing runs it | `gitleaks`, `lychee` | A pull request with a seeded fake credential fails; a docs-only pull request still runs the job |
 | 2 | Secret scanning and push protection | No code; stops a provider-format token at push time | GitHub settings | A test push of a fake token is blocked or alerted |
 | 3 | **The tool image and a roll-call test** | Rows 1 and 4 fail closed on a missing tool only if the tools are proven present | `ci-operator` image, pinned binaries | The roll-call lists each tool's path and version and fails below a floor |
-| 4 | Maintained tools in place of the custom checkers: `lychee` offline, `pre-commit` hygiene hooks, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` added to `make verify` | Linters beyond the secret and link checks ([tool choices](#tool-choices)) | `pre-commit`, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` | Each lint passes on this tree or carries dated debt |
+| 4 | Maintained tools in place of the custom checkers: `lychee` offline, `pre-commit` hygiene hooks, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` added to `make verify` | Linters beyond the secret and link checks ([tool selection](#coverage-and-tool-selection)) | `pre-commit`, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` | Each lint passes on this tree or carries dated debt |
 | 5 | Collection source checks, once #3 lands, as `antsibull-nox` sessions: `ansible-lint` (production profile, one dated skip), `yamllint`, docs and license checks, build with `galaxy-importer`, `ansible-test sanity`, plus the tarball allowlist and a clean-environment install | Catches packaging defects that running from the source tree hides; the baseline is measured | `antsibull-nox` ([audit row 4](#custom-logic-audit)) | The built tarball installs outside the checkout and every skip has an owner and expiry |
 | 6 | **Prove the gate**: bot pull requests, retries, replacement commits and path filters cannot slip a change past the required check | A green check that a change can bypass is worse than none | Prow, `tide` | A canary pull request for each case is blocked or runs the job |
 | 7 | Update automation for the tool image, hook revisions and (if enabled) action SHAs | Pinned tools rot without it | Dependabot or Renovate | A bump pull request opens and passes the gate |
@@ -43,25 +43,41 @@ what blocks it. Stop at the first row that is not done; later rows assume the ea
 Defer: CodeQL, OpenSSF Scorecard, Snyk through `openshift-ci-security` and commit-message linting.
 They add signal but remove no risk that rows 1 to 5 leave open, and the first two need Actions.
 
-### Health of what this plan relies on
+### Coverage and tool selection
 
-Read from the GitHub API on 2026-10-01. "Runs" is the share of the last completed default-branch
-workflow runs that succeeded, excluding Dependabot's own runs.
+For each kind of CI coverage this project needs, the tool to use and what was weighed against it.
+A pick must be maintained (a release within 12 months and commits within 3), usable as a CLI under
+its license, run as a pinned binary or package in the tool image, and preferably already used by a
+peer in this plan's ecosystem. Statistics are from the GitHub API on 2026-10-01; "measured" means run
+on this tree or a throwaway repository. A coverage type with no row is not needed yet.
 
-| Tool (pinned here) | Last release | Note |
-| --- | --- | --- |
-| `gitleaks` 8.30.1 | 2026-03-21 | MIT, commits current, slow releases; used by the closest peer and by Konflux's catalog |
-| `lychee` 0.24.2 | 2026-05-01 | Apache-2.0, active |
-| `pre-commit` 4.6.2, `yamllint` 1.38.0, `ruff` 0.16.10, `codespell` 2.4.3 | 2026-01 to 2026-10 | Active; the first two are the peers' common base |
-| ShellCheck 0.11.0 | 2025-08-04 | GPL-3.0 (fine as a CLI); 14 months since a release but commits current; pin it |
-| `actionlint` 1.7.12, `zizmor` 1.30.1 | 2026-03, 2026-09 | Active; needed only if Actions is enabled |
-| `hadolint` 2.15.1, `bats` 1.14.0, `markdownlint-cli2` 0.23.3 | 2026-07 to 2026-09 | Active |
-| `ansible-lint`, Molecule 26.9.0 | 2026-09-22 | Monthly releases; PR #3 pins 26.8.0 |
-| Checkton | 2025-05-21 | 6 stars, one Red Hat maintainer, used by konflux-ci and AAP; pin by SHA and fall back to plain ShellCheck |
-| Differential ShellCheck, `alls-green` | 2026-09-14, 2026-08-22 | Small, Red Hat-backed or stable; Actions only |
-| **Avoid** `gitlint` | 2023-03-10 | Last commit 2024-07-11; use `commitlint` or a Jira-key check |
-| **Avoid** `detect-secrets` | 2024-05-06 | Reported 0 findings on a prototype that held a baked `authorized_keys` line and public IPs |
-| **Avoid** `trufflehog` for the gate | 2026-09-24 | AGPL-3.0; its verification calls out to the services it checks, which a hermetic job cannot do |
+| Coverage | Pick | Considered | Why |
+| --- | --- | --- | --- |
+| Secrets, tree and history | `gitleaks` 8.30.1, with GitHub push protection | **Betterleaks** v2 (same authors; reassess at stable), `trufflehog`, Kingfisher, `detect-secrets` | Peer standard (the closest peer and Konflux's catalog); measured. Betterleaks v2.0.0-rc.1, measured on the same cases, scans commit messages natively (`--include commit-messages`) and fails on an unresolvable range, which removes both Makefile guards, but it is a release candidate, its config needs porting (`allowlists` become `filter` expressions) and `fs` scans `.git` unless a prefilter excludes it. `trufflehog` is AGPL and its verification needs network; `detect-secrets` last released 2024-05 |
+| Links | `lychee` 0.24.2 | `muffet` (site crawler), `markdown-link-check` | Offline anchors and relative links, retries, host rate limits; measured |
+| Markdown | `markdownlint-cli2` with `MD013` off | `rumdl`, Vale, `mdformat` | Peer use (AAP); measured: 8 findings in 0.08 s, `rumdl` is equivalent and faster (a candidate if speed matters); Vale needs a style guide we do not have |
+| YAML | `yamllint` (relaxed, 120 columns) | `yamlfmt`, `prettier` | Used by every peer surveyed; formatters only if formatting is enforced |
+| Shell | ShellCheck 0.11.0, differential mode in CI; `shfmt` optional | `bashate` | Standard; differential mode fails only changed lines while the prototype's 16 SC2086 are fixed |
+| Spelling | `codespell` | `typos` | Measured: `codespell` 1 finding, no false positives; `typos` 9, two real (one `codespell` missed) and seven from truncated hashes and tokens, so it needs a config before it can gate |
+| Ansible and collection | `antsibull-nox` driving `ansible-lint`, `ansible-test sanity`, `galaxy-importer`, `antsibull-docs`, Molecule and `ee-check` | `tox-ansible`, hand-written workflows | Community-maintained single entry point; `build-import-check` and `ansible-lint` sessions run on a throwaway collection ([audit](#custom-logic-audit)) |
+| Jinja templates | `j2lint` | `djlint` | Both used by `tmt`; `j2lint` is the Ansible-oriented one |
+| Containerfile and bootc image | `hadolint` 2.15.1, `bootc container lint` | `dockle` (last release 2025-01), `checkov`, `trivy config` | `hadolint` is the common choice (tmt, integration-service, the catalog); `bootc container lint` checks the image itself |
+| Image vulnerabilities and SBOM | Konflux's build-pipeline scanners and SBOM tasks as the gate; `trivy` to cross-check full reports | `grype` with `syft`, Clair | The platform's output is what policy reads; Clair's summary can omit findings with a fix but no advisory link, so compare a second scanner |
+| Python and Ansible dependencies | `osv-scanner` on pinned requirements | `trivy fs` | Google-maintained, active, reads lockfiles |
+| Kubernetes and Tekton manifests, repository rules | `kubeconform` for schemas, `conftest` (OPA) for repository-specific rules such as no `ENV` in a bootc Containerfile | `kube-linter`, Kyverno CLI, `grep` hooks | A policy language and parsers for Dockerfile, YAML and JSON instead of shell greps (no peer precedent seen; spike before adopting) |
+| Prometheus rules and dashboards | `promtool check` and `test rules`; `pint` against live series; `dashboard-linter` | None | `promtool` is the reference; `pint` (Cloudflare, active) catches queries on series that do not exist, which the plan requires |
+| FRR configuration | `vtysh -C` syntax check (documented, not run here) and FRR topotests; Batfish as a spike | None | Use FRR's own checks; Batfish (active) analyzes configurations offline but FRR support is unverified here |
+| Shell and role tests | `bats-core` for scripts, `tmt` for host-level checks, Molecule for roles | `pytest-testinfra` (last release 2025-03), `goss`, `shellspec` (last release 2021), InSpec | `tmt` is already in the plan's test stack |
+| Network simulation and traffic | containerlab, FRR topotests, `iperf3`, `scapy` | `ptf` | The openperouter and OVN-K lanes use them |
+| Workflow security (if Actions is enabled) | `zizmor`, `actionlint`, `pinact`, OpenSSF Scorecard | `harden-runner` | Measured on #3's workflow; Scorecard is used by conforma/policy |
+| Update automation | Renovate (Konflux's `mintmaker`) for digests and pins; Dependabot where Renovate is absent | None | Dependabot version updates already run in the `openshift` organization |
+| Commit hygiene | `commitlint` or a Jira-key check | `gitlint` (last commit 2024-07) | Active, used by openperouter |
+| Cloud cleanup | Cloud Custodian (scheduled, tag and age filters) or `aws-nuke` | `cloud-nuke`, `osbuild/cloud-cleaner` (6 stars) | Maintained and policy-driven; no new reaper |
+| Release policy and evidence | Conforma (`conforma/policy`, CLI) | Custom scripts | The platform's gate |
+| Entry point | `make verify`, with `pre-commit` hooks where a hook already exists | Per-tool scripts | One command for developers and CI |
+| License headers | REUSE through `antsibull-nox` `license-check`, only if the destination requires it | `scancode` | Not needed for the first gates |
+
+Peers' own CI health, from their last completed default-branch runs excluding Dependabot's:
 
 | Peer | Recent default-branch runs | Use it as |
 | --- | --- | --- |
@@ -180,23 +196,7 @@ No peer file read uses a link checker or a bespoke public-safety scanner.
   openperouter's `checkuncommitted`, the catalog's README check) for anything produced from
   `argument_specs.yml` or similar.
 
-#### Tool choices
-
-| Concern | Use | Keep custom |
-| --- | --- | --- |
-| Entry point | `.pre-commit-config.yaml` of pinned hooks, with `repo: local` and `language: system` hooks so the tool image supplies the binaries (whether Prow pods can fetch hook repositories is unchecked); `make verify` runs it and the commands below | |
-| Secrets and public-safety patterns (email, IPv4, account ID, internal links, case numbers) | GitHub secret scanning with push protection (an organization setting); `gitleaks` 8.30.1 with a `.gitleaks.toml` that extends the defaults and adds the patterns as custom rules; `detect-private-key` | The two `Makefile` guards below. Customer and partner names cannot be matched by pattern: keep a private term list outside the repository and `grep -rFif` it locally, since CI cannot hold it |
-| Links | `lychee` 0.24.2: `--offline --include-fragments` on every PR; online and pinned-GitHub links on a schedule, never merge-blocking ([what may block](#what-may-block-a-pull-request)) | |
-| YAML, shell, Markdown, spelling | `yamllint` (relaxed, 120 columns), differential ShellCheck (only findings in changed lines fail while the prototype's 16 SC2086 are fixed), `markdownlint-cli2` with `MD013` off, `codespell`, Checkton for shell in Tekton YAML | |
-| Workflows (if Actions is enabled) | `actionlint`, `zizmor`, SHA-pinned actions | |
-| Containerfiles | `hadolint`, `bootc container lint`, and a local hook rejecting `ENV` as the closest peer does (confirm the rule against the bootc runtime documentation first) | |
-| Collection | `ansible-lint`, `--syntax-check`, `ansible-test sanity`, build then install, the importer, `antsibull-docs lint-collection-docs`, Molecule; for Hub, the partner-certification-checker workflow | One tarball allowlist script, shared by CI and the tests |
-| Docs drift | `aar-doc` from `argument_specs.yml`, then `git diff --exit-code` | |
-| Pins and updates | Renovate (Konflux's `mintmaker`) for action SHAs, hook revisions and the tool image | |
-| Commit hygiene | `commitlint` or `gitlint`, or a Jira-key check, for the `CORENET-` convention | Optional |
-| Source security | Prow's optional `openshift-ci-security` (Snyk); CodeQL and OpenSSF Scorecard if Actions is enabled; none blocks, as at the peers | |
-| The plan's three copied shell snippets | ShellCheck and `bats` on the script files | The snippets, kept as files with the Markdown copy verified identical |
-| Jira statuses in the plan | `acli` | `make jira-status`, one command |
+The picks are in [coverage and tool selection](#coverage-and-tool-selection).
 
 Measured on 2026-10-01 (`gitleaks` 8.30.1, `lychee` 0.24.2, release binaries):
 
@@ -204,6 +204,13 @@ Measured on 2026-10-01 (`gitleaks` 8.30.1, `lychee` 0.24.2, release binaries):
   missing file, reported both. It reads `lychee.toml`, not a dotted `.lychee.toml`, which it ignores
   silently (a first run with the dotted name checked no anchors). It excludes `http(s)` links
   offline (740 of 1,041 here), so the external pass stays scheduled.
+- **Betterleaks v2.0.0-rc.1** (the gitleaks authors' successor; v1.9.0 is the stable line), on the
+  same cases with the five custom rules ported: it fails on an unresolvable range (exit 1, where
+  gitleaks exits 0), scans commit messages with `--include commit-messages` (v1.9.0 does not) and
+  honors a trailer exemption written as a rule `filter`. It also honored `gitleaks:allow` and
+  `betterleaks:allow`, redacted output, and found nothing on this tree once a `prefilter` excluded
+  `.git`, which `fs` otherwise scans (117 findings from commit author lines). Reassess at the
+  stable v2 release.
 - **gitleaks** finds a token added and removed within one range, honors `gitleaks:allow`, prints
   only `REDACTED` with `--redact`, and ported rules for email, IPv4 (documentation ranges
   allowlisted), account IDs, internal links and case numbers each fired on a seeded line.
@@ -236,7 +243,7 @@ collection; "docs" means read from the tool's documentation or source and not ru
 | # | Logic | Replace with | Evidence | If it stays, why |
 | --- | --- | --- | --- | --- |
 | 1 | Secret and public-safety scan | `gitleaks`, GitHub push protection | Run | Patterns for email, IPv4, account ID, internal links and case numbers are declarative rules in `.gitleaks.toml`, not a program |
-| 2 | Range and commit-message guards in the `Makefile` (two lines) | Nothing found: the `gitleaks` pre-commit hook scans only staged changes (nothing in CI), `trufflehog` is AGPL and verifies against live services, push protection covers provider tokens only | Run | `gitleaks` exits 0 on an unresolvable or empty range and does not read commit messages. File upstream issues and delete the guards when fixed |
+| 2 | Range and commit-message guards in the `Makefile` (two lines) | Betterleaks v2 once stable (native commit-message scan, fails on an unresolvable range; measured on rc.1, below); until then nothing: the `gitleaks` pre-commit hook scans only staged changes, `trufflehog` is AGPL and verifies against live services, push protection covers provider tokens only | Run | `gitleaks` exits 0 on an unresolvable range (an empty range passing is acceptable: nothing would be published) and does not read commit messages. Delete the guards when Betterleaks v2 is stable and passes the same cases |
 | 3 | Link checking, Jira lookup | `lychee`, `acli` | Run | None |
 | 4 | Collection lint, docs, license, build, importer, `ansible-test`, Molecule and EE checks, and the glue in #3's workflow | **`antsibull-nox`** (ansible-community; one `antsibull-nox.toml` adds the `lint`, `docs-check`, `license-check`, `extra-checks`, `build-import-check`, `ansible-lint`, `ansible-test-*`, `molecule` and `ee-check` sessions; the same `nox` command runs locally and in Prow or Actions) | Run: `build-import-check` built a tarball and ran galaxy-importer in 32 s; the `ansible-lint` session reported two real metadata findings. Others docs | None, but pin the versions and the importer config for Automation Hub |
 | 5 | Tarball allowlist (a few lines) | Nothing found: `extra-checks` flags unwanted files only under `plugins/` (docs), `build_ignore` is a deny list, and the importer accepted a tarball that shipped a stray root file, `noxfile.py` and `antsibull-nox.toml` | Run | Nothing else fails a tarball that ships files nobody approved |
