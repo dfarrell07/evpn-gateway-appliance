@@ -133,6 +133,9 @@ for `main` (it expected 5.1.0); the label was still applied, and the story's own
 version. The onboarding pull request creates no test, so nothing in CI runs the checkers below
 yet ([first Prow test](ci-bootstrap-spec.md#first-prow-test)); run them yourself.
 
+These checkers predate the rule to [use maintained tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small);
+the plan says which tool replaces each and in what order, and they keep running until it does.
+
 Five checkers live in `tools/`; run them before committing and again before pushing
 (`tools/check-all.sh`, or `tools/check-all.sh --offline`, runs them all). `--history RANGE`
 sets the commits the scanner reads (`origin/main..HEAD` by default; `--no-history` skips that

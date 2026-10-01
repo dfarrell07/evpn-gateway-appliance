@@ -61,6 +61,10 @@ spec links to, not the files front to back.
 
 ## Output rules
 
+- Before adding a script or check, look for a maintained tool that does the job
+  ([maintained tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small)); keep custom
+  code for a rule no tool expresses, and say why beside it.
+
 - Never copy another product's names, product IDs, CPEs, secrets, service
   accounts, repository paths, feature-branch revisions or policy exclusions.
   Leave clearly marked placeholders for values the decision list has not settled.

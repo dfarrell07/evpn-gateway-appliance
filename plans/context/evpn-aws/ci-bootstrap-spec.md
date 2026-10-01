@@ -35,9 +35,9 @@ first gate starts from a real baseline, not a guess:
 | `ansible-playbook --syntax-check`, all 5 playbooks | Passes, although `amazon.aws` is not installed | `include_tasks` files are not parsed (a static `import_tasks` of the same file fails with `couldn't resolve module/action`), so this proves nothing about dependencies; compare every FQCN used against `galaxy.yml` `dependencies` |
 | Collections used, none declared | `containers.podman`, `amazon.aws`, `ansible.posix`, and `community.aws` (teardown only) | Declare them; installed alone the tarball fails on `ansible.posix.sysctl` |
 | `ansible-galaxy collection build` with a minimal `galaxy.yml` and no `build_ignore` | Succeeds and ships `inventory/hosts.yml` (public lab IPs), `ansible.cfg` and `.gitignore`. It ignores `.gitignore`, so a git-ignored `.wg-keys/` (the lab role writes it at `ansible/.wg-keys`) ships too | `build_ignore` is a deny list with no negation (see [measured behavior](#measured-collection-build-and-import-behavior)), so also keep shipped content apart from lab files, build from a clean checkout, and fail on any tarball path outside an approved list |
-| `detect-secrets` 1.5.0 on the tree | 0 findings | It cannot see the baked `authorized_keys` line or public IPs, so add explicit checks for those |
+| `detect-secrets` 1.5.0 on the tree | 0 findings | It cannot see the baked `authorized_keys` line or public IPs, so add explicit checks for those (`gitleaks` 8.30.1's default rules also find nothing on this repository's tree; see [maintained tools](#use-maintained-tools-keep-custom-checks-small)) |
 | `bootc container lint --fatal-warnings` (bootc 1.16.13) on the built image | Fails on 3 warnings: content in `/run` (`frr`, `pluto`, `rhsm`), `/var/log`, and `/var/cache/dnf` and `/var/lib/dnf` leftovers, despite `dnf clean all` | Fix before making the lint a gate; the build itself needs no privileges |
-| ShellCheck | 16 × SC2086, all in `image/build-ami.sh` | Trivial; `hadolint` and `gitleaks` were not measured |
+| ShellCheck | 16 × SC2086, all in `image/build-ami.sh` | Trivial; `hadolint` was not measured |
 
 Review custom Tekton adapters for unsafe parameter interpolation. Tekton performs
 [substitution without escaping](https://tekton.dev/docs/pipelines/variables/);
@@ -55,6 +55,72 @@ missing or below its version floor, so a stale or incomplete image is found befo
 pays for it; BGP Cloud Connector's `e2e-runner-image` test does this ([BGP Cloud Connector
 configuration](https://github.com/openshift/release/blob/ff1189c2/ci-operator/config/openshift/bgp-cloud-connector/openshift-bgp-cloud-connector-main.yaml)).
 Do not let the test job mutate AWS or depend on a developer workstation.
+
+### Use maintained tools; keep custom checks small
+
+Prefer a maintained tool that is pinned in the tool image to a script this project must
+keep alive. Write custom code only for a rule that no maintained tool expresses, and put the
+reason beside it. The checkers in `plans/context/evpn-aws/tools/` were written before this
+rule; the table says what replaces each and what stays.
+
+| Concern | Use | Keep custom, and why |
+| --- | --- | --- |
+| Secrets in the tree and history | GitHub secret scanning with push protection (a repository setting; ask the `openshift` org owners) plus `gitleaks` 8.30.1 with a `.gitleaks.toml` that extends its default rules | A `git log` wrapper for commit messages (gitleaks does not scan them) that also resolves the range first (below); the private customer-terms list, which cannot live in the repository |
+| Public-safety patterns (email, IPv4, account ID, internal links, support-case numbers) | The same `.gitleaks.toml`, as custom rules with an allowlist for documentation addresses | Nothing, once the parity suite passes |
+| Relative links and anchors | `lychee` 0.24.2 with `--offline --include-fragments` | Nothing |
+| External links and pinned GitHub links | `lychee`, scheduled and never merge-blocking ([what may block](#what-may-block-a-pull-request)) | Nothing, if lychee confirms a pinned blob URL resolves with a token |
+| YAML, shell, Markdown, workflows | `yamllint`, ShellCheck, `markdownlint`, `actionlint` | Nothing |
+| Ansible, collection build and install | `ansible-lint`, `ansible-playbook --syntax-check`, `ansible-galaxy collection build` and install, as in the staged `ega-ansible-ci.yml` | One tarball allowlist script, shared by CI and the tests (below) |
+| The plan's three copied shell snippets | ShellCheck and `bats` on the script files themselves | The snippets, kept as files with the Markdown copy verified identical |
+| Refreshing Jira statuses in the plan | Nothing suitable exists | `tools/jira-status.py`, a maintenance aid outside CI |
+
+Measured on 2026-10-01 with `gitleaks` 8.30.1 and `lychee` 0.24.2 (release binaries, checksum
+verified for lychee), against this tree and throwaway repositories, so the migration starts from
+facts:
+
+- **lychee offline** reports no errors on this corpus, as `check-links.py --offline` does. On a
+  seeded file with a missing heading anchor, an anchor in another file and a missing target it
+  reported all three. It skips `http(s)` links in offline mode (724 of 1,008 links here), so
+  the external pass stays a separate scheduled job.
+- **gitleaks fails open on a bad range.** `--log-opts "deadbeef..HEAD"` and an empty range both
+  print "0 commits scanned, no leaks found" and exit 0, where `check-public-safe.py --git` exits
+  2. Any wrapper must resolve the range with `git rev-parse` and `git rev-list` first and fail if
+  it is unresolvable or lists no commit when a pull request has one.
+- **gitleaks does not scan commit messages.** A token only in a commit message exits 0. Scan
+  `git log --format=%B` for the range separately.
+- **gitleaks does find** a token added and removed inside one range (exit 1), honors an inline
+  `gitleaks:allow` marker, prints only `REDACTED` with `--redact`, and ported rules for email,
+  IPv4 (with an allowlist for the documentation ranges), account IDs, internal links and
+  support-case numbers each fired on a seeded line.
+- **Default rules are entropy-filtered.** A token made of one repeated character, as
+  `test-scanner.py` uses, is not reported, while a random one is. The parity suite must use
+  random-looking credentials, and the shipped config is judged on the rules it adds, not on
+  fixtures.
+- **Default rules found nothing on this tree**, as `detect-secrets` found nothing on the
+  prototype: they cannot replace the custom rules for the baked `authorized_keys` line, public IPs
+  and account IDs.
+
+Migration, in order. Each step leaves the old check running until its replacement passes the
+same cases:
+
+1. Turn on secret scanning and push protection; it needs no code.
+2. Add `lychee --offline --include-fragments` to the required check and retire `check_relative`.
+   Run the online pass on a schedule and retire the rest of `check-links.py` and `check-pins.py`
+   once it covers every pinned link.
+3. Add `.gitleaks.toml` and the range-resolving wrapper beside `check-public-safe.py`. Port
+   `test-scanner.py`'s cases (with random-looking credentials) as the parity suite. Retire the
+   Python scanner only when every case passes, and keep the commit-message and terms-list steps.
+4. Move the three snippets into script files with ShellCheck and `bats` tests, keep the plan's
+   copies identical by a check, and make `ci-bootstrap-spec.md` link the files.
+5. Replace `check-all.sh` with one `make verify` target that calls the tools above and the
+   collection checks, so developers and CI run the same thing.
+
+The collection checks are already drafted in the open collection pull request
+([#3](https://github.com/openshift/evpn-gateway-appliance/pull/3), a `ega-ansible-ci.yml`
+workflow plus `ansible/tools/check-collection-tarball.sh`, staged but off until GitHub Actions
+is enabled). Reuse them, not a second copy: the tarball assertion below must live in one file
+that CI and the tests both run, and the workflow pins its actions by tag, where a commit SHA
+is safer.
 
 ### What may block a pull request
 
@@ -85,8 +151,9 @@ checks out of the merge path ([what may block](#what-may-block-a-pull-request)).
   Do not copy its `skip_if_only_changed`, whose `\.md$` alternative exempts every Markdown file;
   here Markdown under `plans/` is what the job checks, so that filter would skip it.
 - **Tools.** The skeleton's build root is `rhel-9-release-golang-1.26-openshift-5.1`. Whether it
-  carries `jq` and `python3` is not checked here (BGP Cloud Connector installs `jq` into its own
-  runner image). Prove the tools with a roll-call test before relying on the job, or build a small
+  carries `jq`, `python3`, `gitleaks` or `lychee` is not checked here (BGP Cloud Connector installs
+  `jq` into its own runner image); the [maintained-tools plan](#use-maintained-tools-keep-custom-checks-small)
+  needs the last two in the tool image. Prove the tools with a roll-call test before relying on the job, or build a small
   tool image as the SDN-migration collection does, and do not pass `--allow-skip`: a missing tool
   must fail the job.
 - **Range.** Container tests receive `PULL_BASE_SHA`; more than a hundred in `openshift/release`

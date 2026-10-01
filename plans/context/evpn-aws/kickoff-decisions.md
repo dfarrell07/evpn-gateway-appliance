@@ -82,7 +82,9 @@ item for decisions 7, 8 and 13 to `@knobunc`.
 - **Source CI.** Prow onboarding in `openshift/release` (its
   [#86165](https://github.com/openshift/release/pull/86165) is open with OWNERS, a tide query,
   plugins and a skeleton ci-operator config; tests and a test image remain, and the [first
-  test](ci-bootstrap-spec.md#first-prow-test) should run this directory's checkers); tide's required
+  test](ci-bootstrap-spec.md#first-prow-test) should run this directory's checkers, which migrate to [maintained
+  tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small) so the tool image, not
+  our scripts, carries the work); tide's required
   contexts, including Konflux checks, which it otherwise does not wait for, and whether Konflux
   nudge PRs merge automatically or by owned review ([merge
   policy](ci-bootstrap-spec.md#konflux-implementation-checks)). GitHub Actions is off by default in
