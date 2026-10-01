@@ -5,6 +5,73 @@ collection and appliance artifacts from recorded, pinned inputs; integration CI
 must exercise the privileged, cloud, and topology behaviours that a normal build
 pod cannot.
 
+## Adding CI to this repository: what, in what order
+
+State on 2026-10-01: the repository holds documents and a few Python checkers, no CI runs, and
+the collection pull request ([#3](https://github.com/openshift/evpn-gateway-appliance/pull/3)) is
+open. Rank each addition by the risk it removes in a public repository now, then by cost, then by
+what blocks it. Stop at the first row that is not done; later rows assume the earlier ones.
+
+### Key CI infrastructure
+
+| Piece | State | Blocks |
+| --- | --- | --- |
+| Prow onboarding ([#86165](https://github.com/openshift/release/pull/86165): tide, plugins, `ci-operator` config) | Open since 2026-09-29; no `tests`, no images | Every required check below |
+| Tool image (a `ci-operator` `images` stanza building `FROM src` plus pinned, checksum-verified binaries; BGP Cloud Connector's configuration builds one the same way and reaches external repositories during the build) | Not started | Rows 3 and 4 |
+| Repository settings: secret scanning and push protection | Not checked; needs an organization or repository owner | Row 2 |
+| Update bot: Dependabot version updates already run in the `openshift` organization (`check-payload`'s update runs); Renovate (`mintmaker`) serves Konflux components | None configured here | Row 7 |
+| GitHub Actions | No evidence it runs in `openshift` repositories; request it from the owner only for a hosted lane | Optional rows |
+| Konflux tenant and GitHub App (CORENET-7409), AWS test identity, an OCP test cluster | None exist | Rows 10 to 12 |
+
+### Ranked sequence
+
+| # | Add | Why here | Tools | Done when |
+| --- | --- | --- | --- | --- |
+| 1 | **A required Prow `verify` test** running `check-all.sh --offline` against the pull request's range ([first Prow test](#first-prow-test)) | The repository is public and a scanner already exists, but nothing runs it | Existing `tools/` | A pull request with a seeded fake credential fails; a docs-only pull request still runs the job |
+| 2 | Secret scanning and push protection | No code; stops a provider-format token at push time | GitHub settings | A test push of a fake token is blocked or alerted |
+| 3 | **The tool image and a roll-call test** | Rows 1 and 4 fail closed on a missing tool only if the tools are proven present | `ci-operator` image, pinned binaries | The roll-call lists each tool's path and version and fails below a floor |
+| 4 | Maintained tools in place of the custom checkers: `lychee` offline, the `gitleaks` wrapper with its parity suite, `pre-commit` hygiene hooks, `make verify` | Less code to keep alive; same or better coverage ([tool choices](#tool-choices)) | `gitleaks`, `lychee`, `pre-commit`, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` | Every old test case passes on the new tool, then the old check is deleted |
+| 5 | Collection source checks, once #3 lands: `ansible-lint` (production profile, one dated skip), `--syntax-check`, build, tarball allowlist, clean-environment install, `galaxy-importer` | Catches packaging defects that running from the source tree hides; the baseline is measured | `ansible-lint`, `ansible-galaxy`, `galaxy-importer`, reuse #3's files | The built tarball installs outside the checkout and every skip has an owner and expiry |
+| 6 | **Prove the gate**: bot pull requests, retries, replacement commits and path filters cannot slip a change past the required check | A green check that a change can bypass is worse than none | Prow, `tide` | A canary pull request for each case is blocked or runs the job |
+| 7 | Update automation for the tool image, hook revisions and (if enabled) action SHAs | Pinned tools rot without it | Dependabot or Renovate | A bump pull request opens and passes the gate |
+| 8 | Scheduled checks, never merge-blocking: link liveness, pinned-link resolution, fresh-resolution collection compatibility | Results that move without a commit must not fail unrelated pull requests ([what may block](#what-may-block-a-pull-request)) | `lychee`, a scheduled Prow or Actions job | A broken link opens an issue and blocks nothing |
+| 9 | Unprivileged Molecule scenarios with idempotence and negative-input cases | Proves role behavior without credentials ([test placement](#test-placement)) | Molecule | Each shipped role has a converge, idempotence and invalid-input scenario |
+| 10 | Containerfile checks and a Konflux pull-request pipeline, after the public import and the tenant exist | Needs product source and CORENET-7409 | `hadolint`, `bootc container lint`, Konflux build tasks | The image builds from pinned inputs and the lints pass or carry dated debt |
+| 11 | The simulated EVPN topology lane (CORENET-7508) | Needs kernel networking, no credentials; choose the runner after a canary | kind and containerlab as openperouter runs them, or a Konflux VM | The lane reports a required, nonzero set of EVPN checks |
+| 12 | Candidate gates: disk boot, AWS lifecycle, OCP lanes, release policy | Needs the tenant, credentials and a complete candidate | [Pipeline plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure) | Not an initial step |
+
+Defer: CodeQL, OpenSSF Scorecard, Snyk through `openshift-ci-security` and commit-message linting.
+They add signal but remove no risk that rows 1 to 5 leave open, and the first two need Actions.
+
+### Health of what this plan relies on
+
+Read from the GitHub API on 2026-10-01. "Runs" is the share of the last completed default-branch
+workflow runs that succeeded, excluding Dependabot's own runs.
+
+| Tool (pinned here) | Last release | Note |
+| --- | --- | --- |
+| `gitleaks` 8.30.1 | 2026-03-21 | MIT, commits current, slow releases; used by the closest peer and by Konflux's catalog |
+| `lychee` 0.24.2 | 2026-05-01 | Apache-2.0, active |
+| `pre-commit` 4.6.2, `yamllint` 1.38.0, `ruff` 0.16.10, `codespell` 2.4.3 | 2026-01 to 2026-10 | Active; the first two are the peers' common base |
+| ShellCheck 0.11.0 | 2025-08-04 | GPL-3.0 (fine as a CLI); 14 months since a release but commits current; pin it |
+| `actionlint` 1.7.12, `zizmor` 1.30.1 | 2026-03, 2026-09 | Active; needed only if Actions is enabled |
+| `hadolint` 2.15.1, `bats` 1.14.0, `markdownlint-cli2` 0.23.3 | 2026-07 to 2026-09 | Active |
+| `ansible-lint`, Molecule 26.9.0 | 2026-09-22 | Monthly releases; PR #3 pins 26.8.0 |
+| Checkton | 2025-05-21 | 6 stars, one Red Hat maintainer, used by konflux-ci and AAP; pin by SHA and fall back to plain ShellCheck |
+| Differential ShellCheck, `alls-green` | 2026-09-14, 2026-08-22 | Small, Red Hat-backed or stable; Actions only |
+| **Avoid** `gitlint` | 2023-03-10 | Last commit 2024-07-11; use `commitlint` or a Jira-key check |
+| **Avoid** `detect-secrets` | 2024-05-06 | Reported 0 findings on a prototype that held a baked `authorized_keys` line and public IPs |
+| **Avoid** `trufflehog` for the gate | 2026-09-24 | AGPL-3.0; its verification calls out to the services it checks, which a hermetic job cannot do |
+
+| Peer | Recent default-branch runs | Use it as |
+| --- | --- | --- |
+| automation-portal-bootc-container, tekton-integration-catalog, artifact-signer-ansible, ansible-content-actions, kube-burner-ocp | 16/16, 9/9, 35/35, 40/40, 16/16 | Current, healthy models |
+| bootc, integration-service, conforma/policy, bootc-foundry | 30/31, 22/23, 31/32, 37/40 | Healthy |
+| build-definitions, tmt | 14/17, 21/26 | Healthy, some flakes |
+| openperouter (EVPN topology) | 15/32 | The best EVPN topology reference, but its `main` fails about half its runs: budget for flaky e2e lanes, retries and quarantine |
+| SDN-migration collection, `redhat-cop/network.bgp` | Last push 2025-07-10, 2025-09-03 | Copy their layout, not their tool versions; neither is current evidence of practice |
+| `openshift` Prow repositories (`bgp-cloud-connector`, `check-payload`, `frr`) | Prow, not visible here | Read their `ci-operator` configuration, which is current |
+
 ## Required source checks
 
 Provide one version-pinned repository entry point for developers and CI. It must
@@ -146,22 +213,16 @@ Measured on 2026-10-01 (`gitleaks` 8.30.1, `lychee` 0.24.2, release binaries):
   ShellCheck clean on `check-all.sh` and one SC2154 in the Markdown snippets (a variable the
   caller sets).
 
-Migration, in order; each old check keeps running until its replacement passes the same cases:
-
-1. Turn on secret scanning and push protection; it needs no code.
-2. Add `.pre-commit-config.yaml` and `lychee --offline --include-fragments`; retire
-   `check_relative`. Schedule the online pass and retire the rest of `check-links.py` and
-   `check-pins.py` once it covers every pinned link.
-3. Add `.gitleaks.toml` and the wrapper beside `check-public-safe.py`. Port `test-scanner.py`'s
-   cases (random-looking credentials) as the parity suite; retire the Python scanner when all
-   pass, keeping the commit-message and terms-list steps.
-4. Move the three snippets into script files with ShellCheck and `bats` tests and a check that the
-   plan's copies match.
-5. Replace `check-all.sh` with `make verify`, which calls the tools above and the collection
-   checks. The collection checks are drafted in the open collection pull request
-   ([#3](https://github.com/openshift/evpn-gateway-appliance/pull/3): `ega-ansible-ci.yml` and
-   `ansible/tools/check-collection-tarball.sh`); reuse them, keep the tarball assertion in one file
-   that CI and the tests share, and fix the `zizmor` findings before the workflow holds a credential.
+Migrate the old checkers in rows 2 to 4 above: each keeps running until its replacement passes the
+same cases. `lychee --offline --include-fragments` replaces `check_relative`, and the scheduled
+online pass replaces the rest of `check-links.py` and `check-pins.py` once it covers every pinned
+link. `.gitleaks.toml` and the wrapper replace the Python scanner when `test-scanner.py`'s cases
+(random-looking credentials) all pass, keeping the commit-message and terms-list steps. The three
+snippets move into script files with ShellCheck and `bats` tests and a check that the plan's copies
+match. `check-all.sh` becomes `make verify`. The collection checks are drafted in #3
+(`ega-ansible-ci.yml`, `ansible/tools/check-collection-tarball.sh`): reuse them, keep the tarball
+assertion in one file that CI and the tests share, and fix the `zizmor` findings before the
+workflow holds a credential.
 
 ### What may block a pull request
 
