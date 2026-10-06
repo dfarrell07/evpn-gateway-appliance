@@ -47,7 +47,7 @@ spec links to, not the files front to back.
 | Topic | Fact | Evidence |
 | --- | --- | --- |
 | Repository | Canonical source is public `github.com/openshift/evpn-gateway-appliance` (created 2026-09-28). It holds these documents, the `Makefile` and `Dockerfile.root`; product source arrives in reviewed pieces (open pull requests for the collection and the image sources). Import a reviewed snapshot; never push the internal repository's history | DPP-22292; [source audit](source-audit.md#0-public-import) |
-| Source CI | Prow is the required gate; GitHub Actions is off by default in the `openshift` organization and the maintainers asked for Prow with logic in Make targets. The Prow `verify` test (onboarding pull request `openshift/release#86165`, open) runs `make verify OFFLINE=1` in the image `Dockerfile.root` builds. Tools are pinned in that file, so a check lands in the same pull request that installs its tool | [source CI](ci-source.md#where-things-stand); review of #3, 2026-10-02 |
+| Source CI | Prow is the required gate; GitHub Actions is off by default in the `openshift` organization and the maintainers asked for Prow with logic in Make targets. The Prow `verify` test (onboarding pull request `openshift/release#86165`, open) runs `make verify OFFLINE=1` in the image `Dockerfile.root` builds. Tools are pinned in that file, which ci-operator builds from the base branch, so a tool lands in its own pull request before the check that uses it | [source CI](ci-source.md#where-things-stand); review of #3, 2026-10-02 |
 | Tenant | No EVPN tenant, Application or cluster exists yet. `bgp-cloud-connector-tenant` on `kflux-prd-rh02` is the networking org's precedent, not EVPN's tenant | CORENET-7409 |
 | Policy | Start an EVPN ECP as a copy of `registry-standard` (or `-stage`) with `konflux-release-data/derived-from`. The root already excludes `cve.cve_blockers`, so Conforma does not block on CVEs; vulnerability acceptance is a separate EVPN/ProdSec gate. KONFLUX-15693 (approved 2026-09-28, target end date estimate 2026-10-30) is meant to add release-time blocking on stale Critical/Important errata, but its refinement thread floated a warning-only first phase, so confirm when blocking is on | KONFLUX-7113, KONFLUX-15693; [example](examples/release/registry-standard-ecp.yaml) |
 | Bootc registry | Customers pull the bootc image from `registry.redhat.io` (authenticated) through `rh-advisories`; it is the appliance update source (7506, 7510). AppSRE's onboarding script and its public-image flags apply only to AppSRE's own tenant and do not apply here | [BGP CC stage RPA](examples/release/bgp-cc-stage-rpa.yaml) |
@@ -68,8 +68,9 @@ spec links to, not the files front to back.
   code for a rule no tool expresses, and add it to the [custom-code budget](ci-source.md#custom-code-budget)
   with the reason.
 - Add CI one check per pull request, in the order of [`ci-source.md`](ci-source.md#the-sequence): the
-  logic in a Make target that `make verify` depends on, the tool pinned in `Dockerfile.root`, the
-  check run on the tree it guards, and one seeded failing input shown to fail.
+  logic in a Make target that `make verify` depends on, the tool pinned in `Dockerfile.root` in an
+  earlier pull request, the check run on the tree it guards, and one seeded failing input shown to
+  fail.
 - Never copy another product's names, product IDs, CPEs, secrets, service
   accounts, repository paths, feature-branch revisions or policy exclusions.
   Leave clearly marked placeholders for values the decision list has not settled.

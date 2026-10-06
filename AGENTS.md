@@ -37,7 +37,8 @@ described in `plans/context/evpn-aws/ci-source.md`.
 - **Commits and pull requests.** Start the title with a Jira key (`CORENET-1234: ...`), which tide
   requires, and sign off every commit (`git commit -s`). One logical change per commit.
 - **Adding CI.** Follow `plans/context/evpn-aws/ci-source.md`: one check per pull request, its logic
-  in a Make target, the tool pinned in `Dockerfile.root`, and a seeded failing input shown to fail.
+  in a Make target, the tool pinned in `Dockerfile.root` in an earlier pull request (Prow builds it
+  from the base branch), and a seeded failing input shown to fail.
   Prefer a maintained tool to a script; custom code needs an entry in that file's budget.
 - **Facts.** Cite a repository, revision and path for an implementation claim, and say whether it
   is merged code, deployed capability or qualified behavior.

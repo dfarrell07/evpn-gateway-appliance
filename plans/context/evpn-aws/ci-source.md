@@ -31,10 +31,15 @@ clone is owned by the job's user is not run, so the first pull request in the se
    which file holds its logic.
 2. **Logic in a Make target.** A job's command is `make <target>`; no test logic goes in
    `openshift/release` or in a workflow, so a developer runs exactly what CI runs.
-3. **The pull request that uses a tool installs it.** Pin the tool in `Dockerfile.root`, by
-   version for a package and by digest for an image. The build root is built from the repository,
-   so the pull request tests its own image before it merges (expected; the first Prow run
-   confirms it).
+3. **The tool lands before the check that uses it.** Pin the tool in `Dockerfile.root`, by version
+   for a package and by digest for an image, in a pull request of its own. ci-operator builds the
+   build root from `Dockerfile.root` at the base branch's HEAD, "even if `ci-operator` runs in the
+   context of a PR that updates that `Dockerfile`" ([CI operator
+   docs](https://docs.ci.openshift.org/docs/architecture/ci-operator/)), so a pull request cannot
+   test its own image change in Prow, and a pull request that adds a tool and also calls it fails
+   there. Prove the image change locally (see the [proof recipe](#proof-recipe)); the next pull
+   request, which uses the tool, is the proof in Prow. A broken build root turns every job red, so
+   keep a tool pull request to `Dockerfile.root` and a revert one commit.
 4. **Green on arrival.** Run the check on the tree it will guard. A finding that cannot be fixed in
    the same pull request becomes dated debt with an owner in the tool's own configuration; if the
    fix belongs in another open pull request, wait for it, because a check that fails on merge gets
@@ -69,29 +74,38 @@ it for a check that cannot live in `verify`.
 
 Rows are ordered by risk removed per unit of effort, then by what blocks them. A step marked
 "green" passes on today's tree. A step marked "red" fails today for the reason given, which another
-pull request must fix first.
+pull request must fix first. A step lettered "a" puts a tool in the build root and changes nothing
+else.
 
 | Step | Pull request | Adds | Tool | State today | Blocked by |
 | --- | --- | --- | --- | --- | --- |
 | 0 | `openshift/release#86165` | The required `verify` test over today's checks | existing Python checkers | green; clone ownership, `PULL_BASE_SHA` and `verified` not run | Review by `openshift/release` owners |
-| 1 | here | Scan tracked files with `gitleaks`; delete `check-public-safe.py` | `gitleaks` 8.30.1 | green (parity gaps below) | Step 0 |
-| 2 | here | Scan the pull request's commits and their messages | `gitleaks git` and `stdin` | green | Steps 0, 1; `PULL_BASE_SHA` in the clone |
-| 3 | here | Check relative links and anchors; delete `check-links.py` and `check-pins.py` | `lychee` 0.24.2 | green | Step 0 |
+| 1a | here | `gitleaks` in the build root | `Dockerfile.root` only | builds and runs in a UBI 9 image | Step 0 |
+| 1 | here | Scan tracked files with `gitleaks`; delete `check-public-safe.py` | `gitleaks` 8.30.1 | green (parity gaps below) | Step 1a |
+| 2 | here | Scan the pull request's commits and their messages | `gitleaks git` and `stdin` | green | Step 1; `PULL_BASE_SHA` in the clone |
+| 3a | here | `lychee` in the build root | `Dockerfile.root` only | builds and runs in a UBI 9 image | Step 0 |
+| 3 | here | Check relative links and anchors; delete `check-links.py` and `check-pins.py` | `lychee` 0.24.2 | green | Step 3a |
 | 4 | here | Delete the remaining Python helpers and `make check`'s dependence on them | `acli` for Jira status | green | Steps 1 and 3 |
-| 5 | here | Spelling of the plans | `codespell` | 1 finding | Step 0 |
-| 6 | here | Markdown rules for the plans | `rumdl` | 8 findings | Step 0 |
-| 7 | here | YAML lint of every tracked YAML file | `yamllint` | green with warnings | Step 0 |
-| 8 | here | Shell lint of tracked scripts | ShellCheck | green | Step 0 |
-| 9 | here, after #3 | `ansible-lint` on `ansible/` | `ansible-lint` | red: 32 failures | #3 fixed |
+| 5a | here | `codespell`, `rumdl` and ShellCheck in the build root | `Dockerfile.root` only | installs from PyPI | Step 0 |
+| 5 | here | Spelling of the plans | `codespell` | 1 finding | Step 5a |
+| 6 | here | Markdown rules for the plans | `rumdl` | 8 findings | Step 5a |
+| 7 | here | YAML lint of every tracked YAML file | `yamllint` (already in the build root) | green with warnings | Step 0 |
+| 8 | here | Shell lint of tracked scripts | ShellCheck | green | Step 5a |
+| 9 | here, after #3 | `ansible-lint` on `ansible/` | `ansible-lint` (already in the build root) | red: 32 failures | #3 fixed |
 | 10 | here, after #3 | Syntax check of the five playbooks | `ansible-playbook --syntax-check` | red: 2 of 5 fail | #3 fixed |
 | 11 | here, after #3 | Build the tarball and assert its file list | `ansible-galaxy`, #3's script | red: ships `inventory/` | #3 fixed |
-| 12 | here, after #11 | Install the built tarball in an empty path and find its roles | `ansible-galaxy`, `ansible-doc` | green once built | Step 11 |
-| 13 | here, after #6 | Lint the Containerfiles | `hadolint` 2.15.1 | 2 warnings per file | #6 pins its base |
+| 12a | here, after #3 | The collection's declared dependencies in the build root | `Dockerfile.root` only | installs from Galaxy | #3 merged |
+| 12 | here, after #11 | Install the built tarball in an empty path and find its roles | `ansible-galaxy`, `ansible-doc` | green once built | Steps 11 and 12a |
+| 13a | here, after #6 | `hadolint` in the build root | `Dockerfile.root` only | installs from PyPI | #6 merged |
+| 13 | here, after #6 | Lint the Containerfiles | `hadolint` 2.15.1 | 2 warnings per file | #6 pins its base; step 13a |
 | 14 | here, after #6 | Check the image inventory | #6's own script | red: 11 failures | A decision on that script |
 
-Do not start step 2 before the first Prow run shows the pull request's base commit is reachable
-([step 2](#step-2--scan-commits-and-commit-messages)). Steps 5 to 8 are independent and can go in
-any order after step 0.
+What can start today, in parallel, because none depends on the others: the review comment on #3
+(steps 9 to 12), the three build-root pull requests 1a, 3a and 5a, which change no check, and step
+7, which needs no new tool. Each of steps 1, 3, 5, 6 and 8 follows its build-root pull request.
+
+Steps 5 to 8 are independent of each other. Do not start step 2 before the first Prow run shows the
+pull request's base commit is reachable ([step 2](#step-2--scan-commits-and-commit-messages)).
 
 Not first steps: a Prow `images` test that builds the bootc image (needs the product import and a
 tenant), Molecule, `antsibull-nox`, the simulated topology, Konflux pipelines, and every candidate
@@ -106,8 +120,9 @@ inputs that do not exist yet.
 [openshift/release#86165](https://github.com/openshift/release/pull/86165) already defines it. The
 review there should confirm, before it merges:
 
-- the build root builds from `Dockerfile.root` and the job's clone can run `git` (the ownership
-  error above), because `make check` calls `git ls-files`; `/pj-rehearse` runs the job before the
+- the build root builds from `Dockerfile.root` (at the base branch's HEAD, so a later change to that
+  file is tested only after it merges) and the job's clone can run `git` (the ownership error
+  above), because `make check` calls `git ls-files`; `/pj-rehearse` runs the job before the
   configuration merges;
 - the test sets no `optional`, so tide waits for it, and the presubmit has no path filter;
 - the base commit is reachable (needed from step 2): print `git rev-parse "$PULL_BASE_SHA"` in a
@@ -119,11 +134,20 @@ plan fails it (close it unmerged).
 
 ### Step 1 — scan tracked files with `gitleaks`
 
-Replaces `check-public-safe.py`. Changes in one pull request:
+**1a, the build root.** `Dockerfile.root` gains a first stage and a copy, and nothing else changes:
 
-- `Dockerfile.root` adds the binary with `COPY --from=<image>@sha256:…`. Pinned and tested in the
-  UBI 9 image: `ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f`,
-  binary `/usr/bin/gitleaks` (statically linked, runs as a non-root user).
+```dockerfile
+FROM ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f AS gitleaks
+# ... existing FROM and RUN lines ...
+COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
+```
+
+The binary is statically linked and runs as a non-root user. Proof: build it and run
+`gitleaks version` in the [proof recipe](#proof-recipe)'s image (done on 2026-10-06 with the public
+UBI 9 Python base, which printed `v8.30.1`).
+
+**1, the check.** Replaces `check-public-safe.py`, in one pull request:
+
 - `.gitleaks.toml` extends the default rules and adds six declarative rules for what the Python
   scanner found: email addresses, IPv4 addresses outside documentation, loopback and private ranges,
   12-digit account IDs, SSH public keys, internal chat and document links, and support-case numbers.
@@ -143,9 +167,8 @@ account IDs that are public AMI owners, which the Python scanner also reported.
 Parity gaps to accept in the pull request description, or close with one declarative rule each:
 `gitleaks` filters by entropy, so a low-entropy `password = <word>` assignment and a hand-typed
 example token are not reported while random-looking credentials are; and an `AKIA…EXAMPLE` key is
-deliberately ignored.
-GitHub secret scanning and push protection cover provider tokens at push time and need a repository
-owner to enable them.
+deliberately ignored. GitHub secret scanning and push protection cover provider tokens at push time
+and need a repository owner to enable them.
 
 ### Step 2 — scan commits and commit messages
 
@@ -169,15 +192,18 @@ fall back to a shorter range, which would quietly shrink the scan.
 
 ### Step 3 — check links with `lychee`
 
-Replaces `check-links.py` and `check-pins.py`, and removes their calls from `check-all.sh`.
-`Dockerfile.root` adds
-`docker.io/lycheeverse/lychee:0.24.2-alpine@sha256:2255c0b916cc8fc4193f59a4549358a6bae0f7d4ea16b5e1dd4c3b2733c35504`,
-binary `/usr/local/bin/lychee`, which is statically linked. Use that and not the glibc release
-binary, which needs glibc 2.39 where UBI 9 has 2.34. `lychee.toml` (the dotted `.lychee.toml` name
-is ignored silently) sets `include_fragments = "anchor-only"` and excludes Jira and internal GitLab
-hosts, which need authentication. `links` is `lychee --offline plans AGENTS.md` and fails on any
-error; `links-online`, which also fetches external URLs and the pinned GitHub revisions, is
-not part of `verify` and belongs in a scheduled job.
+**3a, the build root.** The same shape as 1a, with
+`docker.io/lycheeverse/lychee:0.24.2-alpine@sha256:2255c0b916cc8fc4193f59a4549358a6bae0f7d4ea16b5e1dd4c3b2733c35504`
+copied from `/usr/local/bin/lychee`. Use that image's binary, which is statically linked, and not
+the glibc release binary, which needs glibc 2.39 where UBI 9 has 2.34. Proof: `lychee --version` in
+the build image (done on 2026-10-06: `lychee 0.24.2`).
+
+**3, the check.** Replaces `check-links.py` and `check-pins.py`, and removes their calls from
+`check-all.sh`. `lychee.toml` (the dotted `.lychee.toml` name is ignored silently) sets
+`include_fragments = "anchor-only"` and excludes Jira and internal GitLab hosts, which need
+authentication. `links` is `lychee --offline plans AGENTS.md` and fails on any error;
+`links-online`, which also fetches external URLs and the pinned GitHub revisions, is not part of
+`verify` and belongs in a scheduled job.
 
 Proof: the tree reports no errors (1,045 links in 10 ms, 740 external ones excluded offline); a
 seeded broken anchor and a missing file are both reported.
@@ -192,8 +218,10 @@ so it needs only a clean `make verify`.
 
 ### Steps 5 to 8 — documentation and shell hygiene
 
-Each is one `pip` pin in `Dockerfile.root`, one configuration file and one Make target, and each
-passes on its own pull request after the findings are fixed there.
+**5a, the build root.** One pull request pins `codespell`, `rumdl` and `shellcheck-py` (a wheel that
+bundles ShellCheck 0.11.0) in the existing `pip install` line. Proof: each prints its version in the
+build image. After that, each step is one configuration file and one Make target, and passes on its
+own pull request once the findings are fixed there.
 
 - **5, `codespell`.** One finding today: `unparseable` in `pipeline-spec.md`.
 - **6, `rumdl`** with line length (`MD013`) off, because the plans wrap prose at 100 columns and
@@ -201,9 +229,9 @@ passes on its own pull request after the findings are fixed there.
   with `#` because a link wrapped before an issue number, and one list spacing.
 - **7, `yamllint`** (already in the image) over every tracked YAML file, with a relaxed 120-column
   configuration. Green: two long-line warnings in `examples/`, which `yamllint` does not fail on.
-- **8, ShellCheck** through the `shellcheck-py` wheel that bundles ShellCheck 0.11.0, over tracked
-  `*.sh`. Green: the one script in #3 is clean. The target lists tracked `*.sh` files and passes
-  when there are none, since an empty list means nothing to lint, not a missing input.
+- **8, ShellCheck** over tracked `*.sh`. Green: the one script in #3 is clean. The target lists
+  tracked `*.sh` files and passes when there are none, since an empty list means nothing to lint,
+  not a missing input.
 
 ### Steps 9 to 12 — the collection
 
@@ -223,21 +251,24 @@ Running `ansible-lint` or `ansible-playbook` inside `ansible/` creates `.ansible
 build then ships it. The check builds from a clean export (`git archive`) or from a temporary
 copy, and `build_ignore` lists `.ansible`.
 
-The four targets, once #3 is green:
+The four targets, once #3 is green, one pull request each:
 
-- `lint-ansible`: from `ansible/`, `yamllint -c .yamllint .`, then
-  `ansible-lint -c .ansible-lint roles playbooks`. Dated debt goes in `.ansible-lint`'s `skip_list`
-  with the expiry in a comment (#3 already skips `var-naming[no-role-prefix]`, 83 of the 113 findings the prototype had).
-- `syntax-ansible`: `ansible-playbook --syntax-check` on each playbook. It does not prove the
-  dependency list, because `include_tasks` files are not parsed
+- `lint-ansible` (step 9): from `ansible/`, `yamllint -c .yamllint .`, then `ansible-lint -c
+  .ansible-lint roles playbooks`. Dated debt goes in `.ansible-lint`'s `skip_list` with the expiry
+  in a comment (#3 already skips `var-naming[no-role-prefix]`, 83 of the 113 findings the prototype
+  had).
+- `syntax-ansible` (step 10): `ansible-playbook --syntax-check` on each playbook. It does not prove
+  the dependency list, because `include_tasks` files are not parsed
   ([why](ci-bootstrap-spec.md#required-source-checks)).
-- `build-collection`: export, `ansible-galaxy collection build`, then
+- `build-collection` (step 11): export, `ansible-galaxy collection build`, then
   `tools/check-collection-tarball.sh`, which prints the `MANIFEST.json` digest to record. No tool
   compares a tarball to an approved list, so this script is the one piece of custom logic the
   collection needs.
-- `install-collection`: `ansible-galaxy collection install --no-deps` of the built tarball into a
-  temporary path, with the declared dependencies installed in `Dockerfile.root` from a pinned
-  `requirements.yml`, then `ansible-doc -t role -l` must list every shipped role.
+- `install-collection` (step 12): `ansible-galaxy collection install --no-deps` of the built tarball
+  into a temporary path, then `ansible-doc -t role -l` must list every shipped role. Step 12a comes
+  first: `Dockerfile.root` installs the collection's declared dependencies from a pinned
+  `requirements.yml`, so the gate needs no network. Proof for 12a: the install runs in the
+  [proof recipe](#proof-recipe)'s image with the network off after the build.
 
 Molecule, `ansible-test sanity`, the importer and publication come later
 ([collection and EE artifacts](ci-bootstrap-spec.md#collection-and-ee-artifacts)); none removes a
@@ -247,7 +278,8 @@ risk that these four leave open.
 
 Measured on #6's head on 2026-10-06.
 
-- **`hadolint` 2.15.1** (the `hadolint-py` wheel on PyPI bundles the binary): each Containerfile has
+- **`hadolint` 2.15.1** (step 13; step 13a pins the `hadolint-py` wheel, which bundles the binary,
+  in the build root first): each Containerfile has
   two warnings, `DL3006` (a `FROM` without a tag) and `DL3041` (RPM versions not pinned in `dnf
   install`), and `DL3059` information about consecutive `RUN`s. A `.hadolint.yaml` that ignores
   `DL3041` and `DL3059`, with the reason that RPM versions come from a lock file and layers are not

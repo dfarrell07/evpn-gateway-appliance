@@ -297,9 +297,10 @@ request ([#86165](https://github.com/openshift/release/pull/86165)); its steps a
   ([configuration](https://github.com/openshift/release/blob/ff1189c2/ci-operator/config/openshift/bgp-cloud-connector/openshift-bgp-cloud-connector-main.yaml)).
   Do not copy its `skip_if_only_changed`, whose `\.md$` alternative exempts every Markdown file;
   here Markdown under `plans/` is what the job checks, so that filter would skip it.
-- **Tools.** The build root is this repository's `Dockerfile.root`, so a tool added there is
-  available to the job in the same pull request that uses it. The roll-call is optional (see
-  [required source checks](#required-source-checks)).
+- **Tools.** The build root is this repository's `Dockerfile.root`, built at the base branch's HEAD,
+  so a tool added there reaches the job only after that pull request merges: add each tool in its own
+  pull request before the check that uses it ([`ci-source.md`](ci-source.md#what-makes-a-ci-pull-request-clearly-correct)).
+  The roll-call is optional (see [required source checks](#required-source-checks)).
 - **Range.** Container tests receive `PULL_BASE_SHA`; more than a hundred in `openshift/release`
   read it (checked 2026-09-30). The clone may lack that commit, though:
   `openshift-online/ocm-common`'s `commit-validation` falls back to `HEAD~1` when it is absent
