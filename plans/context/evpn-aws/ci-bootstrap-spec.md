@@ -5,63 +5,66 @@ collection and appliance artifacts from recorded, pinned inputs; integration CI
 must exercise the privileged, cloud, and topology behaviours that a normal build
 pod cannot.
 
-## Adding CI to this repository: what, in what order
+To add a source CI check now, read [`ci-source.md`](ci-source.md): the first steps, in order, with
+proof for each. This document is the contract for the work after them.
 
-State on 2026-10-01: the repository holds documents and a few Python checkers, no CI runs, and
-the collection pull request ([#3](https://github.com/openshift/evpn-gateway-appliance/pull/3)) is
-open. Rank each addition by the risk it removes in a public repository now, then by cost, then by
-what blocks it. Stop at the first row that is not done; later rows assume the earlier ones.
+## Beyond the first steps
+
+[`ci-source.md`](ci-source.md) is the work list for source CI: what to add first, in what order, with
+the proof for each. This document is the contract for what comes after those steps and the
+reference behind the tool choices. Nothing below is a first step, and each later row needs an input
+that does not exist yet or removes a risk the first steps leave open.
 
 ### Key CI infrastructure
 
+State on 2026-10-06.
+
 | Piece | State | Blocks |
 | --- | --- | --- |
-| Prow onboarding ([#86165](https://github.com/openshift/release/pull/86165): tide, plugins, `ci-operator` config) | Open since 2026-09-29; no `tests`, no images | Every required check below |
-| Tool image (a `ci-operator` `images` stanza building `FROM src` plus pinned, checksum-verified binaries; BGP Cloud Connector's configuration builds one the same way and reaches external repositories during the build) | Not started | Rows 3 and 4 |
-| Repository settings: secret scanning and push protection | Not checked; needs an organization or repository owner | Row 2 |
-| Update bot: Dependabot version updates already run in the `openshift` organization (`check-payload`'s update runs); Renovate (`mintmaker`) serves Konflux components | None configured here | Row 7 |
+| Prow onboarding ([#86165](https://github.com/openshift/release/pull/86165): tide, plugins, `ci-operator` config) | Open; builds `Dockerfile.root` as the build root and defines the `verify` test | Every required check |
+| Repository settings: secret scanning and push protection | Not checked; needs an organization or repository owner | Provider-token detection at push time |
+| Update bot | None configured here. Dependabot version updates already run in the `openshift` organization (`check-payload`'s update runs); Renovate (`mintmaker`) serves Konflux components. Either can read `Dockerfile.root`'s pip pins and image digests | Pins rot without it |
 | GitHub Actions | No evidence it runs in `openshift` repositories; request it from the owner only for a hosted lane | Optional rows |
-| Konflux tenant and GitHub App (CORENET-7409), AWS test identity, an OCP test cluster | None exist | Rows 10 to 12 |
+| Konflux tenant and GitHub App (CORENET-7409), AWS test identity, an OCP test cluster | None exist | Rows L5 to L7 |
 
-### Ranked sequence
+### Later sequence
+
+Rows follow the numbered steps in [`ci-source.md`](ci-source.md#the-sequence); each assumes them.
 
 | # | Add | Why here | Tools | Done when |
 | --- | --- | --- | --- | --- |
-| 1 | **A required Prow `verify` test** running `make verify` against the pull request's range ([first Prow test](#first-prow-test)) | The repository is public and the check exists, but nothing runs it | `gitleaks`, `lychee` | A pull request with a seeded fake credential fails; a docs-only pull request still runs the job |
-| 2 | Secret scanning and push protection | No code; stops a provider-format token at push time | GitHub settings | A test push of a fake token is blocked or alerted |
-| 3 | **The tool image and a roll-call test** | Rows 1 and 4 fail closed on a missing tool only if the tools are proven present | `ci-operator` image, pinned binaries | The roll-call lists each tool's path and version and fails below a floor |
-| 4 | Maintained tools in place of the custom checkers: `lychee` offline, `pre-commit` hygiene hooks, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` added to `make verify` | Linters beyond the secret and link checks ([tool selection](#coverage-and-tool-selection)) | `pre-commit`, `yamllint`, ShellCheck, `codespell`, `markdownlint-cli2` | Each lint passes on this tree or carries dated debt |
-| 5 | Collection source checks, once #3 lands, as `antsibull-nox` sessions: `ansible-lint` (production profile, one dated skip), `yamllint`, docs and license checks, build with `galaxy-importer`, `ansible-test sanity`, plus the tarball allowlist and a clean-environment install | Catches packaging defects that running from the source tree hides; the baseline is measured | `antsibull-nox` ([audit row 4](#custom-logic-audit)) | The built tarball installs outside the checkout and every skip has an owner and expiry |
-| 6 | **Prove the gate**: bot pull requests, retries, replacement commits and path filters cannot slip a change past the required check | A green check that a change can bypass is worse than none | Prow, `tide` | A canary pull request for each case is blocked or runs the job |
-| 7 | Update automation for the tool image, hook revisions and (if enabled) action SHAs | Pinned tools rot without it | Dependabot or Renovate | A bump pull request opens and passes the gate |
-| 8 | Scheduled checks, never merge-blocking: link liveness, pinned-link resolution, fresh-resolution collection compatibility | Results that move without a commit must not fail unrelated pull requests ([what may block](#what-may-block-a-pull-request)) | `lychee`, a scheduled Prow or Actions job | A broken link opens an issue and blocks nothing |
-| 9 | Unprivileged Molecule scenarios with idempotence and negative-input cases | Proves role behavior without credentials ([test placement](#test-placement)) | Molecule | Each shipped role has a converge, idempotence and invalid-input scenario |
-| 10 | Containerfile checks and a Konflux pull-request pipeline, after the public import and the tenant exist | Needs product source and CORENET-7409 | `hadolint`, `bootc container lint`, Konflux build tasks | The image builds from pinned inputs and the lints pass or carry dated debt |
-| 11 | The simulated EVPN topology lane (CORENET-7508) | Needs kernel networking, no credentials; choose the runner after a canary | kind and containerlab as openperouter runs them, or a Konflux VM | The lane reports a required, nonzero set of EVPN checks |
-| 12 | Candidate gates: disk boot, AWS lifecycle, OCP lanes, release policy | Needs the tenant, credentials and a complete candidate | [Pipeline plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure) | Not an initial step |
+| L1 | **Prove the gate**: bot pull requests, retries, replacement commits and path filters cannot slip a change past the required check | A green check that a change can bypass is worse than none | Prow, `tide` | A canary pull request for each case is blocked or runs the job |
+| L2 | Update automation for `Dockerfile.root`'s pins and, if Actions is enabled, action SHAs | Pinned tools rot without it | Dependabot or Renovate | A bump pull request opens and passes the gate |
+| L3 | Scheduled checks, never merge-blocking: link liveness, pinned-link resolution, fresh-resolution collection compatibility | Results that move without a commit must not fail unrelated pull requests ([what may block](#what-may-block-a-pull-request)) | `lychee`, a scheduled Prow or Actions job | A broken link opens an issue and blocks nothing |
+| L4 | Collection checks beyond lint, build and install: docs and license checks, `galaxy-importer`, `ansible-test sanity`, as `antsibull-nox` sessions | Packaging and certification defects the first steps do not see | `antsibull-nox` ([audit row 4](#custom-logic-audit)) | The built tarball imports and every skip has an owner and expiry |
+| L5 | Unprivileged Molecule scenarios with idempotence and negative-input cases | Proves role behavior without credentials ([test placement](#test-placement)) | Molecule | Each shipped role has a converge, idempotence and invalid-input scenario |
+| L6 | Containerfile build and a Konflux pull-request pipeline, after the public import and the tenant exist | Needs product source and CORENET-7409 | `bootc container lint`, Konflux build tasks | The image builds from pinned inputs and the lints pass or carry dated debt |
+| L7 | The simulated EVPN topology lane (CORENET-7508), then candidate gates: disk boot, AWS lifecycle, OCP lanes, release policy | Needs kernel networking and, for the gates, the tenant, credentials and a complete candidate | kind and containerlab as openperouter runs them, or a Konflux VM; the [pipeline plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure) | The lane reports a required, nonzero set of EVPN checks |
 
 Defer: CodeQL, OpenSSF Scorecard, Snyk through `openshift-ci-security` and commit-message linting.
-They add signal but remove no risk that rows 1 to 5 leave open, and the first two need Actions.
+They add signal but remove no risk that the first steps leave open, and the first two need Actions.
 
 ### Coverage and tool selection
 
 For each kind of CI coverage this project needs, the tool to use and what was weighed against it.
 A pick must be maintained (a release within 12 months and commits within 3), usable as a CLI under
-its license, run as a pinned binary or package in the tool image, and preferably already used by a
-peer in this plan's ecosystem. Statistics are from the GitHub API on 2026-10-01; "measured" means run
-on this tree or a throwaway repository. A coverage type with no row is not needed yet.
+its license, run as a pinned binary or package in `Dockerfile.root`, and preferably already used by
+a peer in this plan's ecosystem. Statistics are from the GitHub API on 2026-10-01; "measured" means
+run on this tree or a throwaway repository (2026-10-06 for the rows that name a first step). A
+coverage type with no row is not needed yet, and only rows that name a step in
+[`ci-source.md`](ci-source.md) are first steps; the rest is the reference for later work.
 
 | Coverage | Pick | Considered | Why |
 | --- | --- | --- | --- |
-| Secrets, tree and history | `gitleaks` 8.30.1, with GitHub push protection | **Betterleaks** v2 (same authors; reassess at stable), `trufflehog`, Kingfisher, `detect-secrets` | Peer standard (the closest peer and Konflux's catalog); measured. Betterleaks v2.0.0-rc.1, measured on the same cases, scans commit messages natively (`--include commit-messages`) and fails on an unresolvable range, which removes both Makefile guards, but it is a release candidate, its config needs porting (`allowlists` become `filter` expressions) and `fs` scans `.git` unless a prefilter excludes it. `trufflehog` is AGPL and its verification needs network; `detect-secrets` last released 2024-05 |
-| Links | `lychee` 0.24.2 | `muffet` (site crawler), `markdown-link-check` | Offline anchors and relative links, retries, host rate limits; measured |
-| Markdown | `markdownlint-cli2` with `MD013` off | `rumdl`, Vale, `mdformat` | Peer use (AAP); measured: 8 findings in 0.08 s, `rumdl` is equivalent and faster (a candidate if speed matters); Vale needs a style guide we do not have |
-| YAML | `yamllint` (relaxed, 120 columns) | `yamlfmt`, `prettier` | Used by every peer surveyed; formatters only if formatting is enforced |
-| Shell | ShellCheck 0.11.0, differential mode in CI; `shfmt` optional | `bashate` | Standard; differential mode fails only changed lines while the prototype's 16 SC2086 are fixed |
-| Spelling | `codespell` | `typos` | Measured: `codespell` 1 finding, no false positives; `typos` 9, two real (one `codespell` missed) and seven from truncated hashes and tokens, so it needs a config before it can gate |
-| Ansible and collection | `antsibull-nox` driving `ansible-lint`, `ansible-test sanity`, `galaxy-importer`, `antsibull-docs`, Molecule and `ee-check` | `tox-ansible`, hand-written workflows | Community-maintained single entry point; `build-import-check` and `ansible-lint` sessions run on a throwaway collection ([audit](#custom-logic-audit)) |
+| Secrets, tree and history (step 1, 2) | `gitleaks` 8.30.1, with GitHub push protection | **Betterleaks** v2 (same authors; reassess at stable), `trufflehog`, Kingfisher, `detect-secrets` | Peer standard (the closest peer, Konflux's catalog, and `openshift/rosa` and the SRE operators in this organization ship a `.gitleaks.toml`); measured. A static binary, so it copies into the UBI 9 build root from its published image by digest. Betterleaks v2.0.0-rc.1, measured on the same cases, scans commit messages natively (`--include commit-messages`) and fails on an unresolvable range, which removes both Makefile guards, but it is a release candidate, its config needs porting (`allowlists` become `filter` expressions) and `fs` scans `.git` unless a prefilter excludes it. `trufflehog` is AGPL and its verification needs network; `detect-secrets` last released 2024-05 |
+| Links (step 3) | `lychee` 0.24.2 | `muffet` (site crawler), `markdown-link-check` | Offline anchors and relative links, retries, host rate limits; measured. The glibc release binary needs glibc 2.39 and UBI 9 has 2.34, so use the statically linked build (the `-alpine` image's binary, or the `musl` release) |
+| Markdown (step 6) | `rumdl` with `MD013` off | `markdownlint-cli2`, Vale, `mdformat` | Installs from PyPI as a pinned wheel, where `markdownlint-cli2` needs Node in the build root; measured 2026-10-06: 8 findings in 49 ms, the same class `markdownlint-cli2` reported earlier (peer use: AAP). Vale needs a style guide we do not have |
+| YAML (step 7) | `yamllint` (relaxed, 120 columns) | `yamlfmt`, `prettier` | Used by every peer surveyed; formatters only if formatting is enforced |
+| Shell (step 8) | ShellCheck 0.11.0 through `shellcheck-py`; differential mode once the prototype's scripts arrive; `shfmt` optional | `bashate` | Standard; the one script in #3 is clean, and differential mode fails only changed lines while the prototype's 16 SC2086 are fixed |
+| Spelling (step 5) | `codespell` | `typos` | Measured: `codespell` 1 finding, no false positives; `typos` 9, two real (one `codespell` missed) and seven from truncated hashes and tokens, so it needs a config before it can gate |
+| Ansible and collection | Steps 9 to 12: `ansible-lint`, `ansible-playbook --syntax-check`, `ansible-galaxy` build and install. Later (row L4): `antsibull-nox` driving `ansible-test sanity`, `galaxy-importer`, `antsibull-docs`, Molecule and `ee-check` | `tox-ansible`, hand-written workflows | Community-maintained single entry point; `build-import-check` and `ansible-lint` sessions run on a throwaway collection ([audit](#custom-logic-audit)) |
 | Jinja templates | `j2lint` | `djlint` | Both used by `tmt`; `j2lint` is the Ansible-oriented one |
-| Containerfile and bootc image | `hadolint` 2.15.1, `bootc container lint` | `dockle` (last release 2025-01), `checkov`, `trivy config` | `hadolint` is the common choice (tmt, integration-service, the catalog); `bootc container lint` checks the image itself |
+| Containerfile and bootc image (step 13) | `hadolint` 2.15.1 (`hadolint-py` on PyPI), then `bootc container lint` with the image build | `dockle` (last release 2025-01), `checkov`, `trivy config` | `hadolint` is the common choice (tmt, integration-service, the catalog); `bootc container lint` checks the image itself |
 | Image vulnerabilities and SBOM | Konflux's build-pipeline scanners and SBOM tasks as the gate; `trivy` to cross-check full reports | `grype` with `syft`, Clair | The platform's output is what policy reads; Clair's summary can omit findings with a fix but no advisory link, so compare a second scanner |
 | Python and Ansible dependencies | `osv-scanner` on pinned requirements | `trivy fs` | Google-maintained, active, reads lockfiles |
 | Kubernetes and Tekton manifests, repository rules | `kubeconform` for schemas, `conftest` (OPA) for repository-specific rules such as no `ENV` in a bootc Containerfile | `kube-linter`, Kyverno CLI, `grep` hooks | A policy language and parsers for Dockerfile, YAML and JSON instead of shell greps (no peer precedent seen; spike before adopting) |
@@ -74,7 +77,7 @@ on this tree or a throwaway repository. A coverage type with no row is not neede
 | Commit hygiene | `commitlint` or a Jira-key check | `gitlint` (last commit 2024-07) | Active, used by openperouter |
 | Cloud cleanup | Cloud Custodian (scheduled, tag and age filters) or `aws-nuke` | `cloud-nuke`, `osbuild/cloud-cleaner` (6 stars) | Maintained and policy-driven; no new reaper |
 | Release policy and evidence | Conforma (`conforma/policy`, CLI) | Custom scripts | The platform's gate |
-| Entry point | `make verify`, with `pre-commit` hooks where a hook already exists | Per-tool scripts | One command for developers and CI |
+| Entry point | `make verify`, one Make target per check | `pre-commit`, per-tool scripts | One command for developers and CI. `pre-commit` hooks are optional for developers; the `gitleaks` hook scans only staged changes and so is no CI gate ([finding](#findings-that-change-the-design)) |
 | License headers | REUSE through `antsibull-nox` `license-check`, only if the destination requires it | `scancode` | Not needed for the first gates |
 
 Peers' own CI health, from their last completed default-branch runs excluding Dependabot's:
@@ -108,8 +111,9 @@ ansible-content-actions' reusable PR workflows instead, pin them: at `cbdec1f7`,
 install-test or digest, and never applies its configuration (it writes a literal `\n`
 and exports the path only within that step).
 
-Measured on the prototype (`1c8e88873af8`, exported clean, 2026-09-29) so the
-first gate starts from a real baseline, not a guess:
+Measured on the prototype (`1c8e88873af8`, exported clean, 2026-09-29), before the collection pull
+request existed, so the first gate starts from a real baseline, not a guess. The same checks on
+#3's head are in [`ci-source.md`](ci-source.md#steps-9-to-12--the-collection):
 
 | Check | Result | Consequence for the entry point |
 | --- | --- | --- |
@@ -131,21 +135,21 @@ inline `script` blocks; the release catalog is moving its own managed tasks that
 (RELEASE-2455). Exercise quotes, newlines and shell metacharacters in adapter input
 checks.
 
-Build a small pinned CI/tool image, or use an approved equivalent, instead of
-installing tooling at runtime. Record its digest and tool versions. Add a test that finishes in
-seconds, names every required tool with its resolved path and version, and then fails if any is
-missing or below its version floor, so a stale or incomplete image is found before a long job
-pays for it; BGP Cloud Connector's `e2e-runner-image` test does this ([BGP Cloud Connector
+Install tooling in the pinned CI image, `Dockerfile.root`, instead of at run time, and record its
+tool versions in the pull request that adds each one. `make verify` already fails when a tool is
+missing (the shell reports the command not found), so a separate roll-call test is optional; add one
+if a stale or incomplete image starts costing long jobs, as BGP Cloud Connector's `e2e-runner-image`
+test does ([BGP Cloud Connector
 configuration](https://github.com/openshift/release/blob/ff1189c2/ci-operator/config/openshift/bgp-cloud-connector/openshift-bgp-cloud-connector-main.yaml)).
 Do not let the test job mutate AWS or depend on a developer workstation.
 
 ### Use maintained tools; keep custom checks small
 
-Prefer a maintained tool, pinned in the tool image, to a program this project must keep alive.
-This repository's checks follow the rule: `make verify` calls `gitleaks` and `lychee` with
-configuration (`.gitleaks.toml`, `lychee.toml`) and contains no program of ours; the Python checkers
-that preceded it are deleted. Anything custom needs an entry in the budget below, with the reason.
-Evidence below comes from 27 peer repositories'
+Prefer a maintained tool, pinned in `Dockerfile.root`, to a program this project must keep alive.
+The merged `make check` still runs about 480 lines of our own Python
+([budget](ci-source.md#custom-code-budget)); steps 1, 3 and 4 of [`ci-source.md`](ci-source.md)
+replace them with `gitleaks`, `lychee` and `acli` plus configuration. Anything custom needs an entry
+in that budget, with the reason. Evidence below comes from 27 peer repositories'
 default branches and their Actions run history on 2026-10-01; a configuration file proves what
 authors wrote, not that it runs.
 
@@ -164,7 +168,8 @@ authors wrote, not that it runs.
 | Source security | [frr](https://github.com/openshift/frr), [microshift](https://github.com/openshift/microshift) | The optional `openshift-ci-security` workflow (Snyk) as a Prow test |
 | EVPN topology | [openperouter](https://github.com/openperouter/openperouter) | kind plus containerlab on hosted runners, systemd and boot-mode lanes, `commitlint`, `govulncheck`, `make checkuncommitted` for generated files |
 
-No peer file read uses a link checker or a bespoke public-safety scanner.
+No peer file read uses a link checker or a bespoke public-safety scanner. Several repositories in
+this organization ship a `.gitleaks.toml` (`openshift/rosa`, `certman-operator`, `route-monitor-operator`).
 
 #### Findings that change the design
 
@@ -181,9 +186,10 @@ No peer file read uses a link checker or a bespoke public-safety scanner.
   Konflux catalog does.
 - **`gitleaks` fails open on a bad range and skips commit messages.** `--log-opts
   "deadbeef..HEAD"` and an empty range both print "0 commits scanned, no leaks found" and exit 0;
-  a token only in a commit message exits 0. The Makefile therefore counts the range's commits
-  with `git rev-list` first, failing when it does not resolve or is empty, and pipes `git log
-  --format=%B` to `gitleaks stdin`.
+  a token only in a commit message exits 0. The `secrets` target of
+  [step 2](ci-source.md#step-2--scan-commits-and-commit-messages) therefore runs `git rev-list` on
+  the range first, failing when it does not resolve (an empty range publishes nothing and passes),
+  and pipes `git log --format=%B` to `gitleaks stdin`.
 - **The staged workflow breaks this plan's own baseline.** `actionlint` 1.7.12 is clean on
   `ega-ansible-ci.yml`, but `zizmor` 1.30.1 reports 4 high `unpinned-uses` errors, 3
   `excessive-permissions` and 2 `artipacked` warnings, against the [workflow
@@ -222,15 +228,16 @@ Measured on 2026-10-01 (`gitleaks` 8.30.1, `lychee` 0.24.2, release binaries):
 - **Candidate lint tools on this tree:** `yamllint` default 43 warnings (42 `line-length`);
   `markdownlint` 908 (900 `MD013`); `codespell` 1.
 
-Parity with the deleted Python scanner, measured on 2026-10-01 against its own test cases, with
-`make verify` (`RANGE` set to the case's commits):
+Parity with the Python scanner that [step 1](ci-source.md#step-1--scan-tracked-files-with-gitleaks)
+replaces, measured on 2026-10-01 against its own test cases and again on 2026-10-06 with the
+drafted `secrets` target (`RANGE` set to the case's commits). Gaps are listed in step 1.
 
 | Case | Result |
 | --- | --- |
 | Credential added then removed within the range; output never echoes it | Fails, redacted |
 | Address in a commit message; sign-off trailer with an address | Fails; passes |
 | Public address; the same line with `gitleaks:allow` | Fails; passes |
-| Unresolvable range; empty range | Fail (a guard in the Makefile) |
+| Unresolvable range; empty range | Fails; passes (a guard in the Makefile) |
 | Whole-repository scan | Covers every file |
 | Removal commit scanned on its own range | Not reported by `gitleaks`; not needed, since the addition is in an earlier commit that is either in the range, and caught, or already published |
 
@@ -261,10 +268,11 @@ collection; "docs" means read from the tool's documentation or source and not ru
 | 17 | Customer readback in `finalPipeline` | `skopeo`, `cosign`, `oras`, `ansible-galaxy collection install` with signature verification, Conforma on the published pullspec, `cloudimg` for AMIs | Docs | Composing them into the pipeline |
 | 18 | Candidate set check (the Snapshot completeness `jq` sketch) | Nothing found that asserts an exact component set: Conforma validates each Component against policy, and AAP's `select-compliant-snapshot` is specific to its nudge graph | Not run | A short `jq` check on the Snapshot; test it with `bats` beside its script |
 | 19 | Publication ledger | The Release object's status, the managed pipeline results and KubeArchive, not a new store | Unchecked | Decide with the release owners before building anything |
-| 20 | Tool-image roll-call test | BGP Cloud Connector's `e2e-runner-image` pattern | Docs | A short shell loop |
+| 20 | Tool-image roll-call test (optional; `make verify` already fails on a missing tool) | BGP Cloud Connector's `e2e-runner-image` pattern | Docs | A short shell loop |
 
-Reuse the collection checks drafted in #3 (`ega-ansible-ci.yml`) only until row 4 replaces them,
-and fix the `zizmor` findings before any workflow holds a credential.
+Do not enable the workflow staged in #3 (`ega-ansible-ci.yml`): its checks become Make targets run
+by Prow ([steps 9 to 12](ci-source.md#steps-9-to-12--the-collection)), and its `zizmor` findings
+must be fixed before any workflow holds a credential.
 
 ### What may block a pull request
 
@@ -278,31 +286,27 @@ fresh-resolution compatibility, a scheduled check ([collection
 contract](#collection-and-ee-artifacts)). `make verify` follows the split: its link check is
 offline, and `make links-online` belongs in a scheduled job.
 
-### First Prow test
+### The `verify` test
 
-No CI test exists yet. The onboarding skeleton
-([#86165](https://github.com/openshift/release/pull/86165) at `84e63776`) sets a build root,
-promotion and resources but no `tests`, so no presubmit runs and the public-safety scan, link
-checks depend on each author running them. Make the first test a container test that runs
-`make verify RANGE="${PULL_BASE_SHA}..HEAD"`. It is hermetic (about half a second on 2026-10-01)
-and it is the control that guards a public repository. Leave `optional` unset so tide requires it, and keep the online
-checks out of the merge path ([what may block](#what-may-block-a-pull-request)).
+The Prow test that runs `make verify OFFLINE=1` from `src` is defined by the onboarding pull
+request ([#86165](https://github.com/openshift/release/pull/86165)); its steps and proof are in
+[`ci-source.md`](ci-source.md#step-0--the-verify-test). The reasons behind its shape:
 
-- **Shape.** Follow BGP Cloud Connector's `lint` test: `commands` plus `container.from: src`
-  ([same configuration](https://github.com/openshift/release/blob/ff1189c2/ci-operator/config/openshift/bgp-cloud-connector/openshift-bgp-cloud-connector-main.yaml)).
+- **Shape.** A container test with `commands` and `container.from: src`, as BGP Cloud Connector's
+  `lint` test
+  ([configuration](https://github.com/openshift/release/blob/ff1189c2/ci-operator/config/openshift/bgp-cloud-connector/openshift-bgp-cloud-connector-main.yaml)).
   Do not copy its `skip_if_only_changed`, whose `\.md$` alternative exempts every Markdown file;
   here Markdown under `plans/` is what the job checks, so that filter would skip it.
-- **Tools.** The skeleton's build root is `rhel-9-release-golang-1.26-openshift-5.1`. Whether it
-  carries `make`, `git`, `gitleaks` or `lychee` is not checked here (BGP Cloud Connector installs
-  `jq` into its own runner image), so build the [tool image](#key-ci-infrastructure) and prove its
-  tools with a roll-call test before relying on the job: a missing tool must fail the job.
+- **Tools.** The build root is this repository's `Dockerfile.root`, so a tool added there is
+  available to the job in the same pull request that uses it. The roll-call is optional (see
+  [required source checks](#required-source-checks)).
 - **Range.** Container tests receive `PULL_BASE_SHA`; more than a hundred in `openshift/release`
   read it (checked 2026-09-30). The clone may lack that commit, though:
   `openshift-online/ocm-common`'s `commit-validation` falls back to `HEAD~1` when it is absent
   ([configuration](https://github.com/openshift/release/blob/988805e8e926/ci-operator/config/openshift-online/ocm-common/openshift-online-ocm-common-main.yaml)).
-  Do not copy the fallback, which quietly shrinks the scan to one commit. The scanner exits 2 on
-  a range it cannot resolve, so the job fails until the base commit is fetched. A periodic or
-  postsubmit job has no pull request; run it with `--no-history`.
+  Do not copy the fallback, which quietly shrinks the scan to one commit. The `secrets` target
+  fails on a range it cannot resolve, so the job fails until the base commit is fetched. A periodic
+  or postsubmit job has no pull request and needs an explicit `RANGE`.
 
 ## Test placement
 
@@ -613,11 +617,10 @@ expected build/ITS set, including the interval before Konflux checks appear, aft
 a new commit and after a failed-then-successful retry.
 
 The repository's onboarding [PR #86165](https://github.com/openshift/release/pull/86165)
-(open, approved, opened September 29 at `84e63776`) is a skeleton. Its ci-operator
-config has a build root, `ocp/5.1` promotion and resources, but no images or
-tests, so it creates no presubmit. Its `main` tide query requires `approved`,
-`lgtm`, `jira/valid-reference` and `verified`, and sets no `required-contexts`,
-`skip-unknown-contexts` or `trusted_apps`. BGP Cloud Connector's query requires
+(open; read at its 2026-10-05 revision, after the first skeleton of September 29) builds
+`Dockerfile.root` as the build root, defines the `verify` test and generates one `always_run`
+presubmit for it. Its `main` tide query requires `approved`, `lgtm`, `jira/valid-reference` and
+`verified`, and sets no `required-contexts`, `skip-unknown-contexts` or `trusted_apps`. BGP Cloud Connector's query requires
 only `approved` and `lgtm`. A Konflux nudge PR carries no Jira key in its title,
 so it would need a human to add the reference and `/verified`; decide whether to
 keep that query or to add the nudge author's exception described below.
@@ -792,6 +795,6 @@ required test identities, effective dates, task trust, absent/wrong-subject evid
 retry selection and index/child coverage. Preserve complete-candidate and approved
 test-revision binding; a successful scanner-attestation PoC alone is insufficient.
 
-The first CI PR is complete when required source checks are green (or temporary
+The first CI pull requests are complete when required source checks are green (or temporary
 debt has an owner and expiry), the collection tarball installs from the built
 artifact, and the privileged/cloud test boundary is explicit.
