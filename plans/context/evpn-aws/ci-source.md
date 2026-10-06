@@ -100,6 +100,13 @@ else.
 | 13 | here, after #6 | Lint the Containerfiles | `hadolint` 2.15.1 | 2 warnings per file | #6 pins its base; step 13a |
 | 14 | here, after #6 | Check the image inventory | #6's own script | red: 11 failures | A decision on that script |
 
+Tide requires a valid Jira key at the start of each title. Use the story whose acceptance
+criteria the step serves: [CORENET-7622](https://redhat.atlassian.net/browse/CORENET-7622) (Prow
+onboarding) for step 0 and the build-root and hygiene steps if its owner agrees,
+[CORENET-7507](https://redhat.atlassian.net/browse/CORENET-7507) (collection CI) for steps 9 to 12
+and [CORENET-7506](https://redhat.atlassian.net/browse/CORENET-7506) (appliance CI) for steps 13
+and 14. Ask the story's owner when unsure; the plans assign no ownership.
+
 What can start today, in parallel, because none depends on the others: the review comment on #3
 (steps 9 to 12), the three build-root pull requests 1a, 3a and 5a, which change no check, and step
 7, which needs no new tool. Each of steps 1, 3, 5, 6 and 8 follows its build-root pull request.
