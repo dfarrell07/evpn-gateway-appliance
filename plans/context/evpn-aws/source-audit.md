@@ -33,15 +33,14 @@ history, and vet each piece the same way:
   over the imported tree, and record the source commit the snapshot came from.
   A scanner alone is not enough: `detect-secrets` reports nothing on this tree, so
   also assert that no `authorized_keys` line, tracked inventory or public IP remains.
-- Vet the snapshot with `python3 plans/context/evpn-aws/tools/check-public-safe.py <snapshot>`
-  (without `--allow-private`, so RFC 1918 lab addresses are reported and must be reviewed), which
-  scans every text file, Containerfiles and Terraform included. After [step 1 of the source CI
-  plan](ci-source.md#step-1--scan-tracked-files-with-gitleaks) the equivalent is `gitleaks dir
-  <snapshot> --config .gitleaks.toml --redact`, whose rules also allow private ranges, so grep
-  for them separately. A `gitleaks` run on `1c8e88873af8` on 2026-10-01 reported exactly: two public addresses in `ansible/inventory/hosts.yml`;
-  the baked key at `image/Containerfile:169`, whose comment also names an internal lab
-  host; and two AWS account IDs that are the public Red Hat and CentOS AMI owners
-  (`hack/terraform/main.tf`, `evpn_aws_infra/tasks/main.yml`), which are false positives.
+- Vet the snapshot with `gitleaks dir <snapshot> --config .gitleaks.toml --redact` from this
+  repository's root, which scans every text file, Containerfiles and Terraform included. The rules
+  allow RFC 1918 addresses outside `plans/`, so also `grep -rnE
+  '\b(10|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.' <snapshot>` and review what lab addresses it finds.
+  A `gitleaks` run on `1c8e88873af8` on 2026-10-01 reported exactly: two public addresses in
+  `ansible/inventory/hosts.yml`; the baked key at `image/Containerfile:169`, whose comment also
+  names an internal lab host; and two AWS account IDs that are the public Red Hat and CentOS AMI
+  owners (`hack/terraform/main.tf`, `evpn_aws_infra/tasks/main.yml`), which are false positives.
   Vendor and DX-partner names cannot be found by pattern: keep a private term list outside the
   repository and `grep -rFif` it over the snapshot.
 

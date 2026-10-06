@@ -138,12 +138,13 @@ Jira bot also warned that the referenced story had no target version for `main` 
 5.1.0); the label was still applied, and the story's owner sets the version.
 
 Run `make check` before committing and again before pushing; `make verify` is the same target and
-what the Prow `verify` test runs (`make verify OFFLINE=1`). Today it runs the Python checkers in
-`tools/` (links and anchors, pinned revisions, plan snippets) and a public-safety scan of tracked
-files; `OFFLINE=1` skips the checks that need the network and an authenticated `gh`, and
-`TERMS=path` also screens for names in a private list kept outside the repository. The
-[first CI steps](ci-source.md#the-sequence) replace those scripts with `gitleaks`, which also
-scans the commits a push would publish and their messages, and `lychee`; until then the scan does
-not read history or commit messages, so keep customer, support and internal material out of
-both. `plans/context/evpn-aws/tools/jira-status.py` lists the status of every Jira key the plans cite
-(it needs an authenticated `acli`).
+what the Prow `verify` test runs (`make verify OFFLINE=1`). Today it runs `gitleaks` over the files
+a commit could hold (tracked and new, not gitignored; rules in `.gitleaks.toml`, and a
+`gitleaks:allow` comment on a line accepts a known false positive) and the Python checkers in
+`tools/` (links and anchors, pinned revisions, plan snippets). `OFFLINE=1` skips the checks that
+need the network and an authenticated `gh`, and `TERMS=path` also screens for names in a private
+list kept outside the repository. The [next CI steps](ci-source.md#the-sequence) scan the commits a
+push would publish and their messages, and replace the Python checkers with `lychee`; until then the
+scan does not read history or commit messages, so keep customer, support and internal material out
+of both. `plans/context/evpn-aws/tools/jira-status.py` lists the status of every Jira key the plans
+cite (it needs an authenticated `acli`).

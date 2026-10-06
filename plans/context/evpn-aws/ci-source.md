@@ -14,7 +14,7 @@ credentials. "Not run" marks what only the real Prow job can show.
 
 | Piece | State |
 | --- | --- |
-| `make check` / `make verify` | Merged ([#4](https://github.com/openshift/evpn-gateway-appliance/pull/4)). Runs the Python checkers in `plans/context/evpn-aws/tools/` (links and anchors, pinned-revision resolution, plan snippets) and the public-safety scan of tracked files. `OFFLINE=1` skips the network checks; `TERMS=path` screens for names from a private list |
+| `make check` / `make verify` | Merged ([#4](https://github.com/openshift/evpn-gateway-appliance/pull/4)). Runs `gitleaks` over the files a commit could hold (steps 1a and 1, done) and the Python checkers in `plans/context/evpn-aws/tools/` (links and anchors, pinned-revision resolution, plan snippets). `OFFLINE=1` skips the network checks; `TERMS=path` screens for names from a private list |
 | `Dockerfile.root` | Merged ([#5](https://github.com/openshift/evpn-gateway-appliance/pull/5)). UBI 9 Python 3.12 base with `ansible-core` 2.21.4, `ansible-lint` 26.8.0 and `yamllint` 1.38.0 pinned. No `gitleaks`, `lychee`, `jq` or `gh` |
 | Prow onboarding | [openshift/release#86165](https://github.com/openshift/release/pull/86165), open. Its `ci-operator` config builds `Dockerfile.root` as the build root and defines one test, `verify`, running `make verify OFFLINE=1` from `src`. The generated presubmit is `always_run` with no path filter, and the `main` tide query requires `approved`, `lgtm`, `jira/valid-reference` and `verified` and lists no required contexts |
 | Collection, [#3](https://github.com/openshift/evpn-gateway-appliance/pull/3) | Open. Its workflow is staged and off; the maintainers asked for logic in Make targets or scripts and for Prow, not Actions |
@@ -89,8 +89,8 @@ else.
 | Step | Pull request | Adds | Tool | State today | Blocked by |
 | --- | --- | --- | --- | --- | --- |
 | 0 | `openshift/release#86165` | The required `verify` test over today's checks | existing Python checkers | green; clone ownership, `PULL_BASE_SHA` and `verified` not run | Review by `openshift/release` owners |
-| 1a | here | `gitleaks` in the build root | `Dockerfile.root` only | builds and runs in a UBI 9 image | Step 0 |
-| 1 | here | Scan tracked files with `gitleaks`; delete `check-public-safe.py` | `gitleaks` 8.30.1 | green (parity gaps below) | Step 1a |
+| 1a | here | `gitleaks` in the build root | `Dockerfile.root` only | done | Step 0 |
+| 1 | here | Scan tracked files with `gitleaks`; delete `check-public-safe.py` | `gitleaks` 8.30.1 | done (parity gaps below) | Step 1a |
 | 2 | here | Scan the pull request's commits and their messages | `gitleaks git` and `stdin` | green | Step 1; `PULL_BASE_SHA` in the clone |
 | 3a | here | `lychee` in the build root | `Dockerfile.root` only | builds and runs in a UBI 9 image | Step 0 |
 | 3 | here | Check relative links and anchors; delete `check-links.py` and `check-pins.py` | `lychee` 0.24.2 | green | Step 3a |
@@ -366,7 +366,6 @@ Every program this repository carries, and when it goes.
 
 | Code | Lines | Does | Replaced by | When |
 | --- | --- | --- | --- | --- |
-| `tools/check-public-safe.py` | 100 | Public-safety scan of tracked files | `gitleaks` and `.gitleaks.toml` | Step 1 |
 | `tools/check-links.py`, `check-pins.py` | 156 | Link, anchor and pinned-revision checks | `lychee` | Step 3 |
 | `tools/jira-status.py` | 66 | Status of every cited Jira key | `acli` in a Make target | Step 4 |
 | `tools/test-snippets.py`, `check-all.sh` | 133 | Tests the plans' snippets | Nothing; the snippets move into scripts or are marked untested | Step 4 |
