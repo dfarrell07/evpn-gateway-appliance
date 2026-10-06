@@ -20,10 +20,19 @@ credentials. "Not run" marks what only the real Prow job can show.
 | Collection, [#3](https://github.com/openshift/evpn-gateway-appliance/pull/3) | Open. Its workflow is staged and off; the maintainers asked for logic in Make targets or scripts and for Prow, not Actions |
 | Bootc image sources, [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) | Open. Adds two more Python scripts under `image/tools/` |
 
-In the UBI 9 Python image, `make check OFFLINE=1` passes in under a second, because `git`, `make`
-and `python3` are present. Without `jq` the Snapshot snippet tests skip with a message instead of
-failing. Git refuses a repository owned by another user ("dubious ownership"); whether the Prow
-clone is owned by the job's user is not run, so the first pull request in the sequence checks it.
+The `verify` test has already run for real. Its rehearsal on 2026-10-05 (the seventh run; the
+first six failed with `No rule to make target 'verify'` because the Makefile had not yet merged)
+passed in 7 min 23 s: the build root, cloned from `main` at `306b8fe`, built in 57 s, `src` in
+5 min 3 s and the test in about a minute, on an amd64 build cluster with network access (`pip`
+installed from PyPI). In that job `git`, `make` and `python3` work and `git ls-files` listed the
+files, so the scan ran; `jq` is absent, so the Snapshot snippet tests skip with a message instead
+of failing. A rehearsal of a release-repository change clones the target repository's `main`, not
+a pull request, so it cannot show a pull request's clone or `PULL_BASE_SHA`.
+
+One weakness is in the merged target itself: `check` pipes `git ls-files` into `xargs -r` with
+no `pipefail`, so if `git` fails (it refuses a repository owned by another user, "dubious
+ownership") the scan covers nothing and still passes. Measured on 2026-10-06 with a repository
+`git` could not read: `make check OFFLINE=1` exited 0. Step 1 removes the pipe's blind spot.
 
 ## What makes a CI pull request clearly correct
 
@@ -127,17 +136,16 @@ inputs that do not exist yet.
 [openshift/release#86165](https://github.com/openshift/release/pull/86165) already defines it. The
 review there should confirm, before it merges:
 
-- the build root builds from `Dockerfile.root` (at the base branch's HEAD, so a later change to that
-  file is tested only after it merges) and the job's clone can run `git` (the ownership error
-  above), because `make check` calls `git ls-files`; `/pj-rehearse` runs the job before the
-  configuration merges;
-- the test sets no `optional`, so tide waits for it, and the presubmit has no path filter;
-- the base commit is reachable (needed from step 2): print `git rev-parse "$PULL_BASE_SHA"` in a
-  rehearsal.
+- the build root builds from `Dockerfile.root` at the base branch's HEAD, so a later change to that
+  file is tested only after it merges (seen in the rehearsal, which cloned `main`);
+- the test sets no `optional`, so tide waits for it, and the presubmit has no path filter (both
+  true in the generated job);
+- the base commit is reachable (needed from step 2). The rehearsal cannot show it, so it is the
+  first thing to read on a real pull request: print `git rev-parse "$PULL_BASE_SHA"`.
 
-Done when the rehearsal is green, and then on this repository: a docs-only pull request runs and
-passes `ci/prow/verify`, and a draft pull request that adds an `example.com` email address to a
-plan fails it (close it unmerged).
+Done: the rehearsal passed (2026-10-05). Still to do, on this repository once the onboarding
+merges: a docs-only pull request runs and passes `ci/prow/verify`, and a draft pull request that
+adds an `example.com` email address to a plan fails it (close it unmerged).
 
 ### Step 1 — scan tracked files with `gitleaks`
 
@@ -145,31 +153,64 @@ plan fails it (close it unmerged).
 
 ```dockerfile
 FROM ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f AS gitleaks
-# ... existing FROM and RUN lines ...
+
+FROM registry.ci.openshift.org/ocp/ubi-python-312:9
+# ... existing lines ...
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/gitleaks
 ```
 
-The binary is statically linked and runs as a non-root user. Proof: build it and run
-`gitleaks version` in the [proof recipe](#proof-recipe)'s image (done on 2026-10-06 with the public
-UBI 9 Python base, which printed `v8.30.1`).
+- **Order.** The tool stage comes before the final `FROM`: OpenShift builds replace the last `FROM`
+  instruction with the build's base image
+  ([`replaceLastFrom`](https://github.com/openshift/builder/blob/master/pkg/build/builder/docker.go)),
+  so a tool stage placed last would be replaced by the base.
+- **The pin.** The digest is the multi-architecture OCI index of `v8.30.1` (amd64, arm64 and more),
+  the project's latest release (2026-03-21). The image's `org.opencontainers.image.revision` label
+  is `83d9cd68…`, the commit the `v8.30.1` tag points to. The binary is built separately from the
+  release tarball's, so its bytes differ from the tarball's (compared 2026-10-06); `gitleaks
+  version` prints `v8.30.1`. It is statically linked.
+- **Registry precedent.** Images from `ghcr.io` are already pulled in OpenShift CI builds
+  (`openshift/release` has a `ci-operator` `images` stanza for `kedacore-keda` that builds `FROM
+  ghcr.io/...`, and `openshift/hypershift` builds a runner `FROM ghcr.io/actions/...`); copying from
+  `quay.io` is common (`openshift/assisted-service`). Whether this build farm can pull this
+  particular image is shown only by the first Prow run after merge.
+- **Local proof**, with the public UBI 9 Python base substituted (2026-10-06): the image builds in
+  33 s, grows by 23 MB, `gitleaks version` prints `v8.30.1` as user 1234, and the unchanged `make
+  check OFFLINE=1` still passes in it.
 
 **1, the check.** Replaces `check-public-safe.py`, in one pull request:
 
-- `.gitleaks.toml` extends the default rules and adds six declarative rules for what the Python
-  scanner found: email addresses, IPv4 addresses outside documentation, loopback and private ranges,
-  12-digit account IDs, SSH public keys, internal chat and document links, and support-case numbers.
-  Accept a known false positive with `gitleaks:allow` on the line (no kept file carries the old
-  `public-safe: ok` annotation, so nothing converts). The private ranges allowed are those
-  `--allow-private` allowed: without them #3 produces 46 findings, every one a private address.
-- The `secrets` target is `gitleaks dir . --redact --no-banner`; `TERMS` stays, as a `grep -F -f`
-  over tracked files, failing closed when the terms file is unreadable.
+- `.gitleaks.toml` extends the default rules and adds declarative rules for what the Python scanner
+  found: email addresses; public IPv4 addresses (four octets of 0 to 255, so a version such as
+  `1.2.3.400` is not an address); 12-digit account IDs; SSH public keys; internal chat and document
+  links; and support-case numbers. Accept a known false positive with `gitleaks:allow` on the line
+  (no kept file carries the old `public-safe: ok` annotation, so nothing converts).
+- **Private addresses.** The Python scan allowed them in source (`--allow-private`) and flagged them
+  in the plans, where one can identify a customer network. The configuration keeps that split: the
+  public-address rule allows documentation, loopback and private ranges, and a second rule limited
+  to `plans/` reports private ranges. Without the allowance #3 produces 46 findings, every one a
+  private address.
+- **What is scanned.** The `secrets` target scans the files a commit could hold: tracked and
+  new-but-not-ignored, as the working tree has them. `gitleaks dir .` does not read `.gitignore`
+  (measured), so a developer's generated inventory or `.wg-keys/` (both ignored in #3) would fail
+  `make check` locally for good. The target copies exactly the files `git ls-files -z -c -o
+  --exclude-standard` lists into a temporary directory and scans that, as the Python scan did.
+- **Fail closed.** `.SHELLFLAGS := -euo pipefail -c` makes a failing `git` fail the recipe, so the
+  blind spot above is gone, and an empty file list stops the scan with "no files to scan".
+- **`TERMS`** stays, as a `grep -F -f` over the same copy: one case-insensitive term per line,
+  `#` comments allowed, a missing or unreadable file is a failure, and a `grep` error is a
+  failure, not a pass.
 - `check-public-safe.py` is deleted in the same pull request, with its call in `check-all.sh` and
-  the `Makefile`: it flags its own `1.2.3.400` comment under the new rules.
+  the `Makefile`.
 
-Proof, run in the build-root image: the tree passes; a seeded email, public address, 12-digit
-account ID, internal link and support-case number each fail with the value redacted;
-a private address and a `gitleaks:allow` line pass; and on #3's tree the only findings are two
-account IDs that are public AMI owners, which the Python scanner also reported.
+Proof, run in the build-root image as user 1234 (2026-10-06): the tree passes; a seeded email,
+public address, private address inside `plans/`, 12-digit account ID, internal link,
+support-case number, SSH public key and random-looking token each fail with the value redacted (the
+token appears nowhere in the output); a private address outside `plans/`, an invalid-octet
+string and a `gitleaks:allow` line pass; secrets only in a gitignored file pass; a tracked file
+deleted from the working tree passes; a `git` that cannot read the repository, and an empty list,
+fail; and `TERMS` fails on a match, on a missing file, and passes on no match and on a comment-only
+file. On #3's tree both scanners report the same two findings, the 12-digit IDs of public AMI
+owners, which need `gitleaks:allow`.
 
 Parity gaps to accept in the pull request description, or close with one declarative rule each:
 `gitleaks` filters by entropy, so a low-entropy `password = <word>` assignment and a hand-typed
@@ -201,9 +242,12 @@ fall back to a shorter range, which would quietly shrink the scan.
 
 **3a, the build root.** The same shape as 1a, with
 `docker.io/lycheeverse/lychee:0.24.2-alpine@sha256:2255c0b916cc8fc4193f59a4549358a6bae0f7d4ea16b5e1dd4c3b2733c35504`
-copied from `/usr/local/bin/lychee`. Use that image's binary, which is statically linked, and not
-the glibc release binary, which needs glibc 2.39 where UBI 9 has 2.34. Proof: `lychee --version` in
-the build image (done on 2026-10-06: `lychee 0.24.2`).
+copied from `/usr/local/bin/lychee`. The project publishes this image only on Docker Hub (its
+`ghcr.io` repository is not anonymously readable, checked 2026-10-06), which rate-limits anonymous
+pulls. If a build fails on that, use the `x86_64-unknown-linux-musl` release tarball instead, in a
+`RUN` that downloads it and checks its published `.sha256`. Use that image's binary, which is
+statically linked, and not the glibc release binary, which needs glibc 2.39 where UBI 9 has 2.34.
+Proof: `lychee --version` in the build image (done on 2026-10-06: `lychee 0.24.2`).
 
 **3, the check.** Replaces `check-links.py` and `check-pins.py`, and removes their calls from
 `check-all.sh`. `lychee.toml` (the dotted `.lychee.toml` name is ignored silently) sets
