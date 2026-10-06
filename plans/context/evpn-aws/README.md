@@ -13,7 +13,10 @@ knowledge goes. They took the FRR payload decision, settled 7501's wording, assi
 8 and 13 to an action item and left the proposed responsibilities for a later look ([decision
 record](kickoff-decisions.md#already-settled)). Sources and Jira were rechecked on 2026-09-29 and
 spot-checked again on 2026-09-30 and 2026-10-01 ([scope of the
-checks](source-evidence.md#scope-and-confidence)).
+checks](source-evidence.md#scope-and-confidence)). On 2026-10-06 the source-CI plan was rewritten
+as a short ordered list of small pull requests ([source CI](ci-source.md)) after the maintainers
+merged `make check` and the CI build image and chose Prow, Make targets and the collection name
+`network.evpn_gateway`; the longer CI contract was kept for later work.
 These documents define implementation work and acceptance evidence; they do not establish
 product support, assigned ownership or a completed release.
 
@@ -23,10 +26,12 @@ supports is summarized in the text.
 
 The proposal in brief:
 
-- Import a reviewed snapshot of the internal prototype into the new public
+- Bring a reviewed copy of the internal prototype into the new public
   [`openshift/evpn-gateway-appliance`](https://github.com/openshift/evpn-gateway-appliance)
-  repository (DPP-22292) and run source CI there with OpenShift CI, plus GitHub
-  Actions lanes once Actions is enabled for the repository.
+  repository (DPP-22292), now arriving in pieces (the collection and the image sources are open
+  pull requests), and run source CI there with OpenShift CI (Prow) as the merge gate, one small
+  check per pull request ([source CI](ci-source.md)). GitHub Actions is optional and off by
+  default in the organization.
 - Build one RHEL bootc image in Konflux and derive the qcow2 and raw/AMI artifacts
   that CORENET-7506/7522 require from its digest. Replace the prototype's community
   FRR and exporter images with Red Hat builds: FRR and `frr-metrics` come from OCP's
@@ -49,6 +54,7 @@ requires the agreed support matrix and qualification evidence.
 | Document | Purpose |
 | --- | --- |
 | [Delivery plan](delivery-plan.md) | CI/CD work breakdown and next mergeable changes |
+| [Source CI](ci-source.md) | The first CI pull requests in order, each with its tool, proof and blocker |
 | [Pipeline plan](pipeline-spec.md) | Controlling artifact graph, gate sequence and release acceptance |
 | [Decisions](kickoff-decisions.md) | A one-table index of the 19 decisions and their status, then details organized by the first gate they block |
 | [Productization](productization.md) | Approvals, Engineering ID and ProdSec steps with measured lead times |
@@ -71,7 +77,7 @@ parallel. Record accepted decisions in the decision list.
 
 | Document | Purpose |
 | --- | --- |
-| [CI bootstrap](ci-bootstrap-spec.md) | Source/collection CI, test adapters and Konflux onboarding checks |
+| [CI bootstrap](ci-bootstrap-spec.md) | The contract for CI beyond the first steps: collection publication, test adapters and Konflux onboarding checks |
 | [Containerfile](containerfile-refactor-spec.md) | Bootc inputs, source delivery, filesystem and runtime lifecycle |
 | [BIB and delivery](bib-configuration-spec.md) | Disk task wiring, AWS tests and customer publication |
 | [Source findings](source-audit.md) | Public-import blockers and open defects at the inspected prototype revision |
@@ -123,22 +129,21 @@ and CI evidence. Keep environment-specific IDs, credentials and executable relea
 configuration in their implementation repositories. Jira status is a dated
 observation; editing these plans does not assign or update Jira work.
 
-Changes land through pull requests approved by an `OWNERS` entry. Until the Prow onboarding
-([openshift/release #86165](https://github.com/openshift/release/pull/86165)) merges, no
-bot enforces anything here; once it does, its tide query for `main` requires the `approved`,
-`lgtm`, `jira/valid-reference` and `verified` labels, so give pull requests a title that
-starts with a valid Jira key and expect to need `/verified`. On this repository's first pull
-request (2026-09-30) the Jira bot also warned that the referenced story had no target version
-for `main` (it expected 5.1.0); the label was still applied, and the story's owner sets the
-version. The onboarding pull request creates no test, so nothing in CI runs the checks below
-yet ([first Prow test](ci-bootstrap-spec.md#first-prow-test)); run them yourself.
+Changes land through pull requests approved by an `OWNERS` entry. The Prow onboarding
+([openshift/release #86165](https://github.com/openshift/release/pull/86165)) defines the
+`verify` test and, once it merges, its tide query for `main` requires the `approved`, `lgtm`,
+`jira/valid-reference` and `verified` labels, so give pull requests a title that starts with a valid
+Jira key and expect to need `/verified`. On this repository's first pull request (2026-09-30) the
+Jira bot also warned that the referenced story had no target version for `main` (it expected
+5.1.0); the label was still applied, and the story's owner sets the version.
 
-Run `make verify` before committing and again before pushing. It calls two maintained tools, with
-no program of ours ([why](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small)):
-`gitleaks` (rules in `.gitleaks.toml`) scans the tree, the commits a push would publish and their
-messages, and `lychee` (`lychee.toml`) checks relative links and anchors. Set `RANGE` to the
-commits to scan (`origin/main..HEAD` by default). `make links-online` also fetches external URLs and
-belongs in a scheduled job, and `make jira-status` lists the status of every Jira key the plans
-cite, to refresh dated claims (it needs an authenticated `acli`; grep the key to find the sentence).
-Accept a known false positive with a `gitleaks:allow` comment on the line, or a narrow allowlist
-entry where the line cannot carry a comment.
+Run `make check` before committing and again before pushing; `make verify` is the same target and
+what the Prow `verify` test runs (`make verify OFFLINE=1`). Today it runs the Python checkers in
+`tools/` (links and anchors, pinned revisions, plan snippets) and a public-safety scan of tracked
+files; `OFFLINE=1` skips the checks that need the network and an authenticated `gh`, and
+`TERMS=path` also screens for names in a private list kept outside the repository. The
+[first CI steps](ci-source.md#the-sequence) replace those scripts with `gitleaks`, which also
+scans the commits a push would publish and their messages, and `lychee`; until then the scan does
+not read history or commit messages, so keep customer, support and internal material out of
+both. `plans/context/evpn-aws/tools/jira-status.py` lists the status of every Jira key the plans cite
+(it needs an authenticated `acli`).

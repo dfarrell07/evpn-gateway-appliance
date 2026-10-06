@@ -22,7 +22,8 @@ spec links to, not the files front to back.
 | Disk Components (qcow2, raw, vmdk) and BIB wrappers | [task baseline](bib-configuration-spec.md#verified-task-baseline), [wiring](bib-configuration-spec.md#repository-and-component-wiring), [policy and package access](bib-configuration-spec.md#enterprise-contract-and-package-access), [tenant examples](examples/README.md) |
 | Merge requests to `konflux-release-data` (tenant, RPA, constraint, CODEOWNERS) | [KRD mechanics](delivery-plan.md#krd-mechanics), [release examples](examples/README.md) |
 | Konflux tenant, nudges, candidate Snapshot | [artifact graph](pipeline-spec.md#artifact-graph-and-candidate-integrity), [nudging](pipeline-spec.md#nudging), [Konflux checks](ci-bootstrap-spec.md#konflux-implementation-checks) |
-| Source and collection CI, Prow, GitHub Actions | [what to add, in order](ci-bootstrap-spec.md#adding-ci-to-this-repository-what-in-what-order), [required source checks](ci-bootstrap-spec.md#required-source-checks), [tide and Konflux contexts](ci-bootstrap-spec.md#tide-and-konflux-contexts), [collection artifacts](ci-bootstrap-spec.md#collection-and-ee-artifacts) |
+| Add or change a source CI check (Prow, Make targets) | [source CI: what to add, in order](ci-source.md#the-sequence), then the step's specification; [what makes a CI pull request correct](ci-source.md#what-makes-a-ci-pull-request-clearly-correct) |
+| Later CI: tide and Konflux contexts, collection publication, GitHub Actions | [required source checks](ci-bootstrap-spec.md#required-source-checks), [tide and Konflux contexts](ci-bootstrap-spec.md#tide-and-konflux-contexts), [collection artifacts](ci-bootstrap-spec.md#collection-and-ee-artifacts) |
 | Integration tests, AWS test infrastructure | [gates and test infrastructure](pipeline-spec.md#3-integration-gates-and-test-infrastructure), [disk validation and AWS lifecycle](bib-configuration-spec.md#disk-validation-and-aws-lifecycle), [test placement](ci-bootstrap-spec.md#test-placement) |
 | Release objects and customer channels | [delivery channels](bib-configuration-spec.md#customer-delivery-channels), [AMI channel](bib-configuration-spec.md#ami-channel), [promotion](pipeline-spec.md#4-promotion-and-operation), [release examples](examples/README.md), [productization](productization.md) |
 | MTU, transports, OCP EVPN behavior | [networking handoff](networking-spec.md), [primer](evpn-primer.md) |
@@ -45,7 +46,8 @@ spec links to, not the files front to back.
 
 | Topic | Fact | Evidence |
 | --- | --- | --- |
-| Repository | Canonical source is public `github.com/openshift/evpn-gateway-appliance` (created 2026-09-28; license, `OWNERS` and these documents, no product source). Import a reviewed snapshot; never push the internal repository's history | DPP-22292; [source audit](source-audit.md#0-public-import) |
+| Repository | Canonical source is public `github.com/openshift/evpn-gateway-appliance` (created 2026-09-28). It holds these documents, the `Makefile` and `Dockerfile.root`; product source arrives in reviewed pieces (open pull requests for the collection and the image sources). Import a reviewed snapshot; never push the internal repository's history | DPP-22292; [source audit](source-audit.md#0-public-import) |
+| Source CI | Prow is the required gate; GitHub Actions is off by default in the `openshift` organization and the maintainers asked for Prow with logic in Make targets. The Prow `verify` test (onboarding pull request `openshift/release#86165`, open) runs `make verify OFFLINE=1` in the image `Dockerfile.root` builds. Tools are pinned in that file, so a check lands in the same pull request that installs its tool | [source CI](ci-source.md#where-things-stand); review of #3, 2026-10-02 |
 | Tenant | No EVPN tenant, Application or cluster exists yet. `bgp-cloud-connector-tenant` on `kflux-prd-rh02` is the networking org's precedent, not EVPN's tenant | CORENET-7409 |
 | Policy | Start an EVPN ECP as a copy of `registry-standard` (or `-stage`) with `konflux-release-data/derived-from`. The root already excludes `cve.cve_blockers`, so Conforma does not block on CVEs; vulnerability acceptance is a separate EVPN/ProdSec gate. KONFLUX-15693 (approved 2026-09-28, target end date estimate 2026-10-30) is meant to add release-time blocking on stale Critical/Important errata, but its refinement thread floated a warning-only first phase, so confirm when blocking is on | KONFLUX-7113, KONFLUX-15693; [example](examples/release/registry-standard-ecp.yaml) |
 | Bootc registry | Customers pull the bootc image from `registry.redhat.io` (authenticated) through `rh-advisories`; it is the appliance update source (7506, 7510). AppSRE's onboarding script and its public-image flags apply only to AppSRE's own tenant and do not apply here | [BGP CC stage RPA](examples/release/bgp-cc-stage-rpa.yaml) |
@@ -63,8 +65,11 @@ spec links to, not the files front to back.
 
 - Before adding a script or check, look for a maintained tool that does the job
   ([maintained tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small)); keep custom
-  code for a rule no tool expresses, and say why beside it.
-
+  code for a rule no tool expresses, and add it to the [custom-code budget](ci-source.md#custom-code-budget)
+  with the reason.
+- Add CI one check per pull request, in the order of [`ci-source.md`](ci-source.md#the-sequence): the
+  logic in a Make target that `make verify` depends on, the tool pinned in `Dockerfile.root`, the
+  check run on the tree it guards, and one seeded failing input shown to fail.
 - Never copy another product's names, product IDs, CPEs, secrets, service
   accounts, repository paths, feature-branch revisions or policy exclusions.
   Leave clearly marked placeholders for values the decision list has not settled.
@@ -78,5 +83,4 @@ spec links to, not the files front to back.
 - This repository is public. Do not commit raw Jira exports, internal chat, customer or
   support material, credentials, private lab inventories or account IDs; cite internal
   sources by ticket key or link and summarize the finding. Run
-  `make verify` (`gitleaks` over the tree, the commits you would push and their messages, and
-  `lychee` over the links) before committing and again before pushing.
+  `make check OFFLINE=1` before committing and again before pushing.

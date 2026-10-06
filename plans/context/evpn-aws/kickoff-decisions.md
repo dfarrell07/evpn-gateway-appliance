@@ -15,8 +15,8 @@ Each row is detailed under the gate that first needs it; owners are proposed.
 | 1 | Correct three Jira criteria: 7501's VIF wording, 7504's VNI/MAC views, 7505's "approved upstream" images | PM / Networking | [Start now](#start-now-without-waiting-for-engineering) | Settled 2026-10-01; Jira text not yet corrected |
 | 2 | Official product name, the long-lead approvals, and the supported architectures the Engineering ID request asks for | PM / Product Security / releng | [Start now](#start-now-without-waiting-for-engineering); Engineering ID | Open |
 | 3 | What to import publicly, and owners for the source defects | Source owners / releng | [Gate A](#gate-a--source-ci) | Open |
-| 4 | Source CI: Prow contexts, tide, GitHub Actions, Konflux GitHub App | Engineering / Networking | [Gate A](#gate-a--source-ci) | Open |
-| 5 | Collection name, shape, content class, scope and layout | Architecture / AAP content | [Gate A](#gate-a--source-ci) | Open |
+| 4 | Source CI: Prow contexts, tide, GitHub Actions, Konflux GitHub App | Engineering / Networking | [Gate A](#gate-a--source-ci) | Partly settled 2026-10-02: Prow is the source-CI gate and logic lives in Make targets; Actions, tide's required contexts and the Konflux App are open |
+| 5 | Collection name, shape, content class, scope and layout | Architecture / AAP content | [Gate A](#gate-a--source-ci) | Name settled 2026-10-02 (`network.evpn_gateway`); the rest is open |
 | 6 | Cluster-side design (native OCP EVPN vs OpenPERouter) and the unified cross-cloud question | Architecture / Networking / PM | [Gate A](#gate-a--source-ci) | Open |
 | 7 | Product home: team tenant, existing offering or ART | PM / Engineering / ART | [Gate B](#gate-b--non-releasing-konflux-builds) | Open; action item assigned 2026-10-01 |
 | 8 | Konflux cluster | Engineering / Konflux platform / releng | [Gate B](#gate-b--non-releasing-konflux-builds) | Open; action item assigned 2026-10-01 |
@@ -41,6 +41,8 @@ Each row is detailed under the gate that first needs it; owners are proposed.
 | Azure and GCP implementations are out of scope for this epic | CORENET-7498 scope |
 | FRR and `frr-metrics` come from the Red Hat–built `frr-rhel9` image ([option A](pipeline-spec.md#runtime-payload-corenet-7505); the review wrote "openshift/frr image", read here as the image built from `openshift/frr`), and `frr-metrics` must be changed to need no Kubernetes cluster and to export EVPN metrics (decision 10, in part) | Review of pull request #2 by the Networking maintainers, 2026-10-01 (comment by `jcaamano`) |
 | A Direct Connect gateway attached to a TGW uses a transit VIF, not a private VIF (7501's "private VIF" is read that way) | Same review |
+| The collection's namespace and name are `network.evpn_gateway` (7499 names `redhat.evpn_migration`); the collection's issue tracker is to move to a Jira project not yet chosen, recorded in its README | Review comments on pull request #3, 2026-10-02 (`jcaamano`) |
+| Source CI runs as Prow tests that call scripts or Make targets, with no test logic in the test definition; GitHub Actions is not assumed | Review comment on pull request #3, 2026-10-02 (`jcaamano`) |
 | 7504's VNI/MAC views and 7505's "approved upstream" images follow decision 10 | Same review |
 
 The review spoke for the Networking maintainers ("we") and named no decision owner. Decision 10's
@@ -81,10 +83,11 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   releng.*
 - **Source CI.** Prow onboarding in `openshift/release` (its
   [#86165](https://github.com/openshift/release/pull/86165) is open with OWNERS, a tide query,
-  plugins and a skeleton ci-operator config; tests and a test image remain, and the [first
-  test](ci-bootstrap-spec.md#first-prow-test) should run this directory's checkers, which migrate to [maintained
-  tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small) so the tool image, not
-  our scripts, carries the work); tide's required
+  plugins and a ci-operator config whose build root is `Dockerfile.root` and whose one test,
+  `verify`, runs `make verify OFFLINE=1`; the [steps that follow](ci-source.md#the-sequence) move
+  the checks onto [maintained
+  tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small), one pull request
+  each); tide's required
   contexts, including Konflux checks, which it otherwise does not wait for, and whether Konflux
   nudge PRs merge automatically or by owned review ([merge
   policy](ci-bootstrap-spec.md#konflux-implementation-checks)). GitHub Actions is off by default in
@@ -94,10 +97,12 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   Installing the Konflux GitHub App on an `openshift` repository takes a DPP ticket (CORENET-7409).
   *Owner: Engineering / Networking.*
 - **Collection.** *Owner: Architecture / AAP content.*
-  - **Name.** 7499 names `redhat.evpn_migration`, but the project is now "EVPN Gateway Appliance"
-    and the product name awaits approval; settle the name before first publication, since customers'
-    playbooks depend on it. Public Galaxy lists no collections under the `redhat` namespace (queried
-    2026-09-29), so that name implies Automation Hub; the org's validated precedent uses `network`.
+  - **Name.** Settled 2026-10-02 in review of pull request #3: namespace `network`, name
+    `evpn_gateway`; the org's validated collection, `network.offline_migration_sdn_to_ovnk`, uses the
+    same namespace (7499 still names `redhat.evpn_migration`, so the Jira text needs correcting, and
+    #3's `galaxy.yml` still carries a placeholder). The product name still awaits approval, and customers' playbooks depend on the
+    collection name, so confirm the namespace with AAP content before first publication; public
+    Galaxy lists no collections under `redhat` (queried 2026-09-29).
   - **Shape.** Shipped role list and collection API, with roles and 7509's RBAC split by operator:
     the design is being revised because the VPC, gateway configuration and gateway VM may have
     different administrators, and managed services cannot deploy VMs in customer networks

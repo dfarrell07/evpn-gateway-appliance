@@ -32,8 +32,9 @@ The intended product consists of:
 The prototype lives in an internal GitLab repository. Its public home,
 [`openshift/evpn-gateway-appliance`](https://github.com/openshift/evpn-gateway-appliance),
 was created on 2026-09-28 (DPP-22292). It holds a license, an `OWNERS` file naming four approvers
-and reviewers
-(added 2026-09-29) and these planning documents; no product source has been imported.
+and reviewers (added 2026-09-29), these planning documents, a `Makefile` and a CI build image
+(`Dockerfile.root`). Product source is arriving in reviewed pieces: the Ansible collection and the
+bootc image sources are open pull requests (#3, #6) as of 2026-10-06.
 
 ## The prototype at a glance
 
@@ -149,7 +150,7 @@ Use [`prior-art.md`](prior-art.md) for exact files and the
 
 | Repository | Use |
 | --- | --- |
-| [openshift/evpn-gateway-appliance](https://github.com/openshift/evpn-gateway-appliance) | Canonical public repository (license, `OWNERS` and these documents until the reviewed import); the inspected prototype is internal [`evpn-on-cloud`](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud) |
+| [openshift/evpn-gateway-appliance](https://github.com/openshift/evpn-gateway-appliance) | Canonical public repository (license, `OWNERS`, these documents, the `Makefile` and the CI build image, with product source arriving in reviewed pieces); the inspected prototype is internal [`evpn-on-cloud`](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud) |
 | [openshift/release](https://github.com/openshift/release) | Prow and OpenShift CI configuration for the repository |
 | [konflux-release-data](https://gitlab.cee.redhat.com/releng/konflux-release-data) | Tenant source definitions and separate managed stage/prod publication objects |
 | [build-definitions](https://github.com/konflux-ci/build-definitions), [container-build-catalog](https://github.com/konflux-ci/container-build-catalog) | BIB, index, source and standard build-task contracts |

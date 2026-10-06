@@ -9,7 +9,7 @@ findings and verification limits.
 
 Deliver a traceable release set: the bootc appliance image (the registry update
 source), on-prem disk images (qcow2 per 7506/7522, plus vmdk/ova if vSphere is
-supported), an AMI, and the Ansible collection (`redhat.evpn_migration` in 7499),
+supported), an AMI, and the Ansible collection (`redhat.evpn_migration` in 7499, `network.evpn_gateway` since 2026-10-02),
 with versioned dashboards, alerts, deployment/lifecycle documentation and support
 boundaries.
 
@@ -346,7 +346,8 @@ jq -e --arg want "$want" '
 
 ## 1. Source and collection CI
 
-Implement the [CI bootstrap contract](ci-bootstrap-spec.md): one pinned entry point
+Start with the [first source CI steps](ci-source.md#the-sequence), then implement the [CI bootstrap
+contract](ci-bootstrap-spec.md): one pinned entry point
 for secret/lint/schema/preflight checks, collection build and clean installation of
 the **built tarball**, destination-appropriate import/sanity checks, and supported
 Ansible/AAP execution. Provide Molecule scenarios for every shipped role (7507).
@@ -365,8 +366,8 @@ GitHub release through ansible-content-actions' `release_ah.yaml`, the path
 `hashicorp.vault` and the validated `redhat-cop/network.*` collections use
 ([examples](prior-art.md#collection-and-lifecycle-references)), under the [publication
 contract](ci-bootstrap-spec.md#collection-and-ee-artifacts) (manifest-digest comparison, SHA
-pinning, a restricted credential environment). That needs GitHub Actions on the repository, which
-the `openshift` org enables at the owner's request (PCO-1330); the SDN-migration collection never
+pinning, a restricted credential environment). Publishing, unlike source CI, needs GitHub Actions on
+the repository, which the `openshift` org enables at the owner's request (PCO-1330); the SDN-migration collection never
 ran its configured workflows (no workflow runs, checked 2026-10-01) and reached Automation Hub
 another way (DPP-17276). CORENET-7499's interim "internal publishing workflow" is task breakdown
 §1.5.16's "internal Automation Hub": the private Automation Hub in the disposable AAP that 7509

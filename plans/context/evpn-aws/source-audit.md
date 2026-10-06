@@ -13,10 +13,12 @@ internal [`evpn-on-cloud` at
 
 The canonical repository is now public
 [`openshift/evpn-gateway-appliance`](https://github.com/openshift/evpn-gateway-appliance)
-(DPP-22292, created 2026-09-28; it holds a license, an `OWNERS` file and these documents, and no
-product source). Anything pushed there is
-published permanently, so import a reviewed snapshot rather than the internal
-history:
+(DPP-22292, created 2026-09-28). It now holds these documents, a `Makefile` and a CI build image,
+and the import is arriving in reviewed pieces, not as one snapshot: the Ansible collection
+([#3](https://github.com/openshift/evpn-gateway-appliance/pull/3)) and the bootc image sources
+([#6](https://github.com/openshift/evpn-gateway-appliance/pull/6)) are open pull requests. Anything
+pushed there is published permanently, so import a reviewed snapshot rather than the internal
+history, and vet each piece the same way:
 
 - The history contains a personal SSH public key, still baked in at
   `image/Containerfile:169`. Commit `1b56ba6` removed vendor and competitor names
@@ -31,10 +33,12 @@ history:
   over the imported tree, and record the source commit the snapshot came from.
   A scanner alone is not enough: `detect-secrets` reports nothing on this tree, so
   also assert that no `authorized_keys` line, tracked inventory or public IP remains.
-- Vet the snapshot with `gitleaks dir <snapshot> --config .gitleaks.toml --redact` from this
-  repository's root, which scans every text file, Containerfiles and Terraform included (RFC 1918
-  lab addresses are reported too; review them). On
-  `1c8e88873af8` it reports exactly: two public addresses in `ansible/inventory/hosts.yml`;
+- Vet the snapshot with `python3 plans/context/evpn-aws/tools/check-public-safe.py <snapshot>`
+  (without `--allow-private`, so RFC 1918 lab addresses are reported and must be reviewed), which
+  scans every text file, Containerfiles and Terraform included. After [step 1 of the source CI
+  plan](ci-source.md#step-1--scan-tracked-files-with-gitleaks) the equivalent is `gitleaks dir
+  <snapshot> --config .gitleaks.toml --redact`, whose rules also allow private ranges, so grep
+  for them separately. A `gitleaks` run on `1c8e88873af8` on 2026-10-01 reported exactly: two public addresses in `ansible/inventory/hosts.yml`;
   the baked key at `image/Containerfile:169`, whose comment also names an internal lab
   host; and two AWS account IDs that are the public Red Hat and CentOS AMI owners
   (`hack/terraform/main.tf`, `evpn_aws_infra/tasks/main.yml`), which are false positives.
@@ -95,7 +99,7 @@ selection, not a digest.
 | --- | --- | --- | --- |
 | [ ] | **FRR Version Mismatch** | Releng / Networking | Templates declare `10.3.1`, but image pulls `10.5.3`. Align both with the selected payload; RHEL 9's `frr10` is 10.4.3, below the version the lab validated. |
 | [ ] | **Cross-role include** | Releng | `evpn_onprem_appliance/tasks/main.yml:3` uses `playbook_dir`-relative includes which assumes the old playbook layout; replace or prove it from a clean installed collection. |
-| [ ] | **Missing Collection Files** | Releng | `galaxy.yml` (7499 names `redhat.evpn_migration`; the name is an [open decision](kickoff-decisions.md)), `meta/runtime.yml`, `.ansible-lint`, `.yamllint`, Makefile/CI entry point are completely missing. The importer also hard-fails without `repository` in `galaxy.yml`, `requires_ansible` in `meta/runtime.yml` and a README in every role ([measured](ci-bootstrap-spec.md#measured-collection-build-and-import-behavior)). |
+| [ ] | **Missing Collection Files** | Releng | `galaxy.yml` (7499 names `redhat.evpn_migration`; the name was [settled](kickoff-decisions.md#already-settled) as `network.evpn_gateway` on 2026-10-02), `meta/runtime.yml`, `.ansible-lint`, `.yamllint`, Makefile/CI entry point are completely missing from the prototype. The open collection pull request (#3) adds them, but its head does not yet pass its own checks ([measured](ci-source.md#steps-9-to-12--the-collection)). The importer also hard-fails without `repository` in `galaxy.yml`, `requires_ansible` in `meta/runtime.yml` and a README in every role ([measured](ci-bootstrap-spec.md#measured-collection-build-and-import-behavior)). |
 | [ ] | **Missing `argument_specs`** | Releng | No role contains a `meta/argument_specs.yml` to define its inputs. |
 | [ ] | **AWS role depends on the CLI and a community collection** | Source Owner / AAP content | 46 `aws` CLI calls through `command` in `evpn_aws_infra/tasks/main.yml`; `tasks/teardown.yml` uses `community.aws` ([details below](#aws-role-and-certified-content)) |
 | [ ] | **Lab DX uses a private VIF with a TGW-associated DX gateway** | Networking / Source Owner | `hack/terraform/vpn.tf:2,32` plans a partner-hosted *private* VIF on the DX gateway it associates with the TGW; that association needs a transit VIF, which the 2026-10-01 review adopted for 7501. The lab has no Site-to-Site VPN resources. |
