@@ -1,27 +1,28 @@
-# One entry point for developers and CI. Each target calls a maintained tool; versions are
-# pinned in the CI tool image (see plans/context/evpn-aws/ci-bootstrap-spec.md).
-# RANGE is the commits a push would publish: origin/main..HEAD, or the PR range in CI.
-RANGE ?= origin/main..HEAD
-MARKDOWN := plans AGENTS.md
+.PHONY: verify check
 
-.PHONY: verify secrets links links-online jira-status
-verify: secrets links
+# Static source checks. The single entry point CI runs; add more as prerequisites.
+verify: check
 
-# Tree, then history, then commit messages. gitleaks exits 0 on a range it cannot resolve or
-# that holds no commits and does not read commit messages, so the first check closes the former
-# and the last two lines the latter (sign-off trailers carry addresses by design).
-secrets:
-	gitleaks dir . --redact --no-banner
-	@test "$$(git rev-list --count $(RANGE))" -gt 0 || { echo "RANGE $(RANGE) is unresolvable or empty" >&2; exit 1; }
-	gitleaks git . --redact --no-banner --log-opts "$(RANGE)"
-	git log --format=%B $(RANGE) | grep -viE '^(signed-off-by|co-authored-by):' | gitleaks stdin --redact --no-banner
+# Public-safety gate for this PUBLIC repository.
+#
+#   make check              full run (corpus link/pin checks need network + authenticated gh)
+#   make check OFFLINE=1    skip the network/gh checks (link + pin resolution)
+#   make check TERMS=path   also screen for customer/partner/account names listed in `path`
+#                           (keep that file OUTSIDE the repo; never commit it)
+#
+# The corpus checkers (check-all.sh and friends) and check-public-safe.py are stdlib-only
+# Python; they need just python3 plus curl/gh at runtime for the network checks.
 
-links:
-	lychee --offline $(MARKDOWN)
+TOOLS := plans/context/evpn-aws/tools
+TERMS ?=
 
-links-online:
-	lychee $(MARKDOWN)
-
-# Current status of every Jira key the plans cite; needs an authenticated `acli`.
-jira-status:
-	acli jira workitem search --paginate --csv --fields key,status,assignee,summary --jql "key in ($$(grep -rhoE '\b[A-Z][A-Z0-9]{1,9}-[0-9]{1,6}\b' $(MARKDOWN) | grep -vE '^(SHA|UTF|RFC|ISO|TLS|MD|CVE|RHBA|RHSA|RHEA|OKEP|EC|L14)-' | sort -u | paste -sd,))"
+check:
+	# 1. Corpus checkers over the planning docs: link + anchor + pin resolution,
+	#    embedded-snippet tests, and public-safe (check-all.sh bundles them).
+	$(TOOLS)/check-all.sh $(if $(OFFLINE),--offline,)
+	# 2. Public-exposure scan over tracked and new-but-not-ignored files (emails, non-doc
+	#    IPs, AWS account IDs, keys/tokens, secret assignments, internal links).
+	#    --exclude-standard keeps gitignored local artifacts (generated inventory, keys)
+	#    out. --allow-private skips RFC1918 lab addrs; annotate known-public values with
+	#    an inline `public-safe: ok`.
+	git ls-files -z -c -o --exclude-standard | xargs -0 -r python3 $(TOOLS)/check-public-safe.py --allow-private $(if $(TERMS),--terms $(TERMS),)
