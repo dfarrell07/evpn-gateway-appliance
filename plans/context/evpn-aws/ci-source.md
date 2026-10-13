@@ -111,6 +111,16 @@ without that base-branch file. Both authors explicitly wait for release#86670. T
 open proposals, not an accepted new Make contract. Qualify the switched runner before
 root retirement, and reconcile #7/#11 with that one active image.
 
+For local parity, prefer an explicit container invocation or opt-in image target before
+changing every `make` command to delegate. #12 changes the default developer path and
+introduces forwarding/build-context maintenance; it is not a prerequisite for native
+linters. If maintainers select it, preserve host working-input checks, `OFFLINE`, external
+`TERMS` and authenticated full checks, and prove CI invokes the targets directly. Review
+what `COPY .` excludes: a hand-maintained `.dockerignore` must not hide tracked required
+inputs or publish ignored local material. Keeping `.git` for file selection also includes
+local repository metadata/history in the image; decide whether the selected build needs
+that full context. Keep this scope separate from tool/consumer additions.
+
 Keep Git's ownership protection. The merged `safe.directory '*'` trusts every repository;
 use matching clone/runtime ownership or a justified exact-path exception if a real job needs
 one. The local export proof needs neither. Record the real runner UID, source directory and
@@ -385,8 +395,7 @@ needs measured justification and the [native split procedure](#step-7b--the-name
 
 **Deferred:** the five merged Python files are temporary planning helpers slated for retirement.
 Their existence and passing lint proof do not justify another required check. Select this packet
-only for reviewed, maintained Python source; the proposed image helpers need their own import
-and custom-code review first. The dated candidate pin was `ruff==0.15.20`; recheck it against
+only for reviewed, maintained Python source; latest #6 removes its proposed image helpers; do not restore them to justify Ruff. The dated candidate pin was `ruff==0.15.20`; recheck it against
 the selected runner before preparing a tool prerequisite. A later `lint-python` consumer uses
 Git-selected `*.py` inputs with native `ruff check --isolated --select E4,E7,E9,F
 --target-version py312 --no-cache --` and clears `RUFF_OUTPUT_FILE`. Apply the shared Make
@@ -414,12 +423,9 @@ needs its own useful inputs and consumer proof. No new Ruff gate is justified by
 
 ## Later source checks
 
-The specifications follow the [priority after the first batch](#priority-after-the-first-batch):
-Markdown lint, independent planning-helper cleanup, native replacements and ready collection/image checks, then
-coverage-preserving migrations and deferred custom work. Each keeps its own prerequisites.
-Keep remaining public-safety/link checks until replacement or a reviewed scope change qualifies;
-none of this backlog holds the first batch open. Preserve merged step 0a while adding
-independent scoped recipes.
+[Priority](#priority-after-the-first-batch) owns the queue. These packets are references
+for selected work, not another backlog to finish. Preserve existing public-safety/link
+coverage while deferred replacements remain unqualified.
 
 ### Current import readiness
 
@@ -717,7 +723,7 @@ pin or named job is needed merely to add product inputs to this same check.
 
 Older product runs at `18971323`, `a461e563` and `629d9e67` reported DL3006 (untagged FROM),
 DL3041 (unpinned RPMs) and DL3059 (consecutive RUNs). They are dated evidence, not findings on
-`d5fb9fda`. Requalify that source before extending the check. A DL3041 exception needs actual
+latest `67524c74`. Requalify that source before extending the check. A DL3041 exception needs actual
 RPM-lock consumption proof; DL3059 can be disabled with a reviewed rationale. Hadolint does
 not enforce digest/registry policy. Built-image `bootc container lint` belongs with the build.
 
@@ -829,47 +835,33 @@ small edits with the consumer rather than blanket suppression. Clean input and a
 heading-spacing fixture stay unchanged. Nested rule suppression passes, and nested
 `fix: true` edits the defect despite root `fix: false`; config review remains necessary.
 
-**Tool PR audit, 2026-10-08:** draft [#11](https://github.com/openshift/evpn-gateway-appliance/pull/11)
-at [`0449dc18`, Dockerfile.root](https://github.com/dfarrell07/evpn-gateway-appliance/blob/0449dc18c8e07c6d8ed5968e5b6797281535500f/Dockerfile.root)
-uses the existing runtime and exposes only the Markdown CLI. The
-[successful PR #10 root build](https://storage.googleapis.com/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/10/pull-ci-openshift-evpn-gateway-appliance-main-verify/2108126768677261312/artifacts/build-logs/root-amd64.log)
-at 09:26 UTC recorded configuration `05ca277e2978` and four layers matching publisher
-manifest `registry.access.redhat.com/ubi9/python-312@sha256:bf14f21e4e45e6c6dfe0d498090546e5e06923462a0ba5bc29e32640aeaedf36`.
-Retrieved from the publisher registry, that recorded CI image runs Node 22.19.0/npm 10.9.3.
-Candidate `5272feefc673` adds 14.97 MiB and passes 51 offline UID-1234 controls on main
-`8e8bf7d4`: existing gates, corrected literal-input consumer, native config and parser regression.
-Nine native npm controls cover engines, manifest/override/lock agreement, offline reinstall
-and corrupted-checksum rejection (`EINTEGRITY`) without lock changes. These qualify the
-recorded CI base; the mutable tag or selected runner can change.
+**Tool packet, qualified locally 2026-10-08:** draft [#11](https://github.com/openshift/evpn-gateway-appliance/pull/11),
+[`0449dc18`, Dockerfile.root](https://github.com/dfarrell07/evpn-gateway-appliance/blob/0449dc18c8e07c6d8ed5968e5b6797281535500f/Dockerfile.root),
+uses existing Node 22.19.0/npm 10.9.3. Its public publisher base matched the configuration
+and layers in [#10's successful Prow root build](https://storage.googleapis.com/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/10/pull-ci-openshift-evpn-gateway-appliance-main-verify/2108126768677261312/artifacts/build-logs/root-amd64.log).
+Candidate `5272feefc673` ran offline as UID 1234 on main `8e8bf7d4`, preserving source and
+existing failures while rejecting the seeded Markdown defect. Native npm controls qualified
+engine/lock/override agreement, offline reinstall, checksum rejection and disabled install
+scripts. Local image proof does not establish deployed consumer execution; recheck the
+[active runner](#pending-test-image-migration) before landing. Detailed exploratory run
+counts and dependency-size comparisons belong in #11's review evidence.
 
-Prow does not automatically trigger drafts; trusted manual `/test` remains possible
-([native trigger behavior](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/plugins/trigger/trigger.go)).
-An old-root verify does not exercise the new installation; deployed consumer proof remains
-required. [Recheck the runner before landing](#pending-test-image-migration). Scratch drivers
-stay outside CI; no custom dependency/integrity validator is needed.
+Keep the selected CLI2. The alternate
+[`markdownlint-cli` 0.49.1 manifest](https://github.com/igorshubovych/markdownlint-cli/blob/5b5dddc4fb0f83c3ea1fc5616fa63e115dce83e0/package.json)
+resolved a smaller closure but failed engine-strict install on that base and still needed a
+parser override. That dated comparison does not justify another runtime or engine.
 
-**Tool comparison, 2026-10-08:** a native markdownlint-cli 0.49.1 comparison resolved
-74 packages instead of 87, but engine-strict installation failed on the recorded base's
-Node 22.19.0. Its merged
-[`5b5dddc4`, `package.json`](https://github.com/igorshubovych/markdownlint-cli/blob/5b5dddc4fb0f83c3ea1fc5616fa63e115dce83e0/package.json)
-declares smol-toml ~1.7.0, resolving vulnerable 1.7.2. The comparison also resolved ini
-7.0.0, whose merged
-[`847941ce`, `package.json`](https://github.com/npm/ini/blob/847941ced4fb8465f0ccb383fd8b15c7e5aa09fc/package.json)
-requires Node ^22.22.2, ^24.15.0 or >=26. Keep the qualified CLI2; a smaller closure
-alone does not justify more dependency overrides or another runtime.
-
-**Dependency review, 2026-10-08:** the narrow native smol-toml 1.9.0 override fixes its
-[quadratic parser advisory](https://github.com/advisories/GHSA-r4xh-jqrq-34v2); native TOML
-clean/failing config qualifies it. The audit still reports eight affected dependency nodes
-from two advisories: [braces stack exhaustion](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)
-has no published patch; [KaTeX inherited trust settings](https://github.com/advisories/GHSA-238p-pmpm-9mq7)
-requires existing prototype pollution and consumption of rendered HTML. In a disposable
-process refusing both recursive braces walkers, prefixed brace filenames pass/fail as
-expected; the old unprefixed argument and enabled config globs reach a walker. The
-[pinned Markdown parser](https://github.com/DavidAnson/markdownlint/blob/e41e5a40ba934f079da0ffbdea0309869c034d47/lib/micromark-parse.mjs)
-uses math tokenization; HTML rendering is outside the consumer's scope. This is scoped
-qualification, not a clean dependency audit. Recheck advisories when updating pins;
-keep native configuration reviewed and avoid a mutable audit gate or a permanent driver.
+The 2026-10-08 dependency review fixed the
+[smol-toml parser advisory](https://github.com/advisories/GHSA-r4xh-jqrq-34v2) with the
+qualified native 1.9.0 override. Two advisories remained:
+[braces stack exhaustion](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) and
+[KaTeX inherited trust](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
+Literal-file controls avoid the recursive braces walkers, but enabled config globs reach
+them; this consumer does not render HTML. Its
+[pinned parser](https://github.com/DavidAnson/markdownlint/blob/e41e5a40ba934f079da0ffbdea0309869c034d47/lib/micromark-parse.mjs)
+uses math tokenization. This is scoped qualification, not a clean dependency audit.
+Review config and advisories with real pin updates; no mutable advisory merge gate,
+custom integrity validator or permanent dependency-probe harness is proposed.
 
 ### Step 3 — check links with `lychee`
 

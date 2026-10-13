@@ -165,12 +165,8 @@ Python, Git and yamllint; `OFFLINE=1` skips network checks, which need `curl` an
 `gh`. `TERMS=path` also screens for names in a private list kept outside the repository.
 The [Make repair and YAML check](ci-source.md#the-sequence) have merged. Continue using these
 same entry points as selected cheap offline checks become native prerequisites. Optional tools
-and separate jobs need a concrete reason. The offline link replacement waits for
-[native literal-input qualification](ci-source.md#literal-markdown-input-gap).
-The [later online replacements](ci-source.md#later-link-replacements) must prove authenticated
-path and revision coverage before retiring the existing helpers.
-A separate `gitleaks` migration preserves the reviewed public-safety coverage, followed by a
-history increment that scans the commits a push would publish and their
-messages. Until it lands, the scan does not read history or commit messages, so keep customer,
-support and internal material out of both. `plans/context/evpn-aws/tools/jira-status.py` lists the status of every Jira key the plans cite
+and separate jobs need a concrete reason. Deferred scanner/link replacements are implementation notes, not scheduled work;
+[their packets](ci-source.md#later-source-checks) record the coverage gaps. The current
+scan does not read history or commit messages, so keep private material out of both.
+`plans/context/evpn-aws/tools/jira-status.py` lists the status of every Jira key the plans cite
 (it needs an authenticated `acli`).

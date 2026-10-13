@@ -108,6 +108,12 @@ and CORENET-7500 still has no description. Release engineering's scope is [7505]
 release gates consume ([pipeline plan](pipeline-spec.md#required-gates)). The
 [delivery plan](delivery-plan.md) lists every story with its next proof.
 
+A focused 2026-10-12 read-only refresh of CORENET-7506/7507/7508/7615 found them
+still To Do and retained their CI/planning criteria. It confirms standard image and
+Ansible lint, builds/publication, per-role scenarios, input validation and simulated
+EVPN behavior remain required; it adds no scanner migration or test-framework mandate.
+Other requirement/decision statuses above retain their October 8 baseline.
+
 ### Documentation and prior-art tickets
 
 | Ticket | Summary | Status |

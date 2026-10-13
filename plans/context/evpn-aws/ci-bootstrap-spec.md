@@ -208,36 +208,27 @@ copy of the same probe matrix here.
 
 #### Custom-logic audit
 
-Every place this repository or the plans have us write logic, with the shared tool that replaces it
-or the reason it stays. "Run" means exercised on 2026-10-01 in this repository or a throwaway
-collection; "docs" means read from the tool's documentation or source and not run here.
+The [source budget](ci-source.md#custom-code-budget) owns existing and proposed source
+CI glue. Do not maintain a second inventory here. Later custom work has these boundaries:
 
-| # | Logic | Replace with | Evidence | If it stays, why |
-| --- | --- | --- | --- | --- |
-| 1 | Secret and public-safety scan | `gitleaks`, GitHub push protection | Run | Declarative public-data rules plus file-selection/copy, the source-root ignore-file guard and output-suppressed `TERMS` Make glue, counted in the [source budget](ci-source.md#custom-code-budget) |
-| 2 | Range guard and commit-message scan in the `Makefile` | Betterleaks v2 once stable (native commit-message scan, fails on an unresolvable range; measured on rc.1, below); until then nothing: the `gitleaks` pre-commit hook scans only staged changes, `trufflehog` is AGPL and verifies against live services, push protection covers provider tokens only | Run | `gitleaks` exits 0 on an unresolvable range (an empty range passing is acceptable: nothing would be published) and does not read commit messages. The email rule alone exempts address trailers; no message lines are removed. Use Git's merge-diff option without limiting traversal; reassess replacement when Betterleaks v2 is stable and passes the same cases |
-| 3 | Link checking, Jira lookup | `lychee` candidate for offline links, existing manual `acli` commands | Run | Existing helpers stay until native literal-input and authenticated private-path/revision failures are proved; no filename adapter, API adapter, cited-key discovery program or Jira gate |
-| 4 | Collection test orchestration | Native CLI targets first; antsibull-nox optional for a real matrix | Earlier build/import and lint sessions ran on a synthetic collection; other sessions only source/docs read | No wrapper needed for the initial native commands; session dependencies and offline artifact identity require separate qualification |
-| 5 | Tarball path classifier | Ansible `galaxy.yml` `manifest` with explicit inclusions and `distlib`, replacing `build_ignore` | Run 2026-10-06 on #3; [proof](ci-source.md#manifest-inclusion-proof) | Exact assertions that required content exists, since missing inclusion matches can merely warn; no standalone classifier |
-| 6 | Collection publication | Native `ansible-galaxy` in an approved trusted lane; SHA-pinned `release_ah.yaml` is a hosted-Hub option if Actions is enabled | Docs | Reuse an existing publisher; bounded integration still needs tested-manifest comparison, candidate approval and customer readback. Destination and publisher remain decision 15 |
-| 7 | `TEST_OUTPUT` formatting | Maintained Konflux helper plus native jq result validation | [Pinned source and host controls](#test-placement) | Formatter status alone can falsely pass invalid counters; require valid output, expected nonzero passing cases and verified subject evidence |
-| 8 | Required-evidence and policy gates (named suites, approved revisions, no missing or skipped results) | Conforma rules `release/test`, `release/test_attestation` and `pipeline/required_tasks` in `conforma/policy` | Docs; deployed-policy canary required | Required-suite data is ours; prove missing/skipped, wrong-subject and unapproved-revision evidence fail before replacing any gate with these rules |
-| 9 | Lint and tests for any Tekton Tasks we author | `konflux-ci/task-repo-shared-ci` (cruft template: task lint, `yamllint`, Checkton, task tests with `tkn`, trusted-artifact and kustomize checks) | Docs | Reuse relevant checks for authored Tasks; do not import a whole task-repository scaffold for a few PipelineRuns |
-| 10 | Prow-backed qualification adapter | `openshift/konflux-tasks` (run Prowjob, ephemeral cluster provisioning) | Docs | Case-level result collection and cancellation cleanup, which its stock task lacks (see Test placement) |
-| 11 | AWS boot and lifecycle test | `osbuild/cloud-image-val`, MAPT with cloud-importer, the catalog's `kind-aws-spot` provisioner, the tmt and Testing Farm adapter, the RHEL AI test pipelines | Docs | The EVPN-specific assertions |
-| 12 | Orphan reaper and exclusive leases | Selected backend cleanup and an owned cleanup service first; Boskos for shared Prow labs | Docs, not qualified resource/lease coverage | Reuse retained run records and ownership tags; prove partial-create, active-run protection and each resource type before adding bounded residual SDK/policy glue. No account-wide deletion tool or new ledger service by default |
-| 13 | Reusable health assertions | Reviewed Ansible health role/playbook first; tmt optional if the selected backend uses it | PR #7 source read; no runtime qualification | Keep one product assertion definition; each lane proves its expected checks ran. Do not introduce a second health framework or ship a harness dependency by default |
-| 14 | Dashboards and alert rules | Native `promtool check rules --lint-fatal` and `promtool test rules` once rules exist; dashboard lint only for a demonstrated invariant | Docs, not a qualified pinned consumer | Rule fixtures and candidate series/label/state checks remain ours; intentionally empty healthy results must not fail. No custom query engine or mandatory dashboard framework |
-| 15 | Simulated EVPN topology and convergence | openperouter's containerlab lanes, FRR `bgp_evpn_mh` topotests, OVN-K EVPN utilities, `kube-burner-ocp` | Docs | The appliance-specific scenarios |
-| 16 | FIPS and payload checks | `check-payload`, the `fips-operator-check-step-action`, `bootc container lint` | Docs | Appliance boot/runtime assertions remain; payload compatibility and lint do not prove FIPS is enabled |
-| 17 | Customer readback in `finalPipeline` | `skopeo`, `cosign`, `oras`, `ansible-galaxy collection install` with signature verification, Conforma on the published pullspec, `cloudimg` for AMIs | Docs | Composing them into the pipeline |
-| 18 | Candidate set check (the Snapshot completeness `jq` illustration) | Native jq for the exact component set; Conforma's per-Component policy and AAP's graph-specific selector do not express this set | Six existing cases plus malformed/stream/digest host controls pass, 2026-10-07; deployed gate unqualified | Bounded native expression, no parser/schema service; registry references, trusted evidence and disk-input binding still need their own proof |
-| 19 | Publication ledger | The Release object's status, the managed pipeline results and KubeArchive, not a new store | Unchecked | Decide with the release owners before building anything |
-| 20 | Tool-image roll-call | No extra job proposed | Existing targets fail when a command is missing | Add a diagnostic only if measured startup cost justifies it; no new source-CI prerequisite |
+| Work | Reuse first | Residual work justified by the requirement |
+| --- | --- | --- |
+| Collection artifacts/publication | Native Ansible build, install, verify and approved publisher; native `manifest` inclusions | Required-content assertions, tested-content identity and customer readback; [artifact contract](#collection-and-ee-artifacts) |
+| Role, health and topology tests | Native role argument/preflight validation and reviewed product health assertions; selected Molecule/containerlab lane | Appliance scenarios and expected-case assertions; [test placement](#test-placement) |
+| Candidate/results/policy | Native jq, maintained Konflux formatter and effective Conforma policy | Exact candidate set, nonzero required cases and trusted subject/test revision; [candidate contract](pipeline-spec.md#candidate-snapshot) and [result contract](#test-placement) |
+| AWS lifecycle/leases | Selected backend provisioning, cleanup and durable run records; Boskos only for shared Prow labs | Uncovered appliance assertions and owned-resource cleanup after partial creation/cancellation; [AWS contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle) |
+| Publication evidence/retention | Release status, managed pipeline results and existing archive services | Binding/retrieval and channel readback that those services do not supply; [evidence](#evidence-visibility) and [readback](pipeline-spec.md#customer-readback) |
+| Metrics/FIPS | Native promtool checks once rules exist, check-payload and built-image bootc lint | Product series/state and boot/runtime assertions; [metrics](pipeline-spec.md#metrics-corenet-74997504) and [image](containerfile-refactor-spec.md#required-outcomes) contracts |
 
-Do not enable the workflow staged in #3 (`ega-ansible-ci.yml`): its checks become Make targets run
-by Prow ([steps 9 to 12](ci-source.md#steps-9-to-12--the-collection)), and its `zizmor` findings
-must be fixed before any workflow holds a credential.
+These are requirements for selected later lanes, not six new programs. Before writing an
+adapter, run the selected backend against one real scenario and identify the missing
+behavior. Reuse upstream task lint/tests only when authoring Tasks; a few PipelineRuns do
+not need a task-repository scaffold. A new artifact carrier, EE, result formatter, policy
+engine or ledger service needs its own product or demonstrated implementation need.
+[Prior art](prior-art.md#choose-the-example-by-delivery-problem) retains the concrete sources.
+
+The workflow in superseded #3 is inactive; use Prow Make targets for its source checks.
+Qualify any later selected publication workflow's permissions/pins before it holds credentials.
 
 ### What may block a pull request
 
@@ -452,16 +443,12 @@ bundles importer, production-profile lint and sanity-matrix jobs.
 Use direct native commands for the selected importer/sanity checks. Consider antsibull-nox
 only when a real matrix or repeated environment setup would otherwise require custom orchestration.
 The earlier synthetic session spike proves the wrapper can run, not that every session is needed.
-Source-read qualification on 2026-10-07 at merged
-[`antsibull-nox` `d611d9a8`, `docs/config-file.md`](https://github.com/ansible-community/antsibull-nox/blob/d611d9a87ee543eca2092a56650ce3a7b68ada0a/docs/config-file.md)
-shows collection dependencies are downloaded by default. Its
-[`sessions/build_import_check.py`](https://github.com/ansible-community/antsibull-nox/blob/d611d9a87ee543eca2092a56650ce3a7b68ada0a/src/antsibull_nox/sessions/build_import_check.py)
-defaults to unconstrained ansible-core/importer packages in session installation. Pinning the
-wrapper alone therefore does not reuse the pinned root or establish offline execution.
-If selected, configure only needed sessions, qualify dependency provisioning without network,
-and prove the artifact tested is the artifact retained. Keep its configuration/glue in the
-[source budget](ci-source.md#custom-code-budget); no nox, docs/license suite or EE build is
-prerequisite to the initial native smoke and syntax gates.
+The source read on 2026-10-07 of merged
+[`antsibull-nox` `d611d9a8`, build/import session](https://github.com/ansible-community/antsibull-nox/blob/d611d9a87ee543eca2092a56650ce3a7b68ada0a/src/antsibull_nox/sessions/build_import_check.py)
+found default Galaxy downloads and unconstrained core/importer installation. A wrapper pin
+alone does not establish offline execution or reuse the CI toolchain. If selected for a
+real matrix, configure only needed sessions and qualify provisioning/artifact identity;
+no wrapper, docs/license suite or EE build is prerequisite to initial native smoke/lint.
 
 ### Measured collection build and import behavior
 
@@ -877,11 +864,12 @@ test-revision binding; a successful scanner-attestation PoC alone is insufficien
 
 ## Source CI completion
 
-The first milestone is Make-status repair plus YAML in existing verify. Completion needs
-current-SHA clean runs and reviewed [safe failure canaries](ci-source.md#deployed-gate-canary)
-for the scan and YAML, with preserved required-context behavior. It adds no tool pin or job.
+Make-status repair and YAML merged with clean current-SHA Prow results and local seeded
+failures. Deployed negative and Tide-boundary evidence remains unqualified; address it
+with the [runner rollout](ci-source.md#pending-test-image-migration), using the
+[canary procedure](ci-source.md#deployed-gate-canary). The merged checks need no new job.
 
-[Source CI](ci-source.md#priority-after-the-first-batch) owns follow-on Markdown lint, independent cleanup, native
-replacement and product-check order. [Required source checks](#required-source-checks) and
+[Source CI](ci-source.md#priority-after-the-first-batch) owns the native-linter/product-check
+queue and independent helper cleanup. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
 [later lanes](#later-sequence) retain the role, publication and release obligations; the small
 first milestone does not complete those Jira criteria.
