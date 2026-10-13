@@ -21,7 +21,7 @@ check: private .SHELLFLAGS := -o pipefail -c
 
 check:
 	# 1. Corpus checkers over the planning docs: link + anchor + pin resolution,
-	#    embedded-snippet tests, and public-safe (check-all.sh bundles them).
+	#    and public-safe (check-all.sh bundles them).
 	$(TOOLS)/check-all.sh $(if $(OFFLINE),--offline,)
 	# 2. Public-exposure scan over tracked and new-but-not-ignored files (emails, non-doc
 	#    IPs, AWS account IDs, keys/tokens, secret assignments, internal links).
