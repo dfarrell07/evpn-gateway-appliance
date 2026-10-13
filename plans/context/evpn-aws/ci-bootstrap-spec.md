@@ -47,12 +47,9 @@ project that holds the other work back.
 | L3 | Scheduled checks, never merge-blocking: link liveness, pinned-link resolution, fresh-resolution collection compatibility | The corresponding source target and a scheduled runner; no unrelated lint prerequisite ([what may block](#what-may-block-a-pull-request)) | Existing link/pin targets; lychee after coverage parity; scheduled Prow or owner-enabled Actions | A broken link fails the scheduled job with a retained report and blocks no unrelated pull request; automatic issue creation is separate work |
 | L7 | The simulated EVPN topology lane (CORENET-7508), then candidate gates: disk boot, AWS lifecycle, OCP lanes, release policy | Topology: reviewed roles/image and a runner with kernel networking; candidate gates: the artifacts and infrastructure each gate exercises | kind and containerlab as openperouter runs them, or a Konflux VM; the [pipeline plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure) | The lane reports a required, nonzero set of EVPN checks |
 
-Qualify CodeQL, OpenSSF Scorecard, Snyk through `openshift-ci-security` and commit-message
-linting only for demonstrated coverage worth their setup and review cost. They are not
-prerequisites for the early native linters or credential check. CodeQL's
-[standalone CLI supports external CI](https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-cli);
-Actions availability is not a reason to exclude it. Assess Ruff's native security rules
-before adding a second Python scanner, without claiming they replace broader analysis.
+Additional security/workflow engines need a demonstrated coverage gap worth their setup
+and maintenance. Basic native lint and product scenarios proceed without a speculative
+scanner suite or an additional workflow platform.
 
 Start L5 with one real scenario, then extend its coverage in separate PRs. Reuse native
 argument specs and role preflight rules; an extra schema/parser, nox suite or destination
@@ -158,22 +155,24 @@ authors wrote, not that it runs.
 
 #### Reference implementations to copy
 
-| Aspect | Copy from | What it does |
-| --- | --- | --- |
-| Secret scan in CI | [tekton-integration-catalog](https://github.com/konflux-ci/tekton-integration-catalog) `gitleaks.yaml` | `fetch-depth: 0`; installs `gitleaks` 8.30.1 and verifies its checksum; `gitleaks detect --redact --log-opts "$BASE...HEAD"`; `.gitleaks.toml` extends the defaults with a path allowlist |
-| Entry point | [automation-portal-bootc-container](https://github.com/ansible-automation-platform/automation-portal-bootc-container) (bootc image plus qcow2 and vmdk Components on Konflux; the closest peer) | One `.pre-commit-config.yaml`: pre-commit-hooks (`detect-private-key`, `check-added-large-files`, `check-yaml`), `yamllint` with a relaxed 120-column config, ShellCheck, a local hook rejecting `ENV` in bootc Containerfiles; a Jira-key check on the PR; a strict docs build |
-| Many hooks, one file | [tmt](https://github.com/teemtee/tmt) | `ansible-lint`, `codespell`, `hadolint`, ShellCheck, `yamllint`, `ruff`, `zizmor`, `check-jsonschema` |
-| Lint, drift and shell in Tekton | [aap-konflux-pipelines](https://github.com/ansible-automation-platform/aap-konflux-pipelines), [build-definitions](https://github.com/konflux-ci/build-definitions) | `make lint` over `yamllint`, Checkton (ShellCheck for scripts inside Tekton YAML), `markdownlint-cli2`, differential ShellCheck, `actionlint`; README-drift checks; every action pinned by SHA with a version comment |
-| Collection | [artifact-signer-ansible](https://github.com/securesign/artifact-signer-ansible) (RHTAS) | `ansible-lint` plus `antsibull-docs lint-collection-docs`; build the tarball, then run galaxy-importer on it; regenerate the role README with `aar-doc` and fail on `git diff`; Molecule |
-| Hub certification | [partner-certification-checker](https://github.com/ansible-collections/partner-certification-checker) | A Red Hat-maintained reusable workflow of galaxy-importer, `ansible-lint` and `ansible-test sanity`, the checks the Automation Hub import runs; it says it does not cover every certification requirement |
-| Required status | [ansible-content-actions](https://github.com/ansible/ansible-content-actions) | `re-actors/alls-green` as the one required check, so a skipped job cannot pass |
-| Prow lint and verify | [bgp-cloud-connector](https://github.com/openshift/bgp-cloud-connector), [check-payload](https://github.com/openshift/check-payload), [SDN migration](https://github.com/openshift/network.offline_migration_sdn_to_ovnk) | `container` tests of `make lint` and `make verify` from `src`; scripts in a purpose-built `ansible-test-runner` image; an `e2e-runner-image` roll-call test |
-| Source security | [frr](https://github.com/openshift/frr), [microshift](https://github.com/openshift/microshift) | The optional `openshift-ci-security` workflow (Snyk) as a Prow test |
-| EVPN topology | [openperouter](https://github.com/openperouter/openperouter) | kind plus containerlab on hosted runners, systemd and boot-mode lanes, `commitlint`, `govulncheck`, `make checkuncommitted` for generated files |
+Use the [prior-art selector](prior-art.md#choose-the-example-by-delivery-problem) for the
+checked revisions and exact files. This section identifies reusable boundaries, not an EGA
+installation menu:
 
-No peer file read uses a link checker or a bespoke public-safety scanner. Several repositories in
-this organization ship a `.gitleaks.toml` (`openshift/rosa`, `certman-operator`,
-`route-monitor-operator`).
+- Networking peers provide native Prow Make targets and a purpose-built test image. Keep
+  this repository's existing verify context and image; a peer's roll-call or aggregate
+  status workflow does not justify a second EGA runner/job.
+- The bootc and tmt peers demonstrate standard source linters. Select the linter for the
+  actual maintained input; copy neither their whole hook suite nor their suppressions.
+- RHTAS and the AAP certification checker provide native collection build/import/sanity
+  precedents. Select destination-required checks after the class/matrix is agreed;
+  documentation generators and wrapper suites are not prerequisites to source smoke.
+- AAP/build-definition peers demonstrate YAML and Checkton for shell inside Tekton.
+  When EGA authors Tasks, reuse those native checks and upstream task tests before adding
+  custom validation. Standalone ShellCheck does not cover embedded scripts; generated
+  PipelineRuns alone do not justify a full task-repository scaffold.
+- OpenPERouter/OVN-K provide topology utilities. Reuse the selected lane's useful pieces
+  after runner/source qualification; a peer matrix is not the EGA support matrix.
 
 #### Findings that change the design
 

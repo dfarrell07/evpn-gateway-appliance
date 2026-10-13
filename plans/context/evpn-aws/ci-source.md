@@ -775,16 +775,12 @@ reproduced `@` and missing-input gaps. Recheck the selected consumer, runner and
 configuration before preparing a tool prerequisite and `lint-spelling` target. Merged source:
 [`57b21406`, `_codespell.py`](https://github.com/codespell-project/codespell/blob/57b21406f092110c18776e39b0bda50d37c945c8/codespell_lib/_codespell.py).
 
-**Configuration boundary, qualified 2026-10-07:** the independent public-UBI candidate
-`86541aad9f5f`, with only the Codespell addition, runs 2.4.3 offline as UID 1234. A typo fails
-with status 65; a discovered `setup.cfg` ignore list makes it pass, even with explicit
-`--config /dev/null`. Discovered `write-changes` corrects the file and exits 0; clean input
-passes unchanged. Five CLI controls and eight direct/shared Make controls on fork
-[`f3ba5ca2`, `Makefile`](https://github.com/dfarrell07/evpn-gateway-appliance/blob/f3ba5ca20b6b8d9d4d1e7b4f1834da06f11b2b6d/Makefile)
-plus 0a and this target reproduce these outcomes. The pinned implementation also reads `.codespellrc` and
-`pyproject.toml` and has no native isolation switch. Review those settings and inline directives;
-keep write/interactive modes out of CI, and record unchanged source alongside clean/failing
-consumer proof. No new config/dictionary, configuration scanner or isolation wrapper is proposed.
+Local Codespell 2.4.3/public-UBI controls on 2026-10-07 found discovered `setup.cfg`
+suppressions and `write-changes` still apply with `--config /dev/null`. The pinned tool
+also reads `.codespellrc`/`pyproject.toml` and has no native isolation switch. If selected,
+review config/directives, disable write/interactive behavior and prove source stays unchanged
+on clean/seeded-failure runs. No new dictionary, isolation wrapper or permanent probe matrix
+is justified by that spike.
 
 Step 6's candidate prefixes each filename with native `:` syntax. NUL boundaries and
 `--` alone do not disable glob interpretation: `--` stops option parsing, and an
@@ -874,36 +870,22 @@ custom integrity validator or permanent dependency-probe harness is proposed.
 
 ### Step 3 — check links with `lychee`
 
-**Parked migration:** lychee 0.24.2 is binary-compatible with the public UBI stand-in,
-but its literal-filename false pass blocks replacement. Keep the existing helper; do not
-merge a tool pin for an unusable consumer or add a filename-escaping adapter.
+**Not selected:** lychee 0.24.2 was locally binary-compatible with public UBI on
+2026-10-06, but its literal-input false pass below blocks replacement. Keep the existing
+helper. A speculative tool pin, new runtime or filename adapter would add work without
+retiring maintained code.
 
-If native literal-input handling qualifies later, split a tool-only image pin (3a) from the
-consumer (3). A static musl binary works with UBI 9; the measured glibc binary requires a
-newer glibc. Keep the final UBI stage last if using a tool-image COPY. Recheck the exact
-release, digest and CI registry access when selecting this work; old compatibility proof
-is not a reason to carry a prewritten Dockerfile patch in the next-step plan.
-
-The candidate uses Git-selected tracked/new unignored Markdown, explicit native
-`--config lychee.toml --offline`, `include_fragments = "anchor-only"` and `no_progress = true`.
-Replace only the offline helper invocation after parity, keeping both old full-mode link and
-pin calls. Preserve `OFFLINE`, authenticated `gh` behavior and existing failure accumulation.
-No extra Prow job or custom file classifier is needed.
-
-**Qualified locally, 2026-10-06:** main `306b8fe8` and WIP scratch exports passed ordinary
-and parallel offline checks; broken anchors, missing config and failed Git producers failed.
-Tracked hidden/ignored files require direct Git inputs, not native directory traversal.
-However, glob-character filenames can still pass without being checked; see the blocker below.
-No-config invocation silently disables anchor checks, so explicit config must be required.
-Merged implementation evidence at `lychee-v0.24.2` `2bba271`:
+The bounded native candidate used Git-selected working Markdown, explicit
+`--config lychee.toml --offline`, `include_fragments = "anchor-only"` and
+`no_progress = true`. Broken ordinary anchors and failed input selection rejected, while
+no-config invocation disabled fragment checking. These are local mechanism results, not
+a ready consumer or deployed coverage. Merged implementation:
 [input resolver](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/types/input/resolver.rs),
-[config loader](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-bin/src/config/loaders/mod.rs).
-
-Rendered Markdown links are the scope; fenced example code is not parsed as Markdown,
-even with `--include-verbatim`
-([merged extractor](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/extract/markdown.rs)).
-Keep citations in prose. Existing helper retirement waits for online and authenticated-path
-coverage too, as specified under [later replacements](#later-link-replacements).
+[config loader](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-bin/src/config/loaders/mod.rs)
+and [Markdown extractor](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/extract/markdown.rs).
+Only rendered Markdown links are covered; fenced code is outside that extractor's scope.
+Keep implementation citations in prose. Revisit native replacement after the input/auth gaps
+qualify, preserving `OFFLINE`, full-mode pin/link checks and failure accumulation.
 
 ### Literal Markdown input gap
 
@@ -924,88 +906,55 @@ Keep this migration parked; no filename ban, stdin adapter or second parser.
 
 ### Later link replacements
 
-Steps **3b** (online URL checking) and **3c** (authenticated pinned paths) are separate follow-on
-PRs. They do not hold the existing offline gate open. Step 3b may retire `check-links.py` only
-after step 3 preserves its offline coverage and the native online corpus and reviewed exclusions
-preserve its online coverage. Step 3c may retire
-`check-pins.py` only after a maintained tool rejects wrong paths and revisions in authenticated
-repositories. Do not add a custom API adapter or waive all GitHub failures to finish the port.
+Steps **3b** (online URLs) and **3c** (authenticated revision paths) are references for
+revisiting coverage, not scheduled PRs. Existing offline coverage stays; any online lane
+runs outside the merge gate. Retire a helper only after a native replacement covers its
+useful behavior or maintainers explicitly change that scope.
 
-**Measured gap, 2026-10-06:** anonymous lychee 0.24.2 on WIP `f2051b7`, with the earlier
-Jira/internal-GitLab exclusions, reported 34 findings from 1,176 extracted links. They included
-private GitHub 404s, Red Hat site 403s and the GNU connection failure. Authenticated `gh api`
-confirms the cited AAP and `securesign/releases` repositories are private; these 404s are not
-proof of stale citations. A successful public-path canary was insufficient to qualify this swap.
+**Authenticated-path counterexample, 2026-10-06:** lychee 0.24.2 accepted both the cited
+private AAP [`47bb13e0` path](https://github.com/ansible-automation-platform/aap-konflux-pipelines/blob/47bb13e0/tasks/validate-compliant-snapshot/0.1/task.yaml)
+and a nonexistent path at that revision; authenticated `gh api .../contents/<path>?ref=...`
+accepted only the real path. The merged
+[`2bba2716`, website checker](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/checker/website.rs)
+API fallback establishes private-repository existence, not path existence. Adding a token
+therefore did not qualify pin parity; no token was passed to PR CI.
 
-Adding authentication does not repair path coverage. A local authenticated native run accepted
-both the cited AAP [`47bb13e0` task path](https://github.com/ansible-automation-platform/aap-konflux-pipelines/blob/47bb13e0/tasks/validate-compliant-snapshot/0.1/task.yaml)
-and a nonexistent path at that revision (status 0 for
-each); `gh api .../contents/<path>?ref=47bb13e0` passed the real path and rejected the nonexistent
-one with 404/status 1. No token was passed to PR CI. Upstream merged
-[`lychee-v0.24.2`, `checker/website.rs`](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/checker/website.rs)
-explicitly returns success for any path once its API fallback establishes that the private
-repository exists. `GITHUB_TOKEN` is therefore not proof of pin-check parity.
-
-Keep the existing authenticated pin helper until that gap has a shared replacement or an
-explicitly reviewed coverage change. Later scheduled online checking needs its own qualification;
-never turn private-repository 404s or site transport failures into merge-gate dependencies.
-An eventual offline replacement should still use native checking without a new adapter.
+The earlier anonymous corpus run also returned private GitHub 404s and site transport
+failures. Those do not establish stale citations. Keep native authenticated pin checking
+and reject wrong paths/revisions; do not waive a whole host or build a custom API adapter
+to complete this migration.
 
 ### Step 1s — native credential lint before scanner migration
 
-Consider a bounded upstream Gitleaks check after the initial native linters, separate from
-step 1's public-policy port.
-The existing scanner detects a fixed set of token prefixes and assignments; native provider
-rules can add detection without implementing email/address/private-term policy again.
-Step 1a pins the tool first. Reuse the dated 8.30.1 compatibility evidence below, but qualify
-this smaller consumer independently; it is not yet a ready recipe or deployed gate.
+Consider a bounded native provider check only for additional coverage the team needs
+after the initial linters. Gitleaks defaults can detect provider formats missed by the
+current helper without porting email/address/private-term policy. It needs its own earlier
+pin and selected-image clean/seeded-failure proof; the dated compatibility spike below
+is not a ready consumer.
 
-Use the upstream default provider rules and native CLI over Git-selected working files;
-assess native single-file `dir` inputs before choosing a temporary-copy recipe. Bound any
-selection/readability/cleanup glue in the budget; no provider regex catalog or framework.
-Require a clean corpus and a safe, local generated fixture for a provider the existing helper
-misses, then prove shared verify fails. Do not commit the fixture. Qualify tracked ignored/new
-inputs, missing/unreadable files, symlinks, native allowlists and ignore-file bypasses. Keep
-logs redacted and free of matched lines; do not publish verbose reports or private test data.
-These are consumer-specific qualification requirements, not a requirement to port every old rule.
-
-Keep `check-public-safe.py` and `TERMS` unchanged. Native provider exclusions remain that
-check's documented scope; the existing helper is still the public-safety gate. Complete parity
-is required only before removing it. History scanning (2) and its clone/range requirements
-remain later work. No bot, online advisory query or second secret engine is needed here.
+Use Git-selected working inputs; qualify native single-file input behavior, then add only
+necessary bounded selection/readability/cleanup glue. Prove the relevant missing/ignored/
+symlink and native-bypass cases. Keep matched values and detailed reports out of public
+logs. Retain `check-public-safe.py` and `TERMS`; no provider regex catalog, history walker
+or public-policy port belongs in this addition.
 
 ### Step 1 — scan tracked files with `gitleaks`
 
-**Parked migration:** the existing 100-line public-safety scanner already runs. Replacing it
-with a maintained engine is desirable only if the complete rule/configuration/glue change
-reduces maintenance while preserving coverage. A passing provider-token spike is insufficient
-for that replacement. The bounded native credential addition is separate [step 1s](#step-1s--native-credential-lint-before-scanner-migration);
-it does not require this full policy migration or justify a custom framework.
+**Not selected:** replacing the working 100-line public-safety helper is worthwhile only
+when the complete policy/config/glue change reduces maintenance while preserving useful
+coverage. Step 1s is independent additional provider coverage; it does not require this
+port. The 2026-10-06 Gitleaks 8.30.1/public-UBI offline UID-1234 spike establishes local
+compatibility only. Do not prepare a speculative Dockerfile/profile/copy implementation
+from it; recheck the selected native engine and runner if the team selects replacement.
 
-Gitleaks 8.30.1's public-UBI image spike built and ran offline as UID 1234 on 2026-10-06.
-That establishes local compatibility, not a deployed gate. If selected later, pin one tool
-in a separate earlier Dockerfile PR and recheck its actual image digest and CI pull behavior.
-The final UBI stage must remain last for OpenShift's base substitution
-([builder implementation](https://github.com/openshift/builder/blob/master/pkg/build/builder/docker.go)).
-
-The candidate needs two native profiles: inherited provider rules and a separate public-safety
-profile, because inherited global exclusions otherwise hide existing email/address/account/link
-checks. Preserve legacy assignment/example-token detection as well as actual credentials.
-Review bounded rule-specific exceptions; do not copy the provider catalog. The proof sections
-below record why a single inherited profile, broad path skips and inline allowances are unsafe.
-This is proposed configuration, not settled product policy.
-
-Working-tree semantics also cost glue: Git-selected files, one temporary copy, cleanup on
-failure, missing/read/copy/producer failures, and private `TERMS` matching. Preserve tracked
-ignored files while excluding untracked ignored content; do not follow symlinks outside selected
-inputs. Private terms and findings must never reach public logs. Match/no-match/error statuses
-must be distinguished; a successful match must not hide an input error
-([GNU grep semantics](https://www.gnu.org/software/grep/manual/html_node/Exit-Status.html)).
-Reject auto-loaded fingerprint ignore files and disallow inline rule bypasses; redaction must
-cover metadata and diagnostics too. The detailed parity blockers below must be resolved before
-removing `check-public-safe.py` or its calls. GitHub push protection is additional coverage,
-not proof of parity. Select this migration only when its total review cost and coverage are
-clear; the first source-CI batch requires none of this new configuration/glue.
+The counterexamples below are retained evidence for that decision, not implementation
+tasks: inherited exclusions hide public-data rules, broad allowances hide adjacent findings,
+separator-consuming matches lose coverage, and redaction leaves some metadata intact.
+Working-tree selection, private terms and cleanup also cost glue. Preserve tracked ignored
+inputs, distinguish matches/no-match/read errors, and keep findings restricted
+([native exit semantics](https://www.gnu.org/software/grep/manual/html_node/Exit-Status.html)).
+Require total scope/maintenance benefit and qualified coverage before retiring the helper;
+GitHub push protection or a provider-token spike alone cannot establish that parity.
 
 ### Scanner profile proof
 
@@ -1195,9 +1144,7 @@ podman run --rm --network none -u 1234:0 -v "$proof_src/src:/src:ro,Z" "$proof_i
   'set -euo pipefail; python3 -m pip check; cp -r /src /tmp/w; cd /tmp/w; git init -q; git add --force --all -- .; make verify OFFLINE=1'
 ```
 
-Run the block with Bash: fail-fast plus the EXIT trap preserves build/check failure while
-cleaning scratch. Record source/index diff, resolved base digest, image ID, architecture,
-versions and statuses. Native
+Run the block with Bash; fail-fast and the EXIT trap preserve failure through cleanup. Native
 [`pip check`](https://pip.pypa.io/en/stable/cli/pip_check/) checks installed dependency metadata;
 clean versions alone miss absent/incompatible dependencies. Offline UID-1234 controls on
 2026-10-08 rejected both with status 1 before Make; the clean block passed and a staged YAML
@@ -1210,8 +1157,7 @@ path. Force-add only the clean export when reconstructing scratch Git: plain `gi
 omits tracked files matching ignore rules. A 2026-10-06 broken-anchor control falsely passed
 with that omission and failed after force-add. History scanning requires its own real clone.
 
-The developer target still checks working inputs; apply dirty-input fixtures after preparing
-scratch. Keep failures outside the repository. Public-base substitution does not qualify Prow's
+Keep fixtures outside the repository. Public-base substitution does not qualify Prow's
 base or registry access; UID 1234/read-only mounts are stress cases. Network isolation rejects
 hidden downloads, and `:Z` relabels the mounted host path, so mount disposable copies only.
 
