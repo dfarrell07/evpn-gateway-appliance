@@ -516,7 +516,7 @@ exception is needed. Start with that baseline instead of spending another PR on 
 coverage. This also avoids a repository-maintained playbook selector/syntax wrapper.
 
 **Why packaging still matters:** a valid `build_ignore` edit can omit a required role while YAML lint,
-native build/install and the retained classifier all pass. The bounded required-role check
+native build/install and the proposed classifier all pass. The bounded required-role check
 rejects it. The tools are Ansible's native
 [collection builder/installer](https://docs.ansible.com/projects/ansible/latest/cli/ansible-galaxy.html#collection-build)
 and [role documentation CLI](https://docs.ansible.com/projects/ansible/latest/cli/ansible-doc.html),
@@ -543,14 +543,15 @@ Import review must still establish the approved content list before implementati
   inputs. Neither static path executes role argument validation or proves runtime filter
   dependencies; [runtime negative cases](ci-bootstrap-spec.md#test-placement) cover those risks.
 - Step 11 adds `check: check-collection`. Native `ansible-galaxy collection build` uses the
-  working tree and reviewed packaging config, retaining the archive checker and digest output.
-  Require one fresh tarball, then exact task-entry/README paths for each approved role. The
-  retained checker already requires root README/runtime; do not duplicate those assertions.
+  working tree and reviewed native manifest inclusions, without importing a custom archive
+  classifier. Require one fresh tarball, root README/runtime and exact task-entry/README
+  paths for each approved role; retain its manifest digest with native extraction/hashing.
 - Step 12 appends native `--offline --no-deps` installation and expected-FQCN discovery to
   that same recipe before cleanup. Use the [qualified recipe](#collection-artifact-ownership-in-one-recipe)
   and [isolation settings](#installed-role-isolation-proof); limit native discovery to
-  `network.evpn_gateway`. No Galaxy pins, Builder or distlib
-  are needed for this metadata/discovery smoke. Step 11c's job split remains parked.
+  `network.evpn_gateway`. No Galaxy dependency download or Builder is needed for this
+  metadata/discovery smoke; distlib supports the selected native manifest builder.
+  Step 11c's job split remains parked.
 
 The initial smoke's build/install success is not full content-integrity evidence:
 [the checksum-chain counterexample](ci-bootstrap-spec.md#collection-content-integrity)
@@ -559,14 +560,17 @@ installed-artifact target with native offline verification in its own qualified 
 retain the independently tested manifest digest for release identity. No new tool,
 checksum walker or packaging framework is needed.
 
-**Separate migration, 11a then 11b:** pin `distlib==0.4.0` alone before replacing `build_ignore`
-and the archive classifier with native `manifest`, `omit_default_directives: true` and
-reviewed inclusions. Preserve digest and required-content checks, including explicit root
-README/runtime assertions when retiring their existing checker. Prove exclusion parity and
-missing-content rejection: unmatched inclusions can merely warn. See the
-[manifest proof](#manifest-inclusion-proof) for merged builder code and measured behavior.
-If the reviewed manifest inputs and earlier pin are already ready, use them from the outset;
-there is no need to introduce an intermediate legacy policy.
+**Native packaging first, 11a/11b:** current #7 is unmerged, so prefer an earlier
+`distlib==0.4.0` pin (11a) and native `manifest` inclusions (11b) before the initial smoke.
+Review source content and prove exclusions/required-content rejection on the selected runner;
+the [current native proof](#manifest-inclusion-proof) covers the latest PR source locally.
+Do not introduce the 26-line classifier as a temporary required gate and then schedule a
+migration away from it. Native inclusions are packaging configuration, not another validator.
+
+If an import lands the legacy checker first, preserve its working coverage until native
+exclusion parity and required-content assertions qualify, then remove it in that same policy
+change. Ready role tests do not wait for either packaging path. Step 11 adds build/presence;
+step 12 extends that one target with isolated installation/discovery.
 
 Use one temporary-workspace recipe for both phases; separate PRs can extend the check without
 persistent outputs, locks, phase flags or a new job. Molecule, sanity, importer, controller
@@ -1248,7 +1252,7 @@ counts the planning branch's code and bounded proposals; it does not authorize e
 | `tools/check-links.py`, `check-pins.py` | 111 + 45 existing lines; local/online links and authenticated revision paths | Retain until literal-input, online and authenticated-path parity (3/3b/3c); no custom escaping adapter |
 | `tools/check-all.sh` | 15 existing lines; invokes remaining scanner/link/pin helpers and accumulates failure | Retire with the remaining calls; refresh/illustration helpers removed in this branch (4) |
 | Make repair / YAML | Two private shell assignments; YAML has two commands, four config lines and native prerequisite wiring | First batch; native status/parsing, no new program/job/aggregate |
-| Collection smoke | One temporary-workspace recipe, expected paths/roles and cleanup | Native builder/install/discovery, then native checksum-chain verification; retain imported 26-line archive checker until manifest parity; no checksum walker |
+| Collection smoke | One temporary-workspace recipe, native manifest inclusions, expected paths/roles and cleanup | Native builder/install/discovery, then native checksum-chain verification; no new archive classifier or checksum walker; preserve a legacy checker only if it has already landed |
 | Galaxy pins / Ansible lint | Four native collection pins and isolated build cache; existing lint config, native profile override and direct CLI | Loading first, broader policy later; no new script, dependency converter, SDK expansion or schema parser |
 | Standalone syntax | Native ansible-playbook diagnosis in the isolated environment | No target/job planned while native lint owns coverage; implement only for a demonstrated distinct gap |
 | Standard Python/shell/Containerfile lint | Native CLI with Git selection where needed; explicit rules, native option isolation and one root Dockerfile exception | Maintained source first, independently pinned tools; retained helpers are maintained inputs; no formatter, config generator, wrapper or permanent probe matrix |
@@ -1288,20 +1292,43 @@ and must not be used as the replacement contract. The `manifest` proposal reduce
 classifier to inclusion configuration plus required-content assertions.
 
 The [current-import proof](#current-import-readiness) repeats native inclusion on PR #7
-`55d471e0`, preserving its EE inputs. That qualifies the optional manifest candidate;
-the packaging check uses the unchanged root and retains the legacy classifier until parity.
+`55d471e0`, preserving its EE inputs. That qualifies native manifest behavior on that historical source;
+the current plan prefers the native builder from the outset; the older unchanged-root
+classifier proof below is a fallback record, not work to introduce first.
+
+**Latest-source local recheck, 2026-10-12:** proposed #7
+[`d351c2aa`, `ansible/`](https://github.com/openshift/evpn-gateway-appliance/tree/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/ansible)
+was built with core 2.21.4/distlib 0.4.0 in a disposable Python 3.12 environment. This is
+host tool qualification, not a CI-image or approved shipped-role result. The following
+native configuration replaces `build_ignore`; review inclusions as content changes:
+
+```yaml
+manifest:
+  omit_default_directives: true
+  directives:
+    - include README.md LICENSE requirements.txt bindep.txt
+    - recursive-include meta *.yml *.yaml
+    - recursive-include roles *.yml *.yaml *.j2 *.md
+    - recursive-include playbooks *.yml *.yaml
+    - recursive-exclude roles */.*/**
+```
+
+The clean artifact contains required README/runtime and all six proposed role entry points
+and READMEs; isolated offline installation/discovery finds their expected FQCN headers.
+A root `README.md.extra`, stray text file and nested `.wg-keys/proof.yml` fixture are excluded,
+as are inventory/tools/build-cache paths. A missing runtime file still builds and fails the
+required-path assertion. Thus native packaging configuration plus small presence assertions
+covers the demonstrated gap without a standalone classifier. Requalify those controls in
+the selected image/consumer before enabling the gate; no controller-runtime claim is made.
 
 ### Native packaging before manifest migration
 
-Qualified locally, 2026-10-07: proposed
-[`PR #7, 55d471e0, ansible/galaxy.yml`](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible/galaxy.yml)
-and its [archive checker](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible/tools/check-collection-tarball.sh)
-work in main `306b8fe8`'s unchanged three-tool root with the public UBI substitution, offline
-as UID 1234 and without distlib. Native build/install do not ensure required role content;
-the [current recipe and failure proof](#collection-artifact-ownership-in-one-recipe) close
-that bounded gap. Packaging needs neither manifest migration nor Galaxy pins, but follows
-loading validation in the proposed priority order. This is not deployed CI, shipped-role
-approval, runtime compatibility or full exclusion-policy coverage.
+Historical fallback proof, 2026-10-07: proposed
+[`#7 55d471e0 packaging`](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible/galaxy.yml)
+worked without distlib/Galaxy pins in the unchanged root, but its custom archive classifier
+accepted misleading root-name suffixes. Native build/install also accepted omitted role
+content. This explains the bounded assertions and the no-coverage-gap rule if legacy CI
+lands first; it does not select an intermediate classifier for today's unmerged import.
 
 ### Installed-role isolation proof
 
@@ -1321,14 +1348,15 @@ case on the implementation base. No custom collection finder or config adapter i
 
 ### Collection artifact ownership in one recipe
 
-The recipe uses the offline PR #7/unchanged-root inputs above. One workspace owns build output,
+The recipe uses reviewed PR #7 inputs with native manifest inclusions and the earlier
+distlib pin above. The old unchanged-root proof does not qualify that pin. One workspace owns build output,
 install path, config and Ansible cache until the EXIT trap cleans success or failure. Export its
 native settings once for build/install/discovery, and restrict role listing to the candidate
 collection. Select one fresh tarball for every consumer; duplicate version literals, persistent
 outputs and another Prow job are unnecessary. The assertions name the missing path or role.
 
-The revised two-phase recipe below checks 14 paths: README/runtime in the retained checker
-and two files per proposed role. The role list is qualification input, not a shipped-role
+The two-phase recipe below checks 14 paths: root README/runtime and two files per
+proposed role. The role list is qualification input, not a shipped-role
 decision; review it with the import. Controller-dependency files belong to the later
 [EE contract](ci-bootstrap-spec.md#collection-and-ee-artifacts), not a fixed-filename smoke test.
 Step 11 adds the recipe through the required-role paths; step 12 appends install/discovery.
@@ -1350,19 +1378,27 @@ check-collection:
 	printf '[defaults]\n' > "$$work/ansible.cfg"; \
 	ansible-galaxy collection build ansible --output-path "$$work/artifacts"; \
 	set -- "$$work/artifacts"/*.tar.gz; test "$$#" -eq 1; test -f "$$1"; artifact=$$1; \
-	bash ansible/tools/check-collection-tarball.sh "$$artifact"; \
 	tar -tzf "$$artifact" > "$$work/files.txt"; \
+	for need in README.md meta/runtime.yml; do grep -Fxq "$$need" "$$work/files.txt" || { printf 'missing archive path: %s\n' "$$need" >&2; exit 1; }; done; \
+	tar -xzOf "$$artifact" MANIFEST.json | sha256sum | cut -d' ' -f1; \
 	for role in $(COLLECTION_ROLES); do for leaf in tasks/main.yml README.md; do grep -Fxq "roles/$$role/$$leaf" "$$work/files.txt" || { printf 'missing archive path: %s\n' "roles/$$role/$$leaf" >&2; exit 1; }; done; done; \
 	(cd "$$work/cwd" && ansible-galaxy collection install --offline --no-deps -p "$$work/collections" "$$artifact"); \
 	(cd "$$work/cwd" && ansible-doc -t role -l network.evpn_gateway > "$$work/roles.txt"); \
 	for role in $(COLLECTION_ROLES); do grep -Fxq "network.evpn_gateway.$$role:" "$$work/roles.txt" || { printf 'missing installed role docs: %s\n' "network.evpn_gateway.$$role" >&2; exit 1; }; done
 ```
 
+**Exact recipe proof, 2026-10-12:** the documented Make block and native manifest
+configuration were extracted into a scratch checkout of current #7 `d351c2aa` using
+core 2.21.4/distlib 0.4.0 on Python 3.12. Direct `check-collection` and shared `verify`
+pass. Removing runtime metadata or the monitoring task entry fails with its exact missing
+archive path; restored files pass. Every success/failure run cleans its temporary workspace.
+This is host proof of the documented consumer, not the selected CI image or deployed gate.
+
 Earlier lifecycle qualification also checked source-version changes and rejected stale-artifact
 rescue. A working-tree namespace edit fails while HEAD-only `git archive` falsely passes it;
 use working inputs. These are local proofs, not retained publication artifacts.
 
-Current local qualification, 2026-10-07, repeats against a freshly downloaded public PR #7
+Historical lifecycle qualification, 2026-10-07, used the legacy packaging config on public PR #7
 `55d471e0` snapshot, unchanged three-tool public-UBI root, UID 1234 and no network. The complete
 main `306b8fe8` check recipe plus the first YAML packet and this collection prerequisite passes
 shared verify. A valid `build_ignore` exclusion of the monitoring role passes YAML but fails
@@ -1389,6 +1425,7 @@ Python file or FRR template also passes this metadata/presence smoke. The later
 [Builder/EE contract](ci-bootstrap-spec.md#collection-and-ee-artifacts) and
 [Molecule role execution](ci-bootstrap-spec.md#test-placement) cover those risks. Do not add
 an EE build, importer, Galaxy dependency download, all-file manifest parser or extra template
-allowlist to make this first check claim runtime completeness. The retained classifier's
-`README.md.extra` gap still belongs to manifest migration. Scratch runners stay outside the
+allowlist to make this first check claim runtime completeness. Native manifest inclusions
+close the demonstrated root-suffix gap; they do not validate template/runtime behavior.
+Scratch runners stay outside the
 repository; qualify the actual base and current-SHA Prow result before calling the gate deployed.

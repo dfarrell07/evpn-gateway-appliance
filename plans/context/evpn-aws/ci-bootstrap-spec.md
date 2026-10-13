@@ -508,9 +508,10 @@ no project checksum walker, new artifact schema or second workspace is needed.
 
 The legacy archive checker in proposed #7 reports unapproved root paths, requires
 README/runtime metadata and prints the manifest digest, but does not require every role
-or classify files inside approved directories. Retain it during initial native smoke;
-[step 11b](ci-source.md#steps-9-to-12--the-collection) replaces it with native manifest
-inclusions plus required-content assertions. The old Markdown illustration and its
+or classify files inside approved directories. Current #7 is unmerged: prefer native
+manifest inclusions plus required-content assertions in its initial smoke, after the
+distlib pin ([step 11a/11b](ci-source.md#steps-9-to-12--the-collection)). Preserve legacy
+coverage only if it lands first; do not introduce that checker merely to retire it later. The old Markdown illustration and its
 extraction harness are retired; do not copy that classifier as a new gate.
 
 Keep CI on the canonical repository and choose the approved destination and trusted
