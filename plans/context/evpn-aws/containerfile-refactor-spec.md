@@ -10,7 +10,7 @@ access implementation. The controlling release sequence is
 | Area | Required proof |
 | --- | --- |
 | Base and packages | Approved digest-pinned RHEL bootc base and package-access path; record installed RPM versions/repository inputs as well as source revision. Validate final image labels against the effective EC policy, including product identity/CPE and CI-provided metadata. |
-| Runtime payload | a single inventory of Red Hat–built inputs for the chosen [payload option](pipeline-spec.md#runtime-payload-corenet-7505); a digest-pinned `frr-metrics` binary; health checks in Ansible without an extra container (CORENET-7505) |
+| Runtime payload | reviewed native declarations and resolved build evidence for Red Hat–built inputs under the chosen [payload option](pipeline-spec.md#runtime-payload-corenet-7505); a digest-pinned `frr-metrics` binary; health checks in Ansible without an extra container (CORENET-7505) |
 | Configuration | no generated inventory, private keys, baked user SSH key, mutable image ref, or secret-bearing build output |
 | Networking | configuration survives reboot; supported transport/MTU selection validates before mutation; resources removed only by deployment ownership markers |
 | Access | an approved launch-time access path for each disk format, without a baked credential: an approved AWS mechanism for the AMI (for example, EC2 metadata), and a hypervisor mechanism for on-prem disks, such as the vSphere guestinfo/OVF properties Portal's vmdk reads at first boot, or a cloud-init seed for KVM; no shared default password |
@@ -219,9 +219,15 @@ run enforcing and check
 for AVC denials from FRR, the metrics binary and any container-run payload. Verify each
 binary's architecture per platform.
 
-Image references must be declared once in a reviewable inventory that is used by
-the Containerfile, Ansible, and BIB configuration. CI rejects a mismatch or a
-floating reference. Whether runtime images are preseeded or pulled at boot is a
+Keep image references in the native input that actually consumes them: Containerfile
+`FROM`/`ARG` for build payloads, BIB's wrapper for its builder/source/origin, and the
+collection's approved release reference for deployment. Prefer one declaration per input
+and native updater support. Record the effective resolved digests in build provenance/SBOM
+and retained candidate evidence. The plan does not require a shared YAML/env inventory,
+a converter into three formats, or an inventory validator before the native build.
+Where two consumers truly need the same value, use their existing dependency/update
+mechanism first and assert only a demonstrated residual mismatch. CI rejects floating
+release inputs at the consuming build/policy boundary. Whether runtime images are preseeded or pulled at boot is a
 product decision: the selected behavior must be tested both with the stated
 registry-egress policy and after reboot.
 Retain the prior payload through failed upgrade/rollback and test registry failure

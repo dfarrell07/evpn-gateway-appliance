@@ -140,8 +140,8 @@ glibc) even though the Containerfile asks for `CGO_ENABLED=0`. The upstream bina
 or an EVPN build that keeps `CGO_ENABLED=0`, is static and fails FIPS payload scans
 such as `check-payload`. node-exporter has no RHEL package; OCP's
 `ose-prometheus-node-exporter-rhel9` is the Red Hat build. Whatever
-is chosen, keep one digest-pinned inventory consumed by the Containerfile, Ansible
-and BIB, and verify each binary's architecture per platform
+is chosen, pin images in their consuming native inputs, retain resolved build/payload
+evidence, and verify each binary's architecture per platform
 ([payload evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
 
 ### Metrics (CORENET-7499/7504)
@@ -228,7 +228,9 @@ consistency. See the [branch configuration checks](ci-bootstrap-spec.md#konflux-
 
 ### Inputs and updates
 
-Use a single reviewed image inventory. Resolve build/runtime inputs by digest and
+Use native declarations in the consuming Containerfile, BIB wrapper and release reference;
+retain one resolved dependency record with the build evidence. A new shared inventory
+format or converter is not required. Resolve build/runtime inputs by digest and
 track human-readable versions as well; 7505 allows approved tags or digests, but
 only a digest fixes an image input. Use maintained RPM lockfiles and verified
 prefetch for added packages, synchronized with the pinned base;

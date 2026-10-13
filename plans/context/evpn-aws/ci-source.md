@@ -1099,6 +1099,25 @@ decision 10. Prefer one source of build inputs and native updater extraction to 
 inventory resolver or duplicated schema. Only a demonstrated uncovered requirement can
 justify a later bounded assertion, recorded in the [budget](#custom-code-budget).
 
+**Current source review, 2026-10-12:** at proposed #6 `67524c74`,
+[`Containerfile`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
+uses literal `ARG` defaults; Git search of `image/` and Make finds no executable reader of
+[`payload-images.yaml`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/payload-images.yaml),
+[`payload-images.env`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/payload-images.env)
+or `streams.yaml`. They repeat or describe values without driving this build. The
+[README](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/README.md)
+still tells users to run the removed inventory/resolver helpers and refers to payload auth
+through the unused env file. Ask the source owner to remove or connect those unused inputs
+and correct the runnable build/auth command; adding a new checker for those copies would
+preserve the duplication. This is source-read evidence, not an executed build.
+
+CORENET-7505's 2026-10-12 read-only criteria still ask for approved pinned images,
+metrics extraction and native Ansible health checks; they prescribe no inventory file or
+custom resolver. [The image contract](containerfile-refactor-spec.md#component-design)
+keeps native consumed inputs and resolved build evidence as the default. A future native
+updater needs extraction proof against those exact declarations; the maintainer's comment
+about ARG support alone does not qualify the proposed build/pins.
+
 The open [release#86815 build experiment](https://github.com/openshift/release/pull/86815),
 [`ac280109`, config](https://github.com/openshift/release/blob/ac2801091c39f2a043ac63df58947b18e3ae1b67/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml),
 uses native Prow image inputs and a literal Containerfile to explore payload access.
