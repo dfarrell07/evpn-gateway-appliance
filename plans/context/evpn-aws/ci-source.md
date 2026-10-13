@@ -41,8 +41,11 @@ independent native credential consumer before claiming additional provider cover
 
 ## What makes a CI pull request clearly correct
 
-1. **One check or tool change.** State its useful result and implementation file. Keep tool
-   installation independently revertible.
+1. **One logical check or tool change.** State its useful result and implementation file.
+   Build/install/verify/discovery of one collection artifact can be one check; one command
+   does not require one PR. Split for useful review boundaries or missing prerequisites,
+   not an obligatory sequence of incomplete intermediate gates. Tool installation still
+   lands earlier and stays independently revertible.
 2. **Logic in Make.** Add a target and direct `check` prerequisite; preserve `verify: check`.
    Specify the target's shell options and use Git-selected working inputs.
 3. **Qualify the actual image.** Pin packages by version and images by digest. Under the merged
@@ -576,14 +579,17 @@ Import review must still establish the approved content list before implementati
   and [isolation settings](#installed-role-isolation-proof); limit native discovery to
   `network.evpn_gateway`. No Galaxy dependency download or Builder is needed for this
   metadata/discovery smoke; distlib supports the selected native manifest builder.
-  Step 11c's job split remains parked.
+  Native offline integrity verification belongs to that same artifact check. Steps 11/12
+  describe its parts, not two mandatory consumer PRs; land the complete qualified recipe
+  together when ready. Step 11c's job split remains parked.
 
 The initial smoke's build/install success is not full content-integrity evidence:
 [the checksum-chain counterexample](ci-bootstrap-spec.md#collection-content-integrity)
-shows install accepting altered FILES/payload while retaining MANIFEST. Extend this same
-installed-artifact target with native offline verification in its own qualified PR;
-retain the independently tested manifest digest for release identity. No new tool,
-checksum walker or packaging framework is needed.
+shows install accepting altered FILES/payload while retaining MANIFEST. Include native
+`ansible-galaxy collection verify --offline` in the initial qualified artifact recipe;
+retain the independently tested manifest digest for release identity. If an earlier consumer
+has already landed, extend that same check rather than introducing a second target/job.
+No new tool, checksum walker or packaging framework is needed.
 
 **Native packaging first, 11a/11b:** current #7 is unmerged, so prefer an earlier
 `distlib==0.4.0` pin (11a) and native `manifest` inclusions (11b) before the initial smoke.
@@ -594,8 +600,8 @@ migration away from it. Native inclusions are packaging configuration, not anoth
 
 If an import lands the legacy checker first, preserve its working coverage until native
 exclusion parity and required-content assertions qualify, then remove it in that same policy
-change. Ready role tests do not wait for either packaging path. Step 11 adds build/presence;
-step 12 extends that one target with isolated installation/discovery.
+change. Ready role tests do not wait for either packaging path. Steps 11/12 cover build/presence
+and isolated install/verify/discovery as one check; split only if a phase is not yet ready.
 
 Use one temporary-workspace recipe for both phases; separate PRs can extend the check without
 persistent outputs, locks, phase flags or a new job. Molecule, sanity, importer, controller
@@ -1324,14 +1330,14 @@ distlib pin above. The old unchanged-root proof does not qualify that pin. One w
 install path, config and Ansible cache until the EXIT trap cleans success or failure. Export its
 native settings once for build/install/discovery, and restrict role listing to the candidate
 collection. Select one fresh tarball for every consumer; duplicate version literals, persistent
-outputs and another Prow job are unnecessary. The assertions name the missing path or role.
+outputs and another Prow job are unnecessary. The assertions name the missing path or role; native verify checks the installed checksum chain.
 
-The two-phase recipe below checks 14 paths: root README/runtime and two files per
+The artifact recipe below checks 14 paths: root README/runtime and two files per
 proposed role. The role list is qualification input, not a shipped-role
 decision; review it with the import. Controller-dependency files belong to the later
 [EE contract](ci-bootstrap-spec.md#collection-and-ee-artifacts), not a fixed-filename smoke test.
-Step 11 adds the recipe through the required-role paths; step 12 appends install/discovery.
-The complete two-phase form is:
+The complete qualified artifact form follows; step IDs describe its phases, not mandatory
+separate PRs:
 
 ```make
 COLLECTION_ROLES := evpn_aws_infra evpn_cloud_infra evpn_cloud_workload evpn_health_check evpn_monitoring evpn_onprem_appliance
@@ -1354,6 +1360,7 @@ check-collection:
 	tar -xzOf "$$artifact" MANIFEST.json | sha256sum | cut -d' ' -f1; \
 	for role in $(COLLECTION_ROLES); do for leaf in tasks/main.yml README.md; do grep -Fxq "roles/$$role/$$leaf" "$$work/files.txt" || { printf 'missing archive path: %s\n' "roles/$$role/$$leaf" >&2; exit 1; }; done; done; \
 	(cd "$$work/cwd" && ansible-galaxy collection install --offline --no-deps -p "$$work/collections" "$$artifact"); \
+	(cd "$$work/cwd" && ansible-galaxy collection verify --offline network.evpn_gateway); \
 	(cd "$$work/cwd" && ansible-doc -t role -l network.evpn_gateway > "$$work/roles.txt"); \
 	for role in $(COLLECTION_ROLES); do grep -Fxq "network.evpn_gateway.$$role:" "$$work/roles.txt" || { printf 'missing installed role docs: %s\n' "network.evpn_gateway.$$role" >&2; exit 1; }; done
 ```
@@ -1364,6 +1371,13 @@ core 2.21.4/distlib 0.4.0 on Python 3.12. Direct `check-collection` and shared `
 pass. Removing runtime metadata or the monitoring task entry fails with its exact missing
 archive path; restored files pass. Every success/failure run cleans its temporary workspace.
 This is host proof of the documented consumer, not the selected CI image or deployed gate.
+
+The complete recipe, including native offline verification, was rechecked on the same
+current-source/pinned-core host inputs: direct and shared clean runs pass. An installed
+README mutation fails verification. A forged tarball changing README and its FILES checksum
+while retaining MANIFEST installs successfully, then fails native verification on
+`FILES.json`. Every failure cleans its workspace. These controls justify the single
+artifact check; they do not establish signatures, publication or the selected CI runner.
 
 Earlier lifecycle qualification also checked source-version changes and rejected stale-artifact
 rescue. A working-tree namespace edit fails while HEAD-only `git archive` falsely passes it;

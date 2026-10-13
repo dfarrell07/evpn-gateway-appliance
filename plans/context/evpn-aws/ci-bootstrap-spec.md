@@ -521,8 +521,8 @@ offline verification returned 1. Rewriting the entire chain passed offline verif
 but changed the tested manifest digest. These controls qualify local integrity behavior,
 not signatures, the product tarball, the runner image or deployed CI.
 
-Reuse native verification in an extension of the installed-artifact check, with the same
-isolation and pinned-image clean/failure proof. At publication/readback, require both
+Include native verification in the first qualified installed-artifact check, with the same
+isolation and pinned-image clean/failure proof; extend an already landed consumer when needed. At publication/readback, require both
 content verification and the independently retained tested manifest digest; signature
 verification authenticates that root when the channel supports it. Retain the tarball
 checksum for exact-byte transfers; a trusted rebuild may change gzip bytes, so compare
