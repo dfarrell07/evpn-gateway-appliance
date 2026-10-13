@@ -1,6 +1,6 @@
 .PHONY: verify check
 
-# Static source checks. The single entry point CI runs; add more as prerequisites.
+# Static source checks. Add checks as direct prerequisites of check.
 verify: check
 
 # Public-safety gate for this PUBLIC repository.

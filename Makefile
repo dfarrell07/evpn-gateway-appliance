@@ -1,5 +1,5 @@
 # Entry point + container delegation. By default the requested target(s) run inside the
-# pinned CI image (Dockerfile.ci) for parity with CI; the real targets live in rules.mk.
+# CI image (Dockerfile.ci) to use CI's tool pins; the real targets live in rules.mk.
 #
 #   make <target>              run <target> inside the CI image (built first)
 #   make <target> USE_IMAGE=0  run on the host with local tools instead
@@ -49,7 +49,7 @@ else
 include rules.mk
 endif
 
-# Build the pinned CI image (host-side; needs podman/docker). Defined last so that on the
+# Build the CI image (host-side; needs podman/docker). Defined last so that on the
 # non-delegate path rules.mk's first target stays the natural default goal.
 .PHONY: image
 image:
