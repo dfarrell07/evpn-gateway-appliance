@@ -192,6 +192,14 @@ delta (cloud-init, `nm-cloud-setup`, Amazon time/SSH settings). A vSphere
 deliverable needs vmdk/ova and its own reviewed guest-integration delta
 ([platform evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
 
+Agree the image/collection service contract with that first payload. The
+[current paired review](ci-source.md#current-import-readiness) records container-versus-host
+FRR selection and handler/default-file conflicts in #6/#7. Start one native host scenario
+for the selected image and installed collection: deployment and notified restart must use
+the intended lifecycle, preserve image-owned defaults and work after reboot. Do not use
+a build result or role lint as that proof, or add a general inventory validator to bridge
+two different payload designs. The non-releasing build can still qualify independently.
+
 The base stream sets the update cadence and an end date. RHEL 9 offers
 `rhel9/rhel-bootc` and EUS streams such as `rhel9-eus/rhel-9.8-bootc`;
 `rhel-9.4-bootc` reached end of life on 2026-08-25. RHEL 10 has defined platform

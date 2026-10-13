@@ -453,6 +453,31 @@ verify still adds no product lint/build target: qualify hadolint, the maintained
 script and one selected native build before considering residual custom validation.
 [Step 14](#step-14--deferred-image-validation) records that boundary.
 
+**Paired import compatibility, source review 2026-10-12:** choose the payload/lifecycle
+under decision 10 before calling #6/#7 a working appliance pair. Proposed #6
+[`67524c74`, default Containerfile](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
+installs host FRR, preserves the packaged daemon file and enables `frr.service`.
+Proposed #7 [`d351c2aa`, on-prem role](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/ansible/roles/evpn_onprem_appliance/tasks/main.yml)
+selects `frr-container.service`, otherwise starts Podman, and replaces that daemon file.
+Its [restart handler](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/ansible/roles/evpn_onprem_appliance/handlers/main.yml)
+uses Podman unconditionally; the relay repeats the same lifecycle. The role's package task
+also checks `pkg_mgr`, not bootc mutability. Native build/lint success does not settle those
+cross-import choices.
+
+An offline core 2.21.4/UID-1234 control copied the source `when` conditions and replaced
+only the deployment actions with harmless debug. Synthetic `frr.service` facts select the
+Podman fallback. This qualifies condition evaluation, not actual host mutation or service
+behavior. Latest #7's deploy playbook already gathers service facts; that alone cannot
+repair a different service contract.
+
+After the payload choice, start one installed-collection/built-image host scenario before
+adding a broader test matrix: deployment, notification/restart and second convergence must
+use the same intended service and preserve its owned defaults. Check the package-mode versus
+bootc path and the actual FRR/metrics payload after reboot. This needs an appropriate local
+VM/runner, not AWS, an OCP cluster or a new inventory parser. Separate source changes and
+one native Molecule scenario supply reviewable progress under 7499/7505/7510; they do not
+hold independent lint/packaging or a non-releasing image build open.
+
 **Local import qualification, 2026-10-07:** PR #7
 [`55d471e0`, `ansible/`](https://github.com/openshift/evpn-gateway-appliance/tree/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible)
 passes native YAML lint, build/install and six expected-role discovery in isolated scratch
