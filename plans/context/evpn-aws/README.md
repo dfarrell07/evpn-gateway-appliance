@@ -14,9 +14,10 @@ and support remain open
 
 Source CI, rechecked 2026-10-08: Make repair [#9](https://github.com/openshift/evpn-gateway-appliance/pull/9)
 and YAML [#10](https://github.com/openshift/evpn-gateway-appliance/pull/10) have merged with
-successful Prow verify runs. Next prepare Markdown lint: qualify/pin its tool in the existing
-CI image, then add its Make target. Planning-helper cleanup and native scanner/link replacement
-qualification proceed independently. Defer lint infrastructure for code being removed.
+successful Prow verify runs. Finish the prepared Markdown tool/consumer, add hadolint for
+the existing CI Dockerfiles, then Ansible/ShellCheck as reviewed product source arrives.
+Each check uses the existing verify job. Helper cleanup proceeds independently; scanner/link
+migrations and custom inventory gates stay outside this initial queue.
 [Source CI](ci-source.md#priority-after-the-first-batch) owns that queue;
 ready product lint, role tests and builds proceed on their own inputs.
 
@@ -124,6 +125,15 @@ for the plan's key decisions. The [EVPN primer](evpn-primer.md) is background.
 | EUS / RHSM | RHEL Extended Update Support streams (for example `rhel9-eus`) / Red Hat Subscription Manager entitlements for RPM access |
 
 ## Maintaining the plan
+
+Keep a proposal only if it serves a Jira acceptance criterion, a maintained input or a
+reproduced defect, and leads to a useful next change. Start with the standard tool and
+its native config. Add custom logic only for a specific uncovered invariant with a
+maintenance owner; an experiment or peer tool list is not a new requirement. Keep one
+queue in [source CI](ci-source.md#priority-after-the-first-batch), implementation details in
+the owning packet, and source measurements beside the claim they qualify. Remove stale
+packets and repeated history when they no longer help implement or review the work;
+preserve cited headings, step IDs and decision numbers.
 
 Update the pipeline plan and its focused contract together. Record a decision's
 owner, date and evidence in the decisions document when it is agreed; role names

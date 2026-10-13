@@ -30,19 +30,19 @@ Repository/runner state rechecked on 2026-10-08; older measurements retain their
 ### Later sequence
 
 Rows are ordered by useful follow-on work; stable IDs are not a serial dependency chain.
-The first source-CI batch does not wait for them. Prepare general dependency-update
-extraction before product-specific suites; owner-authorized bot activation is a separate phase.
+The first source-CI batch does not wait for them. Dependency extraction accompanies tool
+maintenance when useful; it does not precede product tests as a separate prerequisite.
 Prefer role behavior and native builds before destination certification and scheduled link work.
-Each tool still lands in the build root before its check, and each gate must pass on the source it guards.
+Each tool still lands in the selected CI image before its check, and each gate must pass on the source it guards.
 Gate proof (L1) accompanies each new required context rather than becoming a separate
 project that holds the other work back.
 
 | # | Add | Inputs needed | Tools | Done when |
 | --- | --- | --- | --- | --- |
 | L1 | Extend the gate proof to multiple build/test contexts as they arrive, including bot changes, delayed contexts and retries | Step 0 and the additional contexts being made required; prove each merge boundary as it arrives | Prow, `tide` | Each expected current-commit context blocks merge when missing or failed |
-| L2 | Native build-root pin extraction first; owner-authorized update automation later | Existing pins and [qualified extraction](#build-root-update-extraction); owner authorization only for bot activation; any pin-layout change has its own image proof | Dependabot or Renovate | The bot extracts every intended package and image pin; a bump PR has independent candidate-image proof and passes the current-SHA gate. A base-image-only PR does not prove pip coverage |
 | L5 | Bounded role validation/behavior, then per-role Molecule coverage | One reviewed role entry point first; scenario tools/dependencies and an appropriate runner for the selected behavior; no destination approval, manifest migration or tenant prerequisite ([test placement](#test-placement)) | Native Ansible argument/preflight tests first where possible; pinned Molecule for scenarios | Invalid input fails before mutation; extend the same role suite with converge/idempotence and negative cases for every shipped role; privileged/cloud behavior uses its required lane |
 | L6 | Native Containerfile build first; Konflux pipeline extension later | Reviewed image source, approved base/package inputs and a qualified build runner; tenant/GitHub App/MPC capacity only for the Konflux extension | Podman/Buildah, `bootc container lint`; reuse Konflux build tasks when onboarded | Native clean build passes and broken COPY fails; the later Konflux build adds provenance/SBOM and a qualified merge context |
+| L2 | Native tool-pin extraction as maintenance warrants; update automation later | Existing pins and [qualified extraction](#build-root-update-extraction); owner authorization only for bot activation; any pin-layout change has its own image proof | Dependabot or Renovate | The bot extracts every intended package and image pin; a bump PR has independent candidate-image proof and passes the current-SHA gate. A base-image-only PR does not prove pip coverage |
 | L4 | Destination-required collection import/sanity/docs checks | Approved destination/content class and supported matrix; reviewed tarball and pinned tools | Native importer/sanity commands; optional nox wrapper only for a demonstrated orchestration need | The required destination checks pass on the built artifact; reviewed exceptions are explicit |
 | L3 | Scheduled checks, never merge-blocking: link liveness, pinned-link resolution, fresh-resolution collection compatibility | The corresponding source target and a scheduled runner; no unrelated lint prerequisite ([what may block](#what-may-block-a-pull-request)) | Existing link/pin targets; lychee after coverage parity; scheduled Prow or owner-enabled Actions | A broken link fails the scheduled job with a retained report and blocks no unrelated pull request; automatic issue creation is separate work |
 | L7 | The simulated EVPN topology lane (CORENET-7508), then candidate gates: disk boot, AWS lifecycle, OCP lanes, release policy | Topology: reviewed roles/image and a runner with kernel networking; candidate gates: the artifacts and infrastructure each gate exercises | kind and containerlab as openperouter runs them, or a Konflux VM; the [pipeline plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure) | The lane reports a required, nonzero set of EVPN checks |
@@ -122,8 +122,9 @@ PRs are a smaller milestone, not completion of that story.
 
 Use existing `make verify OFFLINE=1`, with one native target/prerequisite per selected check.
 The [source plan](ci-source.md#the-sequence) owns tool-before-consumer ordering and current
-import findings. Markdown lint is the next proposed general check; planning-helper cleanup and
-native replacements proceed independently. Prefer basic Ansible lint and
+import findings. Start with Markdown and CI-Dockerfile lint on existing inputs, then Ansible/ShellCheck
+on reviewed imports. Helper cleanup proceeds independently; scanner/link migrations
+remain later work. Prefer basic Ansible lint and
 native safety review before build/install smoke. Extend the same lint target after
 finding review and pinned-image proof; go directly to production when qualified. Test the tarball outside the checkout so source
 roles cannot hide packaging failures. Static checks do not execute argument validation or
@@ -145,14 +146,13 @@ Keep necessary logic beside its tests, with an entry in the [glue budget](ci-sou
 
 ### Use maintained tools; keep custom checks small
 
-Prefer a maintained tool, pinned in `Dockerfile.root`, to a program this project must keep alive.
+Prefer a maintained tool, pinned in the selected CI image, to a program this project must keep alive.
 The remaining planning helpers total 455 lines (439 Python, 16 shell), including the manual
 Jira helper. Removing the obsolete result illustration tests saves 22 lines relative to
 merged main; the [budget](ci-source.md#custom-code-budget) records the remaining code. Retire planning refresh and
 illustration helpers first; existing native commands and later real implementation tests own
-those needs ([cleanup](ci-source.md#step-4--retire-the-python-helpers)). Prioritize native
-link/scanner qualification, preserving useful coverage until replacement or a reviewed scope
-change. Local compatibility alone is insufficient. Authenticated private-path coverage has no qualified shared replacement yet
+those needs ([cleanup](ci-source.md#step-4--retire-the-python-helpers)). Keep native linters and product tests ahead of scanner/link migrations; preserve useful
+coverage until replacement or a reviewed scope change. Local compatibility alone is insufficient. Authenticated private-path coverage has no qualified shared replacement yet
 ([measured gap](ci-source.md#later-link-replacements)). Anything custom needs an entry
 in that budget, with the reason. Evidence below comes from 27 peer repositories'
 default branches and their Actions run history on 2026-10-01; a configuration file proves what

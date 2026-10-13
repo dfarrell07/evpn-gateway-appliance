@@ -22,15 +22,15 @@ spec links to, not the files front to back.
 | Disk Components (qcow2, raw, vmdk) and BIB wrappers | [task baseline](bib-configuration-spec.md#verified-task-baseline), [wiring](bib-configuration-spec.md#repository-and-component-wiring), [policy and package access](bib-configuration-spec.md#enterprise-contract-and-package-access), [tenant examples](examples/README.md) |
 | Merge requests to `konflux-release-data` (tenant, RPA, constraint, CODEOWNERS) | [KRD mechanics](delivery-plan.md#krd-mechanics), [release examples](examples/README.md) |
 | Konflux tenant, nudges, candidate Snapshot | [artifact graph](pipeline-spec.md#artifact-graph-and-candidate-integrity), [nudging](pipeline-spec.md#nudging), [Konflux checks](ci-bootstrap-spec.md#konflux-implementation-checks) |
-| Implement or select the next CI PR | Make repair/YAML merged as #9/#10; next review/land the [Markdown tool prerequisite](ci-source.md#steps-5-to-8--documentation-and-shell-hygiene), qualified on the recorded CI base, then its consumer from main; [plan-helper cleanup](ci-source.md#step-4--retire-the-python-helpers) proceeds independently |
+| Implement or select the next CI PR | Follow the [initial native-linter queue](ci-source.md#priority-after-the-first-batch): finish Markdown, CI-Dockerfile hadolint, then Ansible/ShellCheck on reviewed imports; helper cleanup is independent; scanner/link migrations remain later work |
 | Rebase tool pins or CI-image changes | [Pending runner migration](ci-source.md#pending-test-image-migration); repository #8 merged, release#86670 remains open, and the old build-root proof does not qualify the new runner |
 | Split a source check into another job, only when justified | [Where a check runs](ci-source.md#where-a-check-runs), then [native job procedure](ci-source.md#step-7b--the-named-yaml-prow-job); cheap offline checks use existing verify |
 | Preserve the merged public-safety pipeline repair | [Step 0a repair and proof](ci-source.md#first-implementation-pr--step-0a); #9 propagates failed selection; independent of new lint targets |
 | Add shell lint | [ShellCheck qualification](ci-source.md#step-8--shell-lint-with-a-single-tool-pin); maintained scripts first |
 | Add Markdown lint | [Markdown packet](ci-source.md#steps-5-to-8--documentation-and-shell-hygiene): runtime, literal inputs and consumer proof |
-| Add native credential lint | [Step 1s](ci-source.md#step-1s--native-credential-lint-before-scanner-migration); bounded provider coverage before product suites, retain public-safety helper |
+| Add native credential lint | [Step 1s](ci-source.md#step-1s--native-credential-lint-before-scanner-migration); later bounded provider coverage, retain public-safety helper |
 | Add spelling | [Codespell qualification](ci-source.md#steps-5-to-8--documentation-and-shell-hygiene); optional, with config and unchanged-source proof |
-| Prepare native dependency updates | [Build-root extraction](ci-bootstrap-spec.md#build-root-update-extraction); independent early preparation, owner-authorized bot activation later |
+| Prepare native dependency updates | [Build-root extraction](ci-bootstrap-spec.md#build-root-update-extraction); prepare with tool maintenance when useful; owner-authorized bot activation later |
 | Add Python lint | [Deferred Ruff qualification](ci-source.md#step-15--python-lint-with-ruff); maintained source first |
 | Add or change a source CI check (Prow, Make targets) | [First batch review order](ci-source.md#review-order-for-the-first-batch), then the step's specification; [backlog and dependencies](ci-source.md#backlog-and-dependencies), [what makes a CI pull request correct](ci-source.md#what-makes-a-ci-pull-request-clearly-correct) |
 | Add standard Containerfile lint | [Hadolint packet](ci-source.md#step-13--lint-the-existing-ci-dockerfile); qualify maintained CI Dockerfiles, then reviewed product inputs; independent of packaging |
@@ -85,8 +85,9 @@ spec links to, not the files front to back.
 
 ## Output rules
 
-- Use the [source-CI queue](ci-source.md#priority-after-the-first-batch): Make repair/YAML merged;
-  next Markdown lint, with planning-helper cleanup and native replacements independent. Defer lint infrastructure
+- Use the [source-CI queue](ci-source.md#priority-after-the-first-batch): Markdown/CI-Dockerfile
+  lint first, then native product lint on reviewed imports. Helper cleanup is independent;
+  scanner/link migrations remain later work. Defer lint infrastructure
   for temporary code. Product checks, role tests and native builds proceed when their own
   inputs qualify; read the selected packet rather than adding a whole tool suite.
   Preserve working inputs and remaining public-safety/link coverage until replacement or
@@ -100,7 +101,9 @@ spec links to, not the files front to back.
   ([qualified proof](ci-source.md#manifest-inclusion-proof)).
 - Add CI one check per pull request, with logic in a Make target and a direct prerequisite
   on existing `check`; preserve `verify: check`. Pin a new tool in `Dockerfile.root` in an earlier
-  PR, and show clean and seeded-failure runs on the actual guarded tree. A separate Prow job
+  PR, and show clean and seeded-failure runs on the actual guarded tree. Scale evidence to
+  the [changed boundary](ci-source.md#proof-recipe); deployed negative canaries belong to
+  runner/context changes, not every new linter on unchanged verify wiring. A separate Prow job
   needs a measured reason; one check per PR does not mean one job per tool. Use native Make
   prerequisites, NUL-delimited Git filenames and `--`; no second aggregate or runner.
   Replacement tools must prove current coverage before removing existing checks.

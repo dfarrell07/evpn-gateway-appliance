@@ -51,8 +51,10 @@ independent native credential consumer before claiming additional provider cover
    the consumer needs its own current-SHA Prow run. Recheck after the [runner migration](#pending-test-image-migration).
 4. **Green on the guarded tree.** Fix findings or record bounded, owned exceptions in native
    configuration. Wait for source fixes that belong in another PR before enabling the gate.
-5. **Prove rejection.** Show clean and seeded-failure runs through the direct target and shared
-   gate. Keep scanner fixtures local; use only the reviewed [safe canary](#deployed-gate-canary) for deployed proof.
+5. **Prove rejection at the changed boundary.** Show clean and seeded-failure runs through
+   the direct target and shared gate in the selected image, plus a clean current-SHA Prow run.
+   Add deployed failure proof when changing the runner, context or merge wiring; unchanged
+   verify wiring does not need a new canary PR for every linter. See the [proof scope](#proof-recipe).
 6. **Fail closed.** Missing tools, unreadable required inputs and unresolved ranges fail.
    Required artifact/content checks reject empty results.
 7. **Offline merge gate.** Online links, fresh advisories and newest-version checks belong in a
@@ -122,7 +124,9 @@ Keep its recipe, `verify: check`, `OFFLINE` and `TERMS`. Native Make handles sha
 execution; each target chooses its own shell options. No second aggregate or recursive runner.
 
 A consumer PR adds its target and prerequisite together, using tools already on the base branch.
-Its current-SHA clean/failing Prow evidence proves execution; configuration validation does not.
+Its current-SHA clean Prow result proves execution; seeded failure in the selected image
+proves rejection. Runner/context changes also need deployed failure proof; configuration
+validation alone does not prove execution.
 
 Split only for measured runtime, reliability, resource or privilege needs, or a network schedule.
 The historical verify rehearsal took 7 min 23 s, mostly preparing source, so short linters alone
@@ -164,30 +168,43 @@ Use the selected packet's native rules and proof; do not copy peer suppressions 
 
 ### Priority after the first batch
 
-The next proposed CI addition is [Markdown lint](#steps-5-to-8--documentation-and-shell-hygiene):
-qualify and merge its tool installation (6a), then enable its Make target (6).
-The docs already justify this check. Helper cleanup and scanner/link migration are not
-prerequisites; each row proceeds when its own inputs qualify.
+Build team confidence with small native checks on maintained inputs. Markdown's draft
+[#11](https://github.com/openshift/evpn-gateway-appliance/pull/11) is already prepared;
+finish it on the selected runner rather than starting another engine comparison.
+Hadolint can protect the CI Dockerfiles already on main. Product lint proceeds as its
+reviewed source and dependencies arrive; scanner migrations and plan tooling do not delay it.
 
-| Work | Useful result | Needs / proof |
+| Order / work | Useful result | Smallest next change |
 | --- | --- | --- |
-| Markdown lint (6a/6) | Reject structural mistakes in maintained docs | Qualify the existing runtime and pinned dependency install first; small main-tree fixes, literal inputs, unchanged source and clean/failing Make/Prow proof |
-| Retire refresh/illustration helpers (4) | Remove temporary Python and snippet-test invocation | Native Jira commands and dated examples remain; remaining checks and scanner failure behavior pass |
-| Qualify scanner/link replacements (1/3) | Reduce bespoke checks with maintained tools | Review useful coverage and prove native input/exception/authentication behavior; retain checks while gaps remain |
-| Basic Ansible lint and safety review (9/12a) | Reject code/load errors, then selected deployment risks | Reviewed import and offline Galaxy pins; native strict `basic`, safety fixes/owned exceptions, pinned-image failure proof |
-| Collection smoke (11/12) | Detect missing shipped paths/roles in the tested tarball | Reviewed content and loading; one native build/install/discovery workspace; no SDK/runtime-completeness claim |
-| Role behavior and native image build (L5/L6) | Test real validation/deployment/build behavior | Each lane's reviewed source, inputs and runner; no destination certification or Konflux tenant prerequisite for local proof |
+| Ready now: Markdown (6a/6) | Catch structural mistakes in the maintained plans | Reconcile #11 with the active image, then one native Make target/config and necessary source fixes |
+| Ready now: CI Dockerfiles (13) | Catch Dockerfile and embedded shell mistakes before adding more image logic | Pin hadolint, then lint both maintained CI Dockerfiles with reviewed per-file exceptions; no payload inventory validator |
+| On collection import: Ansible (12a/9) | Reject unknown modules, invalid task structure and common coding mistakes | Qualify the four Galaxy dependencies in the selected image, then native offline strict basic lint; broaden the same target after finding review |
+| On maintained scripts: ShellCheck (8) | Catch quoting and shell mistakes in product/build scripts | Pin the native tool and add one Git-selected target when scripts such as #6's `payload-load.sh` land; do not pin for the retiring wrapper alone |
+| After initial lint: native collection smoke (11/12), role test (L5), image build (L6) | Show shipped roles exist, invalid inputs fail before changes, and the selected image recipe builds | One useful native smoke/scenario/build at a time, with each lane's own inputs and runner; no destination certification or tenant prerequisite for local proof |
 
-Prioritize pipeline-status and file-permission findings in the same Ansible target; the dated
-20 production warnings require review, not 20 assumed functional defects. Broader policy is
-an independent extension; ready packaging does not wait for unrelated fixes. Product hadolint
-extends its existing target once source/findings qualify, independently of collection packaging.
+Rows sharing ready inputs are independent; they do not impose a serial tool suite.
+Prioritize pipeline-status and permission findings when broadening Ansible lint; the dated
+20 production warnings need review, not 20 assumed functional defects. Product hadolint
+extends the existing target after source/findings qualify. Packaging can proceed while
+unrelated behavior fixes are reviewed; lint success does not prove deploy behavior.
 
-Defer Ruff until maintained Python justifies it, and ShellCheck until maintained scripts exist
-beyond the retiring wrapper. Image/prose/credential checks and native update extraction remain
-optional independent work with useful inputs. No formatter, additional framework or per-tool
-job is a prerequisite. [Later CI](ci-bootstrap-spec.md#later-sequence) owns remaining role,
-build, destination and release work; unsupported replacement packets stay unimplemented.
+The following work is outside that initial queue:
+
+- Retire temporary refresh/illustration helpers (4) in one cleanup; preserve remaining
+  working checks. This saves maintenance without new tools and may proceed independently.
+- Ruff (15) and Codespell (5) need maintained Python or concrete spelling value respectively.
+  Neither a successful spike nor peer adoption alone selects a consumer.
+- Native provider-credential lint (1s) is a useful later security proposal if the team wants
+  the extra provider coverage. Public-safety replacement/history (1/2), link migration (3)
+  and custom inventory assertions (14) remain deferred. Keep existing checks; revisit a
+  migration only for a demonstrated maintenance saving or coverage need.
+- Native pin extraction (L2) can accompany real tool maintenance; it is not a separate
+  prerequisite ahead of product suites. Bot activation needs an owner, supported manifests
+  and a demonstrated update path.
+
+[Later CI](ci-bootstrap-spec.md#later-sequence) owns role/build, destination and release
+work. No additional framework, formatter, per-tool Prow job or exploratory proof harness
+is needed to make these initial changes reviewable.
 
 ### Backlog and dependencies
 
@@ -357,7 +374,7 @@ producer or missing tool fails. Stage deletions before local runs.
 fixtures fail. A fresh main `306b8fe8` copy plus 0a and this direct Make prerequisite passes
 shared `verify`; a harmless unquoted argument fails it with SC2086. The proposed PR #7
 archive checker adds another shell input after import. This is syntax/quoting proof, not
-execution or fenced-example coverage. Require current-SHA clean/failing Prow evidence. No config, wrapper or permanent probe suite is needed.
+execution or fenced-example coverage. Require a clean current-SHA Prow run and selected-image seeded-failure proof. No config, wrapper or permanent probe suite is needed.
 
 ### Step 8b — the named ShellCheck Prow job
 
@@ -677,7 +694,7 @@ exception if selecting this gate; product files never inherit it.
 (DL3013), unquoted shell variable (SC2086), bad COPY stage (DL3022), missing/unreadable input
 and native ambient suppression controls fail the bounded recipe. A fresh main `306b8fe8`
 copy plus 0a and this direct prerequisite passes shared `verify`; removing the yamllint
-version fails it with DL3013. Require current-SHA Prow positive/negative evidence. Scratch tracing/matrices are not CI code.
+version fails it with DL3013. Require a clean current-SHA Prow run and selected-image seeded-failure proof. Scratch tracing/matrices are not CI code.
 A nonexistent pinned version still passes lint: candidate image builds/tool execution remain
 necessary. Hadolint also does not establish digest/registry policy, bootc behavior or runtime safety.
 Main now also contains `Dockerfile.ci`; qualify that maintained input and its exceptions before
@@ -723,7 +740,7 @@ The implementation has two small PRs:
 2. **Consumer (6).** Add the target/config below as a direct `check` prerequisite, with the
    small source corrections required on current main. Prove direct/shared/parallel execution,
    a seeded structural failure, literal/missing inputs and unchanged source in the pinned image;
-   require current-SHA clean/failing Prow evidence.
+   require a clean current-SHA Prow run and selected-image seeded-failure proof.
 
 The [package engines](https://github.com/DavidAnson/markdownlint-cli2/blob/916ad0aaa108c64d294101002066f530ea170b10/package.json)
 require Node >=22; [Node's release table](https://nodejs.org/en/about/previous-releases) identifies
@@ -935,7 +952,8 @@ An eventual offline replacement should still use native checking without a new a
 
 ### Step 1s — native credential lint before scanner migration
 
-Recommend a bounded upstream Gitleaks check early, separate from step 1's public-policy port.
+Consider a bounded upstream Gitleaks check after the initial native linters, separate from
+step 1's public-policy port.
 The existing scanner detects a fixed set of token prefixes and assignments; native provider
 rules can add detection without implementing email/address/private-term policy again.
 Step 1a pins the tool first. Reuse the dated 8.30.1 compatibility evidence below, but qualify
@@ -1119,6 +1137,19 @@ deterministic checks offline and online checks in their qualified full/scheduled
 
 ## Proof recipe
 
+Match verification effort to the change. Existing local counterexamples are reminders of
+specific input/configuration gaps, not a mandatory replay of every exploratory matrix.
+Keep the PR evidence short: the guarded inputs, selected tool/image, clean result,
+seeded diagnostic through the target and `check`, and current-SHA Prow result.
+
+| Change | Evidence needed |
+| --- | --- |
+| New native source check | Clean and one representative seeded failure through its target and shared gate in the selected image; relevant input/config controls from its packet; clean current-SHA Prow execution |
+| Tool install or bump | Candidate image builds and runs the selected consumer with its seeded failure; native dependency check where applicable; repeat extra controls only for changed runtime/config/input behavior |
+| Runner, required context or trigger change | Clean and safe failing deployed execution, plus native Prow/Tide evidence for the changed merge boundary |
+| Packaging, runtime or release gate | The relevant missing-content, invalid-input or wrong-subject failure cases; source lint proof cannot substitute for these |
+| Planning-only edit | Existing repository checks and review of links, requirements and decision status; no new tool or permanent fixture suite |
+
 Qualify each installation change in its candidate image before its consumer PR. Stage the
 reviewed files first: the block below exports the index, checks installed Python dependencies
 and runs offline verify. Each added check also needs direct-target and shared-gate clean/failing
@@ -1168,11 +1199,16 @@ hidden downloads, and `:Z` relabels the mounted host path, so mount disposable c
 
 ### Deployed gate canary
 
-The existing `ci/prow/verify` must pass the clean current SHA and fail a safe synthetic consumer
-input for each added check. Local failed-producer tests do not establish deployed execution.
-Use a reserved `example.com` address for the existing scan, duplicate YAML keys for lint,
-or an unknown Ansible module for syntax. Confirm the expected tool diagnostic, not an unrelated
-setup failure, and record the SHA and job URL. Keep scratch runners out of the repository.
+Use a deployed negative canary when changing the runner, required context, trigger or
+status propagation, and when local evidence cannot establish the affected boundary.
+Ordinary linter additions to unchanged verify need the selected-image direct/shared
+seeded failure and a clean current-SHA Prow run; do not create a separate canary PR for
+every tool. Never call a local failure deployed proof.
+
+For the selected deployed canary, use a reserved `example.com` address for the existing
+scan, duplicate YAML keys, or an unknown Ansible module. Confirm the expected diagnostic,
+not an unrelated setup failure, and record the SHA/job URL. Scanner fixtures and detailed
+reports stay local. Keep scratch runners out of the repository.
 
 A future implementation review may use a temporary draft canary PR, closing it unmerged and
 keeping fixtures out of the implementation branch. Drafts need a trusted manual `/test`;
@@ -1202,9 +1238,9 @@ counts the planning branch's code and bounded proposals; it does not authorize e
 | Galaxy pins / Ansible lint | Four native collection pins and isolated build cache; existing lint config, native profile override and direct CLI | Loading first, broader policy later; no new script, dependency converter, SDK expansion or schema parser |
 | Standalone syntax | Native ansible-playbook diagnosis in the isolated environment | No target/job planned while native lint owns coverage; implement only for a demonstrated distinct gap |
 | Standard Python/shell/Containerfile lint | Native CLI with Git selection where needed; explicit rules, native option isolation and one root Dockerfile exception | Maintained source first, independently pinned tools; retiring plan glue supplies no justification; no formatter, config generator, wrapper or permanent probe matrix |
-| Prose spelling | Git selection, native Codespell CLI, readability guards and literal `./` paths | Early general check; native config/directive review and unchanged-source proof; no new dictionary/config/script |
+| Prose spelling | Git selection, native Codespell CLI, readability guards and literal `./` paths | Optional after structural lint; native config/directive review and unchanged-source proof; no new dictionary/config/script |
 | Markdown lint | Selected native CLI/config and Git file-selection glue | Qualified on the recorded build root; deployed consumer proof remains required; no custom rules or formatter |
-| Native provider-credential lint | Default Gitleaks engine, Git-selected files, bounded input guards and safe output | Early addition (1s), independently qualified; no public-policy port, provider catalog or history walker |
+| Native provider-credential lint | Default Gitleaks engine, Git-selected files, bounded input guards and safe output | Later coverage addition (1s), independently qualified; no public-policy port, provider catalog or history walker |
 | Deferred scanner/history | Profile configuration, Git-selected copy/private-term handling, native range/message scans | Parked; full policy/exception/redaction parity and review cost before implementation; no provider catalog or custom traversal |
 | Retired `image/tools/*.py` in #6 | Latest proposed head `67524c74` removes 255 lines ([review](#step-14--deferred-image-validation)) | No replacement gate planned; standard lint/build first, native updates separately |
 | AWS lifecycle and publication evidence | Reuse backend run records/cleanup and retained Release results; residual resource/lease/readback glue only after coverage proof | No new ledger database/service or broad deletion tool by default; qualified SDK/policy glue stays in the selected lane, not source verify |
