@@ -1233,7 +1233,7 @@ counts the planning branch's code and bounded proposals; it does not authorize e
 | Deferred scanner/history | Profile configuration, Git-selected copy/private-term handling, native range/message scans | Parked; full policy/exception/redaction parity and review cost before implementation; no provider catalog or custom traversal |
 | Retired `image/tools/*.py` in #6 | Latest proposed head `67524c74` removes 255 lines ([review](#step-14--deferred-image-validation)) | No replacement gate planned; standard lint/build first, native updates separately |
 | AWS lifecycle and publication evidence | Reuse backend run records/cleanup and retained Release results; residual resource/lease/readback glue only after coverage proof | No new ledger database/service or broad deletion tool by default; qualified SDK/policy glue stays in the selected lane, not source verify |
-| Later runtime/Konflux fixtures | No source-CI implementation; optional framework config only for a selected matrix/backend | Reuse native role validation and product health assertions; no nox/tmt prerequisite; [test placement](ci-bootstrap-spec.md#test-placement), [custom audit](ci-bootstrap-spec.md#custom-logic-audit) |
+| Later runtime/Konflux fixtures | Native Molecule inventory/playbooks for the first selected role; later backend config only where behavior needs it | Reuse native role validation and product health assertions; avoid a separate preflight runner and nox/tmt prerequisite; [test placement](ci-bootstrap-spec.md#test-placement), [custom audit](ci-bootstrap-spec.md#custom-logic-audit) |
 
 Native commands can return success for incomplete artifacts, so the small required-content
 and expected-FQCN assertions stay. The proofs below document those specific gaps; their

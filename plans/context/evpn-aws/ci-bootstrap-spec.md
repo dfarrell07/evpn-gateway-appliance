@@ -40,7 +40,7 @@ project that holds the other work back.
 | # | Add | Inputs needed | Tools | Done when |
 | --- | --- | --- | --- | --- |
 | L1 | Extend the gate proof to multiple build/test contexts as they arrive, including bot changes, delayed contexts and retries | Step 0 and the additional contexts being made required; prove each merge boundary as it arrives | Prow, `tide` | Each expected current-commit context blocks merge when missing or failed |
-| L5 | Bounded role validation/behavior, then per-role Molecule coverage | One reviewed role entry point first; scenario tools/dependencies and an appropriate runner for the selected behavior; no destination approval, manifest migration or tenant prerequisite ([test placement](#test-placement)) | Native Ansible argument/preflight tests first where possible; pinned Molecule for scenarios | Invalid input fails before mutation; extend the same role suite with converge/idempotence and negative cases for every shipped role; privileged/cloud behavior uses its required lane |
+| L5 | Bounded role validation/behavior, then per-role Molecule coverage | One reviewed role entry point first; scenario tools/dependencies and an appropriate runner for the selected behavior; no destination approval, manifest migration or tenant prerequisite ([test placement](#test-placement)) | Pinned Molecule with native Ansible inventory/playbooks for the first scenario; direct Ansible proof only when it avoids a demonstrated setup blocker | Invalid input fails before mutation; extend the same role suite with converge/idempotence and negative cases for every shipped role; privileged/cloud behavior uses its required lane |
 | L6 | Native Containerfile build first; Konflux pipeline extension later | Reviewed image source, approved base/package inputs and a qualified build runner; tenant/GitHub App/MPC capacity only for the Konflux extension | Podman/Buildah, `bootc container lint`; reuse Konflux build tasks when onboarded | Native clean build passes and broken COPY fails; the later Konflux build adds provenance/SBOM and a qualified merge context |
 | L2 | Native tool-pin extraction as maintenance warrants; update automation later | Existing pins and [qualified extraction](#build-root-update-extraction); owner authorization only for bot activation; any pin-layout change has its own image proof | Dependabot or Renovate | The bot extracts every intended package and image pin; a bump PR has independent candidate-image proof and passes the current-SHA gate. A base-image-only PR does not prove pip coverage |
 | L4 | Destination-required collection import/sanity/docs checks | Approved destination/content class and supported matrix; reviewed tarball and pinned tools | Native importer/sanity commands; optional nox wrapper only for a demonstrated orchestration need | The required destination checks pass on the built artifact; reviewed exceptions are explicit |
@@ -256,8 +256,9 @@ range to `HEAD~1`. Scheduled/postsubmit runs need an explicit range. Follow the
 
 Run the selected native lint, collection build/install and source scanning checks in the
 normal PR and push CI path. Add schema validation only for a demonstrated invariant; reuse
-product preflight assertions in runtime tests rather than writing another validator. Run Molecule in that path when its selected driver
-works unprivileged. Put only tests requiring Podman privileges, systemd, kernel
+product preflight assertions in runtime tests rather than writing another validator. Use Molecule's native Ansible inventory/playbooks for the smallest scenario; a localhost
+controller/preflight case needs no container driver. Run it in that path when the selected
+behavior works unprivileged. Put only tests requiring Podman privileges, systemd, kernel
 networking, AWS credentials, physical trunks, Direct Connect, or an OCP EVPN
 topology in a dedicated ITS, Testing Farm, or delegated-lab pipeline.
 
@@ -274,10 +275,36 @@ host left unchanged and the failure report asserted (7499, 7501, 7507).
 Use the role's `meta/argument_specs.yml` for types, required values and choices, and its own
 preflight assertions for domain bounds and cross-field rules. Exercise those same entry points
 from CI; do not implement a parallel Python validator or JSON schema that repeats the role's
-rules. A small native Ansible negative-case target can land before a full Molecule scenario
-when the reviewed role exposes the preflight path; it needs no Molecule driver or cloud identity.
+rules. Prefer keeping the first negative cases in the required Molecule suite, with native
+Ansible inventory and a short selected sequence. Do not introduce a separate preflight
+runner merely to migrate its cases later. A direct Ansible target is still useful if a
+specific tooling blocker delays the scenario; reuse the same playbooks and remove duplicate
+execution once Molecule owns them. Neither path needs cloud identity for controller-only
+validation.
 Test the installed collection for packaging-sensitive cases. An isolated metadata-validator
 call alone does not prove the real deployment path rejects input before making a change.
+
+**Current-source metadata proof, 2026-10-12:** offline core 2.21.4/UID 1234 ran native
+`validate_argument_spec` against proposed #7
+[`d351c2aa`, on-prem argument specs](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/ansible/roles/evpn_onprem_appliance/meta/argument_specs.yml).
+A valid fixture and negative VLAN/ASN values all pass; an unknown transport choice fails,
+while `ipsec` passes metadata although the role has no IPsec setup path. This control uses
+the actual metadata but does not invoke deployment. Type/choice declarations therefore
+leave domain/availability work: add native role preflight assertions before the first
+mutating task and prove the real entry point rejects those cases. A new external schema
+would duplicate part of this API without proving that deployment uses it.
+
+**Smallest Molecule mechanism, qualified locally 2026-10-12:** Molecule 26.10.0/core 2.21.4
+in a disposable Python 3.12 environment passes a native localhost `converge`/`verify`
+sequence and rejects a seeded Ansible assertion. No third-party container driver, VM,
+cloud credentials or Galaxy-download phase is needed for that synthetic executor control;
+native dependency metadata passes. It is not a role scenario, full offline CI-image proof,
+idempotence or deployment coverage. The [native configuration](https://docs.ansible.com/projects/molecule/ansible-native/)
+and source-read
+[`da31a19e`, docs/ansible-native.md](https://github.com/ansible/molecule/blob/da31a19eb0c2aa50faa7255a42ee9792bafa4361/docs/ansible-native.md)
+support using existing inventories/playbooks. Qualify a selected earlier Molecule pin and
+one real role entry point before adding its consumer; do not copy the examples' host-key
+bypasses or choose a broad platform matrix from this small proof.
 
 Local qualified proof, 2026-10-06, `ansible-core` 2.21.4 in the UBI image, user 1234, no network:
 a synthetic role with a choice and an integer argument passed `--syntax-check` for an invalid
