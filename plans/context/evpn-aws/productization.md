@@ -2,8 +2,9 @@
 
 Baseline checked 2026-09-29 from Jira (CORENET-7400 and its children, PLMPGM-6293, RELENG-503/589/596);
 RELENG-596's status rechecked 2026-10-08.
-These are the steps that take calendar time from other teams and do not depend on
-engineering progress, so they should start first. Dates are the tickets' own; the
+These are the requests that take calendar time from other teams. Start the applicable
+requests alongside small source-CI changes; confirm the product home before requesting
+identities or processes already owned by an existing offering. They do not gate source lint. Dates are the tickets' own; the
 plan's owners are proposals. [Decisions](kickoff-decisions.md) lists the inputs to settle,
 and [source evidence](source-evidence.md#10-production-identity-precedents) records the
 repository-side precedents (KRD `prodsec` test, product-definitions, advisories).
@@ -17,7 +18,7 @@ The September 29 survey found no EVPN productization epic; confirm current onboa
 
 | Template task | Applies to EGA? |
 | --- | --- |
-| 01 Operations Readiness Form (branding, export compliance, SKU), 02 Privacy Impact Assessment, 03 ProdSec onboarding and RH-SDL, 08 Eng ID → SKU, 10 QE, 11 docs | Yes, unchanged |
+| 01 Operations Readiness Form (branding, export compliance, SKU), 02 Privacy Impact Assessment, 03 ProdSec onboarding and RH-SDL, 08 Eng ID → SKU, 10 QE, 11 docs | Confirm applicability and existing coverage with the offering owners; retain the required approvals and QE/docs outcomes, without duplicating completed onboarding |
 | 04 Jira project | Skip: CORENET exists. Ask for an OCPBUGS component or other bug home for customers |
 | 05 Cicada | Partly: the bootc repository fits. Bundle repositories and `fbc_opt_in` do not. Disk downloads and any Hub or AMI channel have no template task ([channels](bib-configuration-spec.md#customer-delivery-channels)) |
 | 06 Konflux | Yes, with the [artifact graph](pipeline-spec.md#artifact-graph-and-candidate-integrity) in place of operator, bundle and FBC |

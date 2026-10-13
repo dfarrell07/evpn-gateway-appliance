@@ -7,7 +7,10 @@ owners are proposed. Status rechecked on 2026-10-08; review directions retain th
 
 ## Decisions at a glance
 
-Each row is detailed under the gate that first needs it; owners are proposed.
+Each row is detailed under the gate that first needs a part of it; owners are proposed.
+A bundled row does not make every choice a prerequisite for that entire gate. Use the
+specific input in "Needed for": source lint needs reviewed files, an AWS test needs identity,
+and publication needs its destination. Resolve the remaining choices alongside ready work.
 
 | # | Decision | Owner | Needed for | Status |
 | --- | --- | --- | --- | --- |
@@ -15,14 +18,14 @@ Each row is detailed under the gate that first needs it; owners are proposed.
 | 2 | Official product name, the long-lead approvals, and the supported architectures the Engineering ID request asks for | PM / Product Security / releng | [Start now](#start-now-without-waiting-for-engineering); Engineering ID | Open |
 | 3 | What to import publicly, and owners for the source defects | Source owners / releng | [Gate A](#gate-a--source-ci) | Open |
 | 4 | Source CI: Prow contexts, tide, GitHub Actions, Konflux GitHub App | Engineering / Networking | [Gate A](#gate-a--source-ci) | Review direction 2026-10-02; Prow now merged with a native required verify context; hosted lanes and Konflux contexts/App remain open |
-| 5 | Collection name, shape, content class, scope and layout | Architecture / AAP content | [Gate A](#gate-a--source-ci) | Name directed in review 2026-10-02 (`network.evpn_gateway`); accountable owner/publication approval and the rest remain open |
-| 6 | Cluster-side design (native OCP EVPN vs OpenPERouter) and the unified cross-cloud question | Architecture / Networking / PM | [Gate A](#gate-a--source-ci) | Open |
+| 5 | Collection name, shape, content class, scope and layout | Architecture / AAP content | Reviewed source scope/layout for [Gate A](#gate-a--source-ci); destination/class/matrix before publication | Name directed in review 2026-10-02 (`network.evpn_gateway`); accountable owner/publication approval and the rest remain open |
+| 6 | Cluster-side design (native OCP EVPN vs OpenPERouter) and the unified cross-cloud question | Architecture / Networking / PM | First cluster-side implementation/topology lane; no block on static source CI | Open |
 | 7 | Product home: team tenant, existing offering or ART | PM / Engineering / ART | [Gate B](#gate-b--non-releasing-konflux-builds) | Open; action item assigned 2026-10-01 |
 | 8 | Konflux cluster | Engineering / Konflux platform / releng | [Gate B](#gate-b--non-releasing-konflux-builds) | Open; action item assigned 2026-10-01 |
 | 9 | Build canary inputs: tenant, Application, RBAC, quota, MPC capacity | Engineering / Konflux platform | [Gate B](#gate-b--non-releasing-konflux-builds) | Open |
 | 10 | FRR and exporter payload, RHEL base, package access | Networking / PM / Product Security | [Gate B](#gate-b--non-releasing-konflux-builds) | Review direction 2026-10-01 (FRR, `frr-metrics`); accountable owner/approvals and the rest remain open |
-| 11 | Test backend, AWS identity, funded accounts and labs | QE / AWS / releng / management | [Gate B](#gate-b--non-releasing-konflux-builds) | Open |
-| 12 | Artifact set: qcow2, AMI, vmdk/ova, installers, FIPS variant | PM / Architecture | [Gate C-stage](#gate-c-stage--trial-publication) | Open |
+| 11 | Test backend, AWS identity, funded accounts and labs | QE / AWS / releng / management | First selected AWS/lab test in [Gate B](#gate-b--non-releasing-konflux-builds); no block on a bootc-only canary | Open |
+| 12 | Artifact set: qcow2, AMI, vmdk/ova, installers, FIPS variant | PM / Architecture | Before adding optional formats/variants, then [Gate C-stage](#gate-c-stage--trial-publication); qcow2/AMI remain Jira requirements | Open |
 | 13 | AMI channel and entitlement | PM / cloud publishing / releng | [Gate C-stage](#gate-c-stage--trial-publication) | Open; action item assigned 2026-10-01 |
 | 14 | Stage publication objects and how the collection finds the released AMI | Releng / channel owners / Architecture | [Gate C-stage](#gate-c-stage--trial-publication) | Open |
 | 15 | Collection publisher and destination | PM / AAP content / releng | [Gate C-stage](#gate-c-stage--trial-publication) | Open |
@@ -111,14 +114,18 @@ item for decisions 7, 8 and 13 to `@knobunc`.
     the design is being revised because the VPC, gateway configuration and gateway VM may have
     different administrators, and managed services cannot deploy VMs in customer networks
     (HPSTRAT-714, September 16).
-  - **Content class.** Lab-only exclusions; content class/importer profile and supported
+  - **Content class.** Review lab-only exclusions at import. Set destination-required content
+    class/importer profile and supported
     ansible-core/AAP EE matrix. Certified content cannot use `community.aws`, which alone has the
     Direct Connect modules and `ec2_customer_gateway`. Terraform stays lab scaffolding.
-  - **Scope.** Whether the collection also manages OCP EVPN resources (then collection CI needs a
-    cluster and Kubernetes collection dependencies).
-  - **Layout.** `release_ah.yaml` builds only a collection at the repository root, so either give
-    the collection its own repository or publish through a wrapper that builds the subdirectory; a
-    separate repository makes candidate tests take the collection revision as an explicit input.
+  - **Scope.** Decide whether the collection manages OCP EVPN resources before implementing
+    that feature. Its behavioral tests then need a cluster and suitable dependencies;
+    static collection lint/build checks remain independent of cluster availability.
+  - **Layout.** Keep the proposed `ansible/` layout for source CI unless source owners identify
+    a separate repository need. One optional publisher's root-only `release_ah.yaml` behavior
+    does not justify a repository split before the destination/publisher is chosen. Native
+    `ansible-galaxy` already builds from the subdirectory; later publication can consume that
+    artifact. A separate repository, if selected, adds an explicit collection revision to tests.
 - **Architecture.** CNV-95804's GCP spike prefers an OpenPERouter VNF to Ansible-templated FRR for
   the on-prem role; OpenPERouter is already built in Konflux (`telco-5g-tenant`) and has a
   Technology Preview epic (CNV-95115). Azure/GCP are out of scope here, so do not block AWS on a
@@ -128,6 +135,7 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   OCP-native EVPN to an on-prem-only alternative, while CORENET-7498 (created September 8) plans on
   OCP-native EVPN and the September 2 and 16 updates say the design is being revised. Confirm which
   design is current before building cluster-side test lanes or deciding the collection's OCP scope.
+  This question does not block existing-source lint, packaging or a bootc build.
   *Owner: Architecture / Networking / PM.*
 
 ### Gate B — non-releasing Konflux builds
