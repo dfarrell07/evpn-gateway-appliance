@@ -164,7 +164,7 @@ spike or peer configuration alone does not justify adding a tool.
 
 | Work | Smallest useful approach | Boundary |
 | --- | --- | --- |
-| Planning helpers | Native `acli` refresh; retire illustration tests | No Ruff or shell-lint pin for code being removed |
+| Planning helpers | Native `acli` replaces retired refresh code; basic Ruff/ShellCheck cover retained checks | Blocked migrations have no removal date; maintain the checks while they remain in CI |
 | Public safety and links | Qualify native Gitleaks/lychee against useful existing coverage | Retain current checks while documented gaps remain; no custom adapter |
 | Collection code and artifacts | Native ansible-lint, then build/install/discovery | Reviewed import/dependencies first; syntax is already part of lint |
 | Maintained scripts and image source | ShellCheck, hadolint, Ruff when source justifies them | Select the actual persistent input, not a mandatory tool suite |
@@ -187,9 +187,10 @@ reviewed source and dependencies arrive; scanner migrations and plan tooling do 
 | Order / work | Useful result | Smallest next change |
 | --- | --- | --- |
 | Ready now: Markdown (6a/6) | Catch structural mistakes in the maintained plans | Reconcile #11 with the active image, then one native Make target/config and necessary source fixes |
+| Ready now: retained helper code (8/15) | Catch shell quoting and Python syntax/common errors before editing existing custom checks | Separate ShellCheck/Ruff tool and consumer PRs; one native Git-selected target each; no formatter/config/framework |
 | Ready now: CI Dockerfiles (13) | Catch Dockerfile and embedded shell mistakes before adding more image logic | Pin hadolint, then lint both maintained CI Dockerfiles with reviewed per-file exceptions; no payload inventory validator |
 | On collection import: Ansible (12a/9) | Reject unknown modules, invalid task structure and common coding mistakes | Qualify the four Galaxy dependencies in the selected image, then native offline strict basic lint; broaden the same target after finding review |
-| On maintained scripts: ShellCheck (8) | Catch quoting and shell mistakes in product/build scripts | Pin the native tool and add one Git-selected target when scripts such as #6's `payload-load.sh` land; do not pin for the retiring wrapper alone |
+| On product scripts: extend ShellCheck (8) | Apply the same shell rules to build/runtime scripts | Add scripts such as #6's `payload-load.sh` to the existing Git-selected target after review; no second tool/job |
 | After initial lint: native collection smoke (11/12), role test (L5), image build (L6) | Show shipped roles exist, invalid inputs fail before changes, and the selected image recipe builds | One useful native smoke/scenario/build at a time, with each lane's own inputs and runner; no destination certification or tenant prerequisite for local proof |
 
 Rows sharing ready inputs are independent; they do not impose a serial tool suite.
@@ -202,7 +203,7 @@ The following work is outside that initial queue:
 
 - Temporary refresh/illustration helpers (4) are retired in this branch; preserve remaining
   working checks. This cleanup needs no new tools and is independent of lint additions.
-- Ruff (15) and Codespell (5) need maintained Python or concrete spelling value respectively.
+- Codespell (5) still needs concrete spelling value beyond structural Markdown lint.
   Neither a successful spike nor peer adoption alone selects a consumer.
 - Native provider-credential lint (1s) is a useful later security proposal if the team wants
   the extra provider coverage. Public-safety replacement/history (1/2), link migration (3)
@@ -366,59 +367,55 @@ command availability nor execution. No named lint job is currently proposed or d
 
 ### Step 8 — shell lint with a single tool pin
 
-**Select for maintained scripts:** the temporary plan wrapper alone does not justify this pin.
-The dated tool candidate added `shellcheck-py==0.11.0.1`, bundling ShellCheck 0.11.0, <!-- public-safe: ok: pinned PyPI wheel version, not an address -->
-and passed offline UID-1234 proof on 2026-10-07. Recheck the selected runner and maintained
-inputs before choosing an installation PR; preserve existing pins and keep update-layout
-changes separate. Its later `lint-shell` consumer uses Git-selected `*.sh` inputs and native
-`env -u SHELLCHECK_OPTS shellcheck --norc --` through the shared Make contract.
+**Maintained input exists:** this branch retains `tools/check-all.sh` until scanner/link
+replacement qualifies; those migrations are blocked, with no agreed removal date. Treat
+that wrapper as maintained while it runs in CI. A small ShellCheck consumer can protect it
+now and add reviewed product scripts to the same target after import; no new wrapper,
+config or job is needed. This is independent of Markdown, collection and image builds.
 
-Native `--norc` disables config discovery but still inherits `SHELLCHECK_OPTS`; clear that
-variable so ambient SC2086 exclusions cannot make unquoted `$1` pass. Merged source:
-[`ShellCheck` v0.11.0 `aac0823e`, `shellcheck.1.md`](https://github.com/koalaman/shellcheck/blob/aac0823e6b58f8a499e856e93738082691cbf212/shellcheck.1.md).
-Git's NUL list and `--` preserve literal filenames and tracked ignored inputs; a failed
-producer or missing tool fails. Stage deletions before local runs.
+The dated candidate pin `shellcheck-py==0.11.0.1` bundles ShellCheck 0.11.0. <!-- public-safe: ok: pinned PyPI wheel version, not an address -->
+Its offline UID-1234 compatibility proof passed on 2026-10-07; qualify the actual selected
+runner before installing it in an earlier tool PR. Use Git-selected `*.sh` inputs and
+`env -u SHELLCHECK_OPTS shellcheck --norc --`; native `--norc` still inherits that variable.
+Merged implementation:
+[`aac0823e`, `shellcheck.1.md`](https://github.com/koalaman/shellcheck/blob/aac0823e6b58f8a499e856e93738082691cbf212/shellcheck.1.md).
 
-**Qualified locally, 2026-10-07:** the current 16-line wrapper passes; quoting and ambient-option
-fixtures fail. A fresh main `306b8fe8` copy plus 0a and this direct Make prerequisite passes
-shared `verify`; a harmless unquoted argument fails it with SC2086. The proposed PR #7
-archive checker adds another shell input after import. This is syntax/quoting proof, not
-execution or fenced-example coverage. Require a clean current-SHA Prow run and selected-image seeded-failure proof. No config, wrapper or permanent probe suite is needed.
+**Scoped local recheck, 2026-10-12:** ShellCheck 0.11.0 on the host passes this branch
+`e944093`'s 15-line wrapper. A scratch Git-selected Make target/shared verify rejects an
+unquoted argument with SC2086; removing it restores clean verify. These are host controls,
+not current-runner or deployed proof. Use the [normal proof scope](#proof-recipe) for the
+consumer. Standalone shell lint does not inspect shell embedded in Containerfiles/Tekton;
+hadolint and the selected future native Task checks own those inputs.
 
 ### Step 8b — the named ShellCheck Prow job
 
-**Parked:** ShellCheck runs in existing `verify`. A separate `lint-shell` job
+**Parked:** a selected ShellCheck consumer runs through existing `verify`. A separate `lint-shell` job
 needs measured justification and the [native split procedure](#step-7b--the-named-yaml-prow-job).
 
 ### Step 15 — Python lint with Ruff
 
-**Deferred:** the five merged Python files are temporary planning helpers slated for retirement.
-Their existence and passing lint proof do not justify another required check. Select this packet
-only for reviewed, maintained Python source; latest #6 removes its proposed image helpers; do not restore them to justify Ruff. The dated candidate pin was `ruff==0.15.20`; recheck it against
-the selected runner before preparing a tool prerequisite. A later `lint-python` consumer uses
-Git-selected `*.py` inputs with native `ruff check --isolated --select E4,E7,E9,F
---target-version py312 --no-cache --` and clears `RUFF_OUTPUT_FILE`. Apply the shared Make
-contract and prove the actual consumer; the spike is not a mandatory installation.
-No formatter, type checker, second Python linter or config file is needed for that scope.
+**Maintained input exists:** this branch retains three Python helpers (public safety,
+links and revision pins) because native replacements have unresolved coverage gaps.
+Their removal is conditional, not scheduled. Basic Ruff is a small standard check for
+those files before further custom edits; it does not require product Python to arrive.
+Latest #6 removes its proposed Python helpers; do not restore them just to justify lint.
 
-The explicit E4/E7/E9/F rules supply basic syntax/pycodestyle/Pyflakes checks; `py312`
-matches the CI interpreter. `--isolated` ignores discovered config but honors native
-`RUFF_OUTPUT_FILE`, so clear it to preserve source. Eight offline UID-1234 controls in
-`a1b87ada62a7` qualified that guard: the earlier recipe overwrote the manual Jira helper
-while clean Make passed; the guarded clean/F821 runs preserve it. Native
-[inline `noqa`](https://docs.astral.sh/ruff/linter/#error-suppression) still needs review.
-Merged Ruff 0.15.20 implementation:
+The dated candidate pin is `ruff==0.15.20`; qualify it in the selected runner before its
+consumer. Use Git-selected `*.py` with
+`env -u RUFF_OUTPUT_FILE ruff check --isolated --select E4,E7,E9,F --target-version py312 --no-cache --`.
+This is syntax/common-error lint, without a formatter, type checker or project config.
+Clear `RUFF_OUTPUT_FILE`: the earlier native control reproduced source overwrite despite
+`--isolated`. Review inline `noqa` as ordinary source exceptions. Merged implementation:
 [`f82a36b6`, `crates/ruff/src/args.rs`](https://github.com/astral-sh/ruff/blob/f82a36b6baf8c0547a17bbde6c0d927ccd45d938/crates/ruff/src/args.rs)
-and [`undefined_name.rs`](https://github.com/astral-sh/ruff/blob/f82a36b6baf8c0547a17bbde6c0d927ccd45d938/crates/ruff_linter/src/rules/pyflakes/rules/undefined_name.rs).
+and [undefined-name rule](https://github.com/astral-sh/ruff/blob/f82a36b6baf8c0547a17bbde6c0d927ccd45d938/crates/ruff_linter/src/rules/pyflakes/rules/undefined_name.rs).
 
-**Local qualification, 2026-10-07:** public-UBI image `a1b87ada62a7`, main `306b8fe8`,
-UID 1234, no network. Clean direct/shared/parallel runs pass; undefined names, malformed
-syntax, Python 3.13 syntax and failed input/tool/Git reject under `py312`. Clearing
-`RUFF_OUTPUT_FILE` preserves source. The older PR #6
-[`629d9e67`, `image/tools/`](https://github.com/openshift/evpn-gateway-appliance/tree/629d9e671a94e6303ff46c2e97c78b310c672c63/image/tools)
-also passed; that proof does not qualify the rewritten helpers or inventory semantics.
-Native S102/S307/S602 controls rejected exec/eval/shell execution, but any security extension
-needs its own useful inputs and consumer proof. No new Ruff gate is justified by retiring glue.
+**Scoped local recheck, 2026-10-12:** host Ruff 0.15.20 passes this branch `e944093`'s
+three helpers. A scratch Git-selected Make target/shared verify rejects a seeded undefined
+name with F821; removing it restores clean verify. The earlier public-UBI image
+`a1b87ada62a7` proof qualified offline unprivileged compatibility and output/input guards,
+not the current runner. Requalify the selected installation and relevant controls;
+[normal consumer proof](#proof-recipe) applies. Additional security rules need a concrete
+finding or requirement; basic Ruff is not a replacement for provider credential scanning.
 
 ## Later source checks
 
@@ -755,7 +752,7 @@ and preserves the lock; a top-level global version pin alone does not freeze tra
 No downloads during verify, nested container runner or additional tool job. Rumdl 0.2.78 remains
 a wheel fallback; its bounded proof is below. Changing engines requires fresh consumer
 qualification rather than enabling both.
-YAML is already merged; ShellCheck waits for maintained scripts beyond the retiring wrapper.
+YAML is already merged; ShellCheck can cover the retained wrapper before product scripts arrive.
 
 #### Qualified documentation targets
 
@@ -1226,7 +1223,7 @@ counts the planning branch's code and bounded proposals; it does not authorize e
 | Collection smoke | One temporary-workspace recipe, expected paths/roles and cleanup | Native builder/install/discovery, then native checksum-chain verification; retain imported 26-line archive checker until manifest parity; no checksum walker |
 | Galaxy pins / Ansible lint | Four native collection pins and isolated build cache; existing lint config, native profile override and direct CLI | Loading first, broader policy later; no new script, dependency converter, SDK expansion or schema parser |
 | Standalone syntax | Native ansible-playbook diagnosis in the isolated environment | No target/job planned while native lint owns coverage; implement only for a demonstrated distinct gap |
-| Standard Python/shell/Containerfile lint | Native CLI with Git selection where needed; explicit rules, native option isolation and one root Dockerfile exception | Maintained source first, independently pinned tools; retiring plan glue supplies no justification; no formatter, config generator, wrapper or permanent probe matrix |
+| Standard Python/shell/Containerfile lint | Native CLI with Git selection where needed; explicit rules, native option isolation and one root Dockerfile exception | Maintained source first, independently pinned tools; retained helpers are maintained inputs; no formatter, config generator, wrapper or permanent probe matrix |
 | Prose spelling | Git selection, native Codespell CLI, readability guards and literal `./` paths | Optional after structural lint; native config/directive review and unchanged-source proof; no new dictionary/config/script |
 | Markdown lint | Selected native CLI/config and Git file-selection glue | Qualified on the recorded build root; deployed consumer proof remains required; no custom rules or formatter |
 | Native provider-credential lint | Default Gitleaks engine, Git-selected files, bounded input guards and safe output | Later coverage addition (1s), independently qualified; no public-policy port, provider catalog or history walker |

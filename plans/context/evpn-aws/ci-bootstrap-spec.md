@@ -122,8 +122,7 @@ PRs are a smaller milestone, not completion of that story.
 
 Use existing `make verify OFFLINE=1`, with one native target/prerequisite per selected check.
 The [source plan](ci-source.md#the-sequence) owns tool-before-consumer ordering and current
-import findings. Start with Markdown and CI-Dockerfile lint on existing inputs, then Ansible/ShellCheck
-on reviewed imports. Helper cleanup is complete in this branch; scanner/link migrations
+import findings. Start with Markdown and CI-Dockerfile lint on existing inputs, and basic Ruff/ShellCheck for retained helpers; extend native checks on reviewed imports. Helper cleanup is complete in this branch; scanner/link migrations
 remain later work. Prefer basic Ansible lint and
 native safety review before build/install smoke. Extend the same lint target after
 finding review and pinned-image proof; go directly to production when qualified. Test the tarball outside the checkout so source

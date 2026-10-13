@@ -44,7 +44,7 @@ scope decision before including or deferring the parent's L3 requirement.
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Make-status repair and YAML merged. Finish Markdown and CI-Dockerfile lint, then native Ansible/ShellCheck on reviewed imports; helper cleanup is complete in this branch. Scanner/link migrations remain deferred. [Detailed sequence](ci-source.md#the-sequence) |
+| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Make-status repair and YAML merged. Finish Markdown and standard lint for existing CI Dockerfiles/helpers; extend native checks on reviewed imports; helper cleanup is complete in this branch. Scanner/link migrations remain deferred. [Detailed sequence](ci-source.md#the-sequence) |
 | B — non-releasing Konflux builds | source access, tenant/cluster/RBAC, approved image/package inputs; MPC capacity for privileged-nested bootc builds and rootful disk builds | bootc build + provenance, then on-prem disk canaries, digest nudge, disk boot and target-policy results |
 | C-stage — trial publication | channel-specific stage destination, credentials, product metadata including the Engineering ID, applicable ECP/RP/RPA | stage container/download/AMI/collection install and launch evidence |
 | C-prod — supported release | approved configuration matrix and AWS/OCP support decision, qualified candidate, production destinations/listings, security/QE/PM sign-off | same candidate published, customer paths verified, rollback and operational handoff recorded |

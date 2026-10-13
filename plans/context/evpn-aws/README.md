@@ -15,7 +15,8 @@ and support remain open
 Source CI, rechecked 2026-10-12: Make repair [#9](https://github.com/openshift/evpn-gateway-appliance/pull/9)
 and YAML [#10](https://github.com/openshift/evpn-gateway-appliance/pull/10) have merged with
 successful Prow verify runs. Finish the prepared Markdown tool/consumer, add hadolint for
-the existing CI Dockerfiles, then Ansible/ShellCheck as reviewed product source arrives.
+the existing CI Dockerfiles, and basic Ruff/ShellCheck for retained CI helpers. Extend native
+checks as reviewed product source arrives; readiness, not a serial tool suite, sets the order.
 Each check uses the existing verify job. Helper cleanup is complete in this branch; scanner/link
 migrations and custom inventory gates stay outside this initial queue.
 [Source CI](ci-source.md#priority-after-the-first-batch) owns that queue;
