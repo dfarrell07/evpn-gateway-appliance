@@ -4,9 +4,9 @@ This proposal owns the source-CI queue, Make targets and qualification evidence.
 and [recorded decisions](kickoff-decisions.md) govern scope; step numbers are stable references,
 not an installation checklist. [Later CI](ci-bootstrap-spec.md) owns product and release lanes.
 
-Use existing `make verify OFFLINE=1`. Make repair and YAML merged as #9/#10; next prepare
-Markdown lint. Planning-helper cleanup proceeds independently; [priority](#priority-after-the-first-batch)
-owns the follow-on work.
+Use existing `make verify OFFLINE=1`. Make repair and YAML merged as #9/#10; this branch
+retires planning refresh/illustration helpers. [Priority](#priority-after-the-first-batch)
+owns the native-linter queue and deferred work.
 Keep `verify: check`, `OFFLINE` and `TERMS`, and preserve remaining public-safety/link checks
 until replacement or a reviewed scope change qualifies.
 
@@ -200,8 +200,8 @@ unrelated behavior fixes are reviewed; lint success does not prove deploy behavi
 
 The following work is outside that initial queue:
 
-- Retire temporary refresh/illustration helpers (4) in one cleanup; preserve remaining
-  working checks. This saves maintenance without new tools and may proceed independently.
+- Temporary refresh/illustration helpers (4) are retired in this branch; preserve remaining
+  working checks. This cleanup needs no new tools and is independent of lint additions.
 - Ruff (15) and Codespell (5) need maintained Python or concrete spelling value respectively.
   Neither a successful spike nor peer adoption alone selects a consumer.
 - Native provider-credential lint (1s) is a useful later security proposal if the team wants
@@ -274,10 +274,9 @@ records the offline corpus checks and Git/xargs scan without an ownership error.
 the existing `jq` skip for Snapshot and TEST_OUTPUT illustrations; a green status is not proof
 those cases ran. PR #6 changes no Makefile, so this run uses the original settings.
 
-The remaining snippet tests cover six Snapshot cases and five tarball cases. The proposed
-result adapter uses the maintained Konflux helper, so this change removes its obsolete
-hand-built illustration and four tests. A green corpus check qualifies no backend adapter;
-require execution and subject-binding proof in its own lane.
+Planning illustrations retain their dated local evidence but no longer run in source CI;
+[step 4](#step-4--retire-the-python-helpers) retires that temporary harness. Product tests
+belong beside their real implementations, not in Markdown extraction tests.
 
 Done: rehearsal passed, onboarding merged, and Make/YAML passed their current-SHA Prow runs
 and merged. Still to do: a safe canary fails the expected scan/lint (close it unmerged), and
@@ -1113,19 +1112,17 @@ still does not qualify the authenticated RHEL candidate.
 
 ### Step 4 — retire the Python helpers
 
-Start with a small planning-helper cleanup: remove `jira-status.py`, `test-snippets.py` and
-the wrapper's snippet-test invocation. Jira refresh uses the existing manual, read-only
-`acli` commands in [`context.md`](context.md#refreshing-requirements-with-read-only-jira-commands).
-This cleanup needs no Ruff pin, replacement framework or completed scanner/link migration.
+**Completed in this planning branch, 2026-10-12:** removed `jira-status.py`,
+`test-snippets.py` and the wrapper's snippet-test invocation (184 lines total).
+Jira refresh uses native read-only [acli commands](context.md#refreshing-requirements-with-read-only-jira-commands).
+The examples retain their dated local measurements and are illustrations, not maintained
+executable CI contracts. Test actual collection and candidate gates when those land.
 
-The snippet examples keep their dated local measurements but are labelled illustrations,
-not maintained executable CI contracts. Test their real implementations when the collection or
-candidate gate lands; no collection import or new `jq` dependency is needed for this cleanup.
-Preserve `make check`, `OFFLINE`, `TERMS` and the remaining scanner/link calls, with a clean
-`make verify` and unchanged scanner failure behavior. This removes illustration tests, not
-role or release acceptance tests. After native replacements qualify in 1/3b/3c, remove the
-remaining helpers and `check-all.sh`, then the empty tools directory. Keep the selected
-deterministic checks offline and online checks in their qualified full/scheduled lane.
+`make check`, `verify: check`, `OFFLINE`, external `TERMS` and the remaining scanner/link
+calls are preserved. Clean direct/shared checks and seeded scan/link failures qualify this
+cleanup; it introduces no tool pin or job. The tools directory now holds only the existing
+public-safety, link and pin helpers plus their small wrapper. Retire those only when their
+useful coverage has a qualified native replacement or a reviewed scope change.
 
 ## Proof recipe
 
@@ -1224,7 +1221,7 @@ counts the planning branch's code and bounded proposals; it does not authorize e
 | --- | --- | --- |
 | `tools/check-public-safe.py` | 100 existing lines; working-tree public-safety rules | Retain until [scanner parity](#step-1--scan-tracked-files-with-gitleaks); two profiles/copy/private terms may cost more than retaining it |
 | `tools/check-links.py`, `check-pins.py` | 111 + 45 existing lines; local/online links and authenticated revision paths | Retain until literal-input, online and authenticated-path parity (3/3b/3c); no custom escaping adapter |
-| `tools/jira-status.py`, `test-snippets.py`, `check-all.sh` | 66 + 117 + 16 existing lines; planning refresh/examples/orchestration | Retire refresh/illustration helpers first (4); remove the wrapper after remaining calls migrate; no new framework or lint pin for temporary glue |
+| `tools/check-all.sh` | 15 existing lines; invokes remaining scanner/link/pin helpers and accumulates failure | Retire with the remaining calls; refresh/illustration helpers removed in this branch (4) |
 | Make repair / YAML | Two private shell assignments; YAML has two commands, four config lines and native prerequisite wiring | First batch; native status/parsing, no new program/job/aggregate |
 | Collection smoke | One temporary-workspace recipe, expected paths/roles and cleanup | Native builder/install/discovery, then native checksum-chain verification; retain imported 26-line archive checker until manifest parity; no checksum walker |
 | Galaxy pins / Ansible lint | Four native collection pins and isolated build cache; existing lint config, native profile override and direct CLI | Loading first, broader policy later; no new script, dependency converter, SDK expansion or schema parser |

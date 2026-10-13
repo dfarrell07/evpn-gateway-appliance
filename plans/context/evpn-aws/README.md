@@ -12,11 +12,11 @@ on 2026-10-01 and recorded a payload direction; accountable decision owners, rel
 and support remain open
 ([decisions](kickoff-decisions.md#already-settled), [source confidence](source-evidence.md#scope-and-confidence)).
 
-Source CI, rechecked 2026-10-08: Make repair [#9](https://github.com/openshift/evpn-gateway-appliance/pull/9)
+Source CI, rechecked 2026-10-12: Make repair [#9](https://github.com/openshift/evpn-gateway-appliance/pull/9)
 and YAML [#10](https://github.com/openshift/evpn-gateway-appliance/pull/10) have merged with
 successful Prow verify runs. Finish the prepared Markdown tool/consumer, add hadolint for
 the existing CI Dockerfiles, then Ansible/ShellCheck as reviewed product source arrives.
-Each check uses the existing verify job. Helper cleanup proceeds independently; scanner/link
+Each check uses the existing verify job. Helper cleanup is complete in this branch; scanner/link
 migrations and custom inventory gates stay outside this initial queue.
 [Source CI](ci-source.md#priority-after-the-first-batch) owns that queue;
 ready product lint, role tests and builds proceed on their own inputs.
@@ -159,7 +159,7 @@ Jira bot also warned that the referenced story had no target version for `main` 
 
 Run `make check` before committing and again before pushing; `make verify` is the same target and
 what the Prow `verify` test runs (`make verify OFFLINE=1`). It runs native YAML lint, the
-Python planning checkers in `tools/` (links and anchors, pinned revisions, illustrations),
+Python planning checkers in `tools/` (links and anchors, pinned revisions),
 and a public-safety scan of tracked and new unignored files. Offline checks need Bash,
 Python, Git and yamllint; `OFFLINE=1` skips network checks, which need `curl` and authenticated
 `gh`. `TERMS=path` also screens for names in a private list kept outside the repository.
@@ -168,5 +168,5 @@ same entry points as selected cheap offline checks become native prerequisites. 
 and separate jobs need a concrete reason. Deferred scanner/link replacements are implementation notes, not scheduled work;
 [their packets](ci-source.md#later-source-checks) record the coverage gaps. The current
 scan does not read history or commit messages, so keep private material out of both.
-`plans/context/evpn-aws/tools/jira-status.py` lists the status of every Jira key the plans cite
-(it needs an authenticated `acli`).
+Refresh Jira with the native read-only [commands](context.md#refreshing-requirements-with-read-only-jira-commands);
+planning refresh and illustration helpers have been retired.

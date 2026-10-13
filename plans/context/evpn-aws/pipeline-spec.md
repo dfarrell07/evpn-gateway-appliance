@@ -44,7 +44,7 @@ scope decision before including or deferring the parent's L3 requirement.
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Make-status repair and YAML merged. Finish Markdown and CI-Dockerfile lint, then native Ansible/ShellCheck on reviewed imports; helper cleanup is independent. Scanner/link migrations remain deferred. [Detailed sequence](ci-source.md#the-sequence) |
+| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Make-status repair and YAML merged. Finish Markdown and CI-Dockerfile lint, then native Ansible/ShellCheck on reviewed imports; helper cleanup is complete in this branch. Scanner/link migrations remain deferred. [Detailed sequence](ci-source.md#the-sequence) |
 | B — non-releasing Konflux builds | source access, tenant/cluster/RBAC, approved image/package inputs; MPC capacity for privileged-nested bootc builds and rootful disk builds | bootc build + provenance, then on-prem disk canaries, digest nudge, disk boot and target-policy results |
 | C-stage — trial publication | channel-specific stage destination, credentials, product metadata including the Engineering ID, applicable ECP/RP/RPA | stage container/download/AMI/collection install and launch evidence |
 | C-prod — supported release | approved configuration matrix and AWS/OCP support decision, qualified candidate, production destinations/listings, security/QE/PM sign-off | same candidate published, customer paths verified, rollback and operational handoff recorded |
@@ -305,7 +305,7 @@ updated derivative ([Snapshot behavior](https://konflux-ci.dev/docs/testing/inte
   needs that input or an RHTAS-style carrier Component.
 
 A minimal illustration for the component-set part of "Reject inconsistent sets". The
-repository's `tools/test-snippets.py` exercises this exact block with six synthetic cases:
+dated local proof exercised this block with six synthetic cases:
 complete, missing, extra, tag-pinned, recorded omission and empty components. Those tests
 pass locally (2026-10-07); deployed gate proof remains open. This block does not bind a
 disk's input digest to the bootc image, which the disk-input checks above still require:

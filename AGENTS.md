@@ -26,9 +26,8 @@ make check TERMS=path  # also screen for names in a private list kept OUTSIDE th
 ```
 
 `make verify` is the same target. Offline checks need Bash, `python3`, `git` and
-`yamllint` (pinned in the CI image). The existing illustration tests also use `jq` when
-available; skipping them does not qualify product behavior. The plans' other tooling is
-described in `plans/context/evpn-aws/ci-source.md`.
+`yamllint` (pinned in the CI image). Planning illustrations are not product qualification
+tests. The plans' other tooling is described in `plans/context/evpn-aws/ci-source.md`.
 
 ## Rules
 

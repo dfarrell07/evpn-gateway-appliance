@@ -123,7 +123,7 @@ PRs are a smaller milestone, not completion of that story.
 Use existing `make verify OFFLINE=1`, with one native target/prerequisite per selected check.
 The [source plan](ci-source.md#the-sequence) owns tool-before-consumer ordering and current
 import findings. Start with Markdown and CI-Dockerfile lint on existing inputs, then Ansible/ShellCheck
-on reviewed imports. Helper cleanup proceeds independently; scanner/link migrations
+on reviewed imports. Helper cleanup is complete in this branch; scanner/link migrations
 remain later work. Prefer basic Ansible lint and
 native safety review before build/install smoke. Extend the same lint target after
 finding review and pinned-image proof; go directly to production when qualified. Test the tarball outside the checkout so source
@@ -147,11 +147,10 @@ Keep necessary logic beside its tests, with an entry in the [glue budget](ci-sou
 ### Use maintained tools; keep custom checks small
 
 Prefer a maintained tool, pinned in the selected CI image, to a program this project must keep alive.
-The remaining planning helpers total 455 lines (439 Python, 16 shell), including the manual
-Jira helper. Removing the obsolete result illustration tests saves 22 lines relative to
-merged main; the [budget](ci-source.md#custom-code-budget) records the remaining code. Retire planning refresh and
-illustration helpers first; existing native commands and later real implementation tests own
-those needs ([cleanup](ci-source.md#step-4--retire-the-python-helpers)). Keep native linters and product tests ahead of scanner/link migrations; preserve useful
+The remaining planning helpers total 271 lines: public safety (100), links (111), pins (45)
+and their shell wrapper (15). This branch removes 184 lines of manual refresh/illustration
+code; native Jira commands and tests of the real implementation own those needs
+([cleanup](ci-source.md#step-4--retire-the-python-helpers)). Keep native linters and product tests ahead of scanner/link migrations; preserve useful
 coverage until replacement or a reviewed scope change. Local compatibility alone is insufficient. Authenticated private-path coverage has no qualified shared replacement yet
 ([measured gap](ci-source.md#later-link-replacements)). Anything custom needs an entry
 in that budget, with the reason. Evidence below comes from 27 peer repositories'
@@ -508,23 +507,12 @@ the approved packaging and public-input exclusions.
 Use the [native verification contract](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_verifying.html);
 no project checksum walker, new artifact schema or second workspace is needed.
 
-Legacy tarball assertion from the planning prototype, still exercised by the merged snippet
-checker. It reports unapproved root paths and missing README/runtime metadata and prints the
-manifest digest, but does not assert each shipped role or classify content inside approved
-directories. Keep the imported checker during native step 11 smoke;
-[step 11b](ci-source.md#steps-9-to-12--the-collection) later replaces the classifier with the builder's manifest
-inclusions and required-content assertions. This is an illustration, not a production contract; do not copy it as the new gate:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-tarball=$1
-files=$(tar tzf "$tarball")
-allowed='^((MANIFEST\.json|FILES\.json|README\.md|LICENSE|galaxy\.yml)$|meta/|roles/|plugins/|playbooks/|docs/|changelogs/)'
-if grep -Ev "$allowed" <<<"$files"; then echo "unapproved paths above" >&2; exit 1; fi
-for need in meta/runtime.yml README.md; do grep -qx "$need" <<<"$files" || { echo "missing $need" >&2; exit 1; }; done
-tar xzOf "$tarball" MANIFEST.json | sha256sum | cut -d' ' -f1
-```
+The legacy archive checker in proposed #7 reports unapproved root paths, requires
+README/runtime metadata and prints the manifest digest, but does not require every role
+or classify files inside approved directories. Retain it during initial native smoke;
+[step 11b](ci-source.md#steps-9-to-12--the-collection) replaces it with native manifest
+inclusions plus required-content assertions. The old Markdown illustration and its
+extraction harness are retired; do not copy that classifier as a new gate.
 
 Keep CI on the canonical repository and choose the approved destination and trusted
 publisher under [decision 15](kickoff-decisions.md). For hosted Hub with owner-enabled Actions,
@@ -870,6 +858,6 @@ with the [runner rollout](ci-source.md#pending-test-image-migration), using the
 [canary procedure](ci-source.md#deployed-gate-canary). The merged checks need no new job.
 
 [Source CI](ci-source.md#priority-after-the-first-batch) owns the native-linter/product-check
-queue and independent helper cleanup. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
+queue and completed helper cleanup. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
 [later lanes](#later-sequence) retain the role, publication and release obligations; the small
 first milestone does not complete those Jira criteria.

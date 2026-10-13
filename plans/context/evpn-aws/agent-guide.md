@@ -22,7 +22,7 @@ spec links to, not the files front to back.
 | Disk Components (qcow2, raw, vmdk) and BIB wrappers | [task baseline](bib-configuration-spec.md#verified-task-baseline), [wiring](bib-configuration-spec.md#repository-and-component-wiring), [policy and package access](bib-configuration-spec.md#enterprise-contract-and-package-access), [tenant examples](examples/README.md) |
 | Merge requests to `konflux-release-data` (tenant, RPA, constraint, CODEOWNERS) | [KRD mechanics](delivery-plan.md#krd-mechanics), [release examples](examples/README.md) |
 | Konflux tenant, nudges, candidate Snapshot | [artifact graph](pipeline-spec.md#artifact-graph-and-candidate-integrity), [nudging](pipeline-spec.md#nudging), [Konflux checks](ci-bootstrap-spec.md#konflux-implementation-checks) |
-| Implement or select the next CI PR | Follow the [initial native-linter queue](ci-source.md#priority-after-the-first-batch): finish Markdown, CI-Dockerfile hadolint, then Ansible/ShellCheck on reviewed imports; helper cleanup is independent; scanner/link migrations remain later work |
+| Implement or select the next CI PR | Follow the [initial native-linter queue](ci-source.md#priority-after-the-first-batch): finish Markdown, CI-Dockerfile hadolint, then Ansible/ShellCheck on reviewed imports; helper cleanup is complete in this branch; scanner/link migrations remain later work |
 | Rebase tool pins or CI-image changes | [Pending runner migration](ci-source.md#pending-test-image-migration); repository #8 merged, release#86670 remains open, and the old build-root proof does not qualify the new runner |
 | Split a source check into another job, only when justified | [Where a check runs](ci-source.md#where-a-check-runs), then [native job procedure](ci-source.md#step-7b--the-named-yaml-prow-job); cheap offline checks use existing verify |
 | Preserve the merged public-safety pipeline repair | [Step 0a repair and proof](ci-source.md#first-implementation-pr--step-0a); #9 propagates failed selection; independent of new lint targets |
@@ -86,7 +86,7 @@ spec links to, not the files front to back.
 ## Output rules
 
 - Use the [source-CI queue](ci-source.md#priority-after-the-first-batch): Markdown/CI-Dockerfile
-  lint first, then native product lint on reviewed imports. Helper cleanup is independent;
+  lint first, then native product lint on reviewed imports. Helper cleanup is complete in this branch;
   scanner/link migrations remain later work. Defer lint infrastructure
   for temporary code. Product checks, role tests and native builds proceed when their own
   inputs qualify; read the selected packet rather than adding a whole tool suite.
