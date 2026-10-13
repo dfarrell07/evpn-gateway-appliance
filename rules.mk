@@ -38,3 +38,13 @@ lint-yaml: .SHELLFLAGS := -o pipefail -c
 lint-yaml:
 	command -v yamllint >/dev/null
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' | xargs -0 -r yamllint -c .yamllint --
+
+.PHONY: lint-markdown
+check: lint-markdown
+lint-markdown: SHELL := /bin/bash
+lint-markdown: .SHELLFLAGS := -o pipefail -c
+
+# Git selects files; CLI2's ':' prefix makes names literal (--no-globs only ignores configured globs).
+lint-markdown:
+	command -v markdownlint-cli2 >/dev/null
+	git ls-files -z -c -o --exclude-standard -- '*.md' | xargs -0 -r bash -c 'paths=(); for path do paths+=(":$$path"); done; exec markdownlint-cli2 --config .markdownlint-cli2.jsonc --no-globs -- "$${paths[@]}"' bash

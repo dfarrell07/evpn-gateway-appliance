@@ -423,7 +423,7 @@ imported AMI, because that is the artifact customers receive.
 
 ### Required tests and contexts
 
-**Result integrity**
+#### Result integrity
 
 - Required ITSs must match the candidate's context. The Snapshot's
   `AppStudioTestSucceeded` verdict counts only required (non-optional, context-matching)
@@ -513,7 +513,7 @@ defines inventory, expiry, failure/cancellation, evidence and deletion checks.
 
 ### OCP qualification lanes
 
-**Cases and evidence**
+#### Cases and evidence
 
 - Coordinate with CORENET-7075/7564's BGP/EVPN OTE lane, and verify the expected EVPN
   cases actually execute. The OTE suite silently drops its EVPN specs unless the cluster
@@ -542,7 +542,7 @@ defines inventory, expiry, failure/cancellation, evidence and deletion checks.
   qualification of the supported payload must reject undeclared image overrides or
   disabled reconciliation ([conditional FRR override example](prior-art.md#preserving-the-test-subject)).
 
-**Clusters and accounts**
+#### Clusters and accounts
 
 - Choose a provisioner/profile or owned lab with the required external-router topology;
   a stock cloud/HyperShift cluster does not establish that capability.
@@ -563,7 +563,7 @@ defines inventory, expiry, failure/cancellation, evidence and deletion checks.
   ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)). See the
   [OpenShift CI adapter contracts](prior-art.md#openshift-ci-adapters).
 
-**Transports and labs**
+#### Transports and labs
 
 - Site-to-Site VPN can be exercised wholly in AWS with a simulated on-prem gateway (for
   example, Libreswan on an instance with a public address).

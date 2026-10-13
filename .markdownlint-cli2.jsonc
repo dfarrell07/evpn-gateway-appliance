@@ -1,0 +1,13 @@
+{
+  "config": {
+    "MD013": false,
+    "MD010": { "ignore_code_languages": ["make", "makefile", "diff", "patch"] }
+  },
+  "overrides": [
+    { "filter": ["CLAUDE.md"], "config": { "MD041": false }, "combine": "merge" }
+  ],
+  "noInlineConfig": true,
+  "fix": false,
+  "gitignore": false,
+  "noProgress": true
+}
