@@ -9,7 +9,7 @@ internal [`evpn-on-cloud` at
 `1c8e88873af8`](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/tree/1c8e88873af8)
 (2026-09-08, 18 commits), rechecked from a local clone on 2026-09-29.
 The [current import qualification](ci-source.md#current-import-readiness) separately records
-public PR #7 `55d471e0` and rewritten image PR #6 `d5fb9fda` (2026-10-08). Findings below belong to
+public PR #7 `d351c2aa` and image PR #6 `67524c74` (2026-10-12). Findings below belong to
 the prototype or explicitly dated earlier snapshots; recheck each on the imported revision
 before treating it as a current defect. Local qualification is not merged or deployed code.
 
@@ -18,7 +18,7 @@ before treating it as a current defect. Local qualification is not merged or dep
 The canonical repository is now public
 [`openshift/evpn-gateway-appliance`](https://github.com/openshift/evpn-gateway-appliance)
 (DPP-22292, created 2026-09-28). It now holds these documents, a `Makefile` and a CI build image,
-and the import is arriving in reviewed pieces, not as one snapshot. The dated
+and the import is arriving in reviewed pieces, not as one snapshot. The
 [dated import qualification](ci-source.md#current-import-readiness) covers collection
 [#7](https://github.com/openshift/evpn-gateway-appliance/pull/7) and image
 [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6); earlier findings cite

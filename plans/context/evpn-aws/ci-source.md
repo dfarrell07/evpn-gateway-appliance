@@ -10,7 +10,7 @@ owns the follow-on work.
 Keep `verify: check`, `OFFLINE` and `TERMS`, and preserve remaining public-safety/link checks
 until replacement or a reviewed scope change qualifies.
 
-Main was rechecked on 2026-10-08 at `8e8bf7d4`. Older measurements retain their own dates and
+Main and recent PRs were rechecked on 2026-10-12; main remains `8e8bf7d4`. Older measurements retain their own dates and
 revisions. Local public-UBI proofs qualify tools, not Prow; deployed evidence is marked explicitly.
 
 ## Where things stand
@@ -20,7 +20,7 @@ revisions. Local public-UBI proofs qualify tools, not Prow; deployed evidence is
 | `make check` / `make verify` | Merged [#4](https://github.com/openshift/evpn-gateway-appliance/pull/4): planning checks and public-safety scan; `OFFLINE` skips network checks, `TERMS` adds an external private list |
 | Tools | Merged [#5](https://github.com/openshift/evpn-gateway-appliance/pull/5): `Dockerfile.root`, UBI 9 / Python 3.12, ansible-core 2.21.4, ansible-lint 26.8.0, yamllint 1.38.0; no Gitleaks, lychee, jq or gh |
 | Prow | Merged [release#86165](https://github.com/openshift/release/pull/86165): one unconditional verify test; [job/context evidence](#step-0--the-verify-test) owns the build-root and Tide details |
-| Product source | Collection proposals [#3](https://github.com/openshift/evpn-gateway-appliance/pull/3)/[#7](https://github.com/openshift/evpn-gateway-appliance/pull/7) and image [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) are open; [import qualification](#current-import-readiness) owns dated revisions and findings |
+| Product source | Collection [#7](https://github.com/openshift/evpn-gateway-appliance/pull/7) and image [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) are open; #3 closed as superseded on October 9; [import qualification](#current-import-readiness) owns dated revisions and findings |
 | Runner migration | Repository [#8](https://github.com/openshift/evpn-gateway-appliance/pull/8) merged; [release#86670](https://github.com/openshift/release/pull/86670) remains open. Active verify still uses `Dockerfile.root`; [migration limits](#pending-test-image-migration) apply before landing tool packets |
 
 [PR #9](https://github.com/openshift/evpn-gateway-appliance/pull/9) merged at `815196f3` and
@@ -70,7 +70,7 @@ passed. A resolving citation still proves neither its claim nor deployed capabil
 
 ### Pending test-image migration
 
-Rechecked 2026-10-08: repository #8 merged at
+Rechecked 2026-10-12: repository #8 merged at
 [`8e8bf7d4`](https://github.com/openshift/evpn-gateway-appliance/commit/8e8bf7d47186631e2683e355a65604c9c8e1a3a9). Its
 [`a21b1d9f`, `Dockerfile.ci`](https://github.com/openshift/evpn-gateway-appliance/blob/a21b1d9f0777e6b55347ed068e2d4c7b8b594aab/Dockerfile.ci)
 copies source into `/src`; its
@@ -96,6 +96,18 @@ that policy from the old build-root limitation. No third CI image or per-tool jo
 Before landing a tool or consumer PR, recheck which image the merged release config selects.
 If release #86670 lands first, move the installation to `Dockerfile.ci` and qualify that runner;
 do not enable a consumer using a tool pinned only in the retired build root.
+
+**New rollout proposals, rechecked 2026-10-12:** [#12](https://github.com/openshift/evpn-gateway-appliance/pull/12)
+at [`e877d7fb`, Makefile](https://github.com/openshift/evpn-gateway-appliance/blob/e877d7fbf4d40a24251ba340af95f8d6d8117da4/Makefile)
+adds default container delegation and moves targets into `rules.mk`. Its
+[current-SHA verify](https://prow.ci.openshift.org/view/gs/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/12/pull-ci-openshift-evpn-gateway-appliance-main-verify/2108524052455886848)
+fails before source checks: no Podman/Docker exists in the active runner.
+[#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) at
+[`1614d9c5`, deletion](https://github.com/openshift/evpn-gateway-appliance/commit/1614d9c51f5e3235babe45ef93e8d10d17a8d46e)
+removes `Dockerfile.root`; its green old-runner verify does not prove the next PR can build
+without that base-branch file. Both authors explicitly wait for release#86670. These are
+open proposals, not an accepted new Make contract. Qualify the switched runner before
+root retirement, and reconcile #7/#11 with that one active image.
 
 Keep Git's ownership protection. The merged `safe.directory '*'` trusts every repository;
 use matching clone/runtime ownership or a justified exact-path exception if a real job needs
@@ -394,31 +406,33 @@ independent scoped recipes.
 
 ### Current import readiness
 
-**PR review, 2026-10-08:** #3 and #7 remain open at their previously reviewed heads;
-PR #6 was rewritten to `d5fb9fda`.
-PR #3's older snapshot adds no new evidence. #7 at `55d471e0` conflicts with current main's
-Makefile (`git merge-tree` against `8e8bf7d4`); Tide reports that conflict. Rebase its source
-import while preserving `verify: check`, the private pipefail repair and root YAML gate.
-Resolve the bundled CI hunks separately; replacing main with its old Makefile loses #9/#10.
+**PR review, 2026-10-12:** #3 closed as superseded; #7 is open at `d351c2aa`,
+#6 at `67524c74`. These are proposed source, not merged or qualified product behavior.
+Local `git merge-tree --write-tree` against main `8e8bf7d4` finds no #7 conflict;
+its author anticipates a Make conflict after #12. The latest
+[`#7 Makefile`](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/Makefile)
+preserves `verify: check` and pipeline failure propagation, but renames root `lint-yaml`
+and excludes `ansible/` in favor of a second YAML invocation. Reconcile this with the
+merged target and the selected runner; do not carry forward the earlier lost-entry-point finding.
 
-The [current-head #7 Prow run](https://prow.ci.openshift.org/view/gs/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/7/pull-ci-openshift-evpn-gateway-appliance-main-verify/2107859294346022912)
-fails deploy syntax on missing `ansible.posix.sysctl`. Its lint phase reports 20 warnings
-and only the moderate profile despite requesting production: 12 risky-shell-pipe and eight
-ignore-errors findings. Its
-[native config](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible/.ansible-lint)
-demotes those rules. Use the qualified Galaxy dependency closure, then one offline native
-lint target; a successful lint exit does not establish production-profile coverage.
+The [current-SHA #7 Prow run](https://prow.ci.openshift.org/view/gs/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/7/pull-ci-openshift-evpn-gateway-appliance-main-verify/2108513836968448000)
+still fails deploy syntax on missing `ansible.posix.sysctl`. Its lint reports 20 warnings
+and moderate coverage while requesting production. The latest
+[lint config](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/ansible/.ansible-lint)
+retains the twelve pipe and eight ignore-errors warnings. Its
+[`Dockerfile.ci`](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/Dockerfile.ci)
+now proposes the four Galaxy pins and Builder; the active base-branch root uses neither.
+That failure does not test the proposed dependency installation. Land and exercise the
+selected dependency image before enabling native lint; a successful exit with warnings
+does not establish strict production coverage.
 
-The earlier PR #6 head `629d9e67` has a
-[green verify run](https://prow.ci.openshift.org/view/gs/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/6/pull-ci-openshift-evpn-gateway-appliance-main-verify/2107884040395689984),
-but its log runs planning/public-safety checks only. It supplies no image inventory, build
-or boot evidence, and does not qualify the rewritten `d5fb9fda` head. That head adds
-`BOOTC_BASE` selection and expands the inventory checker ([current checker proof](#step-14--deferred-image-validation));
-the public base override does not remove node-exporter's authenticated pull requirement. Maintainers' open
-[build/inventory questions](https://github.com/openshift/evpn-gateway-appliance/pull/6#issuecomment-6044309160)
-feed [image validation](#step-14--deferred-image-validation) and the
-[Containerfile contract](containerfile-refactor-spec.md#required-outcomes), rather than another
-generic linter or an assumption that green verify qualifies the image.
+Latest [#6 image source](https://github.com/openshift/evpn-gateway-appliance/tree/67524c74561280138e12fa55b4439ac131f7f8f7/image)
+removes both custom inventory helpers, adds `streams.yaml`, native service files and an
+embedded-image alternative alongside host-RPM recipes. It also removes its ownerless
+claim that host-RPM FRR is settled. Preserve that reduction in custom scope. Its green
+verify still adds no product lint/build target: qualify hadolint, the maintained shell
+script and one selected native build before considering residual custom validation.
+[Step 14](#step-14--deferred-image-validation) records that boundary.
 
 **Local import qualification, 2026-10-07:** PR #7
 [`55d471e0`, `ansible/`](https://github.com/openshift/evpn-gateway-appliance/tree/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible)
@@ -453,15 +467,16 @@ and [one-recipe packet](#collection-artifact-ownership-in-one-recipe) show why n
 can land first, with bounded missing-role assertions and per-invocation artifact ownership.
 These are local proofs; repeat against the implementation base and actual owning Prow job.
 
-PR #7 also proposes several checks together and a new ansible-builder pin in
-[`Makefile`](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/Makefile)
-and [`Dockerfile.root`](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/Dockerfile.root).
-It renames `check` to `check-source`, adds collection checks to verify, and consumes the new tool
-in the same PR. Reconcile that import's CI hunks with the one-check/tool-before-consumer rule
-before treating it as a ready CI packet. Preserve the documented `make check` entry point and
-the shared verify entry point. The new ansible-builder pin does not supply the missing offline collections
-or qualify every bundled gate. The source import and its CI changes are separate review scope. No tenant, AWS identity or final channel decision
-is needed to qualify these native unprivileged source checks.
+Latest #7 still bundles lint, duplicate standalone syntax, packaging and Builder introspection
+with its import and tool additions. Split those CI changes into the selected small checks;
+source import and CI are separate review scope. Native lint already owns syntax coverage.
+The latest YAML config removes its `ignore` key, resolving the dated suppression above;
+repeat the tracked-ignored failure control if the consumer changes. Replace shared `/tmp`
+and source-tree outputs in its proposed packaging targets with the
+[one-workspace recipe](#collection-artifact-ownership-in-one-recipe), and use
+[isolated expected-FQCN discovery](#installed-role-isolation-proof) rather than a count that
+can borrow ambient roles. No tenant, AWS identity or final channel decision is needed
+for these native source checks.
 
 ### Steps 9 to 12 — the collection
 
@@ -1062,29 +1077,29 @@ fixture runner. Existing public-safety coverage remains enabled throughout.
 
 ### Step 14 — deferred image validation
 
-Rechecked PR #6 `d5fb9fda`, 2026-10-08. Its two proposed Python helpers total 255 lines;
-the current tree has only `image/rhel10/`. Its
-[`Containerfile`](https://github.com/openshift/evpn-gateway-appliance/blob/d5fb9fdad3d4bc486ba5f4c145806d64d09a39cb/image/rhel10/Containerfile)
-selects one build recipe with a `BOOTC_BASE` argument for release/CI bases. This is proposed
-source, not a qualified build or an approved payload decision.
+**No custom gate selected.** On 2026-10-12, proposed PR #6
+[`67524c74`, `image/`](https://github.com/openshift/evpn-gateway-appliance/tree/67524c74561280138e12fa55b4439ac131f7f8f7/image)
+contains no `image/tools/`: the two inventory/update helpers (255 lines total) were removed.
+The earlier [`d5fb9fda` checker](https://github.com/openshift/evpn-gateway-appliance/blob/d5fb9fdad3d4bc486ba5f4c145806d64d09a39cb/image/tools/check-image-inventory.py)
+had five local false-pass controls (missing build/environment
+files, empty inventory, malformed digest and disagreement between YAML/environment inputs).
+That historical result supplies no reason to restore it or rewrite it as another validator.
 
-Native execution of
-[`image/tools/check-image-inventory.py`](https://github.com/openshift/evpn-gateway-appliance/blob/d5fb9fdad3d4bc486ba5f4c145806d64d09a39cb/image/tools/check-image-inventory.py)
-fails with four findings: missing CI-base selection and release-base agreement (the referenced
-`image/streams.yaml` is absent), an undigested bootc base and missing node-exporter digest.
-A synthetic control supplying the stream file and valid pins passes. Separate copies still
-pass missing Containerfile/environment files, an empty inventory, a malformed inventory digest
-and differing YAML/environment digests. These five false passes reproduce the older checker
-limits on this revision; they are local checker evidence, not image-build evidence.
-Fixing its four current findings alone would not qualify it as a gate.
+Start with standard hadolint/ShellCheck and a native build of one reviewed recipe, then
+built-image bootc lint. Settle payload/base access and choose the maintained recipe before
+adding a consistency assertion. Latest #6 contains a default host-RPM Containerfile and
+`.rpm`/`.embed` alternatives; neither alternatives nor a successful planning verify settle
+decision 10. Prefer one source of build inputs and native updater extraction to a new
+inventory resolver or duplicated schema. Only a demonstrated uncovered requirement can
+justify a later bounded assertion, recorded in the [budget](#custom-code-budget).
 
-First settle the active payload policy and one inventory consumed by the build, then identify
-the residual invariant a maintained validator cannot express. The checker enforces host-RPM
-FRR, and #6 also proposes marking that choice settled; neither replaces decision 10 without
-its owner/date record. Keep update automation separate from validation: a digest-update bot
-does not establish registry policy or agreement across consumers. Avoid a second resolver,
-schema stack or generic lint target for these helpers. This work remains in the
-[budget](#custom-code-budget), independent of the first CI batch.
+The open [release#86815 build experiment](https://github.com/openshift/release/pull/86815),
+[`ac280109`, config](https://github.com/openshift/release/blob/ac2801091c39f2a043ac63df58947b18e3ae1b67/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml),
+uses native Prow image inputs and a literal Containerfile to explore payload access.
+Its image rehearsal is failed, not a qualified EGA build. Use the experiment to establish
+runner/input feasibility; consume the reviewed repository recipe in the lasting lane so
+Prow and Konflux cannot silently test different build definitions. Public-base build proof
+still does not qualify the authenticated RHEL candidate.
 
 ### Step 4 — retire the Python helpers
 
@@ -1191,7 +1206,7 @@ counts the planning branch's code and bounded proposals; it does not authorize e
 | Markdown lint | Selected native CLI/config and Git file-selection glue | Qualified on the recorded build root; deployed consumer proof remains required; no custom rules or formatter |
 | Native provider-credential lint | Default Gitleaks engine, Git-selected files, bounded input guards and safe output | Early addition (1s), independently qualified; no public-policy port, provider catalog or history walker |
 | Deferred scanner/history | Profile configuration, Git-selected copy/private-term handling, native range/message scans | Parked; full policy/exception/redaction parity and review cost before implementation; no provider catalog or custom traversal |
-| `image/tools/*.py` in #6 `d5fb9fda` | 255 proposed lines; digest updating and inventory validation ([current proof](#step-14--deferred-image-validation)) | Separate updates from validation; agree the active stream and one residual invariant before a gate or replacement |
+| Retired `image/tools/*.py` in #6 | Latest proposed head `67524c74` removes 255 lines ([review](#step-14--deferred-image-validation)) | No replacement gate planned; standard lint/build first, native updates separately |
 | AWS lifecycle and publication evidence | Reuse backend run records/cleanup and retained Release results; residual resource/lease/readback glue only after coverage proof | No new ledger database/service or broad deletion tool by default; qualified SDK/policy glue stays in the selected lane, not source verify |
 | Later runtime/Konflux fixtures | No source-CI implementation; optional framework config only for a selected matrix/backend | Reuse native role validation and product health assertions; no nox/tmt prerequisite; [test placement](ci-bootstrap-spec.md#test-placement), [custom audit](ci-bootstrap-spec.md#custom-logic-audit) |
 

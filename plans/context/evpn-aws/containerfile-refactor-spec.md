@@ -48,8 +48,8 @@ Keep Ansible-owned configuration and image-owned defaults explicit; test migrati
 and rollback with retained state. [Filesystem contract](https://bootc.dev/bootc/bootc-filesystem.7.html),
 [build lint](https://developers.redhat.com/articles/2025/02/26/best-practices-building-bootable-containers).
 
-**PR #6 review, 2026-10-08:** its proposed
-[`d5fb9fda`, `image/rhel10/Containerfile`](https://github.com/openshift/evpn-gateway-appliance/blob/d5fb9fdad3d4bc486ba5f4c145806d64d09a39cb/image/rhel10/Containerfile)
+**PR #6 review, 2026-10-12:** its proposed
+[`67524c74`, `image/rhel10/Containerfile`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
 writes image-owned units/drop-ins under `/etc/systemd/system`. The
 [maintainer's placement question](https://github.com/openshift/evpn-gateway-appliance/pull/6#discussion_r4210638961)
 fits the proposed ownership split: put image-owned units in `/usr/lib/systemd/system` and
