@@ -16,6 +16,23 @@ access implementation. The controlling release sequence is
 | Access | an approved launch-time access path for each disk format, without a baked credential: an approved AWS mechanism for the AMI (for example, EC2 metadata), and a hypervisor mechanism for on-prem disks, such as the vSphere guestinfo/OVF properties Portal's vmdk reads at first boot, or a cloud-init seed for KVM; no shared default password |
 | Operations | defined health endpoint/log path and observable failure behavior; the selected systemd/container-management implementation is tested on bootc |
 
+Use native `systemd-analyze verify` for authored units/drop-ins when the selected image
+build supplies their dependency/executable paths. Validate against that image's filesystem
+and supported systemd version; do not substitute an unrelated host's installed services or
+write a unit-file parser. Where supported, use `--recursive-errors=yes --man=no --generators=no`
+so verification warnings fail without documentation/generator side effects. Source-only
+runs are diagnostic when required image executables are absent. This belongs in the native
+image validation lane, not a speculative extra source-CI tool/job.
+
+**Local mechanism proof, 2026-10-12:** host systemd 258.11 accepts a clean oneshot fixture.
+An unknown directive warns and exits 0 by default, but exits 1 with `--recursive-errors=yes`;
+a missing executable also fails. This qualifies the native failure switch, not current #6's
+units or the selected RHEL image. Merged upstream
+[`23799eb9`, man/systemd-analyze.xml](https://github.com/systemd/systemd/blob/23799eb9be13c9726c707c9fd7239d99dc25889d/man/systemd-analyze.xml)
+describes dependency/command validation and this status option (introduced in v250).
+Qualify the actual image consumer with a harmless broken unit before enabling it. Unit
+syntax/dependency success still does not prove boot, handler ownership or network behavior.
+
 Run the selected bootc version's `container lint` after the final filesystem
 changes, failing errors and unapproved warnings (`--fatal-warnings` where supported).
 `bootc container lint --list` shows what that gate covers. In 1.16.13 there are seven
