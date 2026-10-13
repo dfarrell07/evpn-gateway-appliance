@@ -688,19 +688,28 @@ can return success with findings. Merged hadolint 2.15.1 `2eece559` implementati
 [`Config/Configuration.hs`](https://github.com/hadolint/hadolint/blob/2eece55955ced00200be9729e9728cb7dacca505/src/Hadolint/Config/Configuration.hs)
 and [`Config/Environment.hs`](https://github.com/hadolint/hadolint/blob/2eece55955ced00200be9729e9728cb7dacca505/src/Hadolint/Config/Environment.hs).
 
-DL3002 is the sole proposed root-only exception: the merged Dockerfile comments explain its
-`USER 0` intent, not an empirical permission proof or a product privilege policy. Review the
-exception if selecting this gate; product files never inherit it.
+**Current maintained inputs, host qualification 2026-10-12:** hadolint 2.15.1 from
+`hadolint-py==2.15.1.2` ran in a disposable Python 3.12 environment against merged <!-- public-safe: ok: pinned PyPI wheel version, not an address -->
+[`8e8bf7d4`, Dockerfile.root](https://github.com/openshift/evpn-gateway-appliance/blob/8e8bf7d47186631e2683e355a65604c9c8e1a3a9/Dockerfile.root)
+and [Dockerfile.ci](https://github.com/openshift/evpn-gateway-appliance/blob/8e8bf7d47186631e2683e355a65604c9c8e1a3a9/Dockerfile.ci).
+The clean baseline findings and smallest review choices are:
 
-**Qualified locally, 2026-10-07:** clean root/pin candidate pass; unpinned Python package
-(DL3013), unquoted shell variable (SC2086), bad COPY stage (DL3022), missing/unreadable input
-and native ambient suppression controls fail the bounded recipe. A fresh main `306b8fe8`
-copy plus 0a and this direct prerequisite passes shared `verify`; removing the yamllint
-version fails it with DL3013. Require a clean current-SHA Prow run and selected-image seeded-failure proof. Scratch tracing/matrices are not CI code.
-A nonexistent pinned version still passes lint: candidate image builds/tool execution remain
-necessary. Hadolint also does not establish digest/registry policy, bootc behavior or runtime safety.
-Main now also contains `Dockerfile.ci`; qualify that maintained input and its exceptions before
-claiming CI-image coverage. The old root-only spike does not qualify the runner migration.
+| Input | Finding | Choice before enabling its consumer |
+| --- | --- | --- |
+| Both CI Dockerfiles | DL3002: final USER is root | Review a CI-file-only exception for the documented build/clone ownership need; it is not a product privilege policy |
+| `Dockerfile.ci` | DL3041: git installed through dnf without a version | Pin the package or review a CI-file-only exception for git supplied by the selected base's repositories; retain its effective version with image proof |
+| `Dockerfile.ci` | DL3059: consecutive RUN instructions | Permit the clear package/Git/pip separation with a native per-file style exception; consolidation is not a prerequisite for tool pins |
+
+The host run passes with those bounded exception candidates; removing yamllint's pin still
+fails DL3013 in both files. These are reviewed options, not approved exceptions, image-build
+proof or deployed coverage. Tool installation precedes the consumer; qualify its selected
+image and Git-selected inputs through the [normal proof scope](#proof-recipe).
+
+Keep exceptions specific to the owning CI file. Product Containerfiles never inherit these
+DNF/root/style allowances; review their RPM-lock and privilege model separately. A nonexistent
+pinned pip version still passes lint, so candidate installation/execution proof remains needed.
+Hadolint covers Dockerfile and embedded shell mistakes, not digest/registry policy, bootc
+behavior or runtime safety. Older root-only/image spikes do not qualify the active runner.
 
 #### Step 13b — the named Containerfile lint job
 
