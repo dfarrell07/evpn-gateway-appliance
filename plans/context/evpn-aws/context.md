@@ -35,7 +35,7 @@ was created on 2026-09-28 (DPP-22292). It holds a license, an `OWNERS` file nami
 and reviewers (added 2026-09-29), these planning documents, a `Makefile` and CI image definitions.
 Product source remains in open pull requests (#7, #6), rechecked 2026-10-12; #3 closed
 as superseded. [Current import readiness](ci-source.md#current-import-readiness) records
-#7's dependency failure and anticipated conflict with #12, and #6's removal of custom
+PR #7's dependency failure and anticipated conflict with #12, and #6's removal of custom
 inventory helpers. Green source verify does not establish image-build behavior. Repository #8 merged `Dockerfile.ci`; the release-side
 [runner switch](ci-source.md#pending-test-image-migration) remains open, so the merged verify
 configuration still uses `Dockerfile.root`.

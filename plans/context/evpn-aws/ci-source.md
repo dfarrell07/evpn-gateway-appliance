@@ -429,7 +429,7 @@ coverage while deferred replacements remain unqualified.
 ### Current import readiness
 
 **PR review, 2026-10-12:** #3 closed as superseded; #7 is open at `d351c2aa`,
-#6 at `67524c74`. These are proposed source, not merged or qualified product behavior.
+PR #6 at `67524c74`. These are proposed source, not merged or qualified product behavior.
 Local `git merge-tree --write-tree` against main `8e8bf7d4` finds no #7 conflict;
 its author anticipates a Make conflict after #12. The latest
 [`#7 Makefile`](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/Makefile)
