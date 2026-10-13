@@ -306,19 +306,14 @@ support using existing inventories/playbooks. Qualify a selected earlier Molecul
 one real role entry point before adding its consumer; do not copy the examples' host-key
 bypasses or choose a broad platform matrix from this small proof.
 
-Local qualified proof, 2026-10-06, `ansible-core` 2.21.4 in the UBI image, user 1234, no network:
-a synthetic role with a choice and an integer argument passed `--syntax-check` for an invalid
-choice and a negative integer. Running it rejected the invalid choice before a marker task, but
-the negative integer passed type validation and reached that task. Adding an
-`ansible.builtin.assert` for the fixture's range rejected the integer before the marker; a valid
-case still reached it. This proves the mechanism, not the current collection's input coverage.
-Upstream merged `ansible/ansible` `v2.21.4`,
-[`lib/ansible/playbook/role/__init__.py`](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/playbook/role/__init__.py),
-prepends role validation, and
-[`lib/ansible/plugins/action/validate_argument_spec.py`](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/plugins/action/validate_argument_spec.py)
-validates the supplied values. Neither syntax checking nor linting demonstrates those runtime
-negative cases. Keep validation fixtures with the role tests; any residual CI glue belongs in
-the [source budget](ci-source.md#custom-code-budget).
+The earlier 2026-10-06/core 2.21.4 synthetic-role controls showed syntax accepting invalid
+inputs, runtime choice validation rejecting an invalid choice, and a native range assertion
+rejecting a negative integer before a marker task. That mechanism is not current-role
+qualification. Merged
+[role validation](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/playbook/role/__init__.py)
+and [validation action](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/plugins/action/validate_argument_spec.py)
+explain the native entry point. Keep fixtures with the selected scenario and any residual
+glue in the [source budget](ci-source.md#custom-code-budget).
 
 Reuse reviewed product health assertions across role, topology, boot and upgrade tests.
 PR #7's proposed

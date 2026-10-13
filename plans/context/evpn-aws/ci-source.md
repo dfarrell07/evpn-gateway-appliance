@@ -266,26 +266,14 @@ Before step 2, separately confirm the PR base is reachable with
 absent full SHA without verifying the object). The rehearsal cannot show that. This range
 qualification is a prerequisite for history scanning, not extra instrumentation for step 0a.
 
-**Observed repository run, 2026-10-07 UTC:** PR #6 at `a461e563a9fc8565655d9816a554a648928502c1`
-received a successful `ci/prow/verify` status in
+**Positive deployed baseline, 2026-10-07 UTC:** PR #6 at `a461e563` passed
 [job `2107644298202714112`](https://prow.ci.openshift.org/view/gs/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/6/pull-ci-openshift-evpn-gateway-appliance-main-verify/2107644298202714112).
-Its [root build log](https://storage.googleapis.com/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/6/pull-ci-openshift-evpn-gateway-appliance-main-verify/2107644298202714112/artifacts/build-logs/root-amd64.log)
-identifies main `306b8fe8` as the build-root source. Its
-[src build log](https://storage.googleapis.com/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/6/pull-ci-openshift-evpn-gateway-appliance-main-verify/2107644298202714112/artifacts/build-logs/src-amd64.log)
-records fetching and merging that PR head onto the base, rather than testing main alone. The
-[test log](https://storage.googleapis.com/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/6/pull-ci-openshift-evpn-gateway-appliance-main-verify/2107644298202714112/artifacts/test/build-log.txt)
-records the offline corpus checks and Git/xargs scan without an ownership error. It also records
-the existing `jq` skip for Snapshot and TEST_OUTPUT illustrations; a green status is not proof
-those cases ran. PR #6 changes no Makefile, so this run uses the original settings.
-
-Planning illustrations retain their dated local evidence but no longer run in source CI;
-[step 4](#step-4--retire-the-python-helpers) retires that temporary harness. Product tests
-belong beside their real implementations, not in Markdown extraction tests.
-
-Done: rehearsal passed, onboarding merged, and Make/YAML passed their current-SHA Prow runs
-and merged. Still to do: a safe canary fails the expected scan/lint (close it unmerged), and
-Tide's rejection of missing/failed contexts is observed on an eligible PR. Follow the
-[safe Prow canary procedure](#deployed-gate-canary) separately from the clean implementation PR.
+Its logs record base-branch root `306b8fe8` and merged PR source. It ran planning/public-safety
+checks, not product build/boot qualification. The later Make/YAML packets record their own
+current-SHA passes. Deployed negative/Tide-boundary proof remains outstanding and belongs
+with the [selected runner rollout](#pending-test-image-migration) and
+[canary procedure](#deployed-gate-canary); it does not require replaying every old rehearsal.
+Planning illustrations are retired under [step 4](#step-4--retire-the-python-helpers).
 
 ### Step 0a — reliable Make exit status
 
@@ -642,44 +630,27 @@ input, not a generated file to commit or a new CI-side resolver. The proposed im
         ansible.utils:6.1.1 && rm -rf "$work"
 ```
 
-Keep all existing pins/base unchanged. The candidate continues the existing RUN, but that
-layout is not a prerequisite: a separate clear RUN is acceptable. Do not contort the image
-layout merely to satisfy optional layer-count style rule DL3059. An independent
-public-UBI image with only these Galaxy additions built and passed offline tool versions and
-existing `make check OFFLINE=1` as UID 1234. Collections list at the system path reports all four
-exact versions, and all five current playbook syntax checks pass with no network.
+The 2026-10-07 public-UBI candidate with those additions passed unprivileged offline
+existing checks, all five playbook syntax checks and strict basic lint on #7 `55d471e0`.
+The 20 broader warnings remain native rule findings, not all confirmed functional defects.
+Requalify current declarations and the selected image before a consumer; latest #7 pins
+Podman 1.21.1 rather than this measured 1.21.0 baseline.
 
-**Build-cache counterexample:** a straightforward root-user Galaxy install created a root-owned
-default `~/.ansible/tmp`; native collection listing and every syntax command then exited 5 as
-UID 1234. Temporary `ANSIBLE_HOME` during the image build fixes this without chowning the home,
-changing runtime UID or persisting a CI environment override. Ansible 2.21.4's merged
-[`997ad6b3`, `lib/ansible/config/base.yml`](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/config/base.yml)
-derives both controller temporary storage and Galaxy cache paths from that native setting.
-Retest the consumer as the job UID; a successful root-user image build alone missed the defect.
+**Cache/selection boundaries:** a root-user install left default Ansible temporary paths
+unwritable to UID 1234; temporary build `ANSIBLE_HOME` fixes that. Runtime uses a writable
+fresh native home, explicit source/system collection paths, a temporary `.cfg` and disabled
+Python-path collection discovery. Native lint, rather than a per-playbook wrapper, owns
+loading failures. Merged
+[`core 2.21.4 config`](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/config/base.yml)
+and [lint profiles](https://github.com/ansible/ansible-lint/blob/665d9e07a1943254d2910faffc106adaf7ea7294/src/ansiblelint/data/profiles.yml)
+record those settings/profiles; use the selected [step 9 consumer](#steps-9-to-12--the-collection)
+with its relevant seeded failure, not a new environment adapter.
 
-**Lint qualification, 2026-10-07:** the Galaxy candidate passes strict native `basic` on
-PR #7 `55d471e0`, offline as UID 1234 with fresh writable `ANSIBLE_HOME`. Shared verify
-rejects unknown modules in roles/playbooks, conflicting actions and a command-instead-of-module
-fixture that YAML accepts. The current production config demotes 12 risky-shell-pipe and eight
-ignore-errors findings; non-strict lint exits 0, strict production exits 2. Pinning collections
-resolves loading but does not approve these exceptions.
-
-Pinned ansible-lint 26.8.0
-[`665d9e07`, `profiles.yml`](https://github.com/ansible/ansible-lint/blob/665d9e07a1943254d2910faffc106adaf7ea7294/src/ansiblelint/data/profiles.yml)
-places risky pipelines/file permissions in safety and ignore-errors in shared.
-Local static controls accept the two safety defects under basic and reject them under safety;
-explicit modes/pipefail pass both. This proves the mechanism, not product safety. Review fixes
-or owned exceptions before extending the same target; go directly to strict production when
-ready. Record the requested profile/status, not the tool's optimistic achieved-profile summary.
-No intermediate-profile ladder or additional syntax gate is required.
-
-**Runtime closure remains separate:** boto3, botocore and netaddr are absent in this image. A
-safe local debug/template probe of `ansible.utils.ipaddr` fails on missing netaddr even though
-all five syntax checks pass. The pinned filter's merged
-[`6.1.1`, `plugins/filter/ipaddr.py`](https://github.com/ansible-collections/ansible.utils/blob/1f3e1bdfe2ba8904d397222dd6f90911d6f2402b/plugins/filter/ipaddr.py)
-declares that Python requirement. Static syntax does not evaluate filters or load dynamic task
-includes; Galaxy-only CI pins do not qualify an execution environment or AWS/host operations.
-Native EE dependency introspection and runtime negative cases stay in their later lane.
+The native closure is for static loading. Syntax does not evaluate localhost filters or
+dynamic task includes; the collection's `ansible.utils.ipaddr` Python requirements and AWS/
+host dependencies need later installed-artifact introspection and real role/EE execution.
+No SDK expansion, Builder or custom dependency parser is needed merely to parse playbooks.
+A clear separate RUN is acceptable; do not merge image instructions just to satisfy DL3059.
 
 ### Step 10 — a bounded playbook syntax check
 
@@ -1379,17 +1350,11 @@ while retaining MANIFEST installs successfully, then fails native verification o
 `FILES.json`. Every failure cleans its workspace. These controls justify the single
 artifact check; they do not establish signatures, publication or the selected CI runner.
 
-Earlier lifecycle qualification also checked source-version changes and rejected stale-artifact
-rescue. A working-tree namespace edit fails while HEAD-only `git archive` falsely passes it;
-use working inputs. These are local proofs, not retained publication artifacts.
-
-Historical lifecycle qualification, 2026-10-07, used the legacy packaging config on public PR #7
-`55d471e0` snapshot, unchanged three-tool public-UBI root, UID 1234 and no network. The complete
-main `306b8fe8` check recipe plus the first YAML packet and this collection prerequisite passes
-shared verify. A valid `build_ignore` exclusion of the monitoring role passes YAML but fails
-verify with its exact missing archive path. Missing task entry, role README/runtime or role
-argument docs fail; wrong namespace fails even with a correct ambient Python-path collection.
-Direct, verify, parallel and two concurrent packaging runs pass and clean up.
+The earlier 2026-10-07 legacy-policy/image controls also rejected missing role content,
+wrong namespace even with an ambient Python-path collection, and stale-artifact rescue.
+Direct/shared/parallel and concurrent invocations cleaned their workspaces. Those controls
+explain the native isolation and working-input choices; they are not another required
+consumer phase. Use current source for the selected image/Prow proof.
 
 Native `ansible-doc -t role -e main` returns 0 even when an explicitly requested role is missing,
 alone or beside existing roles. Thus replacing the expected-header assertions with CLI status
@@ -1402,8 +1367,6 @@ Changing README bytes after build without updating FILES checksums fails native 
 The merged [collection installer](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/galaxy/collection/__init__.py)
 checks file hashes; add no second checksum parser or verify phase for that invariant. This is
 local artifact consistency, not signatures, publication readback or provenance verification.
-Three local runs per phase have medians of 0.984 s for build/presence and 2.444 s including
-install/discovery; these are not Prow measurements or a reason for another job.
 
 Keep the boundary explicit: relocated declared controller files pass; a missing declared
 Python file or FRR template also passes this metadata/presence smoke. The later
