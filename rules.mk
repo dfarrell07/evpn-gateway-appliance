@@ -1,6 +1,6 @@
 .PHONY: verify check
 
-# Static source checks. Add checks as direct prerequisites of check.
+# Static source checks. The single entry point CI runs; add more as prerequisites.
 verify: check
 
 # Public-safety gate for this PUBLIC repository.
@@ -44,7 +44,7 @@ check: lint-markdown
 lint-markdown: SHELL := /bin/bash
 lint-markdown: .SHELLFLAGS := -o pipefail -c
 
-# Git selects files; CLI2's ':' prefix makes names literal (--no-globs only ignores configured globs).
+# markdownlint-cli2 treats arguments as globs; a leading ':' makes each Git-selected path literal.
 lint-markdown:
 	command -v markdownlint-cli2 >/dev/null
-	git ls-files -z -c -o --exclude-standard -- '*.md' | xargs -0 -r bash -c 'paths=(); for path do paths+=(":$$path"); done; exec markdownlint-cli2 --config .markdownlint-cli2.jsonc --no-globs -- "$${paths[@]}"' bash
+	git ls-files -z -c -o --exclude-standard -- '*.md' | sed -z 's/^/:/' | xargs -0 -r markdownlint-cli2 --

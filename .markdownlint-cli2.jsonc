@@ -7,7 +7,5 @@
     { "filter": ["CLAUDE.md"], "config": { "MD041": false }, "combine": "merge" }
   ],
   "noInlineConfig": true,
-  "fix": false,
-  "gitignore": false,
   "noProgress": true
 }
