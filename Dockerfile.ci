@@ -41,6 +41,12 @@ RUN export ANSIBLE_HOME="$(mktemp -d)" && \
         containers.podman:1.21.1 && \
     rm -rf "$ANSIBLE_HOME"
 
+# Markdown tooling (Node >=22); pins and maintenance: ci/markdownlint/README.md.
+COPY ci/markdownlint/package.json ci/markdownlint/package-lock.json /opt/markdownlint/
+RUN npm ci --prefix /opt/markdownlint --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund \
+    && npm cache clean --force \
+    && ln -s /opt/markdownlint/node_modules/.bin/markdownlint-cli2 /usr/local/bin/markdownlint-cli2
+
 # Copy the source code into the container
 COPY . /src
 

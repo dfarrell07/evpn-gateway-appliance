@@ -2,6 +2,7 @@
 # Hand-maintained mirror of the heavy/sensitive .gitignore paths — keep in sync.
 **/__pycache__/
 *.pyc
+ci/markdownlint/node_modules/
 .DS_Store
 ansible/.ansible/
 ansible/*.tar.gz
