@@ -24,14 +24,10 @@ so verification warnings fail without documentation/generator side effects. Sour
 runs are diagnostic when required image executables are absent. This belongs in the native
 image validation lane, not a speculative extra source-CI tool/job.
 
-**Local mechanism proof, 2026-10-12:** host systemd 258.11 accepts a clean oneshot fixture.
-An unknown directive warns and exits 0 by default, but exits 1 with `--recursive-errors=yes`;
-a missing executable also fails. This qualifies the native failure switch, not current #6's
-units or the selected RHEL image. Merged upstream
-[`23799eb9`, man/systemd-analyze.xml](https://github.com/systemd/systemd/blob/23799eb9be13c9726c707c9fd7239d99dc25889d/man/systemd-analyze.xml)
-describes dependency/command validation and this status option (introduced in v250).
-Qualify the actual image consumer with a harmless broken unit before enabling it. Unit
-syntax/dependency success still does not prove boot, handler ownership or network behavior.
+Without `--recursive-errors=yes`, an unknown directive only warns and exits 0 (host
+systemd 258.11, 2026-10-12; option added in v250, see
+[`23799eb9`, man/systemd-analyze.xml](https://github.com/systemd/systemd/blob/23799eb9be13c9726c707c9fd7239d99dc25889d/man/systemd-analyze.xml)).
+Passing verification does not prove boot, handler ownership or network behavior.
 
 Run the selected bootc version's `container lint` after the final filesystem
 changes, failing errors and unapproved warnings (`--fatal-warnings` where supported).
