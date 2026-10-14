@@ -80,8 +80,11 @@ Do not infer inline pip coverage from a bot's Dockerfile support. A 2026-10-06 o
 Renovate 44.119.1 extract of the then-current build-root Dockerfile found only the base
 image and missed its inline `pip install` pins; a `requirements` file read with
 `pip install -r` is extracted. Dependabot's Python support likewise needs a supported
-manifest ([Renovate managers](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/pip_requirements/index.ts),
-[Dependabot fetcher](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/file_fetcher.rb)).
+manifest (Renovate's [Dockerfile](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/dockerfile/extract.ts)
+and [pip requirements](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/pip_requirements/index.ts)
+managers; Dependabot's [Python](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/file_fetcher.rb)
+and [shared](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/shared_file_fetcher.rb)
+fetchers; the Dependabot result is a source read, not an EGA run).
 
 If update automation is wanted, move the `Dockerfile.ci` pins into a native manifest first,
 verify it as [source CI](ci-source.md#how-to-add-a-check) describes, and assign one updater
@@ -102,9 +105,19 @@ the checkout so source roles cannot hide packaging failures. Static checks do no
 argument validation or prove runtime dependencies. Runtime negative scenarios must invoke
 the same argument specs and preflight assertions as deployment, proving rejection before change.
 
-Historical prototype measurements at `1c8e88873af8` found 113 Ansible lint findings, 72 YAML
-findings, undeclared collections and packaging exclusions that allowed lab files. These are
-source-review evidence, not today's enablement baseline. Use the current source and the [source audit](source-audit.md) instead of prescribing old suppressions or fresh parsers.
+Measured on the prototype (`1c8e88873af8`, exported clean, 2026-09-29). #7 changed this
+source, so treat the counts as what each tool can and cannot see, not as today's baseline:
+
+| Check | Result | What it shows |
+| --- | --- | --- |
+| `ansible-lint` 26.4.0 from `ansible/`, default profile or `--profile production roles playbooks` | Same 113 findings in 16 files: 83 `var-naming[no-role-prefix]`, 12 `risky-shell-pipe`, 8 `ignore-errors`, 7 `name`, 3 other, including a `load-failure` for the `playbook_dir` include | The largest bucket is a mechanical rename; the pipe and `ignore-errors` findings need source review |
+| `yamllint` 1.38.0, default config | 72 (58 are the 80-column `line-length`) | Default config is mostly line length; `ansible-lint`'s own YAML rules flagged one line |
+| `ansible-playbook --syntax-check`, all 5 playbooks | Passes, although `amazon.aws` is not installed | `include_tasks` files are not parsed (a static `import_tasks` of the same file fails with `couldn't resolve module/action`), so syntax checking says nothing about declared dependencies |
+| Collections used, none declared | `containers.podman`, `amazon.aws`, `ansible.posix`, and `community.aws` (teardown only) | Installed alone, the tarball failed on `ansible.posix.sysctl`; `community.aws` matters for certified content ([decision 5](kickoff-decisions.md#gate-a--source-ci)) |
+| `ansible-galaxy collection build` with a minimal `galaxy.yml` and no `build_ignore` | Succeeds and ships `inventory/hosts.yml` (public lab IPs), `ansible.cfg` and `.gitignore`; it ignores `.gitignore`, so a git-ignored `.wg-keys/` ships too | See [measured behavior](#measured-collection-build-and-import-behavior) |
+| `detect-secrets` 1.5.0 on the tree | 0 findings | It cannot see the baked `authorized_keys` line or public IPs |
+| `bootc container lint --fatal-warnings` (bootc 1.16.13) on the built image | Fails on 3 warnings: content in `/run` (`frr`, `pluto`, `rhsm`), `/var/log`, and `/var/cache/dnf`/`/var/lib/dnf` leftovers despite `dnf clean all` | The build itself needs no privileges ([lint coverage](containerfile-refactor-spec.md#required-outcomes)) |
+| ShellCheck | 16 × SC2086, all in `image/build-ami.sh` | `hadolint` and `gitleaks` were not measured then |
 
 Install selected tooling in the CI image rather than during test execution, and use clean and
 seeded-failure runs as execution proof. Source verification needs no AWS identity, tenant or
@@ -123,8 +136,8 @@ nor their suppressions.
 
 - Prow is the required gate. `openshift` peers' workflow files had no relevant Actions runs
   (checked 2026-10-01), and enabling Actions needs owner authorization.
-- pre-commit is not used: it installs hook environments from the network at run time, which
-  the offline build root cannot do. Pin each tool in `Dockerfile.ci` and call it from Make.
+- pre-commit installs hook environments from the network at run time, which the offline
+  `verify` job cannot do; this repository pins tools in `Dockerfile.ci` and calls them from Make.
 - Required checks must report a current-SHA result; a skip cannot replace execution. The
   existing `verify` job has no path filters.
 - Generated outputs need drift checks only where generation is actually used.
@@ -202,10 +215,10 @@ host left unchanged and the failure report asserted (7499, 7501, 7507).
 
 Use the role's `meta/argument_specs.yml` for types, required values and choices, and its own
 preflight assertions for domain bounds and cross-field rules. Exercise those same entry points
-from CI; do not implement a parallel Python validator or JSON schema that repeats the role's
-rules. Prefer keeping the first negative cases in the required Molecule suite, with native
-Ansible inventory and a short selected sequence. Do not introduce a separate preflight
-runner merely to migrate its cases later. A direct Ansible target is still useful if a
+from CI; a parallel Python validator or JSON schema would repeat the role's rules without
+proving that deployment uses them. Keeping the first negative cases in the Molecule suite,
+with native Ansible inventory and a short sequence, avoids a preflight runner whose cases
+would later move. A direct Ansible target is still useful if a
 specific tooling blocker delays the scenario; reuse the same playbooks and remove duplicate
 execution once Molecule owns them. Neither path needs cloud identity for controller-only
 validation.
@@ -219,7 +232,7 @@ transport failed. Add role preflight assertions before the first mutating task a
 the real entry point rejects those cases.
 
 Molecule's [Ansible-native configuration](https://docs.ansible.com/projects/molecule/ansible-native/)
-runs a localhost `converge`/`verify` sequence on existing inventories and playbooks without
+([source](https://github.com/ansible/molecule/blob/da31a19eb0c2aa50faa7255a42ee9792bafa4361/docs/ansible-native.md)) runs a localhost `converge`/`verify` sequence on existing inventories and playbooks without
 a container driver, VM or cloud credentials (checked locally with Molecule 26.10.0 on
 2026-10-12). Start with one real role scenario; do not copy example host-key bypasses or
 pick a platform matrix up front.
@@ -300,9 +313,9 @@ pipeline with no test results. Check required task/assertion coverage and truthf
 result counters; an aggregate green status is insufficient. Emit results from the
 test Task, with infrastructure errors failing the gate, and retain detailed logs.
 
-Use the maintained `make_result_json` formatter from
-[`konflux-test` `93d5bd8f`, `test/utils.sh`](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/test/utils.sh)
-in a qualified, pinned test image. Its
+The controller's `TEST_OUTPUT` schema is strict: `result` is case-sensitive and `timestamp`
+is a 10-digit epoch or an ISO date-time. One maintained formatter is `make_result_json` in
+[`konflux-test` `93d5bd8f`, `test/utils.sh`](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/test/utils.sh). Its
 [upstream tests](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/unittests_bash/test_utils.bats)
 cover formatting; their presence is source evidence, not an EVPN execution proof.
 On 2026-10-08 it rejected an unknown result but returned empty output with status 0 for a
@@ -695,6 +708,13 @@ recovery. Run the same required qualification on the recovered candidate.
 handoff](https://github.com/konflux-ci/integration-service/blob/11cc455b/internal/controller/buildpipeline/buildpipeline_adapter.go).
 
 ### Generated PipelineRuns and resolvers
+
+Tekton performs [substitution without escaping](https://tekton.dev/docs/pipelines/variables/).
+In custom adapters, pass external values through environment variables or arguments, quote
+their use, validate constrained inputs and avoid `eval` or inserting them into script source.
+The release catalog is moving its own managed-task logic from inline `script` blocks into
+versioned, unit-tested scripts (RELEASE-2455). Adapter tests can feed quotes, newlines and
+shell metacharacters.
 
 A Component's `.tekton/` PipelineRuns start as generated files. Setting
 `build.appstudio.openshift.io/request: configure-pac` on the Component, as the Portal

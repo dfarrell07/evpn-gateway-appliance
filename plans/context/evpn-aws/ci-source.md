@@ -13,7 +13,7 @@ Rechecked on 2026-10-14 against main `31cfdbb9`, after collection
 | Piece | State |
 | --- | --- |
 | Gate | Prow runs `make verify OFFLINE=1`; `verify: check`. `check` runs `check-corpus` (`tools/check-all.sh`: planning links and anchors; revision pins only without `OFFLINE`), `check-public` (public-safety scan), `check-yaml` and `check-ansible` (collection lint, playbook syntax, build with tarball allowlist, clean install, Builder introspection and role discovery) |
-| Runner | The merged [release config](https://github.com/openshift/release/blob/fbf3035dcf9869169a86a3658d74085119487570/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml) builds `ansible-test-runner` from the PR's `Dockerfile.ci`, overriding its base image, and reports required `ci/prow/images` and `ci/prow/verify` (since release#86670, 2026-10-13) |
+| Runner | The merged [release config](https://github.com/openshift/release/blob/fbf3035dcf9869169a86a3658d74085119487570/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml) builds `ansible-test-runner` from the PR's `Dockerfile.ci`, overriding its base image, and reports required `ci/prow/images` and `ci/prow/verify` (since [release#86670](https://github.com/openshift/release/pull/86670), 2026-10-13) |
 | Tools | `Dockerfile.ci` pins ansible-core, ansible-lint, yamllint, ansible-builder and the four Galaxy dependencies, and installs Git from the base repositories. Local `make` builds and runs the same image; `USE_IMAGE=0` uses host tools. `Dockerfile.root` is unused (removed by #13); do not pin tools there |
 | Open | Markdown lint [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) (draft), image sources [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) (predates #7 and needs a rebase), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
 
@@ -26,7 +26,16 @@ Known limits of the current checks:
   Cite tool and repository sources by commit SHA, with the release version in prose.
 - Positive Prow runs exist for the current runner. A safe failing run that Tide refuses
   to merge has not been recorded; capture one the next time the runner or required
-  contexts change.
+  contexts change. Harmless seeded failures include a reserved `example.com` address for the
+  public-safety scan, a duplicate YAML key or an unknown Ansible module; confirm the job fails
+  for that reason, not a setup error.
+
+Jira: [CORENET-7615](https://redhat.atlassian.net/browse/CORENET-7615) tracks these plans,
+[CORENET-7622](https://redhat.atlassian.net/browse/CORENET-7622) Prow onboarding,
+[CORENET-7664](https://redhat.atlassian.net/browse/CORENET-7664) standard documentation and tool
+lint, [CORENET-7507](https://redhat.atlassian.net/browse/CORENET-7507) collection CI and
+[CORENET-7506](https://redhat.atlassian.net/browse/CORENET-7506) appliance CI. Tide needs a
+valid key in each PR title; agree new keys with their owners.
 
 ## How to add a check
 
@@ -39,8 +48,10 @@ Known limits of the current checks:
    prerequisites. `rules.mk` already runs recipes under Bash with `pipefail`. Select inputs
    the way existing targets do:
    `git ls-files -z -c -o --exclude-standard -- '<pattern>' | xargs -0 -r <tool> --`.
-3. **Use the tool's own configuration.** No wrapper scripts, baselines or per-tool Prow jobs.
-   Prefer fixing source to adding exceptions; keep exceptions narrow and commented.
+3. **Use the tool's own configuration.** Wrapper scripts and finding baselines become code to
+   maintain; reach for one only for a gap the tool cannot cover, and record it in the
+   [budget](#custom-code-budget). Prefer fixing source to adding exceptions; keep exceptions
+   narrow and commented.
 4. **Keep the merge gate offline.** Advisory databases, link liveness and latest-version
    checks belong in a scheduled lane ([what may block](ci-bootstrap-spec.md#what-may-block-a-pull-request)).
 5. **Verify:** run `make check OFFLINE=1` on the clean tree, then with one seeded defect the
@@ -97,39 +108,225 @@ for a demonstrated coverage need or maintenance saving.
 
 ## Tool notes
 
-Facts that cost time to rediscover:
+Observations from local runs and source reads, with the version and date where they were
+made, so agents can start their own research from evidence rather than repeat it. They are
+not requirements. Recheck one against the current tool before relying on it.
 
-- **Runner.** Prow overrides `Dockerfile.ci`'s `FROM`, so a local image can differ from
-  Prow's. In a linked Git worktree the image's copied `.git` points outside the build
-  context; use `USE_IMAGE=0` there.
-- **yamllint.** `key-duplicates` compares scalar text, so `true`/`True` or `01`/`1` as
-  duplicate keys pass although the YAML loader merges them.
-- **markdownlint-cli2.** Arguments are globs; prefix a filename with `:` to make it literal.
-  `npm ci` against the lockfile pins transitive packages; a global version pin does not.
-- **ShellCheck** does not see shell embedded in Dockerfiles or Tekton; hadolint covers
-  Dockerfile `RUN` lines.
-- **Collection build.** `build_ignore` is a deny list without negation, so new files ship
-  by default; `ansible/tools/check-collection-tarball.sh` allowlists the tarball. The
-  builder's `manifest` directive (needs `distlib`) is the native alternative.
-  `ansible-galaxy collection install` checks payloads against `FILES.json` but not
-  `FILES.json` against `MANIFEST.json`; `collection verify` does, which matters once an
-  artifact moves between systems ([content integrity](ci-bootstrap-spec.md#collection-content-integrity)).
-- **Role discovery.** `ANSIBLE_COLLECTIONS_PATH` replaces the default collection paths, but
-  `ansible-doc` still scans `ansible_collections` on the Python path unless
-  `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false`. A wrong artifact can then borrow the expected
-  roles from an installed copy ([measured](ci-bootstrap-spec.md#measured-collection-build-and-import-behavior)).
-- **Ansible lint.** Lint and syntax checks do not run role argument validation; runtime
-  negative cases do ([test placement](ci-bootstrap-spec.md#test-placement)).
+### Runner and Prow
+
+- Prow overrides `Dockerfile.ci`'s `FROM` (with `ocp/ubi-python-312:9`), so a local image can
+  differ from Prow's. In a linked Git worktree the image's copied `.git` points outside the
+  build context; use `USE_IMAGE=0` there.
+- The build context keeps `.git`, so a local image contains repository metadata and history,
+  and `safe.directory '*'` trusts every repository. Both are fine for this CI image; review
+  them before publishing any image built the same way.
+- A separate job is generated in `openshift/release` with `make ci-operator-config`,
+  `make jobs WHAT=openshift/evpn-gateway-appliance` and `make checkconfig`
+  ([`0f724979`, Makefile](https://github.com/openshift/release/blob/0f72497967354022420becb86928c655a2b117c9/Makefile)).
+  Config validation alone shows neither command availability nor execution.
+- `git rev-parse` can echo a full SHA whose object is absent; `git cat-file -e "${PULL_BASE_SHA:?}^{commit}"`
+  checks that a history range is really present in the job's clone.
+- One way to approximate the Prow runner locally, from staged files only (`checkout-index`
+  ignores `export-ignore`; plain `git add .` would skip tracked files that match ignore rules):
+
+  ```bash
+  set -euo pipefail
+  src=$(mktemp -d); trap 'rm -rf "$src"' EXIT
+  git checkout-index --all --prefix="$src/src/" && chmod -R a+rX "$src/src"
+  podman build -f "$src/src/Dockerfile.ci" --iidfile "$src/id" "$src/src"
+  podman run --rm --network none --read-only --tmpfs /tmp -u 1234:0 -e HOME=/tmp \
+    -v "$src/src:/src:ro,Z" "$(cat "$src/id")" bash -c \
+    'set -e; python3 -m pip check; cp -r /src /tmp/w; cd /tmp/w; git init -q
+     git add --force --all -- .; make verify OFFLINE=1; git diff --exit-code'
+  ```
+
+  `HOME=/tmp` is needed because ansible-lint writes a cache under `$HOME` and the image root is
+  read-only here. [`pip check`](https://pip.pypa.io/en/stable/cli/pip_check/) reports missing or
+  incompatible installed dependencies; the final `git diff` catches a check that rewrote source.
+- [release#86815](https://github.com/openshift/release/pull/86815) is an open, do-not-merge
+  experiment that builds #6's image with Prow's native image inputs
+  ([`ac280109`, config](https://github.com/openshift/release/blob/ac2801091c39f2a043ac63df58947b18e3ae1b67/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml));
+  its rehearsal had not passed when last checked. A public-base build would not qualify the
+  authenticated RHEL build.
+
+### yamllint
+
+Checked: 1.38.0, [`cba56bcd`](https://github.com/adrienverge/yamllint/blob/cba56bcde1fdd01c1deb3f945e69764c291a6530/yamllint/rules/key_duplicates.py).
+
+- `key-duplicates` compares scalar text, so `true`/`True` or `01`/`1` as duplicate keys pass
+  although the YAML loader merges them; a misspelled `kind` also passes, since lint is not a
+  schema check.
+- `# yamllint disable-file` skips parsing the file entirely, and a config `ignore:` key hides
+  files even when Git selected them (seen with an earlier collection `.yamllint`).
+
+### ansible-lint and Ansible
+
+Checked: core 2.21.4 at [`997ad6b3`](https://github.com/ansible/ansible/tree/997ad6b3491920e355c69eb35614097be9759dca).
+
+- The [`basic` profile](https://docs.ansible.com/projects/lint/profiles/#basic) adds common
+  coding rules to fatal loading checks, and its [syntax rule](https://docs.ansible.com/projects/lint/rules/syntax-check/)
+  runs Ansible's parser. A raw `apt-get` task passed `min` but failed `basic` (2026-10-07).
+  Warnings fail only with `--strict`; a profile declared in config does not by itself fail
+  warn-listed rules ([profiles](https://github.com/ansible/ansible-lint/blob/665d9e07a1943254d2910faffc106adaf7ea7294/src/ansiblelint/data/profiles.yml)).
+  On #7 at `55d471e0`, the 12 `risky-shell-pipe` warnings fell in `safety` and the 8
+  `ignore-errors` in `shared`/`production`; they are findings to review, not 20 confirmed bugs.
+- `ansible-playbook --syntax-check` does not parse `include_tasks` files
+  ([prototype measurement](ci-bootstrap-spec.md#required-source-checks)), and neither lint nor
+  syntax checking runs role argument validation ([test placement](ci-bootstrap-spec.md#test-placement)).
+- `ansible-lint` documents the [yamllint settings](https://docs.ansible.com/projects/lint/rules/yaml/#yamllint-configuration)
+  it expects; the collection's `.yamllint` follows them.
+- [`ansible-galaxy collection download`](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_downloading.html)
+  resolves dependencies and writes an offline requirements file; on 2026-10-07 the four
+  Galaxy lower bounds resolved with no transitive Galaxy dependencies.
+
+### Collection build, install and discovery
+
+Checked: core 2.21.4.
+
+- `build_ignore` is a deny list without negation, so new files ship by default;
+  `ansible/tools/check-collection-tarball.sh` allowlists the tarball.
+- The native `manifest` directive ([builder](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/galaxy/collection/__init__.py),
+  [upstream cases](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/test/integration/targets/ansible-galaxy-collection-cli/tasks/manifest.yml))
+  needs `distlib`. On #7 at `d351c2aa` (2026-10-12, host Python 3.12, distlib 0.4.0), this
+  configuration kept README, runtime metadata and all six roles' entry points and READMEs,
+  and excluded inventory, tools, a stray root file and a nested `.wg-keys/` fixture:
+
+  ```yaml
+  manifest:
+    omit_default_directives: true
+    directives:
+      - include README.md LICENSE requirements.txt bindep.txt
+      - recursive-include meta *.yml *.yaml
+      - recursive-include roles *.yml *.yaml *.j2 *.md
+      - recursive-include playbooks *.yml *.yaml
+      - recursive-exclude roles */.*/**
+  ```
+
+  The hidden-directory fixture needed the `recursive-exclude`; the default `global-exclude /.*`
+  did not drop it. An invalid directive fails the build, but a missing `meta/runtime.yml`
+  still builds, so required paths still need an explicit check.
+- `collection install` checks payloads against `FILES.json` (a payload edited without updating
+  `FILES.json` fails) but not `FILES.json` against `MANIFEST.json`; `collection verify` does,
+  which matters once an artifact moves between systems ([content integrity](ci-bootstrap-spec.md#collection-content-integrity)).
+- `ANSIBLE_COLLECTIONS_PATH` replaces the default collection paths, but `ansible-doc` still
+  scans `ansible_collections` on the Python path unless `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false`
+  ([config](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/config/base.yml)).
+  A wrong-namespace artifact satisfied all six role headers that way
+  ([measured](ci-bootstrap-spec.md#measured-collection-build-and-import-behavior)).
+  `ANSIBLE_CONFIG=/dev/null` is rejected (unsupported extension, exit 5); a temporary `.cfg`
+  containing `[defaults]` works ([config manager](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/config/manager.py)).
+- `ansible-doc -t role -e main <role>` returns 0 even when the role does not exist, so a
+  discovery check must assert the expected names. Listing with a collection filter
+  (`ansible-doc -t role -l network.evpn_gateway`) avoids warnings from unrelated collections
+  ([`doc.py`](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/cli/doc.py)).
+
+### Ruff and ShellCheck
+
+- Ruff 0.17's default rule set reports more than `E4,E7,E9,F` (for example FURB167 and
+  PLW1510 on the planning helpers), so a basic check names its rules. 0.17.0 treats an
+  existing `@` filename literally
+  ([`5b27c1cc`](https://github.com/astral-sh/ruff/blob/5b27c1ccfaa230fb195855f5cf3404a21e3379cd/crates/ruff_command_line/src/lib.rs));
+  a missing file fails with E902. An inherited `RUFF_OUTPUT_FILE` was honored even with
+  `--isolated` in an earlier version, which can overwrite a file
+  ([`f82a36b6`, args](https://github.com/astral-sh/ruff/blob/f82a36b6baf8c0547a17bbde6c0d927ccd45d938/crates/ruff/src/args.rs)).
+- ShellCheck's `--norc` still honors `SHELLCHECK_OPTS`
+  ([`aac0823e`, manual](https://github.com/koalaman/shellcheck/blob/aac0823e6b58f8a499e856e93738082691cbf212/shellcheck.1.md)),
+  and a missing file fails. It does not see shell embedded in Dockerfiles or Tekton; hadolint
+  covers Dockerfile `RUN` lines.
+
+### hadolint
+
+Checked: 2.15.1 source at `2eece559`; 2.12.0 run.
+
+- Ignore lists from discovered config and the environment merge, a malformed discovered
+  config can fall back to defaults, and the Codacy and Code Climate formats can exit 0 with
+  findings ([`Main.hs`](https://github.com/hadolint/hadolint/blob/2eece55955ced00200be9729e9728cb7dacca505/app/Main.hs),
+  [`Configuration.hs`](https://github.com/hadolint/hadolint/blob/2eece55955ced00200be9729e9728cb7dacca505/src/Hadolint/Config/Configuration.hs),
+  [`Environment.hs`](https://github.com/hadolint/hadolint/blob/2eece55955ced00200be9729e9728cb7dacca505/src/Hadolint/Config/Environment.hs)).
+- An unpinned `pip install` fails DL3013, but a pinned version that does not exist passes, so
+  lint does not replace an image build. Earlier #6 Containerfiles reported DL3006, DL3041 and
+  DL3059; #6 has since been rewritten.
+
+### markdownlint-cli2
+
+Checked: 0.23.3, [`916ad0aa`](https://github.com/DavidAnson/markdownlint-cli2/blob/916ad0aaa108c64d294101002066f530ea170b10/README.md).
+
+- Arguments are globs; prefix a filename with `:` to make it literal. `--no-globs` only
+  ignores the config's `globs`; nested configurations can override root settings.
+- It needs Node >=22 ([engines](https://github.com/DavidAnson/markdownlint-cli2/blob/916ad0aaa108c64d294101002066f530ea170b10/package.json)).
+  [`npm ci`](https://docs.npmjs.com/cli/v10/commands/npm-ci/) against a lockfile pins
+  transitive packages; a global version pin does not.
+
+### Codespell
+
+Checked: 2.4.3, 2026-10-07.
+
+- `@`-prefixed names and missing inputs need care, and discovered configuration and write
+  settings still apply with `--config /dev/null`; there is no isolation switch
+  ([`_codespell.py`](https://github.com/codespell-project/codespell/blob/57b21406f092110c18776e39b0bda50d37c945c8/codespell_lib/_codespell.py)).
+
+### lychee
+
+Checked: 0.24.2, 2026-10-06, [`2bba2716`](https://github.com/lycheeverse/lychee/tree/2bba271688c1abb1503097a064e6c3bc1d1b6a9b).
+
+- Inputs containing `[`, `*` or `?` are classified as globs before checking whether the file
+  exists ([`source.rs`](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/types/input/source.rs),
+  [`resolver.rs`](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/types/input/resolver.rs));
+  an unmatched escaped glob also passed with zero links.
+- Anchors are checked only with `include_fragments` set in a config; it extracts rendered
+  Markdown links, not fenced code ([`markdown.rs`](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/extract/markdown.rs)).
+- With a token, its GitHub API fallback confirms a private repository exists, not that a path
+  exists at a revision ([`website.rs`](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/checker/website.rs)).
+
+### Gitleaks
+
+Checked: 8.30.1, 2026-10-06, [`83d9cd68`](https://github.com/gitleaks/gitleaks/tree/83d9cd684c87d95d656c1458ef04895a7f1cbd8e).
+
+- The default config carries global path exclusions (lockfiles, SVGs, `go.mod`) that an
+  extending config inherits, and a nonmatching allowlist does not undo them
+  ([`gitleaks.toml`](https://github.com/gitleaks/gitleaks/blob/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/config/gitleaks.toml),
+  [`config.go`](https://github.com/gitleaks/gitleaks/blob/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/config/config.go)).
+- An inline `gitleaks:allow` and a source-root `.gitleaksignore` suppress findings, the latter
+  even with the ignore path set to `/dev/null`; `--ignore-gitleaks-allow` disables the inline
+  form ([`root.go`](https://github.com/gitleaks/gitleaks/blob/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/cmd/root.go),
+  [`detect.go`](https://github.com/gitleaks/gitleaks/blob/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/detect/detect.go)).
+  An allowlist with both path and value matches either unless `condition = "AND"`.
+- A rule whose regex consumes its delimiters misses a second value right after an allowed one.
+  `--redact` covers `Line`, `Match` and `Secret`; a narrow capture group can leave parts of a
+  value, and JSON reports keep commit-message metadata ([`finding.go`](https://github.com/gitleaks/gitleaks/blob/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/report/finding.go)).
+- `gitleaks git` does not read commit messages, and `gitleaks dir` does not honor `.gitignore`.
+  For merges, `git log --diff-merges=first-parent` keeps merge-resolution changes, while
+  `--first-parent` drops side-branch history
+  ([`sources/git.go`](https://github.com/gitleaks/gitleaks/blob/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/sources/git.go),
+  [git-log](https://git-scm.com/docs/git-log#Documentation/git-log.txt---diff-mergesformat)).
+
+### Image sources (#6 at `67524c74`)
+
+- The [Containerfile](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
+  uses literal `ARG` defaults; nothing in the build reads
+  [`payload-images.yaml`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/payload-images.yaml),
+  [`payload-images.env`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/payload-images.env)
+  or `streams.yaml`, and the [README](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/README.md)
+  still points at the removed helpers. An earlier inventory
+  [checker](https://github.com/openshift/evpn-gateway-appliance/blob/d5fb9fdad3d4bc486ba5f4c145806d64d09a39cb/image/tools/check-image-inventory.py)
+  passed five broken-input cases (missing build or environment files, empty inventory,
+  malformed digest, YAML/environment disagreement).
+
+### Peer configurations
+
+Examples, not a mandate: [`tmt` hooks](https://github.com/teemtee/tmt/blob/8241dea2a21e4de6dc9f4fddc8b463946f15b471/.pre-commit-config.yaml),
+[bootc peer hooks](https://github.com/ansible-automation-platform/automation-portal-bootc-container/blob/ee6c9d81265b96f475d29b79b63d6e92c9b81ea5/.pre-commit-config.yaml),
+[AAP pipelines Makefile](https://github.com/ansible-automation-platform/aap-konflux-pipelines/blob/b09356dbc675aa404bfcd7f732a23d8c2b0c40d1/Makefile).
 
 ## Custom-code budget
 
 Custom CI code needs a requirement that no maintained tool covers. Current code:
 
-| Code | Lines | Keep until |
-| --- | --- | --- |
-| `plans/context/evpn-aws/tools/check-public-safe.py` | 100 | A native scanner covers its email, address, account and private-term rules |
-| `plans/context/evpn-aws/tools/check-links.py`, `check-pins.py` | 111 + 45 | A native link checker handles literal filenames and authenticated revision paths |
-| `plans/context/evpn-aws/tools/check-all.sh` | 15 | The helpers above are retired |
-| `ansible/tools/check-collection-tarball.sh` | 26 | The native `manifest` directive plus required-path checks replace it |
+| Code | Lines | What it checks | Keep until |
+| --- | --- | --- | --- |
+| `plans/context/evpn-aws/tools/check-public-safe.py` | 100 | Email addresses, non-documentation IPv4 addresses (`--allow-private` skips RFC 1918), AWS account IDs, cloud/API tokens, private and SSH keys, support-case numbers, secret assignments and internal chat, document or ServiceNow links; names only through a private `--terms` file | A native scanner covers its email, address, account and private-term rules |
+| `plans/context/evpn-aws/tools/check-links.py`, `check-pins.py` | 111 + 45 | Relative links and anchors in the plans; online, external URLs including fragments (rate-limited hosts are reported as unreachable, not broken) and GitHub blob/tree paths at a hexadecimal revision through authenticated `gh`. A resolving pin proves the path exists, not the claim made about it | A native link checker handles literal filenames and authenticated revision paths |
+| `plans/context/evpn-aws/tools/check-all.sh` | 15 | Runs the helpers above and accumulates failures; `--offline` skips URLs and pins | The helpers above are retired |
+| `ansible/tools/check-collection-tarball.sh` | 26 | Tarball root paths against an allowlist, required `meta/runtime.yml` and `README.md`; prints the `MANIFEST.json` digest | The native `manifest` directive plus required-path checks replace it |
 
 Add a row here when a PR adds custom glue, with the reason.

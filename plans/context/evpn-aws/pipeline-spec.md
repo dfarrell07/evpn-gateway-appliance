@@ -154,7 +154,7 @@ split as follows:
 
 | 7504 criterion | Source | Coverage |
 | --- | --- | --- |
-| Appliance, VLAN and tunnel status views | node-exporter (v1.12.1): default [`netclass`](https://github.com/prometheus/node_exporter/blob/6044da783597cc3b57aef7580ddcdcff58a4ee99/collector/netclass_linux.go) (`node_network_up`, carrier and carrier-change counters for every device, so VLAN, bridge, VXLAN and WireGuard interfaces) and `netdev` counters; `systemd`, off by default, for service state | Interface/service state is available; `node_network_up=0` includes `unknown`, which can still carry traffic ([kernel semantics](https://docs.kernel.org/networking/operstates.html)). IPsec has no per-tunnel series on the appliance: `xfrm`, also off by default, gives aggregate error counters only; use CloudWatch `TunnelState` for AWS VPN tunnels; appliance-side per-tunnel views need a qualified metric source |
+| Appliance, VLAN and tunnel status views | node-exporter (v1.12.1): default [`netclass`](https://github.com/prometheus/node_exporter/blob/6044da783597cc3b57aef7580ddcdcff58a4ee99/collector/netclass_linux.go) (`node_network_up`, carrier and carrier-change counters for every device, so VLAN, bridge, VXLAN and WireGuard interfaces) and `netdev` counters; `systemd`, off by default, for service state | Interface/service state is available; `node_network_up=0` includes `unknown`, which can still carry traffic ([kernel semantics](https://docs.kernel.org/networking/operstates.html)). IPsec has no per-tunnel series on the appliance: `xfrm`, also off by default, gives aggregate error counters only; use CloudWatch `TunnelState` for AWS VPN tunnels; appliance-side per-tunnel views need a selected source, for example a textfile from `ipsec status` |
 | BGP sessions, route churn | `frr-metrics`: per-peer, per-VRF session state and message counters (updates, keepalives, notifications) | Sessions covered; update-message counts are a churn proxy, not counts of individual route additions/withdrawals. Qualify the dashboard's stated meaning |
 | Prefix counts | `frr-metrics`: sent and accepted counters **summed across every address family** of a neighbor ([`parse.go`](https://github.com/metallb/frr-k8s/blob/20c36775/internal/frr/parse.go)) | Partial: EVPN routes cannot be separated from IPv4/IPv6 on a session that carries both; OpenShift's `release-4.22` and `release-5.1` builds parse it the same way and label series only by peer and VRF |
 | BFD | `frr-metrics` BFD collector: control/echo packets, session up/down events | Covered |
@@ -174,16 +174,20 @@ must be defined`. The 5.x builds, which are the 5.1 target, therefore cannot ser
 appliance as they stand. The 2026-10-01 review directs `frr-metrics` to be fixed to need
 no cluster; its decision owner and approvals remain pending. Whether that is an upstream
 change or a maintained patch of the OCP build is open.
-Any interim exporter needs owner approval and standalone qualification. Configure the selected
+Interim options checked so far are the 4.22 binary, a build with authentication made optional
+(upstream or a maintained patch), and node-exporter textfile series (below). Any interim
+exporter needs owner approval and standalone qualification. Configure the selected
 build's bind options and the deployment's TLS/authentication path explicitly; available
 flags and defaults differ by release.
 
 The 2026-10-01 review proposes adding EVPN metrics to `frr-metrics`; confirm the metric
 source, series and implementation owner before targeting those new series in dashboards.
-Do not prescribe a timer and custom textfile producer just because node-exporter can expose its output. Use existing FRR
-and bridge diagnostics during early role/build work. If an interim producer is selected,
-record its owner, metric contract and maintenance cost before implementation; it is not a
-prerequisite for unrelated source CI. Confirm the OpenShift build's collectors match upstream.
+The VNI/MAC gap is a coverage choice, not an impossibility: node-exporter's textfile collector
+can publish EVPN counts gathered from `vtysh ... json` and `bridge fdb` (or per-tunnel IPsec
+state from `ipsec status`) without a new container, or frr-k8s can gain EVPN collectors
+upstream. A textfile producer is custom code with its own owner, metric contract and
+maintenance cost; choose it with the 7504 owner, and use existing FRR and bridge diagnostics
+during early role/build work. None of this is a prerequisite for source CI. Confirm the OpenShift build's collectors match upstream.
 
 When the rules arrive, use pinned `promtool check rules --lint-fatal` and
 [`promtool test rules`](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)

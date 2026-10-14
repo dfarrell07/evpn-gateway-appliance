@@ -91,7 +91,8 @@ actually handles each packet before asserting MTU or HA.
    Transit VIFs and TGW carry at most 8500 bytes; the design's 9001 is a
    private-VIF value. A transit VIF left at its 1500 default cannot carry VXLAN
    with a 1500-byte workload IP MTU, so preflight must read the VIF's configured MTU and
-   jumbo capability. If VPN backs up DX, size workload MTU/MSS for the smallest
+   jumbo capability. AWS uses a 1500-byte MTU when a Site-to-Site VPN advertises the
+   same route, so if VPN backs up DX, size workload MTU/MSS for the smallest
    approved path and test established flows during failover: a new SYN clamp does
    not renegotiate an existing session's MSS.
    TGW performs PMTUD only for traffic entering from VPC and Connect attachments

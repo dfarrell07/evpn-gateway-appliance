@@ -183,8 +183,9 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   VMware/NSX segments, which adds vmdk/ova if vSphere is supported; it does not replace qcow2 unless
   the Jira changes. The task breakdown (§7.3.3) also names bare metal, which would add an installer
   artifact (`build-vm-image` 0.3.2 accepts `anaconda-iso`, `bootc-installer`, `iso` and
-  `pxe-tar-xz`). RHEL kernels refuse WireGuard and TCP-MD5 in FIPS mode. Keep WireGuard
-  tests in non-FIPS development environments; a separate shipped variant needs approval.
+  `pxe-tar-xz`). RHEL kernels refuse WireGuard and TCP-MD5 in FIPS mode. Options include
+  WireGuard tests in non-FIPS development environments, IPsec-only labs or a separate FIPS
+  variant; a separately shipped variant needs approval.
   Settle supported FIPS-mode BGP authentication ([contract](containerfile-refactor-spec.md#required-outcomes)). *Owner: PM /
   Architecture.*
 - **AMI channel.** *Owner: PM / cloud publishing / releng.*
@@ -224,7 +225,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   Kubernetes cluster and to include EVPN metrics, so BGP/BFD series and the VNI/MAC views share one
   source. Open: who makes the change and where it lands (upstream frr-k8s, `openshift/frr` or a
   maintained patch of the OCP build), which EVPN series it adds (VNI and MAC learning, VTEP and DF
-  alerts), what the appliance runs until it ships, since OCP 4.23 and 5.x builds exit outside
+  alerts), what the appliance runs until it ships (options: the 4.22 binary, an auth-optional
+  build, or node-exporter textfile series from `vtysh`/`bridge fdb`), since OCP 4.23 and 5.x builds exit outside
   Kubernetes ([standalone operation](pipeline-spec.md#metrics-corenet-74997504)), and CloudWatch
   for DX/VPN panels. *Owner: Networking / 7504 owner.*
 
