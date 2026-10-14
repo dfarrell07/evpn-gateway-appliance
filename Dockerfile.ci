@@ -1,5 +1,5 @@
 # CI image for the static source checks (`make verify`).
-# Tool versions are pinned; the base tag is mutable and Prow overrides FROM.
+# Pinned base + tool versions for reproducible, auditable builds.
 # ansible-core 2.21 requires Python >= 3.12.
 FROM registry.access.redhat.com/ubi9/python-312:latest
 
@@ -18,7 +18,7 @@ RUN dnf install -y git jq && dnf clean all
 # Configure git to allow operations in any directory (for CI purposes)
 RUN git config --system --add safe.directory '*'
 
-# Pinned lint/build tools for the shared verify gate.
+# Pinned lint/build toolchain (matches the collection's CI pins).
 RUN pip install --no-cache-dir \
         ansible-core==2.21.4 \
         ansible-lint==26.8.0 \

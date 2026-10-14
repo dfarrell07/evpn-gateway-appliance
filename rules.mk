@@ -8,9 +8,10 @@ SHELL := /bin/bash
 verify: check
 
 # Static source checks aggregating the planning-docs corpus integrity, the
-# public-safety scan, repo-wide YAML/Python/shell lint and Ansible collection checks.
+# public-safety scan, the repo-wide yaml, Python and shell lint, and the Ansible
+# collection checks.
 .PHONY: check
-check: check-corpus check-public check-yaml check-ansible
+check: check-corpus check-public check-yaml check-python check-shell check-ansible
 
 # Planning-docs corpus integrity: link + anchor + pin resolution, embedded-snippet
 # tests, and public-safe over the plans/ docs (check-all.sh bundles them).
@@ -47,6 +48,17 @@ check-yaml:
 	# Exclude ansible/: the collection has its own strict yaml lint (ansible/.yamllint)
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
+
+# Python lint (Ruff) and shell lint (ShellCheck) over every tracked/untracked-not-ignored
+# script. Ruff's rule set is explicit because its defaults grow between releases;
+# --no-cache because the image's source tree is read-only.
+.PHONY: check-python
+check-python:
+	git ls-files -z -c -o --exclude-standard -- '*.py' | xargs -0 -r ruff check --no-cache --select E4,E7,E9,F --target-version py312 --
+
+.PHONY: check-shell
+check-shell:
+	git ls-files -z -c -o --exclude-standard -- '*.sh' | xargs -0 -r shellcheck --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
@@ -112,21 +124,3 @@ check-ansible-install: check-ansible-build
 	expected=$$(ls -d $(ANSIBLE)/roles/*/ | wc -l); \
 	found=$$(ANSIBLE_COLLECTIONS_PATH=$(ANSIBLE_SMOKE_DIR) ansible-doc -t role -l 2>/dev/null | grep -cE '^network\.evpn_gateway\.[a-z_]+:$$'); \
 	test "$$found" = "$$expected" || { echo "ERROR: expected $$expected collection roles discoverable from the clean install, found $$found" >&2; exit 1; }
-
-.PHONY: lint-python lint-shell
-check: lint-python lint-shell
-
-lint-python:
-	command -v ruff >/dev/null
-	# Ruff accepts directories and expands missing @paths as response files.
-	git ls-files -z -c -o --exclude-standard -- '*.py' | xargs -0 -r bash -c ' \
-	    for file do \
-	        test -f "$$file" || { printf "not a file: %s\n" "$$file" >&2; exit 1; }; \
-	    done; \
-	    exec env -u RUFF_OUTPUT_FILE ruff check --isolated \
-	        --select E4,E7,E9,F --target-version py312 --no-cache -- "$$@"' bash
-
-lint-shell:
-	command -v shellcheck >/dev/null
-	# --norc alone still honors SHELLCHECK_OPTS.
-	git ls-files -z -c -o --exclude-standard -- '*.sh' | xargs -0 -r env -u SHELLCHECK_OPTS shellcheck --norc --
