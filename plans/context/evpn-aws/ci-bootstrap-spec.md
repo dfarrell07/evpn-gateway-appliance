@@ -5,7 +5,7 @@ collection and appliance artifacts from recorded, pinned inputs; integration CI
 must exercise the privileged, cloud, and topology behaviours that a normal build
 pod cannot.
 
-[`ci-source.md`](ci-source.md) owns the first source checks and their proof. This document
+[`ci-source.md`](ci-source.md) owns the static checks in `verify`. This document
 proposes later checks and records tool evidence. Jira criteria and recorded decisions
 govern scope; listing a tool does not require installing it.
 
@@ -19,8 +19,8 @@ Repository/runner state rechecked on 2026-10-13; older measurements retain their
 
 | Piece | State | Blocks |
 | --- | --- | --- |
-| Prow onboarding ([#86165](https://github.com/openshift/release/pull/86165): tide, plugins, `ci-operator` config) | Merged 2026-10-06 at `fa0885de`; originally built `Dockerfile.root` and defined `verify`. [Real PR #6 run](ci-source.md#step-0--the-verify-test) reported success on 2026-10-07 UTC and used merged PR source; negative canary and Tide boundary remain pending | Failure and merge-boundary qualification of the deployed gate |
-| Runner migration (#8 / release#86670) | Repository #8/#12 and release#86670 merged; PR-built `Dockerfile.ci` / `ansible-test-runner` now runs verify, plus required `ci/prow/images`. Current #7 has successful deployed image/verify runs. [Source review and rollout](ci-source.md#pending-test-image-migration) | Requalify tool installation/update packets on the selected runner before enabling new consumers |
+| Prow onboarding ([#86165](https://github.com/openshift/release/pull/86165): tide, plugins, `ci-operator` config) | Merged 2026-10-06 at `fa0885de`; originally built `Dockerfile.root` and defined `verify`. PR runs succeed; a failing run that Tide refuses to merge has not been recorded | Failure and merge-boundary qualification of the deployed gate |
+| Runner migration (#8 / release#86670) | Repository #8/#12 and release#86670 merged; PR-built `Dockerfile.ci` / `ansible-test-runner` now runs verify, plus required `ci/prow/images`. [Current state](ci-source.md#where-things-stand) | Requalify tool installation/update packets on the selected runner before enabling new consumers |
 | Repository settings: secret scanning and push protection | Not checked; needs an organization or repository owner | Provider-token detection at push time |
 | Update bot | None configured here. Dependabot version updates already run in the `openshift` organization (`check-payload`'s update runs); Renovate (`mintmaker`) serves Konflux components. Native Renovate extraction finds this build root's base image but misses its inline pip pins; qualify the chosen bot against the actual inputs ([proof and native alternative](#build-root-update-extraction)) | Automatic pip updates are not yet qualified |
 | GitHub Actions | No owned EGA workflow is configured; request owner enablement only for a selected hosted lane | Optional rows |
@@ -39,7 +39,7 @@ project that holds the other work back.
 
 | # | Add | Inputs needed | Tools | Done when |
 | --- | --- | --- | --- | --- |
-| L1 | Extend the gate proof to multiple build/test contexts as they arrive, including bot changes, delayed contexts and retries | Step 0 and the additional contexts being made required; prove each merge boundary as it arrives | Prow, `tide` | Each expected current-commit context blocks merge when missing or failed |
+| L1 | Extend the gate proof to multiple build/test contexts as they arrive, including bot changes, delayed contexts and retries | The existing `verify` context and the additional contexts being made required; prove each merge boundary as it arrives | Prow, `tide` | Each expected current-commit context blocks merge when missing or failed |
 | L5 | Bounded role validation/behavior, then per-role Molecule coverage | One reviewed role entry point first; scenario tools/dependencies and an appropriate runner for the selected behavior; no destination approval, manifest migration or tenant prerequisite ([test placement](#test-placement)) | Pinned Molecule with native Ansible inventory/playbooks for the first scenario; direct Ansible proof only when it avoids a demonstrated setup blocker | Invalid input fails before mutation; Molecule coverage for every shipped role, with idempotence for mutating roles and relevant validation/behavior failure cases; privileged/cloud behavior uses its required lane |
 | L6 | Native Containerfile build first; Konflux pipeline extension later | Reviewed image source, approved base/package inputs and a qualified build runner; tenant/GitHub App/MPC capacity only for the Konflux extension | Podman/Buildah, `bootc container lint`, native systemd unit verification for authored units; reuse Konflux build tasks when onboarded | Native clean build passes and broken COPY fails; the later Konflux build adds provenance/SBOM and a qualified merge context |
 | L2 | Native tool-pin extraction as maintenance warrants; update automation later | Existing pins and [qualified extraction](#build-root-update-extraction); owner authorization only for bot activation; any pin-layout change has its own image proof | Dependabot or Renovate | The bot extracts every intended package and image pin; a bump PR has independent candidate-image proof and passes the current-SHA gate. A base-image-only PR does not prove pip coverage |
@@ -65,8 +65,7 @@ provenance, candidate qualification or release approval.
 ### Coverage and tool selection
 
 Use maintained tools for existing source. Add custom checks for requirements those tools
-cannot cover. [Source CI](ci-source.md#priority-after-the-first-batch) lists the work queue,
-tool comparisons and implementation steps.
+cannot cover. [Source CI](ci-source.md#queue) lists the work queue.
 
 [Required source checks](#required-source-checks) own collection obligations;
 [test placement](#test-placement) owns behavioral tests; [later lanes](#later-sequence) own
@@ -98,9 +97,9 @@ also require supported manifests; this was a source read, not an EGA Dependabot 
 
 Prepare L2 independently with a native manifest before considering an extractor. Qualify it
 in the selected runner's build context: intended installations, native `pip check`, existing
-clean checks and seeded failures via the [image proof](ci-source.md#proof-recipe). Prow tests
+clean checks and seeded failures as [source CI](ci-source.md#how-to-add-a-check) describes. Prow tests
 the bump PR's image with its own base; require current-SHA image and verify results
-([runner contract](ci-source.md#pending-test-image-migration)). Keep one active manifest.
+([runner](ci-source.md#where-things-stand)). Keep one active manifest.
 
 Manifest preparation neither activates a bot nor blocks other checks. The owner chooses
 activation; assign one updater per pin. Prefer native manifests/managers, with explicit manual
@@ -115,8 +114,7 @@ style lint nor a new execution environment is an acceptance criterion. The first
 PRs are a smaller milestone, not completion of that story.
 
 Use existing `make verify OFFLINE=1`, with one native target/prerequisite per selected check.
-The [source-CI queue](ci-source.md#priority-after-the-first-batch) owns priorities;
-its packets define feature scope, verification and current import findings.
+The [source-CI queue](ci-source.md#queue) owns priorities.
 Prefer basic Ansible lint and native safety review before build/install smoke. Extend the
 same lint target after finding review and pinned-image proof; use the production profile
 when qualified. Test the tarball outside the checkout so source roles cannot hide packaging failures. Static checks do not execute argument validation or
@@ -125,8 +123,7 @@ the same argument specs and preflight assertions as deployment, proving rejectio
 
 Historical prototype measurements at `1c8e88873af8` found 113 Ansible lint findings, 72 YAML
 findings, undeclared collections and packaging exclusions that allowed lab files. These are
-source-review evidence, not today's enablement baseline. Use the [current import qualification](ci-source.md#current-import-readiness)
-and [source audit](source-audit.md) instead of prescribing old suppressions or fresh parsers.
+source-review evidence, not today's enablement baseline. Use the current source and the [source audit](source-audit.md) instead of prescribing old suppressions or fresh parsers.
 
 Install selected tooling in the selected CI image rather than during test execution. The target
 already fails when a required command is missing; no separate tool roll-call job is proposed.
@@ -142,9 +139,9 @@ Prefer a maintained tool, pinned in the selected CI image, to a program this pro
 The remaining planning helpers total 271 lines: public safety (100), links (111), pins (45)
 and their shell wrapper (15). This branch removes 206 lines of manual refresh/illustration
 code; native Jira commands and tests of the real implementation own those needs
-([cleanup](ci-source.md#step-4--retire-the-python-helpers)). Keep native linters and product tests ahead of scanner/link migrations; preserve useful
+([budget](ci-source.md#custom-code-budget)). Keep native linters and product tests ahead of scanner/link migrations; preserve useful
 coverage until replacement or a reviewed scope change. Local compatibility alone is insufficient. Authenticated private-path coverage has no qualified shared replacement yet
-([measured gap](ci-source.md#later-link-replacements)). Anything custom needs an entry
+([measured gap](ci-source.md#deferred)). Anything custom needs an entry
 in that budget, with the reason. Evidence below comes from 27 peer repositories'
 default branches and their Actions run history on 2026-10-01; a configuration file proves what
 authors wrote, not that it runs.
@@ -180,13 +177,13 @@ They are not additional checks to implement.
 - A pre-commit hook scanning only staged changes sees no committed input on a clean CI checkout.
   Use explicit native CI commands. Required checks must report a current-SHA result; a skip
   cannot replace execution. Existing verify runs without path filters.
-- Scanner replacement is blocked on [working-tree policy parity](ci-source.md#step-1--scan-tracked-files-with-gitleaks):
+- Scanner replacement is blocked on [working-tree policy parity](ci-source.md#deferred):
   inherited exclusions can hide public-safety rules,
   broad exceptions can hide adjacent credentials, and redaction does not cover every metadata
   field. Keep the current scanner until the bounded native policy is qualified. The earlier
   Betterleaks release-candidate spike is evidence to revisit, not a second scanner prerequisite.
-- Link replacement is blocked on [literal inputs](ci-source.md#literal-markdown-input-gap) and
-  [authenticated paths](ci-source.md#later-link-replacements). Compatibility and an ordinary
+- Link replacement is blocked on literal inputs and
+  authenticated paths ([deferred](ci-source.md#deferred)). Compatibility and an ordinary
   passing corpus do not justify deleting the existing helpers. Keep online liveness off the merge gate.
 - Generated outputs need drift checks only where generation is actually used. Do not introduce
   a documentation generator merely to add a drift gate.
@@ -196,8 +193,7 @@ They are not additional checks to implement.
   No Actions lint suite is needed while this repository has no active owned workflow.
 
 Peer revisions, source paths and reusable mechanisms are in [prior art](prior-art.md).
-Detailed scanner/input counterexamples stay in [source CI](ci-source.md), rather than a second
-copy of the same probe matrix here.
+The scanner and link-checker counterexamples are summarized in [source CI](ci-source.md#deferred).
 
 #### Custom-logic audit
 
@@ -241,14 +237,11 @@ offline. A later qualified native online target belongs in a scheduled job; full
 ### The `verify` test
 
 Merged [onboarding #86165](https://github.com/openshift/release/pull/86165) defines the container
-test `make verify OFFLINE=1` from `src`. [Source CI](ci-source.md#step-0--the-verify-test) owns
-its source/deployed proof, tool-installation model and conditional job handoff. The merged
-[runner migration](ci-source.md#pending-test-image-migration) has positive execution
-evidence; its negative merge-boundary qualification remains open.
+test `make verify OFFLINE=1` from `src`. [Source CI](ci-source.md#where-things-stand) records the runner and its open
+merge-boundary proof.
 
 History scanning separately requires a reachable `PULL_BASE_SHA`; never shrink an unresolved
-range to `HEAD~1`. Scheduled/postsubmit runs need an explicit range. Follow the
-[history packet](ci-source.md#step-2--scan-commits-and-commit-messages), not another range resolver.
+range to `HEAD~1`. Scheduled/postsubmit runs need an explicit range. History scanning is [deferred](ci-source.md#deferred).
 
 ## Test placement
 
@@ -466,13 +459,13 @@ no wrapper, docs/license suite or EE build is prerequisite to initial native smo
 
 Probed on 2026-09-29 with a synthetic collection (ansible-core 2.21.4, ansible-lint
 26.8.0, galaxy-importer 0.4.43). On toolchain changes, requalify the selected consumer
-and relevant counterexamples under the [proof scope](ci-source.md#proof-recipe).
+and relevant counterexamples as [source CI](ci-source.md#how-to-add-a-check) describes.
 
 - **Exclusions.** `build_ignore` is a deny list of globs. `!` negation is not supported:
   `['*', '!roles', '!meta', ...]` builds a tarball holding only `MANIFEST.json` and
   `FILES.json`. With a deny list, any new file (an untracked `inventory2.txt`, a scratch
   directory) ships by default. This measured the deny-list path, not Ansible's `manifest`
-  inclusion feature. The later [manifest migration proof](ci-source.md#manifest-inclusion-proof) uses that
+  inclusion feature. The later manifest migration ([notes](ci-source.md#tool-notes)) uses that
   maintained builder feature plus required-path assertions, replacing the proposed path classifier.
 - **Identity.** Two builds of one tree differ in tarball bytes but produce identical
   `MANIFEST.json` and `FILES.json`, and on this fixture those files were identical across
@@ -487,7 +480,7 @@ and relevant counterexamples under the [proof scope](ci-source.md#proof-recipe).
   key. A passing import therefore proves neither the dependency list nor the exclusions.
 - **Native install isolation, rechecked 2026-10-07.** An empty path/cwd alone did not qualify
   role discovery: a wrong-namespace artifact borrowed every expected role from `PYTHONPATH`.
-  Use the native controls in the [qualified step 12 proof](ci-source.md#installed-role-isolation-proof):
+  Use the native controls in the [role-discovery note](ci-source.md#tool-notes):
   explicit install path, disabled Python-path collection discovery and a minimal temporary `.cfg`.
   A clean expected artifact passes; the contaminated wrong artifact fails its required-role assertion.
 - **Installed alone.** The tarball installs, but `ansible-playbook --syntax-check` on a role
@@ -521,13 +514,11 @@ the approved packaging and public-input exclusions.
 Use the [native verification contract](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_verifying.html);
 no project checksum walker, new artifact schema or second workspace is needed.
 
-The legacy archive checker in proposed #7 reports unapproved root paths, requires
-README/runtime metadata and prints the manifest digest, but does not require every role
-or classify files inside approved directories. Current #7 is unmerged: prefer native
-manifest inclusions plus required-content assertions in its initial smoke, after the
-distlib pin ([step 11a/11b](ci-source.md#steps-9-to-12--the-collection)). Preserve legacy
-coverage only if it lands first; do not introduce that checker merely to retire it later. The old Markdown illustration and its
-extraction harness are retired; do not copy that classifier as a new gate.
+The merged `ansible/tools/check-collection-tarball.sh` reports unapproved root paths,
+requires README/runtime metadata and prints the manifest digest, but does not classify
+files inside approved directories; `check-ansible-install` separately requires every
+source role to be discoverable. Keep it until native manifest inclusions plus
+required-path checks replace it ([budget](ci-source.md#custom-code-budget)).
 
 Keep CI on the canonical repository and choose the approved destination and trusted
 publisher under [decision 15](kickoff-decisions.md). For hosted Hub with owner-enabled Actions,
@@ -677,15 +668,15 @@ Verify the current SHA's expected build/ITS set, including the interval before K
 a new commit and after a failed-then-successful retry.
 
 The repository's onboarding [PR #86165](https://github.com/openshift/release/pull/86165) merged
-2026-10-06 at `fa0885de` ([merged definitions and outstanding proof](ci-source.md#step-0--the-verify-test)), after the first skeleton of September 29. It originally built `Dockerfile.root`,
+2026-10-06 at `fa0885de` ([current state](ci-source.md#where-things-stand)), after the first skeleton of September 29. It originally built `Dockerfile.root`,
 defined `verify` and generated one `always_run` presubmit. The October 13
-[runner switch](ci-source.md#pending-test-image-migration) uses PR-built `Dockerfile.ci`
+[runner switch](ci-source.md#where-things-stand) uses PR-built `Dockerfile.ci`
 and adds required `ci/prow/images` alongside verify. Its
 `main` tide query requires `approved`, `lgtm`, `jira/valid-reference` and `verified`, and sets no
 `required-contexts`, `skip-unknown-contexts` or `trusted_apps`. The generated `verify` presubmit
 matches main, always runs, reports `ci/prow/verify` and sets neither `optional` nor `skip_report`;
 the native policy therefore requires it without another context-list change. Qualify that
-behavior with the repository-PR proof in [step 0](ci-source.md#step-0--the-verify-test).
+behavior with the repository PR runs ([current state](ci-source.md#where-things-stand)).
 BGP Cloud Connector's query requires
 only `approved` and `lgtm`. A Konflux nudge PR carries no Jira key in its title, so it would need a
 human to add the reference and `/verified`; decide whether to keep that query or to add the nudge
@@ -867,12 +858,10 @@ test-revision binding; a successful scanner-attestation PoC alone is insufficien
 
 ## Source CI completion
 
-Make-status repair and YAML merged with clean current-SHA Prow results and local seeded
-failures. Deployed negative and Tide-boundary evidence remains unqualified; address it
-with the [runner rollout](ci-source.md#pending-test-image-migration), using the
-[canary procedure](ci-source.md#deployed-gate-canary). The merged checks need no new job.
+Make-status repair, YAML and the collection checks merged with clean current-SHA Prow
+results. A failing run that Tide refuses to merge is still unrecorded
+([current state](ci-source.md#where-things-stand)).
 
-[Source CI](ci-source.md#priority-after-the-first-batch) owns the native-linter/product-check
-queue and completed helper cleanup. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
+[Source CI](ci-source.md#queue) owns the next linters. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
 [later lanes](#later-sequence) retain the role, publication and release obligations; the small
 first milestone does not complete those Jira criteria.

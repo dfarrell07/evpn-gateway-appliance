@@ -33,10 +33,9 @@ The prototype lives in an internal GitLab repository. Its public home,
 [`openshift/evpn-gateway-appliance`](https://github.com/openshift/evpn-gateway-appliance),
 was created on 2026-09-28 (DPP-22292). It holds a license, an `OWNERS` file naming four approvers
 and reviewers (added 2026-09-29), these planning documents, a `Makefile` and CI image definitions.
-Product source remains in open pull requests (#7, #6), rechecked 2026-10-13; #3 closed
-as superseded. [Current import readiness](ci-source.md#current-import-readiness) records
-PR #7's successful switched-runner checks and the remaining packaging/lifecycle gaps;
-PR #6 removed its custom inventory helpers. Green source verify does not establish
+The Ansible collection merged with #7 on 2026-10-14; image source #6 remains open, and #3
+closed as superseded. [Source CI](ci-source.md#where-things-stand) lists the checks that
+now run; PR #6 removed its custom inventory helpers. Green source verify does not establish
 image-build or deployment behavior. Repository #8/#12 and release#86670 merged;
 Prow now uses PR-built `Dockerfile.ci`. Local Make delegates by default, with host
 checks available through `USE_IMAGE=0`.

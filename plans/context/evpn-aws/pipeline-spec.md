@@ -46,12 +46,12 @@ scope decision before including or deferring the parent's L3 requirement.
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Make-status repair and YAML merged. Finish Markdown and standard lint for the active CI recipe/retained helpers; extend native checks on reviewed imports; helper cleanup is complete in this branch. Scanner/link migrations remain deferred. [Detailed sequence](ci-source.md#the-sequence) |
+| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Make-status repair and YAML merged. Finish Markdown and standard lint for the active CI recipe/retained helpers; extend native checks on reviewed imports; helper cleanup is complete in this branch. Scanner/link migrations remain deferred. [Queue](ci-source.md#queue) |
 | B — non-releasing Konflux builds | source access, tenant/cluster/RBAC, approved image/package inputs; MPC capacity for privileged-nested bootc builds and rootful disk builds | bootc build + provenance, then on-prem disk canaries, digest nudge, disk boot and target-policy results |
 | C-stage — trial publication | channel-specific stage destination, credentials, product metadata including the Engineering ID, applicable ECP/RP/RPA | stage container/download/AMI/collection install and launch evidence |
 | C-prod — supported release | approved configuration matrix and AWS/OCP support decision, qualified candidate, production destinations/listings, security/QE/PM sign-off | same candidate published, customer paths verified, rollback and operational handoff recorded |
 
-The first source-CI batch runs on the planning tree now ([bounded sequence](ci-source.md#the-sequence));
+The first source-CI batch runs on the planning tree now ([queue](ci-source.md#queue));
 it needs no product import, Konflux tenant, cloud credentials or publication channel.
 Before importing product source for A's collection/image checks, remove baked access, tracked
 private/generated material and unsafe build inputs ([public import](source-audit.md#0-public-import)).
@@ -378,7 +378,7 @@ actual registry-reference parsing, trusted evidence and disk-input binding remai
 
 ## 1. Source and collection CI
 
-Follow the [source-CI priority](ci-source.md#priority-after-the-first-batch) for small,
+Follow the [source-CI queue](ci-source.md#queue) for small,
 independent Make targets and the [CI bootstrap sequence](ci-bootstrap-spec.md#later-sequence)
 for role tests, native builds and dependency updates. Those contracts own tool selection,
 pin/consumer proof on the selected CI runner; keep existing coverage until parity
@@ -391,9 +391,8 @@ Keep ordinary checks unprivileged; use dedicated capacity for systemd, kernel,
 VM/cloud and physical-topology behavior. Fix the [source findings](source-audit.md)
 at their stated gates; reject invalid network/transport inputs before host mutation.
 
-Use the [change-specific proof scope](ci-source.md#proof-recipe). Runner, context,
-trigger or status changes need deployed merge-boundary proof; ordinary lint additions
-need selected-image failure controls and clean current-SHA Prow execution.
+Verify source checks as [source CI](ci-source.md#how-to-add-a-check) describes. Runner,
+context, trigger or status changes also need a failing run that Tide refuses to merge.
 
 Keep collection CI independent of image orchestration, as the networking org's
 `network.offline_migration_sdn_to_ovnk` does: lint, sanity and import scripts plus

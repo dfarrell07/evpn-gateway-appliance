@@ -91,8 +91,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
 - **Source CI.** Prow onboarding in `openshift/release` (its
   [#86165](https://github.com/openshift/release/pull/86165) merged 2026-10-06 with OWNERS, a tide query,
   plugins and a ci-operator config whose `verify` runs `make verify OFFLINE=1`; the
-  October 13 [runner switch](ci-source.md#pending-test-image-migration) selects PR-built
-  `Dockerfile.ci` and adds required image-build status; the [steps that follow](ci-source.md#the-sequence) move
+  October 13 [runner switch](ci-source.md#where-things-stand) selects PR-built
+  `Dockerfile.ci` and adds required image-build status; the [steps that follow](ci-source.md#queue) move
   the checks onto [maintained
   tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small), grouped as complete
   features); making Konflux contexts block even before they appear, and whether Konflux

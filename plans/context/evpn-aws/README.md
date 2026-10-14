@@ -12,13 +12,11 @@ on 2026-10-01 and recorded a payload direction; accountable decision owners, rel
 and support remain open
 ([decisions](kickoff-decisions.md#already-settled), [source confidence](source-evidence.md#scope-and-confidence)).
 
-Source CI, rechecked 2026-10-13: Make repair [#9](https://github.com/openshift/evpn-gateway-appliance/pull/9)
-and YAML [#10](https://github.com/openshift/evpn-gateway-appliance/pull/10) merged with
-successful Prow verify runs. Markdown [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15)
-is a complete draft with image/verify results pending. The [source-CI queue](ci-source.md#priority-after-the-first-batch)
-prioritizes standard lint on maintained inputs; product checks proceed as their inputs become ready.
-The merged runner builds PR-source `Dockerfile.ci` and runs targets from `rules.mk`;
-[rollout evidence](ci-source.md#pending-test-image-migration) records its qualification limits.
+Source CI, rechecked 2026-10-14: Prow's `verify` runs planning, public-safety, YAML and
+Ansible collection checks in the PR-built `Dockerfile.ci` image
+([current state](ci-source.md#where-things-stand)). Markdown lint
+[#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) is a draft; the
+[source-CI queue](ci-source.md#queue) lists the next standard linters.
 
 These documents define implementation work and acceptance evidence; they do not establish
 product support, assigned ownership or a completed release.
@@ -33,8 +31,8 @@ The proposal in brief:
   complete feature per pull request, with atomic commits ([source CI](ci-source.md)). In parallel, bring a reviewed copy
   of the internal prototype into the public
   [`openshift/evpn-gateway-appliance`](https://github.com/openshift/evpn-gateway-appliance)
-  repository (DPP-22292), now arriving in pieces (the collection and image sources are open
-  pull requests). Checks that consume product source wait for that import. GitHub Actions is
+  repository (DPP-22292), now arriving in pieces (the collection has merged; the image
+  sources are an open pull request). Checks that consume product source wait for that import. GitHub Actions is
   optional and off by default in the organization.
 - Build one RHEL bootc image in Konflux and derive the qcow2 and raw/AMI artifacts
   that CORENET-7506/7522 require from its digest. Replace the prototype's community
@@ -60,7 +58,7 @@ requires the agreed support matrix and qualification evidence.
 | Document | Purpose |
 | --- | --- |
 | [Delivery plan](delivery-plan.md) | CI/CD work breakdown and next mergeable changes |
-| [Source CI](ci-source.md) | Current priorities and check-specific implementation packets, inputs and proof |
+| [Source CI](ci-source.md) | What the `verify` gate runs, how to add a check, and the next checks |
 | [Pipeline plan](pipeline-spec.md) | Proposed artifact graph, gate sequence and release evidence |
 | [Decisions](kickoff-decisions.md) | A one-table index of the 19 decisions and their status, then details organized by the first gate they block |
 | [Productization](productization.md) | Approvals, Engineering ID and ProdSec steps with measured lead times |
@@ -123,9 +121,9 @@ for the plan's key decisions. The [EVPN primer](evpn-primer.md) is background.
 
 Keep proposals tied to Jira criteria or defects in maintained source. Prefer standard
 tools; document the invariant and maintenance owner when custom code is needed.
-Keep the work queue in [source CI](ci-source.md#priority-after-the-first-batch), details in
+Keep the work queue in [source CI](ci-source.md#queue), details in
 the relevant section, and source measurements beside the claim they support. Remove
-stale instructions and duplicate history; preserve cited headings, step IDs and decisions.
+stale instructions and duplicate history; preserve cited headings and decision numbers.
 
 Update the pipeline plan and its focused contract together. Record a decision's
 owner, date and evidence in the decisions document when it is agreed; role names
@@ -150,18 +148,15 @@ Jira bot also warned that the referenced story had no target version for `main` 
 5.1.0); the label was still applied, and the story's owner sets the version.
 
 Run `make check OFFLINE=1` before committing and again before pushing; `make verify`
-is the same target and what Prow runs (`make verify OFFLINE=1`). It runs native YAML lint, the
-Python planning checkers in `tools/` (links and anchors, pinned revisions),
-and a public-safety scan of tracked and new unignored files. Local Make builds/runs
-the CI image by default. `USE_IMAGE=0` requires the tools used by the targets, with
-versions from `Dockerfile.ci` and its manifests; #15 adds Markdown to the shared gate.
-`OFFLINE=1` skips network checks, not image-build downloads. Full checks on the host
-need `curl` and authenticated `gh`. `TERMS=path` also screens for names in a private
-list kept outside the repository.
-The [Make repair and YAML check](ci-source.md#the-sequence) have merged. Continue using these
-same entry points as selected cheap offline checks become native prerequisites. Optional tools
-and separate jobs need a concrete reason. Deferred scanner/link replacements are implementation notes, not scheduled work;
-[their packets](ci-source.md#later-source-checks) record the coverage gaps. The current
+is the same target and what Prow runs (`make verify OFFLINE=1`). It runs native YAML lint,
+the collection checks, the Python planning checkers in `tools/` (links and anchors, pinned
+revisions) and a public-safety scan of tracked and new unignored files. Local Make
+builds/runs the CI image by default. `USE_IMAGE=0` requires the tools used by the targets,
+with versions from `Dockerfile.ci`. `OFFLINE=1` skips network checks, not image-build
+downloads. Full checks on the host need `curl` and authenticated `gh`. `TERMS=path` also
+screens for names in a private list kept outside the repository.
+New checks use the same entry points ([how to add one](ci-source.md#how-to-add-a-check));
+scanner and link-checker replacements are [deferred](ci-source.md#deferred). The current
 scan does not read history or commit messages, so keep private material out of both.
 Refresh Jira with the native read-only [commands](context.md#refreshing-requirements-with-read-only-jira-commands);
 planning refresh and illustration helpers have been retired.
