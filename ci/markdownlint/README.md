@@ -2,9 +2,9 @@
 
 `make lint-markdown` runs [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2)
 on Git-tracked and new unignored `*.md` files; `make check` and `make verify` include it.
-The [configuration](../../.markdownlint-cli2.jsonc) allows long lines and tabs in
-Make/diff code blocks, exempts `CLAUDE.md` (which begins with an import) from the
-first-heading rule, and disallows inline `markdownlint-disable` comments.
+The [configuration](../../.markdownlint-cli2.jsonc) allows long lines, exempts
+`CLAUDE.md` (which begins with an import) from the first-heading rule, and disallows
+inline `markdownlint-disable` comments.
 Stage file deletions before running it: a deleted file that Git still tracks fails.
 
 [Dockerfile.ci](../../Dockerfile.ci) installs the CLI from this directory's
