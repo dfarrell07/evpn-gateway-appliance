@@ -12,8 +12,8 @@ verify: check
 .PHONY: check
 check: check-corpus check-public check-yaml check-ansible
 
-# Planning-docs corpus integrity: link + anchor + pin resolution, embedded-snippet
-# tests, and public-safe over the plans/ docs (check-all.sh bundles them).
+# Planning-docs corpus integrity: link + anchor + pin resolution and public-safe
+# over the plans/ docs (check-all.sh bundles them).
 #
 #   make check-corpus            full run (link + pin checks need network + authenticated gh)
 #   make check-corpus OFFLINE=1  skip the network/gh checks (link + pin resolution)
