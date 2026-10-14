@@ -1,6 +1,6 @@
 # EVPN Gateway Appliance (EGA) — CI/CD implementation and release plan
 
-Source-CI boundaries and delivery contracts reviewed 2026-10-13; Jira coverage baseline
+Source-CI boundaries and delivery contracts reviewed 2026-10-14; Jira coverage baseline
 2026-10-08. Proposed implementation and release design for this document set. Jira acceptance criteria define requirements; linked contracts propose
 how to implement and demonstrate them, and decisions require an owner/date in
 [`kickoff-decisions.md`](kickoff-decisions.md). [Source evidence](source-evidence.md) records
@@ -193,7 +193,7 @@ failure. On the candidate, verify the required source series/labels for enabled 
 expected dashboard results under controlled states. This checks the real metric contract;
 static rule tests alone do not prove live scraping or notification delivery.
 No custom PromQL parser or dashboard framework is needed. Tool/runtime and consumer proof
-belong to the rule check's later PRs, not the first source-CI batch.
+belong to the rule check's later PRs, not the current source-CI queue.
 
 ### Disk formats and the collection
 

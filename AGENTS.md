@@ -24,8 +24,8 @@ make check USE_IMAGE=0            # adds network checks; needs host tools and au
 make check USE_IMAGE=0 TERMS=path # optional private name list kept outside the repo
 ```
 
-`make verify` is the same gate Prow runs. By default `make` builds and runs the CI image
-from `Dockerfile.ci`.
+`make verify OFFLINE=1` is the gate Prow runs; `check` is the same target. By default `make`
+builds and runs the CI image from `Dockerfile.ci`.
 
 ## Public repository
 

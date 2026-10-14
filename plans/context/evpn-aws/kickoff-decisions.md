@@ -3,7 +3,7 @@
 Use these inputs with [`pipeline-spec.md`](pipeline-spec.md). Jira acceptance
 criteria are requirements; an item below is a decision only once it records an
 owner, date and evidence. Everything else is a proposal for discussion, and role
-owners are proposed. Status rechecked on 2026-10-08; review directions retain their dates.
+owners are proposed. Status rechecked on 2026-10-14; review directions retain their dates.
 
 ## Decisions at a glance
 
@@ -17,7 +17,7 @@ and publication needs its destination. Resolve the remaining choices alongside r
 | 1 | Correct three Jira criteria: 7501's VIF wording, 7504's VNI/MAC views, 7505's "approved upstream" images | PM / Networking | [Start now](#start-now-without-waiting-for-engineering) | Review direction 2026-10-01; accountable owner and Jira correction pending |
 | 2 | Official product name, the long-lead approvals, and the supported architectures the Engineering ID request asks for | PM / Product Security / releng | [Start now](#start-now-without-waiting-for-engineering); Engineering ID | Open |
 | 3 | What to import publicly, and owners for the source defects | Source owners / releng | [Gate A](#gate-a--source-ci) | Open |
-| 4 | Source CI: Prow contexts, tide, GitHub Actions, Konflux GitHub App | Engineering / Networking | [Gate A](#gate-a--source-ci) | Review direction 2026-10-02; Prow now merged with a native required verify context; hosted lanes and Konflux contexts/App remain open |
+| 4 | Source CI: Prow contexts, tide, GitHub Actions, Konflux GitHub App | Engineering / Networking | [Gate A](#gate-a--source-ci) | Review direction 2026-10-02; Prow merged, with `ci/prow/images` and `ci/prow/verify` required since release#86670 (2026-10-13); hosted lanes and Konflux contexts/App remain open |
 | 5 | Collection name, shape, content class, scope and layout | Architecture / AAP content | Reviewed source scope/layout for [Gate A](#gate-a--source-ci); destination/class/matrix before publication | Name directed in review 2026-10-02 (`network.evpn_gateway`); accountable owner/publication approval and the rest remain open |
 | 6 | Cluster-side design (native OCP EVPN vs OpenPERouter) and the unified cross-cloud question | Architecture / Networking / PM | First cluster-side implementation/topology lane; no block on static source CI | Open |
 | 7 | Product home: team tenant, existing offering or ART | PM / Engineering / ART | [Gate B](#gate-b--non-releasing-konflux-builds) | Open; action item assigned 2026-10-01 |
@@ -92,10 +92,9 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   [#86165](https://github.com/openshift/release/pull/86165) merged 2026-10-06 with OWNERS, a tide query,
   plugins and a ci-operator config whose `verify` runs `make verify OFFLINE=1`; the
   October 13 [runner switch](ci-source.md#where-things-stand) selects PR-built
-  `Dockerfile.ci` and adds required image-build status; the [steps that follow](ci-source.md#queue) move
-  the checks onto [maintained
-  tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small), grouped as complete
-  features); making Konflux contexts block even before they appear, and whether Konflux
+  `Dockerfile.ci` and adds required image-build status; the [source-CI queue](ci-source.md#queue) adds standard linters on
+  [maintained tools](ci-bootstrap-spec.md#use-maintained-tools-keep-custom-checks-small), one
+  complete feature per PR); making Konflux contexts block even before they appear, and whether Konflux
   nudge PRs merge automatically or by owned review ([merge
   policy](ci-bootstrap-spec.md#konflux-implementation-checks)). GitHub Actions is off by default in
   the `openshift` org and enabled per repository at the owner's request (a June 2026 PCO-1330

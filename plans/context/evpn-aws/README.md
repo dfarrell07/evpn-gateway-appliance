@@ -139,24 +139,14 @@ and CI evidence. Keep environment-specific IDs, credentials and executable relea
 configuration in their implementation repositories. Jira status is a dated
 observation; editing these plans does not assign or update Jira work.
 
-Changes land through pull requests approved by an `OWNERS` entry. The Prow onboarding
-([openshift/release #86165](https://github.com/openshift/release/pull/86165)) defines the
-`verify` test and merged on 2026-10-06; its tide query for `main` requires the `approved`, `lgtm`,
-`jira/valid-reference` and `verified` labels, so give pull requests a title that starts with a valid
-Jira key and expect to need `/verified`. On this repository's first pull request (2026-09-30) the
-Jira bot also warned that the referenced story had no target version for `main` (it expected
-5.1.0); the label was still applied, and the story's owner sets the version.
+Changes land through pull requests approved by an `OWNERS` entry. Tide requires the
+`approved`, `lgtm`, `jira/valid-reference` and `verified` labels, so start each pull request
+title with a valid Jira key and expect to need `/verified`; the Jira bot may warn that the
+story has no target version, which its owner sets.
 
-Run `make check OFFLINE=1` before committing and again before pushing; `make verify`
-is the same target and what Prow runs (`make verify OFFLINE=1`). It runs native YAML lint,
-the collection checks, the Python planning checkers in `tools/` (links and anchors, pinned
-revisions) and a public-safety scan of tracked and new unignored files. Local Make
-builds/runs the CI image by default. `USE_IMAGE=0` requires the tools used by the targets,
-with versions from `Dockerfile.ci`. `OFFLINE=1` skips network checks, not image-build
-downloads. Full checks on the host need `curl` and authenticated `gh`. `TERMS=path` also
-screens for names in a private list kept outside the repository.
-New checks use the same entry points ([how to add one](ci-source.md#how-to-add-a-check));
-scanner and link-checker replacements are [deferred](ci-source.md#deferred). The current
-scan does not read history or commit messages, so keep private material out of both.
-Refresh Jira with the native read-only [commands](context.md#refreshing-requirements-with-read-only-jira-commands);
-planning refresh and illustration helpers have been retired.
+AGENTS.md lists the verify commands. Prow runs `make verify OFFLINE=1`
+([what it checks](ci-source.md#where-things-stand)); `USE_IMAGE=0` uses host tools at the
+versions in `Dockerfile.ci`, and full host checks need `curl` and authenticated `gh`.
+`TERMS=path` also screens for names in a private list kept outside the repository. The scan
+does not read history or commit messages, so keep private material out of both. Refresh Jira
+with the read-only [commands](context.md#refreshing-requirements-with-read-only-jira-commands).
