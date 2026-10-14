@@ -77,48 +77,30 @@ schema, security or workflow engines only for demonstrated coverage worth their 
 
 ### Build-root update extraction
 
-Do not infer inline pip coverage from a bot's Dockerfile support. On 2026-10-06,
-Renovate 44.119.1 ran locally with `--platform=local --dry-run=extract --onboarding=false
---require-config=ignored`, offline and without repository bot configuration. Merged
-[`306b8fe8`, `Dockerfile.root`](https://github.com/openshift/evpn-gateway-appliance/blob/306b8fe8a68cd878a9b8272b5329e5a6b8ac1e92/Dockerfile.root)
-yielded only the base image; its three inline pip pins were missed. A scratch ShellCheck
-addition was also missed. Moving those pins to a native `requirements-ci.txt` and using
-`pip install -r` exposed all four to `pip_requirements`. ShellCheck was a fixture addition,
-not a fourth installed EGA tool. This proves extraction, not registry access, update creation
-or deployed MintMaker behavior.
+Do not infer inline pip coverage from a bot's Dockerfile support. A 2026-10-06 offline
+Renovate 44.119.1 extract of the then-current build-root Dockerfile found only the base
+image; its inline `pip install` pins were missed until they moved to a `requirements` file
+read with `pip install -r`. Dependabot's Python support likewise needs a supported
+manifest ([Renovate managers](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/pip_requirements/index.ts),
+[Dependabot fetcher](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/file_fetcher.rb)).
 
-Merged Renovate
-[Dockerfile](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/dockerfile/extract.ts)
-and [requirements](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/pip_requirements/index.ts)
-managers use different inputs. Dependabot's inspected
-[Python fetcher](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/file_fetcher.rb)
-and [shared fetcher](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/shared_file_fetcher.rb)
-also require supported manifests; this was a source read, not an EGA Dependabot run.
-
-Prepare L2 independently with a native manifest before considering an extractor. Qualify it
-in the selected runner's build context: intended installations, native `pip check`, existing
-clean checks and seeded failures as [source CI](ci-source.md#how-to-add-a-check) describes. Prow tests
-the bump PR's image with its own base; require current-SHA image and verify results
-([runner](ci-source.md#where-things-stand)). Keep one active manifest.
-
-Manifest preparation neither activates a bot nor blocks other checks. The owner chooses
-activation; assign one updater per pin. Prefer native manifests/managers, with explicit manual
-ownership/cadence for unsupported references, over duplicate bots, regex extractors or converters.
+If update automation is wanted, move the `Dockerfile.ci` pins into a native manifest first,
+verify it as [source CI](ci-source.md#how-to-add-a-check) describes, and assign one updater
+per pin. Bot activation is the repository owner's choice and blocks no other check.
 
 ## Required source checks
 
 CORENET-7507 acceptance criteria, rechecked read-only on 2026-10-08, require YAML/Ansible lint,
 Molecule scenarios for every role, validation of VNI/ASN/transport settings, and build/publication
 to an approved Hub or Galaxy destination. Neither nox, a second input schema, documentation
-style lint nor a new execution environment is an acceptance criterion. The first two source-CI
-PRs are a smaller milestone, not completion of that story.
+style lint nor a new execution environment is an acceptance criterion. The merged
+`check-ansible` lint/build/install checks cover part of that story; Molecule scenarios,
+input validation and publication remain.
 
 Use existing `make verify OFFLINE=1`, with one native target/prerequisite per selected check.
-The [source-CI queue](ci-source.md#queue) owns priorities.
-Prefer basic Ansible lint and native safety review before build/install smoke. Extend the
-same lint target after finding review and pinned-image proof; use the production profile
-when qualified. Test the tarball outside the checkout so source roles cannot hide packaging failures. Static checks do not execute argument validation or
-prove runtime dependencies. Runtime negative scenarios must invoke
+The [source-CI queue](ci-source.md#queue) owns priorities. Keep testing the tarball outside
+the checkout so source roles cannot hide packaging failures. Static checks do not execute
+argument validation or prove runtime dependencies. Runtime negative scenarios must invoke
 the same argument specs and preflight assertions as deployment, proving rejection before change.
 
 Historical prototype measurements at `1c8e88873af8` found 113 Ansible lint findings, 72 YAML
@@ -275,27 +257,17 @@ validation.
 Test the installed collection for packaging-sensitive cases. An isolated metadata-validator
 call alone does not prove the real deployment path rejects input before making a change.
 
-**Current-source metadata proof, 2026-10-12:** offline core 2.21.4/UID 1234 ran native
-`validate_argument_spec` against proposed #7
-[`d351c2aa`, on-prem argument specs](https://github.com/openshift/evpn-gateway-appliance/blob/d351c2aa94b4da3069ccc7cf9e582e0180354b1b/ansible/roles/evpn_onprem_appliance/meta/argument_specs.yml).
-A valid fixture and negative VLAN/ASN values all pass; an unknown transport choice fails,
-while `ipsec` passes metadata although the role has no IPsec setup path. This control uses
-the actual metadata but does not invoke deployment. Type/choice declarations therefore
-leave domain/availability work: add native role preflight assertions before the first
-mutating task and prove the real entry point rejects those cases. A new external schema
-would duplicate part of this API without proving that deployment uses it.
+Argument specs alone are not enough. On 2026-10-12, native `validate_argument_spec`
+against the on-prem role's [argument specs](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_onprem_appliance/meta/argument_specs.yml)
+accepted negative VLAN/ASN values and `ipsec`, which has no setup path; only an unknown
+transport failed. Add role preflight assertions before the first mutating task and prove
+the real entry point rejects those cases.
 
-**Smallest Molecule mechanism, qualified locally 2026-10-12:** Molecule 26.10.0/core 2.21.4
-in a disposable Python 3.12 environment passes a native localhost `converge`/`verify`
-sequence and rejects a seeded Ansible assertion. No third-party container driver, VM,
-cloud credentials or Galaxy-download phase is needed for that synthetic executor control;
-native dependency metadata passes. It is not a role scenario, full offline CI-image proof,
-idempotence or deployment coverage. The [native configuration](https://docs.ansible.com/projects/molecule/ansible-native/)
-and source-read
-[`da31a19e`, docs/ansible-native.md](https://github.com/ansible/molecule/blob/da31a19eb0c2aa50faa7255a42ee9792bafa4361/docs/ansible-native.md)
-support using existing inventories/playbooks. Qualify the selected Molecule pin and
-one real role entry point before adding its consumer; do not copy the examples' host-key
-bypasses or choose a broad platform matrix from this small proof.
+Molecule's [Ansible-native configuration](https://docs.ansible.com/projects/molecule/ansible-native/)
+runs a localhost `converge`/`verify` sequence on existing inventories and playbooks without
+a container driver, VM or cloud credentials (checked locally with Molecule 26.10.0 on
+2026-10-12). Start with one real role scenario; do not copy example host-key bypasses or
+pick a platform matrix up front.
 
 Merged
 [role validation](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/playbook/role/__init__.py)
@@ -304,11 +276,11 @@ explain the native entry point. Keep fixtures with the selected scenario and any
 glue in the [source budget](ci-source.md#custom-code-budget).
 
 Reuse reviewed product health assertions across role, topology, boot and upgrade tests.
-PR #7's proposed
-[`55d471e0`, `ansible/roles/evpn_health_check/tasks/main.yml`](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible/roles/evpn_health_check/tasks/main.yml)
-and [health playbook](https://github.com/openshift/evpn-gateway-appliance/blob/55d471e0336fa3c6812fdf88a4ce38732bb7533b/ansible/playbooks/health-check.yml)
-already define Ansible assertions, conditional on inventory groups. This is source evidence,
-not qualified product behavior. Each lane must prove its expected assertions ran; an omitted
+The merged
+[`evpn_health_check` role](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_health_check/tasks/main.yml)
+and [health playbook](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/playbooks/health-check.yml)
+already define Ansible assertions, conditional on inventory groups; they are not yet
+qualified product behavior. Each lane must prove its expected assertions ran; an omitted
 host group or skipped topology branch is not health evidence. A single-host boot lane cannot
 prove the three-node topology. Use tmt only if the chosen backend benefits from it; do not
 rewrite the product checks or ship a test harness merely to standardize their invocation.
@@ -378,21 +350,14 @@ Use the maintained `make_result_json` formatter from
 in a qualified, pinned test image. Its
 [upstream tests](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/unittests_bash/test_utils.bats)
 cover formatting; their presence is source evidence, not an EVPN execution proof.
-Host controls on 2026-10-08 accept a valid result and reject an unknown result with status 2,
-but a nonnumeric counter returns empty output with status 0, and negative/fractional counters
-are serialized. Validate the emitted single JSON result and nonnegative integer counters
-with native jq against the
+On 2026-10-08 it rejected an unknown result but returned empty output with status 0 for a
+nonnumeric counter and serialized negative or fractional counters. Validate the single
+emitted JSON result and its nonnegative integer counters with jq against the
 [controller contract](https://github.com/konflux-ci/integration-service/blob/2508848c0ee92ee1896de755ea38b586070348de/helpers/integration.go)
-before publishing it; propagate validation
-failure as a failed Task. No new formatter or schema framework is needed.
-Eight bounded host jq controls accept a valid five-case result and reject empty/multiple
-results, invalid/negative/fractional counts, zero/fewer cases and backend failure. This is
-local cardinality/count proof, not full adapter or deployed schema qualification.
+before publishing it, and fail the Task if validation fails.
 Map actual backend failures/errors to `FAILURE` or `ERROR`; use `SUCCESS` only when every
 required case passed, the expected count is nonzero and candidate evidence is verified. A helper
 that formats JSON does not prove which cases ran or which subject they tested.
-[Controller
-contract](https://github.com/konflux-ci/integration-service/blob/11cc455b/helpers/integration.go).
 For external test backends, verify the actual deployed image/digest and installed collection from
 runtime evidence. An override parameter or echoed install command does not prove the selected
 candidate ran; reject unverifiable subjects.
@@ -496,15 +461,11 @@ builds `MANIFEST.json` with the SHA-256 of `FILES.json`, which lists payload che
 checksum comparison. `verify_local_collection` checks that link too. Comparing only
 `MANIFEST.json` or relying on install success does not establish this chain.
 
-Host controls on 2026-10-07 with pinned core 2.21.4 and isolated config/paths: a clean
-synthetic tarball installed and passed native `ansible-galaxy collection verify --offline`.
-Changing a role and its FILES checksum, while keeping MANIFEST identical, still installed;
-offline verification returned 1. Rewriting the entire chain passed offline verification
-but changed the tested manifest digest. These controls qualify local integrity behavior,
-not signatures, the product tarball, the runner image or deployed CI.
+A 2026-10-07 host check confirmed it: a tarball whose role and `FILES.json` checksum were
+changed, with `MANIFEST.json` untouched, still installed, and
+`ansible-galaxy collection verify --offline` rejected it.
 
-Include native verification in the first qualified installed-artifact check, with the same
-isolation and pinned-image clean/failure proof; extend an already landed consumer when needed. At publication/readback, require both
+Before publication work, add `collection verify --offline` to `check-ansible-install`. At publication/readback, require both
 content verification and the independently retained tested manifest digest; signature
 verification authenticates that root when the channel supports it. Retain the tarball
 checksum for exact-byte transfers; a trusted rebuild may change gzip bytes, so compare
@@ -592,16 +553,11 @@ Declare controller-side Python/system dependencies in packaged files that `ansib
 discover; keep development dependencies separate. Collection `meta/execution-environment.yml`
 references paths relative to the collection root. Do not mandate root `requirements.txt` or
 `bindep.txt`: the [native collection metadata contract](https://docs.ansible.com/projects/builder/en/latest/collection_metadata/)
-also supports declared files under `meta/`. This later check includes its required Builder pin;
-it is not a prerequisite for the initial existing-core build/install/discovery smoke.
+also supports declared files under `meta/`.
 
-Qualified local behavior on 2026-10-07, not deployed CI: Builder 3.1.1's merged
-[`ea0df628`, `src/ansible_builder/_target_scripts/introspect.py`](https://github.com/ansible/ansible-builder/blob/ea0df628f9d36b34d64b0d93f3491ecd17ef4426/src/ansible_builder/_target_scripts/introspect.py)
-ran offline as UID 1234 against installed PR #7 `55d471e0` tarballs. Native
-`ansible-builder introspect "$collections_path"` reports `boto3`, `botocore` and
-`wireguard-tools` both at their current root locations and after relocation under `meta/`
-with updated declared paths. A missing declared Python file fails natively with status 1.
-Thus reuse native introspection, not filename assertions or a custom metadata parser.
+`check-ansible-install` already runs `ansible-builder introspect` on the installed
+collection; a missing declared dependency file fails it, and declared files may live under
+`meta/` ([Builder source](https://github.com/ansible/ansible-builder/blob/ea0df628f9d36b34d64b0d93f3491ecd17ef4426/src/ansible_builder/_target_scripts/introspect.py)).
 
 Run introspection against the installed artifact and require its expected dependency inventory.
 Successful discovery alone does not prove undeclared requirements or EE compatibility. Exercise

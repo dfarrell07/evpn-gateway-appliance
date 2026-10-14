@@ -106,8 +106,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
 - **Collection.** *Owner: Architecture / AAP content.*
   - **Name.** Directed 2026-10-02 in review of pull request #3: namespace `network`, name
     `evpn_gateway`; the org's validated collection, `network.offline_migration_sdn_to_ovnk`, uses the
-    same namespace (7499 still names `redhat.evpn_migration`, so the Jira text needs correcting, and
-    #3's `galaxy.yml` still carries a placeholder). The product name still awaits approval, and customers' playbooks depend on the
+    same namespace (7499 still names `redhat.evpn_migration`, so the Jira text needs correcting; the merged
+    `galaxy.yml` uses `network.evpn_gateway`). The product name still awaits approval, and customers' playbooks depend on the
     collection name, so confirm the namespace with AAP content before first publication; public
     Galaxy lists no collections under `redhat` (queried 2026-09-29).
   - **Shape.** Shipped role list and collection API, with roles and 7509's RBAC split by operator:
@@ -123,7 +123,7 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   - **Scope.** Decide whether the collection manages OCP EVPN resources before implementing
     that feature. Its behavioral tests then need a cluster and suitable dependencies;
     static collection lint/build checks remain independent of cluster availability.
-  - **Layout.** Keep the proposed `ansible/` layout for source CI unless source owners identify
+  - **Layout.** Keep the merged `ansible/` layout for source CI unless source owners identify
     a separate repository need. One optional publisher's root-only `release_ah.yaml` behavior
     does not justify a repository split before the destination/publisher is chosen. Native
     `ansible-galaxy` already builds from the subdirectory; later publication can consume that

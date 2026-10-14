@@ -46,14 +46,13 @@ scope decision before including or deferring the parent's L3 requirement.
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Make-status repair and YAML merged. Finish Markdown and standard lint for the active CI recipe/retained helpers; extend native checks on reviewed imports; helper cleanup is complete in this branch. Scanner/link migrations remain deferred. [Queue](ci-source.md#queue) |
+| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Planning, public-safety, YAML and collection checks run in `verify`. Add standard lint for Markdown, helpers and Dockerfiles, then image-source checks after #6. [Queue](ci-source.md#queue) |
 | B — non-releasing Konflux builds | source access, tenant/cluster/RBAC, approved image/package inputs; MPC capacity for privileged-nested bootc builds and rootful disk builds | bootc build + provenance, then on-prem disk canaries, digest nudge, disk boot and target-policy results |
 | C-stage — trial publication | channel-specific stage destination, credentials, product metadata including the Engineering ID, applicable ECP/RP/RPA | stage container/download/AMI/collection install and launch evidence |
 | C-prod — supported release | approved configuration matrix and AWS/OCP support decision, qualified candidate, production destinations/listings, security/QE/PM sign-off | same candidate published, customer paths verified, rollback and operational handoff recorded |
 
-The first source-CI batch runs on the planning tree now ([queue](ci-source.md#queue));
-it needs no product import, Konflux tenant, cloud credentials or publication channel.
-Before importing product source for A's collection/image checks, remove baked access, tracked
+Source CI needs no Konflux tenant, cloud credentials or publication channel
+([queue](ci-source.md#queue)). Before importing the image source for A's image checks, remove baked access, tracked
 private/generated material and unsafe build inputs ([public import](source-audit.md#0-public-import)).
 Feature completeness, HA qualification, final Marketplace IDs, and all parent
 deployment-matrix decisions are production requirements; they are not
