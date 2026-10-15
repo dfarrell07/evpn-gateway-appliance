@@ -438,7 +438,7 @@ imported AMI, because that is the artifact customers receive.
   completion waiter is insufficient
   ([checked helper behavior](source-evidence.md#2-green-status-is-not-complete-release-evidence)).
 
-**Context matching** ([semantics](https://konflux-ci.dev/docs/testing/integration/choosing-contexts/))
+#### Context matching ([semantics](https://konflux-ci.dev/docs/testing/integration/choosing-contexts/))
 
 - `component_<name>` matches that component's PR and push builds; multiple contexts are
   **OR**, not AND. It does not cover arbitrary manually assembled Snapshots.
@@ -449,8 +449,7 @@ imported AMI, because that is the artifact customers receive.
   with old disks, preventing the merge that produces the downstream nudge.
 - There is no built-in “staging” ITS context.
 
-**The candidate sequence** ([controller
-order](source-evidence.md#1-candidate-construction-and-qualification-are-separate))
+#### The candidate sequence ([controller order](source-evidence.md#1-candidate-construction-and-qualification-are-separate))
 
 1. A bootc PR's group Snapshot has no derivatives. A nudge PR that rebuilds both disks
    does produce a complete group Snapshot for pre-merge checks.
