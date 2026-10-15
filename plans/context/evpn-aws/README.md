@@ -145,8 +145,8 @@ title with a valid Jira key and expect to need `/verified`; the Jira bot may war
 story has no target version, which its owner sets.
 
 AGENTS.md lists the verify commands. Prow runs `make verify OFFLINE=1`
-([what it checks](ci-source.md#where-things-stand)); `USE_IMAGE=0` uses host tools at the
-versions in `Dockerfile.ci`, and full host checks need `curl` and authenticated `gh`.
+([what it checks](ci-source.md#where-things-stand)); `USE_IMAGE=0` uses host tools (pin them to
+`Dockerfile.ci` for parity with Prow), and full host checks need `curl` and authenticated `gh`.
 `TERMS=path` also screens for names in a private list kept outside the repository. The scan
 does not read history or commit messages, so keep private material out of both. Refresh Jira
 with the read-only [commands](context.md#refreshing-requirements-with-read-only-jira-commands).

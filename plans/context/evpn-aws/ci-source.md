@@ -42,7 +42,7 @@ valid key in each PR title; agree new keys with their owners.
 1. **One complete feature per PR:** the tool pin in `Dockerfile.ci`, native configuration,
    the Make target and the source fixes that make the tree pass. Prow builds the PR's own
    `Dockerfile.ci`, so the tool and its first use can land together. Pin PyPI tools in the
-   existing `pip install`; for others use a lockfile (as #15 does for npm) or an exact
+   existing `pip install`; for others use a lockfile or an exact
    release with its checksum.
 2. **Wire it in `rules.mk`:** a `.PHONY` `check-<name>` target listed in `check`'s
    prerequisites. `rules.mk` already runs recipes under Bash with `pipefail`. Select inputs
@@ -56,11 +56,10 @@ valid key in each PR title; agree new keys with their owners.
    checks belong in a scheduled lane ([what may block](ci-bootstrap-spec.md#what-may-block-a-pull-request)).
 5. **Verify:** run `make check OFFLINE=1` on the clean tree, then with one seeded defect the
    check must reject, then clean again. Confirm the PR's `ci/prow/images` and
-   `ci/prow/verify` passed on the final SHA. Draft PRs do not get presubmits
-   automatically; comment `/test all` or mark the PR ready.
+   `ci/prow/verify` passed on the final SHA.
 
-Add a separate Prow job only for a measured runtime, resource, privilege or scheduling
-need; another short linter in the same job is not such a need.
+Prefer the existing `verify` job; a separate Prow job needs a measured runtime, resource,
+privilege or scheduling reason.
 
 ## Queue
 
