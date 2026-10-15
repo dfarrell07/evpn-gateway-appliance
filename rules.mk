@@ -48,12 +48,12 @@ check-yaml:
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
 
-# Repo-wide Python lint with Ruff (installed in Dockerfile.ci). The basic rules are named
-# because Ruff's defaults grow between releases; --target-version matches the image's
-# Python, and --no-cache keeps Ruff from writing to the read-only source tree.
+# Repo-wide Python lint with Ruff (installed in Dockerfile.ci) and the root .ruff.toml.
+# --config applies it to every file, ignoring nested Ruff configuration; --no-cache keeps
+# Ruff from writing to the read-only source tree.
 .PHONY: check-python
 check-python:
-	git ls-files -z -c -o --exclude-standard -- '*.py' | xargs -0 -r ruff check --no-cache --select E4,E7,E9,F --target-version py312 --
+	git ls-files -z -c -o --exclude-standard -- '*.py' | xargs -0 -r ruff check --no-cache --config .ruff.toml --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
