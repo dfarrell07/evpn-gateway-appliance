@@ -5,6 +5,8 @@ on Git-tracked and new unignored `*.md` files; `make check` and `make verify` in
 The [configuration](../../.markdownlint-cli2.jsonc) allows long lines, exempts
 `CLAUDE.md` (which begins with an import) from the first-heading rule, and disallows
 inline `markdownlint-disable` comments.
+Tabs are allowed in `make`, `makefile`, `diff` and `patch` fences so examples
+preserve required whitespace.
 Stage file deletions before running it: a deleted file that Git still tracks fails.
 
 [Dockerfile.ci](../../Dockerfile.ci) installs the CLI from this directory's
