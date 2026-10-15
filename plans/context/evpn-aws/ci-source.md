@@ -70,7 +70,7 @@ Each row is independent; take whichever has ready inputs.
 | --- | --- | --- |
 | Markdown: markdownlint-cli2 | All tracked `*.md` | [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15); needs Node >=22 and a locked npm install |
 | Python and shell: Ruff, ShellCheck | `plans/context/evpn-aws/tools/*`, `ansible/tools/*.sh` | Basic rule sets (Ruff `E4,E7,E9,F`); add product scripts to the same targets as they arrive |
-| Dockerfile: hadolint | `Dockerfile.ci`, then the image Containerfiles once they land | hadolint 2.12.0 on the 2026-10-14 file reports DL3007 (`:latest` base, overridden by Prow), DL3041 (unpinned dnf package), DL3059 (consecutive RUN) and SC2155 (`export` with command substitution). Product files must not inherit CI-file exceptions |
+| Dockerfile: hadolint | `Dockerfile.ci`, then the image Containerfiles once they land | Release 2.15.1 (latest on 2026-10-15; on PyPI as `hadolint-py`). The 2.12.0 container on the 2026-10-14 file reports DL3007 (`:latest` base, overridden by Prow), DL3041 (unpinned dnf package), DL3059 (consecutive RUN) and SC2155 (`export` with command substitution). DL3007 can be a commented exception because Prow overrides that base. Product files must not inherit CI-file exceptions |
 | Ansible lint findings | `ansible/` | Main runs the `production` profile, skips `var-naming[no-role-prefix]` and demotes `risky-shell-pipe`/`ignore-errors` to warnings. Fix the findings and shrink those lists; no new tool |
 | Role-discovery smoke | `check-ansible-install` | Set `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false` for `ansible-doc` so a collection on the Python path cannot satisfy the role count ([tool notes](#tool-notes)) |
 
