@@ -1,14 +1,14 @@
 {
   "config": {
-    // No line-length limit: prose has no fixed wrap width and URLs stay on one line.
+    // MD013 (line length) off: prose has no fixed wrap width and table rows can't wrap.
     "MD013": false
   },
-  // CLAUDE.md begins with an @AGENTS.md import, not a heading.
+  // CLAUDE.md starts with an @AGENTS.md import, not the heading MD041 expects.
   "overrides": [
     { "filter": ["CLAUDE.md"], "config": { "MD041": false }, "combine": "merge" }
   ],
-  // Ignore inline markdownlint comments; exceptions belong in configuration.
+  // Ignore inline <!-- markdownlint-... --> comments; put exceptions in this file.
   "noInlineConfig": true,
-  // Progress output repeats every file path; print only the findings.
+  // Hide the progress lines, which list every path; findings still print.
   "noProgress": true
 }

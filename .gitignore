@@ -16,5 +16,5 @@ ansible/.ansible/
 # OS
 .DS_Store
 
-# Host install of the Markdown CI tool (ci/markdownlint/README.md)
+# Host install of markdownlint-cli2 (ci/markdownlint/README.md)
 ci/markdownlint/node_modules/

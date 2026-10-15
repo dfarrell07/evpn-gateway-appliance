@@ -48,9 +48,9 @@ check-yaml:
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
 
-# Repo-wide Markdown lint with markdownlint-cli2 and the root .markdownlint-cli2.jsonc
-# (installed in Dockerfile.ci; host setup in ci/markdownlint/README.md). The CLI treats
-# arguments as globs; a leading ':' makes each Git-selected path literal.
+# Repo-wide Markdown lint with the root .markdownlint-cli2.jsonc (tool and host setup:
+# ci/markdownlint/README.md). markdownlint-cli2 reads arguments as globs; a leading ':'
+# makes each Git-selected path literal.
 .PHONY: check-markdown
 check-markdown:
 	git ls-files -z -c -o --exclude-standard -- '*.md' | sed -z 's/^/:/' | xargs -0 -r markdownlint-cli2 --

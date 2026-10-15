@@ -2,10 +2,10 @@
 # Hand-maintained mirror of the heavy/sensitive .gitignore paths — keep in sync.
 **/__pycache__/
 *.pyc
-ci/markdownlint/node_modules/
 .DS_Store
 ansible/.ansible/
 ansible/*.tar.gz
 ansible/**/*.retry
 ansible/.wg-keys/
 ansible/inventory/hosts.yml
+ci/markdownlint/node_modules/
