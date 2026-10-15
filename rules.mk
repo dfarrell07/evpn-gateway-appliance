@@ -8,9 +8,9 @@ SHELL := /bin/bash
 verify: check
 
 # Static source checks aggregating the planning-docs corpus integrity, the
-# public-safety scan, the repo-wide yaml lint, and the Ansible collection checks.
+# public-safety scan, the repo-wide yaml and Python lint, and the Ansible collection checks.
 .PHONY: check
-check: check-corpus check-public check-yaml check-ansible
+check: check-corpus check-public check-yaml check-python check-ansible
 
 # Planning-docs corpus integrity: link + anchor + pin resolution, embedded-snippet
 # tests, and public-safe over the plans/ docs (check-all.sh bundles them).
@@ -47,6 +47,13 @@ check-yaml:
 	# Exclude ansible/: the collection has its own strict yaml lint (ansible/.yamllint)
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
+
+# Repo-wide Python lint with Ruff (installed in Dockerfile.ci). --config applies the root
+# .ruff.toml everywhere, so a Ruff config in a subdirectory can't override it; --no-cache
+# because Ruff fails if it can't write a cache, and the image's source tree is read-only.
+.PHONY: check-python
+check-python:
+	git ls-files -z -c -o --exclude-standard -- '*.py' | xargs -0 -r ruff check --no-cache --config .ruff.toml --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
