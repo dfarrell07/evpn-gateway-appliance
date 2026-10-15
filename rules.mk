@@ -8,9 +8,9 @@ SHELL := /bin/bash
 verify: check
 
 # Static source checks aggregating the planning-docs corpus integrity, the
-# public-safety scan, the repo-wide yaml lint, and the Ansible collection checks.
+# public-safety scan, the repo-wide yaml and shell lint, and the Ansible collection checks.
 .PHONY: check
-check: check-corpus check-public check-yaml check-ansible
+check: check-corpus check-public check-yaml check-shell check-ansible
 
 # Planning-docs corpus integrity: link + anchor + pin resolution, embedded-snippet
 # tests, and public-safe over the plans/ docs (check-all.sh bundles them).
@@ -47,6 +47,11 @@ check-yaml:
 	# Exclude ansible/: the collection has its own strict yaml lint (ansible/.yamllint)
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
+
+# Repo-wide shell lint with ShellCheck's default checks (installed in Dockerfile.ci).
+.PHONY: check-shell
+check-shell:
+	git ls-files -z -c -o --exclude-standard -- '*.sh' | xargs -0 -r shellcheck --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
