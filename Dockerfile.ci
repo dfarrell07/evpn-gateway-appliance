@@ -42,10 +42,13 @@ RUN export ANSIBLE_HOME="$(mktemp -d)" && \
     rm -rf "$ANSIBLE_HOME"
 
 # Markdown tooling (Node >=22); pins and maintenance: ci/markdownlint/README.md.
+# Use a throwaway npm cache (which also holds npm's logs) so this root step doesn't
+# leave a root-owned ~/.npm in the image HOME, as with ANSIBLE_HOME above.
 COPY ci/markdownlint/package.json ci/markdownlint/package-lock.json /opt/markdownlint/
-RUN npm ci --prefix /opt/markdownlint --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund \
-    && npm cache clean --force \
-    && ln -s /opt/markdownlint/node_modules/.bin/markdownlint-cli2 /usr/local/bin/markdownlint-cli2
+RUN export npm_config_cache="$(mktemp -d)" && \
+    npm ci --prefix /opt/markdownlint --ignore-scripts --engine-strict --no-audit --no-fund && \
+    rm -rf "$npm_config_cache" && \
+    ln -s /opt/markdownlint/node_modules/.bin/markdownlint-cli2 /usr/local/bin/markdownlint-cli2
 
 # Copy the source code into the container
 COPY . /src

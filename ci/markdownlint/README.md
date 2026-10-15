@@ -12,7 +12,7 @@ Stage file deletions before running it: a deleted file that Git still tracks fai
 use Node >=22:
 
 ```bash
-npm ci --prefix ci/markdownlint --omit=dev --ignore-scripts --engine-strict
+npm ci --prefix ci/markdownlint --ignore-scripts --engine-strict
 PATH="$PWD/ci/markdownlint/node_modules/.bin:$PATH" make check-markdown USE_IMAGE=0
 ```
 
