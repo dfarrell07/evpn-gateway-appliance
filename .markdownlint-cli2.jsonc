@@ -1,9 +1,5 @@
 {
   "config": {
-    // Make recipes require tabs; diffs and patches must preserve source whitespace.
-    "MD010": {
-      "ignore_code_languages": ["make", "makefile", "diff", "patch"]
-    },
     "MD013": false
   },
   "overrides": [
