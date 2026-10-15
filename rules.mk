@@ -48,9 +48,8 @@ check-yaml:
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
 
-# Repo-wide shell lint with ShellCheck's default checks (installed in Dockerfile.ci).
-# --norc ignores .shellcheckrc files, so one in a subdirectory or home directory can't
-# disable checks; in-file `# shellcheck disable=` directives still apply.
+# Repo-wide shell lint with ShellCheck (installed in Dockerfile.ci). --norc ignores every
+# .shellcheckrc, so exceptions can only be in-file `# shellcheck disable=` comments.
 .PHONY: check-shell
 check-shell:
 	git ls-files -z -c -o --exclude-standard -- '*.sh' | xargs -0 -r shellcheck --norc --
