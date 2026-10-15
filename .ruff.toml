@@ -1,7 +1,9 @@
-# Ruff settings for `make check-python` and editors. The basic rules are named because
-# Ruff's default set is broad and changes between releases.
-# target-version is the image's Python, so syntax it can't run is reported.
+# Ruff settings for `make check-python` and editors.
+# Report syntax that the image's Python can't run.
 target-version = "py312"
 
 [lint]
+# Pyflakes (F) and pycodestyle's import, statement and I/O-error checks (E4, E7, E9),
+# not Ruff's broad default set, which changes between releases. E9 also makes an
+# unreadable file fail.
 select = ["E4", "E7", "E9", "F"]
