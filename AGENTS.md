@@ -16,6 +16,7 @@ images, an AMI and an Ansible collection. This public repository holds the colle
   evidence to recheck; merged code is current state.
 - Keep plan file names, decision numbers and headings or audit-row titles that source comments
   cite stable; if a rename is needed, `git grep` and update every reference.
+- Sign off every commit for the DCO (`git commit -s`).
 - Start PR titles with a Jira key (`CORENET-1234: ...`) or `NO-JIRA:` for untracked changes;
   Tide needs one. Ask if unsure. Draft PRs get no CI until marked ready or someone comments
   `/test all`.
