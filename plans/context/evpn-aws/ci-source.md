@@ -39,7 +39,7 @@ valid key in each PR title; agree new keys with their owners.
 
 ## How to add a check
 
-1. **One complete feature per PR:** the tool pin in `Dockerfile.ci`, native configuration,
+1. **Prefer one complete feature per PR:** the tool pin in `Dockerfile.ci`, native configuration,
    the Make target and the source fixes that make the tree pass. Prow builds the PR's own
    `Dockerfile.ci`, so the tool and its first use can land together. Pin PyPI tools in the
    existing `pip install`; for others use a lockfile or an exact
@@ -54,11 +54,11 @@ valid key in each PR title; agree new keys with their owners.
    narrow and commented.
 4. **Keep the merge gate offline.** Advisory databases, link liveness and latest-version
    checks belong in a scheduled lane ([what may block](ci-bootstrap-spec.md#what-may-block-a-pull-request)).
-5. **Verify:** run `make check OFFLINE=1` on the clean tree, then with one seeded defect the
-   check must reject, then clean again. Confirm the PR's `ci/prow/images` and
+5. **Verify:** run `make check OFFLINE=1` on the clean tree; seeding one defect the check
+   should reject, then restoring it, shows the check can fail. Confirm the PR's `ci/prow/images` and
    `ci/prow/verify` passed on the final SHA.
 
-Prefer the existing `verify` job; a separate Prow job needs a measured runtime, resource,
+Prefer the existing `verify` job unless a separate job has a clear runtime, resource,
 privilege or scheduling reason.
 
 ## Queue

@@ -14,25 +14,23 @@ images, an AMI and an Ansible collection. This public repository holds the colle
   `plans/context/evpn-aws/kickoff-decisions.md` records an accountable owner, date and
   evidence (owners in its table are proposed). Other plan content is a proposal or dated
   evidence to recheck; merged code is current state.
-- For a new CI check, follow `plans/context/evpn-aws/ci-source.md#how-to-add-a-check`.
 - Keep plan file names, decision numbers and headings or audit-row titles that source comments
   cite stable; if a rename is needed, `git grep` and update every reference.
-- Start PR titles, and by convention commit titles, with a Jira key (`CORENET-1234: ...`, or
-  `NO-JIRA:` if the owner agrees; ask if unsure) and sign off commits (`git commit -s`). Draft
-  PRs get no CI until marked ready or someone comments `/test all`.
+- Start PR titles with a Jira key (`CORENET-1234: ...`) or `NO-JIRA:` for untracked changes;
+  Tide needs one. Ask if unsure. Draft PRs get no CI until marked ready or someone comments
+  `/test all`.
 
 ## Verify
 
 ```bash
-make check OFFLINE=1              # Prow's gate (make verify OFFLINE=1), in the Dockerfile.ci image
+make check OFFLINE=1              # Prow's gate (make verify OFFLINE=1); Prow swaps the image base
 make check OFFLINE=1 TERMS=path   # also screens names listed in a private file outside the repo
 make check USE_IMAGE=0            # no OFFLINE: online link/pin/Galaxy checks; needs host gh auth
 ```
 
-Run the first before committing and before pushing. `USE_IMAGE=0` uses host tools; without
-the `Dockerfile.ci` pins and Galaxy collections, results differ from Prow. In a linked Git
-worktree the image path fails (its copied `.git` points outside the build context); run
-`make check OFFLINE=1 USE_IMAGE=0` there.
+Run the first before committing and before pushing. `USE_IMAGE=0` uses host tools, so results
+can differ from Prow. In a linked Git worktree the image path fails (its copied `.git` points
+outside the build context); run `make check OFFLINE=1 USE_IMAGE=0` there.
 
 ## Public repository
 
