@@ -49,9 +49,11 @@ check-yaml:
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
 
 # Repo-wide shell lint with ShellCheck's default checks (installed in Dockerfile.ci).
+# --norc ignores .shellcheckrc files, so one in a subdirectory or home directory can't
+# disable checks; in-file `# shellcheck disable=` directives still apply.
 .PHONY: check-shell
 check-shell:
-	git ls-files -z -c -o --exclude-standard -- '*.sh' | xargs -0 -r shellcheck --
+	git ls-files -z -c -o --exclude-standard -- '*.sh' | xargs -0 -r shellcheck --norc --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
