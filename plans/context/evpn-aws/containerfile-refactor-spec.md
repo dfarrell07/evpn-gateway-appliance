@@ -68,8 +68,9 @@ writes image-owned units/drop-ins under `/etc/systemd/system`. The
 fits the proposed ownership split: put image-owned units in `/usr/lib/systemd/system` and
 local Ansible overrides in `/etc/systemd/system`. Upstream
 [`724d18a2`, `man/systemd.unit.xml`](https://github.com/systemd/systemd/blob/724d18a22ac466b058a104de69bf7226acec4729/man/systemd.unit.xml)
-defines their precedence. Confirm the chosen layout on the RHEL base and test image updates
-with a retained local override; this review is not boot or upgrade qualification.
+defines their precedence. #16 places its generated Quadlet units under
+`/usr/share/containers/systemd/`. Confirm the chosen layout on the RHEL base and test image
+updates with a retained local override; this review is not boot or upgrade qualification.
 
 The [public CentOS mirror suggestion](https://github.com/openshift/evpn-gateway-appliance/pull/6#discussion_r4210828876)
 is a Prow test-base proposal. CI's [external-image policy](https://docs.ci.openshift.org/how-tos/external-images/#mirror-private-images)
@@ -210,7 +211,7 @@ deliverable needs vmdk/ova and its own reviewed guest-integration delta
 
 Agree the image/collection service contract with that first payload. The
 [source audit](source-audit.md#1-security--identity-findings) records the container-versus-host
-FRR lifecycle conflict between #6 and the merged collection. Start one native host scenario
+FRR lifecycle conflict between the proposed images (#6, #16) and the merged collection. Start one native host scenario
 for the selected image and installed collection: deployment and notified restart must use
 the intended lifecycle, preserve image-owned defaults and work after reboot. Do not use
 a build result or role lint as that proof, or add a general inventory validator to bridge
@@ -230,9 +231,9 @@ that gate ships ([base evidence](source-evidence.md#11-bootc-specific-build-beha
 Under the OCP-image direction from the 2026-10-01 review ([decision
 record](kickoff-decisions.md#already-settled)), run `frr-rhel9` by digest as the FRR container
 and use the `/frr-metrics` in that same image; the review also requires changing it to need no
-cluster and to export EVPN metrics. PR #6 proposes the package option for RHEL 10; that is a
-change to the recorded direction, requiring an owner/date decision before implementation is
-treated as approved. Under that option, install
+cluster and to export EVPN metrics. #16 (2026-10-15) follows option A with the 4.22 image as
+bound Quadlet containers; #6, now on hold, proposed the package option for RHEL 10, which would
+change the recorded direction and needs an owner/date decision before it is treated as approved. Under that option, install
 `frr10` (RHEL 9) or `frr` (RHEL 10) in the Containerfile, enable `frr.service`, and
 copy `/frr-metrics` with a digest-pinned `COPY --from` of `frr-rhel9` (OCP has no
 separate frr-k8s image), so that updaters and the SBOM track it. The package's

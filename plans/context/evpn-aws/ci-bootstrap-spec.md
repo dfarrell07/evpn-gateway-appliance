@@ -15,7 +15,7 @@ The later rows are a backlog, not prerequisites for the [source-CI queue](ci-sou
 
 ### Key CI infrastructure
 
-Repository/runner state rechecked on 2026-10-14; older measurements retain their own dates.
+Repository/runner state rechecked on 2026-10-15; older measurements retain their own dates.
 
 | Piece | State | Blocks |
 | --- | --- | --- |

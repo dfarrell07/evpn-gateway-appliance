@@ -7,7 +7,7 @@ release lanes are [later CI](ci-bootstrap-spec.md#later-sequence).
 
 ## Where things stand
 
-Rechecked on 2026-10-14 against main `31cfdbb9`, after collection
+Rechecked on 2026-10-15 against main `31cfdbb9`, after collection
 [#7](https://github.com/openshift/evpn-gateway-appliance/pull/7) merged.
 
 | Piece | State |
@@ -15,7 +15,7 @@ Rechecked on 2026-10-14 against main `31cfdbb9`, after collection
 | Gate | Prow runs `make verify OFFLINE=1`; `verify: check`. `check` runs `check-corpus` (`tools/check-all.sh`: planning links and anchors; revision pins only without `OFFLINE`), `check-public` (public-safety scan), `check-yaml` and `check-ansible` (collection lint, playbook syntax, build with tarball allowlist, clean install, Builder introspection and role discovery) |
 | Runner | The merged [release config](https://github.com/openshift/release/blob/fbf3035dcf9869169a86a3658d74085119487570/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml) builds `ansible-test-runner` from the PR's `Dockerfile.ci`, overriding its base image, and reports required `ci/prow/images` and `ci/prow/verify` (since [release#86670](https://github.com/openshift/release/pull/86670), 2026-10-13) |
 | Tools | `Dockerfile.ci` pins ansible-core, ansible-lint, yamllint, ansible-builder and the four Galaxy dependencies, and installs Git from the base repositories. Local `make` builds and runs the same image; `USE_IMAGE=0` uses host tools. `Dockerfile.root` is unused (removed by #13); do not pin tools there |
-| Open | Markdown lint [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) (draft), image sources [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) (predates #7 and needs a rebase), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
+| Open | Markdown lint [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) (draft), image sources [#16](https://github.com/openshift/evpn-gateway-appliance/pull/16) (opened 2026-10-15; [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) is on hold), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
 
 Known limits of the current checks:
 
@@ -70,12 +70,12 @@ Each row is independent; take whichever has ready inputs.
 | --- | --- | --- |
 | Markdown: markdownlint-cli2 | All tracked `*.md` | [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15); needs Node >=22 and a locked npm install |
 | Python and shell: Ruff, ShellCheck | `plans/context/evpn-aws/tools/*`, `ansible/tools/*.sh` | Basic rule sets (Ruff `E4,E7,E9,F`); add product scripts to the same targets as they arrive |
-| Dockerfile: hadolint | `Dockerfile.ci`, then the image Containerfiles after #6 | hadolint 2.12.0 on the 2026-10-14 file reports DL3007 (`:latest` base, overridden by Prow), DL3041 (unpinned dnf package), DL3059 (consecutive RUN) and SC2155 (`export` with command substitution). Product files must not inherit CI-file exceptions |
+| Dockerfile: hadolint | `Dockerfile.ci`, then the image Containerfiles once they land | hadolint 2.12.0 on the 2026-10-14 file reports DL3007 (`:latest` base, overridden by Prow), DL3041 (unpinned dnf package), DL3059 (consecutive RUN) and SC2155 (`export` with command substitution). Product files must not inherit CI-file exceptions |
 | Ansible lint findings | `ansible/` | Main runs the `production` profile, skips `var-naming[no-role-prefix]` and demotes `risky-shell-pipe`/`ignore-errors` to warnings. Fix the findings and shrink those lists; no new tool |
 | Role-discovery smoke | `check-ansible-install` | Set `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false` for `ansible-doc` so a collection on the Python path cannot satisfy the role count ([tool notes](#tool-notes)) |
 
 Later work belongs to [later CI](ci-bootstrap-spec.md#later-sequence): a native image build
-of #6's sources, and Molecule role scenarios (pin Molecule in `Dockerfile.ci`; start with one
+of the image sources (#16 proposes one, with a nested CI derivative), and Molecule role scenarios (pin Molecule in `Dockerfile.ci`; start with one
 role's controller-only negative cases, [test placement](ci-bootstrap-spec.md#test-placement)).
 `ansible-test sanity` is the standard collection check for publication, but it installs its
 test environments from the network, so it belongs in the destination-check lane (L4), not
@@ -102,9 +102,10 @@ for a demonstrated coverage need or maintenance saving.
   with a token it confirms that a private repository exists, not that a path exists at a
   revision. Locally, lychee 0.24.2 also read `[`, `*` and `?` in input names as globs.
 - **Codespell.** No demonstrated need beyond Markdown lint.
-- **Image inventory validators.** #6 removed its custom inventory helpers (its README still
-  mentions them); start with
-  hadolint, ShellCheck and a native build.
+- **Image inventory validators.** #6 removed its custom inventory helpers; start with
+  hadolint, ShellCheck and a native build. #16 instead renders the bound-image units from one
+  inventory with a 435-line `image/tools/payload.py` (render, cache and load) and adds its
+  tests to `verify`; weigh that against the [budget](#custom-code-budget) in its review.
 
 ## Tool notes
 
@@ -117,6 +118,10 @@ not requirements. Recheck one against the current tool before relying on it.
 - Prow overrides `Dockerfile.ci`'s `FROM` (with `ocp/ubi-python-312:9`), so a local image can
   differ from Prow's. In a linked Git worktree the image's copied `.git` points outside the
   build context; use `USE_IMAGE=0` there.
+- `Dockerfile.ci` makes `/src` read-only, and a copy keeps those permissions: a check that
+  copies a source file and then writes to the copy fails with `Permission denied` (seen with
+  `ansible-test` here and #16's payload test in Prow). Copy and then `chmod -R u+w`, or write
+  new files instead.
 - The build context keeps `.git`, so a local image contains repository metadata and history,
   and `safe.directory '*'` trusts every repository. Both are fine for this CI image; review
   them before publishing any image built the same way.
@@ -151,7 +156,7 @@ not requirements. Recheck one against the current tool before relying on it.
 
 ### yamllint
 
-Checked: 1.38.0, [`cba56bcd`](https://github.com/adrienverge/yamllint/blob/cba56bcde1fdd01c1deb3f945e69764c291a6530/yamllint/rules/key_duplicates.py).
+Checked: 1.38.0 (rechecked 2026-10-15), [`cba56bcd`](https://github.com/adrienverge/yamllint/blob/cba56bcde1fdd01c1deb3f945e69764c291a6530/yamllint/rules/key_duplicates.py).
 
 - `key-duplicates` compares scalar text, so `true`/`True` or `01`/`1` as duplicate keys pass
   although the YAML loader merges them; a misspelled `kind` also passes, since lint is not a
@@ -187,9 +192,10 @@ Checked: core 2.21.4.
   `ansible/tools/check-collection-tarball.sh` allowlists the tarball.
 - The native `manifest` directive ([builder](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/galaxy/collection/__init__.py),
   [upstream cases](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/test/integration/targets/ansible-galaxy-collection-cli/tasks/manifest.yml))
-  needs `distlib`. On #7 at `d351c2aa` (2026-10-12, host Python 3.12, distlib 0.4.0), this
-  configuration kept README, runtime metadata and all six roles' entry points and READMEs,
-  and excluded inventory, tools, a stray root file and a nested `.wg-keys/` fixture:
+  needs `distlib`. On merged `ansible/` (main `31cfdbb9`, 2026-10-15, core 2.21.4 and
+  distlib 0.4.0 in a host venv) this configuration kept README, runtime and EE metadata, the
+  dependency files and all six roles' entry points and READMEs, and excluded `ansible.cfg`,
+  inventory, `tools/`, stray root files and `.wg-keys/` and hidden-directory fixtures:
 
   ```yaml
   manifest:
@@ -202,9 +208,9 @@ Checked: core 2.21.4.
       - recursive-exclude roles */.*/**
   ```
 
-  The hidden-directory fixture needed the `recursive-exclude`; the default `global-exclude /.*`
-  did not drop it. An invalid directive fails the build, but a missing `meta/runtime.yml`
-  still builds, so required paths still need an explicit check.
+  Without the `recursive-exclude`, a file under a hidden role subdirectory shipped. An invalid
+  directive fails the build, but a missing `meta/runtime.yml` still builds, so required paths
+  still need an explicit check.
 - `collection install` checks payloads against `FILES.json` (a payload edited without updating
   `FILES.json` fails) but not `FILES.json` against `MANIFEST.json`; `collection verify` does,
   which matters once an artifact moves between systems ([content integrity](ci-bootstrap-spec.md#collection-content-integrity)).
@@ -226,8 +232,8 @@ Checked: core 2.21.4.
   PLW1510 on the planning helpers), so a basic check names its rules. 0.17.0 treats an
   existing `@` filename literally
   ([`5b27c1cc`](https://github.com/astral-sh/ruff/blob/5b27c1ccfaa230fb195855f5cf3404a21e3379cd/crates/ruff_command_line/src/lib.rs));
-  a missing file fails with E902. An inherited `RUFF_OUTPUT_FILE` was honored even with
-  `--isolated` in an earlier version, which can overwrite a file
+  a missing file fails with E902. Ruff 0.15.20 and 0.17.0 both write their report to an
+  inherited `RUFF_OUTPUT_FILE`, even with `--isolated`, replacing that file's contents
   ([`f82a36b6`, args](https://github.com/astral-sh/ruff/blob/f82a36b6baf8c0547a17bbde6c0d927ccd45d938/crates/ruff/src/args.rs)).
 - ShellCheck's `--norc` still honors `SHELLCHECK_OPTS`
   ([`aac0823e`, manual](https://github.com/koalaman/shellcheck/blob/aac0823e6b58f8a499e856e93738082691cbf212/shellcheck.1.md)),
@@ -236,7 +242,7 @@ Checked: core 2.21.4.
 
 ### hadolint
 
-Checked: 2.15.1 source at `2eece559`; 2.12.0 run.
+Checked: 2.15.1 source at `2eece559`; behavior rechecked with 2.12.0 on 2026-10-15.
 
 - Ignore lists from discovered config and the environment merge, a malformed discovered
   config can fall back to defaults, and the Codacy and Code Climate formats can exit 0 with
@@ -267,7 +273,7 @@ Checked: 2.4.3, 2026-10-07.
 
 ### lychee
 
-Checked: 0.24.2, 2026-10-06, [`2bba2716`](https://github.com/lycheeverse/lychee/tree/2bba271688c1abb1503097a064e6c3bc1d1b6a9b).
+Checked: 0.24.2, 2026-10-06 (glob case rechecked 2026-10-15), [`2bba2716`](https://github.com/lycheeverse/lychee/tree/2bba271688c1abb1503097a064e6c3bc1d1b6a9b).
 
 - Inputs containing `[`, `*` or `?` are classified as globs before checking whether the file
   exists ([`source.rs`](https://github.com/lycheeverse/lychee/blob/2bba271688c1abb1503097a064e6c3bc1d1b6a9b/lychee-lib/src/types/input/source.rs),
@@ -280,7 +286,7 @@ Checked: 0.24.2, 2026-10-06, [`2bba2716`](https://github.com/lycheeverse/lychee/
 
 ### Gitleaks
 
-Checked: 8.30.1, 2026-10-06, [`83d9cd68`](https://github.com/gitleaks/gitleaks/tree/83d9cd684c87d95d656c1458ef04895a7f1cbd8e).
+Checked: 8.30.1, 2026-10-06 (`dir`, inline allow and `.gitleaksignore` rechecked 2026-10-15), [`83d9cd68`](https://github.com/gitleaks/gitleaks/tree/83d9cd684c87d95d656c1458ef04895a7f1cbd8e).
 
 - The default config carries global path exclusions (lockfiles, SVGs, `go.mod`) that an
   extending config inherits, and a nonmatching allowlist does not undo them
@@ -300,9 +306,9 @@ Checked: 8.30.1, 2026-10-06, [`83d9cd68`](https://github.com/gitleaks/gitleaks/t
   ([`sources/git.go`](https://github.com/gitleaks/gitleaks/blob/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/sources/git.go),
   [git-log](https://git-scm.com/docs/git-log#Documentation/git-log.txt---diff-mergesformat)).
 
-### Image sources (#6 at `67524c74`)
+### Image sources
 
-- The [Containerfile](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
+- #6 (on hold) at `67524c74`: the [Containerfile](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
   uses literal `ARG` defaults; nothing in the build reads
   [`payload-images.yaml`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/payload-images.yaml),
   [`payload-images.env`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/payload-images.env)
@@ -311,6 +317,13 @@ Checked: 8.30.1, 2026-10-06, [`83d9cd68`](https://github.com/gitleaks/gitleaks/t
   [checker](https://github.com/openshift/evpn-gateway-appliance/blob/d5fb9fdad3d4bc486ba5f4c145806d64d09a39cb/image/tools/check-image-inventory.py)
   passed five broken-input cases (missing build or environment files, empty inventory,
   malformed digest, YAML/environment disagreement).
+- #16 at `13189813` (2026-10-15): the [RHEL 10 Containerfile](https://github.com/openshift/evpn-gateway-appliance/blob/131898134326933380f6e26952b637b8efde87e0/image/rhel10/Containerfile)
+  renders Quadlet units for digest-pinned OCP 4.22 `frr-rhel9` and node-exporter images from
+  [`payload-images.yaml`](https://github.com/openshift/evpn-gateway-appliance/blob/131898134326933380f6e26952b637b8efde87e0/image/payload-images.yaml)
+  and lists them as bootc logically bound images; 4.22 because the 4.23 and 5.x metrics binary
+  exits outside Kubernetes. Its [README](https://github.com/openshift/evpn-gateway-appliance/blob/131898134326933380f6e26952b637b8efde87e0/image/README.md)
+  notes that a plain `podman build` does not populate the bound-image store, so offline boot
+  needs a disk built with bootc or an image builder.
 
 ### Peer configurations
 

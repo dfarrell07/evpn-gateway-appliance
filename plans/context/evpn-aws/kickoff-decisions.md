@@ -3,7 +3,7 @@
 Use these inputs with [`pipeline-spec.md`](pipeline-spec.md). Jira acceptance
 criteria are requirements; an item below is a decision only once it records an
 owner, date and evidence. Everything else is a proposal for discussion, and role
-owners are proposed. Status rechecked on 2026-10-14; review directions retain their dates.
+owners are proposed. Status rechecked on 2026-10-15; review directions retain their dates.
 
 ## Decisions at a glance
 
@@ -161,7 +161,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   rootful MPC hosts. *Owner: Engineering / Konflux platform.*
 - **Payload.** The 2026-10-01 review directs FRR and `frr-metrics` to [option
   A](pipeline-spec.md#runtime-payload-corenet-7505), the Red Hat–built `frr-rhel9` image
-  (2026-10-01). PR #6 now proposes option B for RHEL 10. Record owner/date approval
+  (2026-10-01). #16 (2026-10-15) implements option A with the OCP 4.22 image as bound
+  containers; #6, now on hold, proposed option B for RHEL 10. Record owner/date approval
   before treating either payload as finalized. `openshift4/frr-rhel9` is published;
   `openshift5/frr-rhel9`, which the 5.1 target needs, was not in Pyxis on 2026-10-01. Still open:
   node-exporter's source; the approved RHEL bootc base stream (latest minor or EUS; generic or

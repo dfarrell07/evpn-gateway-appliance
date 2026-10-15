@@ -1,6 +1,6 @@
 # EVPN Gateway Appliance (EGA) — CI/CD implementation and release plan
 
-Source-CI boundaries and delivery contracts reviewed 2026-10-14; Jira coverage baseline
+Source-CI boundaries and delivery contracts reviewed 2026-10-15; Jira coverage baseline
 2026-10-08. Proposed implementation and release design for this document set. Jira acceptance criteria define requirements; linked contracts propose
 how to implement and demonstrate them, and decisions require an owner/date in
 [`kickoff-decisions.md`](kickoff-decisions.md). [Source evidence](source-evidence.md) records
@@ -46,7 +46,7 @@ scope decision before including or deferring the parent's L3 requirement.
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Planning, public-safety, YAML and collection checks run in `verify`. Add standard lint for Markdown, helpers and Dockerfiles, then image-source checks after #6. [Queue](ci-source.md#queue) |
+| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Planning, public-safety, YAML and collection checks run in `verify`. Add standard lint for Markdown, helpers and Dockerfiles, then image-source checks once the image sources land. [Queue](ci-source.md#queue) |
 | B — non-releasing Konflux builds | source access, tenant/cluster/RBAC, approved image/package inputs; MPC capacity for privileged-nested bootc builds and rootful disk builds | bootc build + provenance, then on-prem disk canaries, digest nudge, disk boot and target-policy results |
 | C-stage — trial publication | channel-specific stage destination, credentials, product metadata including the Engineering ID, applicable ECP/RP/RPA | stage container/download/AMI/collection install and launch evidence |
 | C-prod — supported release | approved configuration matrix and AWS/OCP support decision, qualified candidate, production destinations/listings, security/QE/PM sign-off | same candidate published, customer paths verified, rollback and operational handoff recorded |

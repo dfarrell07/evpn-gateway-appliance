@@ -12,7 +12,7 @@ on 2026-10-01 and recorded a payload direction; accountable decision owners, rel
 and support remain open
 ([decisions](kickoff-decisions.md#already-settled), [source confidence](source-evidence.md#scope-and-confidence)).
 
-Source CI, rechecked 2026-10-14: Prow's `verify` runs planning, public-safety, YAML and
+Source CI, rechecked 2026-10-15: Prow's `verify` runs planning, public-safety, YAML and
 Ansible collection checks in the PR-built `Dockerfile.ci` image
 ([current state](ci-source.md#where-things-stand)). Markdown lint
 [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) is a draft; the

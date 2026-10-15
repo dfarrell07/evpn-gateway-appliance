@@ -26,11 +26,11 @@ owner/date decision records and resolution of the three Jira conflicts. CORENET-
 is Closed; CORENET-7620/7621 track the product imports and CORENET-7664 tracks standard source lint.
 Assignments have begun. Raw records stay outside this public repository.
 
-**Repository refresh, 2026-10-14:** main is `31cfdbb9`; source Make/YAML, the runner
-switch, local image delegation and collection #7 have merged; image #6 remains open at
-`67524c74`. [Source CI](ci-source.md#where-things-stand) records the current checks and
-runner. The retired custom image
-checkers' reproduced false passes remain dated evidence, not a replacement work queue.
+**Repository refresh, 2026-10-15:** main is `31cfdbb9`; source Make/YAML, the runner
+switch, local image delegation and collection #7 have merged; image sources are open in
+PR #16 (opened 2026-10-15), and #6 is on hold. [Source CI](ci-source.md#where-things-stand)
+records the current checks and runner. The retired custom image checkers' reproduced false
+passes remain dated evidence, not a replacement work queue.
 Source verification does not qualify an appliance build, deployment or release.
 
 Local native controls found the collection checksum-chain gap and qualified offline
