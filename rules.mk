@@ -8,9 +8,9 @@ SHELL := /bin/bash
 verify: check
 
 # Static source checks aggregating the planning-docs corpus integrity, the
-# public-safety scan, the repo-wide yaml lint, and the Ansible collection checks.
+# public-safety scan, the repo-wide YAML and Dockerfile lint, and the Ansible collection checks.
 .PHONY: check
-check: check-corpus check-public check-yaml check-ansible
+check: check-corpus check-public check-yaml check-dockerfiles check-ansible
 
 # Planning-docs corpus integrity: link + anchor + pin resolution, embedded-snippet
 # tests, and public-safe over the plans/ docs (check-all.sh bundles them).
@@ -47,6 +47,13 @@ check-yaml:
 	# Exclude ansible/: the collection has its own strict yaml lint (ansible/.yamllint)
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
+
+# Dockerfile lint with the pinned CI tool. Explicit config and a clean child
+# environment keep host configuration, no-fail and report-format settings out.
+# Dockerfile.root is unused and awaiting removal in PR #13.
+.PHONY: check-dockerfiles
+check-dockerfiles:
+	git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(glob)**/Containerfile*' ':(exclude)Dockerfile.root' | xargs -0 -r env -i PATH="$$PATH" hadolint --config .hadolint.yaml --format tty --failure-threshold info --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
