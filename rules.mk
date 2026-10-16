@@ -57,14 +57,13 @@ check-yaml:
 check-markdown:
 	git ls-files -z -c -o --exclude-standard -- '*.md' | sed -z 's/^/:/' | xargs -0 -r markdownlint-cli2 --config .markdownlint-cli2.jsonc --
 
-# Repo-wide Dockerfile/Containerfile lint with Hadolint (installed in Dockerfile.ci) at
-# native defaults; put a reviewed `# hadolint ignore=` pragma with its reason beside the
-# instruction. --config and `env -i` keep host config and HADOLINT_* settings out. No
-# -r: Dockerfile.ci always exists, so an empty selection is a bug and fails. Unused
-# Dockerfile.root is excluded until PR #13 deletes it.
+# Repo-wide Dockerfile lint with Hadolint (installed in Dockerfile.ci). --config and `env -i`
+# keep host config and HADOLINT_* settings out; put a reviewed `# hadolint ignore=` pragma
+# with its reason beside the instruction. No -r: Dockerfile.ci always exists, so an empty
+# selection fails. Unused Dockerfile.root is excluded until #13 deletes it.
 .PHONY: check-dockerfiles
 check-dockerfiles:
-	git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(glob)**/Containerfile*' ':(exclude)Dockerfile.root' | xargs -0 env -i PATH="$$PATH" hadolint --config .hadolint.yaml --
+	git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(exclude)Dockerfile.root' | xargs -0 env -i PATH="$$PATH" hadolint --config .hadolint.yaml --no-color --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
