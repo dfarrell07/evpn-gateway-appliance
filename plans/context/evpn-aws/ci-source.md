@@ -95,7 +95,8 @@ for a demonstrated coverage need or maintenance saving.
   100-line helper. Gitleaks as an additional provider-token check is a reasonable later
   proposal; `gitleaks dir` does not honor `.gitignore`, so feed it Git-selected files.
 - **History and commit-message scanning in Prow.** Needs a chosen scanner; confirm with one
-  run that the job's clone contains `PULL_BASE_SHA`, and never fall back to a shorter range.
+  run that the job's clone contains `PULL_BASE_SHA`, and never fall back to a shorter range;
+  scheduled and postsubmit runs need an explicit range.
 - **lychee in place of `check-links.py`/`check-pins.py`.** `lychee --offline` over all tracked
   Markdown would also cover files the helper skips (it reads only `plans/context/evpn-aws/*.md`
   and `examples/README.md`, not `AGENTS.md` or `ansible/`). It cannot replace `check-pins.py`:
@@ -234,8 +235,10 @@ Checked: core 2.21.4.
 - Ruff 0.17's default rule set reports more than `E4,E7,E9,F` (for example FURB167 and
   PLW1510 on the planning helpers), so a basic check names its rules. 0.17.0 treats an
   existing `@` filename literally
-  ([`5b27c1cc`](https://github.com/astral-sh/ruff/blob/5b27c1ccfaa230fb195855f5cf3404a21e3379cd/crates/ruff_command_line/src/lib.rs));
-  a missing file fails with E902. Ruff 0.15.20 and 0.17.0 both write their report to an
+  ([`5b27c1cc`](https://github.com/astral-sh/ruff/blob/5b27c1ccfaa230fb195855f5cf3404a21e3379cd/crates/ruff_command_line/src/lib.rs)),
+  but reads a missing `@name.py`, even after `--`, as a response file `name.py`; an empty
+  `name.py` then passes. Prefixed `./@name.py` is a path, and a missing one fails with E902
+  (rechecked 2026-10-16). Ruff 0.15.20 and 0.17.0 both write their report to an
   inherited `RUFF_OUTPUT_FILE`, even with `--isolated`, replacing that file's contents
   ([`f82a36b6`, args](https://github.com/astral-sh/ruff/blob/f82a36b6baf8c0547a17bbde6c0d927ccd45d938/crates/ruff/src/args.rs)).
 - ShellCheck's `--norc` still honors `SHELLCHECK_OPTS`
@@ -245,7 +248,7 @@ Checked: core 2.21.4.
 
 ### hadolint
 
-Checked: 2.15.1 source at `2eece559`; behavior rechecked with 2.12.0 on 2026-10-15.
+Checked: 2.15.1 source at `2eece559`; behavior rechecked with the `hadolint-py` 2.15.1 binary on 2026-10-16.
 
 - Ignore lists from discovered config and the environment merge, a malformed discovered
   config can fall back to defaults, and the Codacy and Code Climate formats can exit 0 with

@@ -61,19 +61,6 @@ qualified lane, separate from offline source verify. Konflux tenant absence bloc
 Konflux extension, not this native build proof. A local build does not complete Gate B
 provenance, candidate qualification or release approval.
 
-### Coverage and tool selection
-
-Use maintained tools for existing source. Add custom checks for requirements those tools
-cannot cover. [Source CI](ci-source.md#queue) lists the work queue.
-
-[Required source checks](#required-source-checks) own collection obligations;
-[test placement](#test-placement) owns behavioral tests; [later lanes](#later-sequence) own
-build, destination and candidate qualification. Retire plan-only glue first and preserve useful
-remaining coverage until a native replacement or reviewed scope change qualifies. Add extra
-schema, security or workflow engines only for demonstrated coverage worth their review cost.
-
-[Prior art](prior-art.md#choose-the-example-by-delivery-problem) records peer revisions and reusable pieces.
-
 ### Build-root update extraction
 
 Do not infer inline pip coverage from a bot's Dockerfile support. A 2026-10-06 offline
@@ -184,15 +171,6 @@ Fresh-resolution compatibility runs on a schedule ([collection
 contract](#collection-and-ee-artifacts)). `make verify` follows the split: its link check is
 offline. A later qualified native online target belongs in a scheduled job; full local
 `make check` keeps the current authenticated helpers until their replacement proofs pass.
-
-### The `verify` test
-
-Merged [onboarding #86165](https://github.com/openshift/release/pull/86165) defines the container
-test `make verify OFFLINE=1` from `src`. [Source CI](ci-source.md#where-things-stand) records the runner and its open
-merge-boundary proof.
-
-History scanning separately requires a reachable `PULL_BASE_SHA`; never shrink an unresolved
-range to `HEAD~1`. Scheduled/postsubmit runs need an explicit range. History scanning is [deferred](ci-source.md#deferred).
 
 ## Test placement
 
@@ -793,7 +771,7 @@ test-revision binding; a successful scanner-attestation PoC alone is insufficien
 
 ## Source CI completion
 
-Make-status repair, YAML and the collection checks merged with clean current-SHA Prow
+Make-status repair, YAML, Markdown and the collection checks merged with clean current-SHA Prow
 results. A failing run that Tide refuses to merge is still unrecorded
 ([current state](ci-source.md#where-things-stand)).
 

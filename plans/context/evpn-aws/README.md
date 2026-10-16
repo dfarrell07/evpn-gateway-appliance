@@ -5,7 +5,8 @@ EVPN Gateway Appliance (EGA) enables the use of EVPN with OpenShift in public cl
 This directory is the CI/CD, release-engineering and delivery plan for EGA: how the
 appliance image, its disk images and AMI, and the Ansible collection are built, tested,
 published and supported. It is not the product design (the prototype's own `docs/` hold
-that) and it makes no support promise.
+that; [#17](https://github.com/openshift/evpn-gateway-appliance/pull/17) proposes importing its
+design document) and it makes no support promise.
 
 **Status: proposed delivery design.** The Networking maintainers reviewed the artifact graph
 on 2026-10-01 and recorded a payload direction; accountable decision owners, release responsibilities
