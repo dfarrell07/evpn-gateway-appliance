@@ -12,11 +12,11 @@ on 2026-10-01 and recorded a payload direction; accountable decision owners, rel
 and support remain open
 ([decisions](kickoff-decisions.md#already-settled), [source confidence](source-evidence.md#scope-and-confidence)).
 
-Source CI, rechecked 2026-10-15: Prow's `verify` runs planning, public-safety, YAML and
-Ansible collection checks in the PR-built `Dockerfile.ci` image
+Source CI, rechecked 2026-10-16: Prow's `verify` runs planning, public-safety, YAML,
+Markdown and Ansible collection checks in the PR-built `Dockerfile.ci` image
 ([current state](ci-source.md#where-things-stand)). Markdown lint
-[#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) is ready for review (2026-10-16); the
-[source-CI queue](ci-source.md#queue) lists the next standard linters.
+[#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) has merged; the
+[source-CI queue](ci-source.md#queue) tracks the open Ruff, ShellCheck and Hadolint PRs.
 
 These documents define implementation work and acceptance evidence; they do not establish
 product support, assigned ownership or a completed release.

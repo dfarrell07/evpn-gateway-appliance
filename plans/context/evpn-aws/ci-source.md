@@ -7,15 +7,16 @@ release lanes are [later CI](ci-bootstrap-spec.md#later-sequence).
 
 ## Where things stand
 
-Rechecked on 2026-10-16 against main `31cfdbb9`, after collection
-[#7](https://github.com/openshift/evpn-gateway-appliance/pull/7) merged.
+Rechecked on 2026-10-16 against main `7d7b39c`, after collection
+[#7](https://github.com/openshift/evpn-gateway-appliance/pull/7) and Markdown lint
+[#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) merged.
 
 | Piece | State |
 | --- | --- |
-| Gate | Prow runs `make verify OFFLINE=1`; `verify: check`. `check` runs `check-corpus` (`tools/check-all.sh`: planning links and anchors; revision pins only without `OFFLINE`), `check-public` (public-safety scan), `check-yaml` and `check-ansible` (collection lint, playbook syntax, build with tarball allowlist, clean install, Builder introspection and role discovery) |
+| Gate | Prow runs `make verify OFFLINE=1`; `verify: check`. `check` runs `check-corpus` (`tools/check-all.sh`: planning links and anchors; revision pins only without `OFFLINE`), `check-public` (public-safety scan), `check-yaml`, `check-markdown` and `check-ansible` (collection lint, playbook syntax, build with tarball allowlist, clean install, Builder introspection and role discovery) |
 | Runner | The merged [release config](https://github.com/openshift/release/blob/fbf3035dcf9869169a86a3658d74085119487570/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml) builds `ansible-test-runner` from the PR's `Dockerfile.ci`, overriding its base image, and reports required `ci/prow/images` and `ci/prow/verify` (since [release#86670](https://github.com/openshift/release/pull/86670), 2026-10-13) |
-| Tools | `Dockerfile.ci` pins ansible-core, ansible-lint, yamllint, ansible-builder and the four Galaxy dependencies, and installs Git from the base repositories. Local `make` builds and runs the same image; `USE_IMAGE=0` uses host tools. `Dockerfile.root` is unused (#13 removes it); do not pin tools there |
-| Open | Markdown lint [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) (ready for review), Ruff [#18](https://github.com/openshift/evpn-gateway-appliance/pull/18) and ShellCheck [#19](https://github.com/openshift/evpn-gateway-appliance/pull/19) (drafts), image sources [#16](https://github.com/openshift/evpn-gateway-appliance/pull/16) (opened 2026-10-15; [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) is on hold), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
+| Tools | `Dockerfile.ci` pins ansible-core, ansible-lint, yamllint, ansible-builder and the four Galaxy dependencies, installs markdownlint-cli2 from `ci/markdownlint/package-lock.json`, and installs Git from the base repositories. Local `make` builds and runs the same image; `USE_IMAGE=0` uses host tools. `Dockerfile.root` is unused (#13 removes it); do not pin tools there |
+| Open | Ruff [#18](https://github.com/openshift/evpn-gateway-appliance/pull/18), ShellCheck [#19](https://github.com/openshift/evpn-gateway-appliance/pull/19) and Hadolint [#20](https://github.com/openshift/evpn-gateway-appliance/pull/20) (drafts), image sources [#16](https://github.com/openshift/evpn-gateway-appliance/pull/16) (opened 2026-10-15; [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) is on hold), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
 
 Known limits of the current checks:
 
@@ -64,13 +65,13 @@ privilege or scheduling reason.
 
 ## Queue
 
-Each row is independent; take whichever has ready inputs.
+Markdown lint has merged. Each remaining row is independent; take whichever has ready inputs.
 
 | Check | Inputs | Notes |
 | --- | --- | --- |
-| Markdown: markdownlint-cli2 | All tracked `*.md` | [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15); needs Node >=22 and a locked npm install |
-| Python and shell: Ruff, ShellCheck | `plans/context/evpn-aws/tools/*`, `ansible/tools/*.sh` | Basic rule sets (Ruff `E4,E7,E9,F`); add product scripts to the same targets as they arrive |
-| Dockerfile: hadolint | `Dockerfile.ci`, then the image Containerfiles once they land | Release 2.15.1 (latest on 2026-10-15; on PyPI as `hadolint-py`). The 2.12.0 container on the 2026-10-14 file reports DL3007 (`:latest` base, overridden by Prow), DL3041 (unpinned dnf package), DL3059 (consecutive RUN) and SC2155 (`export` with command substitution). DL3007 can be a commented exception because Prow overrides that base. Product files must not inherit CI-file exceptions |
+| Markdown: markdownlint-cli2 | Git-tracked and new unignored `*.md` | Merged in [#15](https://github.com/openshift/evpn-gateway-appliance/pull/15); Node >=22 and locked npm install |
+| Python and shell: Ruff, ShellCheck | Git-tracked and new unignored `*.py`, `*.sh` | Draft [#18](https://github.com/openshift/evpn-gateway-appliance/pull/18) and [#19](https://github.com/openshift/evpn-gateway-appliance/pull/19); basic rule sets (Ruff `E4,E7,E9,F`) |
+| Dockerfile: hadolint | Git-tracked and new unignored `Dockerfile*`, excluding unused root `Dockerfile.root` | Draft [#20](https://github.com/openshift/evpn-gateway-appliance/pull/20) pins Hadolint 2.15.1 via `hadolint-py`, fixes DL3059/SC2155 and records CI-file exceptions for DL3007/DL3041. Containerfiles are outside CORENET-7664; review product lint with their native build |
 | Ansible lint findings | `ansible/` | Main runs the `production` profile, skips `var-naming[no-role-prefix]` and demotes `risky-shell-pipe`/`ignore-errors` to warnings. Fix the findings and shrink those lists; no new tool |
 | Role-discovery smoke | `check-ansible-install` | Set `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false` for `ansible-doc` so a collection on the Python path cannot satisfy the role count ([tool notes](#tool-notes)) |
 

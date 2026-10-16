@@ -46,7 +46,7 @@ scope decision before including or deferring the parent's L3 requirement.
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Planning, public-safety, YAML and collection checks run in `verify`. Add standard lint for Markdown, helpers and Dockerfiles, then image-source checks once the image sources land. [Queue](ci-source.md#queue) |
+| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Planning, public-safety, YAML, Markdown and collection checks run in `verify`. Add standard lint for helpers and Dockerfiles, then image-source checks once the image sources land. [Queue](ci-source.md#queue) |
 | B — non-releasing Konflux builds | source access, tenant/cluster/RBAC, approved image/package inputs; MPC capacity for privileged-nested bootc builds and rootful disk builds | bootc build + provenance, then on-prem disk canaries, digest nudge, disk boot and target-policy results |
 | C-stage — trial publication | channel-specific stage destination, credentials, product metadata including the Engineering ID, applicable ECP/RP/RPA | stage container/download/AMI/collection install and launch evidence |
 | C-prod — supported release | approved configuration matrix and AWS/OCP support decision, qualified candidate, production destinations/listings, security/QE/PM sign-off | same candidate published, customer paths verified, rollback and operational handoff recorded |
@@ -482,7 +482,7 @@ imported AMI, because that is the artifact customers receive.
   completion waiter is insufficient
   ([checked helper behavior](source-evidence.md#2-green-status-is-not-complete-release-evidence)).
 
-**Context matching** ([semantics](https://konflux-ci.dev/docs/testing/integration/choosing-contexts/))
+#### Context matching ([semantics](https://konflux-ci.dev/docs/testing/integration/choosing-contexts/))
 
 - `component_<name>` matches that component's PR and push builds; multiple contexts are
   **OR**, not AND. It does not cover arbitrary manually assembled Snapshots.
@@ -493,8 +493,7 @@ imported AMI, because that is the artifact customers receive.
   with old disks, preventing the merge that produces the downstream nudge.
 - There is no built-in “staging” ITS context.
 
-**The candidate sequence** ([controller
-order](source-evidence.md#1-candidate-construction-and-qualification-are-separate))
+#### The candidate sequence ([controller order](source-evidence.md#1-candidate-construction-and-qualification-are-separate))
 
 1. A bootc PR's group Snapshot has no derivatives. A nudge PR that rebuilds both disks
    does produce a complete group Snapshot for pre-merge checks.
