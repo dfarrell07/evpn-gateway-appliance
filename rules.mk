@@ -48,13 +48,14 @@ check-yaml:
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
 
-# Dockerfile lint with the pinned CI tool. Explicit config and a clean child
-# environment keep host configuration, no-fail and report-format settings out.
-# Keep Git patterns and the obsolete-file exclusion case-sensitive and explicit.
-# Dockerfile.root is unused and awaiting removal in PR #13.
+# Repo-wide Dockerfile/Containerfile lint with Hadolint (installed in Dockerfile.ci) at
+# native defaults; put a reviewed `# hadolint ignore=` pragma with its reason beside the
+# instruction. --config and `env -i` keep host config and HADOLINT_* settings out. No
+# -r: Dockerfile.ci always exists, so an empty selection is a bug and fails. Unused
+# Dockerfile.root is excluded until PR #13 deletes it.
 .PHONY: check-dockerfiles
 check-dockerfiles:
-	GIT_LITERAL_PATHSPECS=0 GIT_ICASE_PATHSPECS=0 git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(glob)**/Containerfile*' ':(exclude)Dockerfile.root' | xargs -0 -r env -i PATH="$$PATH" hadolint --config .hadolint.yaml --format tty --failure-threshold info --
+	git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(glob)**/Containerfile*' ':(exclude)Dockerfile.root' | xargs -0 env -i PATH="$$PATH" hadolint --config .hadolint.yaml --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env

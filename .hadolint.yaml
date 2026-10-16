@@ -1,3 +1,4 @@
 ---
-# Use native rules; keep reviewed exceptions beside the affected instruction.
+# Hadolint settings for `make check-dockerfiles` and editors: native defaults. Put
+# reviewed exceptions in `# hadolint ignore=` pragmas beside the affected instruction.
 {}
