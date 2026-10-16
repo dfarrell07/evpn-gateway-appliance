@@ -1,7 +1,6 @@
 # CI image for the static source checks (`make verify`).
-# Pinned base + tool versions for reproducible, auditable builds.
 # ansible-core 2.21 requires Python >= 3.12.
-# Prow replaces FROM; local runs follow the supported UBI Python tag.
+# Tool versions are pinned; the base tag is mutable and Prow overrides FROM.
 # hadolint ignore=DL3007
 FROM registry.access.redhat.com/ubi9/python-312:latest
 

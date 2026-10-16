@@ -71,7 +71,7 @@ check-dockerfiles:
 # touches the network is the install smoke, and only when OFFLINE is unset
 # (then it also resolves galaxy.yml's collection deps). The toolchain
 # (ansible-core, ansible-lint, yamllint, ansible-builder) is pinned in
-# Dockerfile.root.
+# Dockerfile.ci.
 
 # Collection source tree, and an out-of-tree dir for the clean-install smoke
 # (kept outside the checkout so it is neither scanned nor committed).

@@ -2,7 +2,7 @@
 
 `make check-dockerfiles` runs Hadolint 2.15.1, installed in `Dockerfile.ci`
 through `hadolint-py==2.15.1.2`. <!-- public-safe: ok -->
-To use the pinned tool on the host:
+To use the pinned tool on the host, activate a Python virtual environment first:
 
 ```bash
 python3 -m pip install hadolint-py==2.15.1.2  # public-safe: ok
