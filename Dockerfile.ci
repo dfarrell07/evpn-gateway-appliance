@@ -1,7 +1,7 @@
 # CI image for the static source checks (`make verify`).
 # ansible-core 2.21 requires Python >= 3.12.
-# Tool versions are pinned. Prow replaces this base with its own UBI Python 3.12 image,
-# so the mutable tag only affects local builds.
+# Tool versions are pinned; the base is not. Prow substitutes its own floating UBI
+# Python 3.12 image, so this tag only affects local builds.
 # hadolint ignore=DL3007
 FROM registry.access.redhat.com/ubi9/python-312:latest
 
@@ -15,7 +15,7 @@ USER 0
 # Install necessary package dependencies
 # git: the checks run `git ls-files`; trust the root-owned checkout for any runtime UID.
 # jq: corpus snippet tests (test-snippets.py).
-# Unpinned: versions come from whichever base the build uses (see FROM).
+# Unpinned: versions come from the base image and its repositories at build time.
 # hadolint ignore=DL3041
 RUN dnf install -y git jq && dnf clean all && \
     git config --system --add safe.directory '*'
