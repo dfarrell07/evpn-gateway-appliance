@@ -48,10 +48,11 @@ check-yaml:
 	# in the check-ansible-lint target, so linting it here too would be redundant.
 	git ls-files -z -c -o --exclude-standard -- '*.yml' '*.yaml' '*.yamllint' ':(exclude)ansible/' | xargs -0 -r yamllint -c .yamllint --
 
-# Repo-wide Dockerfile lint with Hadolint (installed in Dockerfile.ci). --config and `env -i`
-# keep host config and HADOLINT_* settings out; put a reviewed `# hadolint ignore=` pragma
-# with its reason beside the instruction. No -r: Dockerfile.ci always exists, so an empty
-# selection fails. Unused Dockerfile.root is excluded until #13 deletes it.
+# Repo-wide Dockerfile lint with Hadolint (installed in Dockerfile.ci); Containerfiles are
+# left to the image work. --config and `env -i` keep host config and HADOLINT_* settings
+# out, so exceptions are reviewed `# hadolint ignore=` pragmas beside the instruction. No -r:
+# Dockerfile.ci always exists, so an empty selection fails. Unused Dockerfile.root is
+# excluded until #13 deletes it.
 .PHONY: check-dockerfiles
 check-dockerfiles:
 	git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(exclude)Dockerfile.root' | xargs -0 env -i PATH="$$PATH" hadolint --config .hadolint.yaml --no-color --
