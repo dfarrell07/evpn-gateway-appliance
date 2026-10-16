@@ -60,10 +60,11 @@ check-markdown:
 # Repo-wide Python lint with Ruff (installed in Dockerfile.ci). --config applies the root
 # .ruff.toml everywhere, so a Ruff config in a subdirectory can't override it; --no-cache
 # because Ruff fails if it can't write a cache, and the image's source tree is read-only.
+# Prefix paths with ./ so a missing @name.py cannot become a Ruff response file.
 # Clear an inherited report destination so host checks cannot overwrite source files.
 .PHONY: check-python
 check-python:
-	git ls-files -z -c -o --exclude-standard -- '*.py' | xargs -0 -r env -u RUFF_OUTPUT_FILE ruff check --no-cache --config .ruff.toml --
+	git ls-files -z -c -o --exclude-standard -- '*.py' | sed -z 's|^|./|' | xargs -0 -r env -u RUFF_OUTPUT_FILE ruff check --no-cache --config .ruff.toml --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
