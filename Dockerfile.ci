@@ -18,7 +18,7 @@ USER 0
 # hadolint ignore=DL3041
 RUN dnf install -y git jq && dnf clean all
 
-# Pinned lint/build toolchain (matches the collection's CI pins).
+# Pinned lint/build toolchain (the Ansible tools match the collection's CI pins).
 # Trust checkout metadata for the arbitrary UID used in CI.
 RUN git config --system --add safe.directory '*' && \
     pip install --no-cache-dir \

@@ -59,10 +59,11 @@ check-markdown:
 
 # Dockerfile lint with the pinned CI tool. Explicit config and a clean child
 # environment keep host configuration, no-fail and report-format settings out.
+# Keep Git patterns and the obsolete-file exclusion case-sensitive and explicit.
 # Dockerfile.root is unused and awaiting removal in PR #13.
 .PHONY: check-dockerfiles
 check-dockerfiles:
-	git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(glob)**/Containerfile*' ':(exclude)Dockerfile.root' | xargs -0 -r env -i PATH="$$PATH" hadolint --config .hadolint.yaml --format tty --failure-threshold info --
+	GIT_LITERAL_PATHSPECS=0 GIT_ICASE_PATHSPECS=0 git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(glob)**/Containerfile*' ':(exclude)Dockerfile.root' | xargs -0 -r env -i PATH="$$PATH" hadolint --config .hadolint.yaml --format tty --failure-threshold info --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env
