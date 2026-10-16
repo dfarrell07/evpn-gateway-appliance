@@ -57,11 +57,10 @@ check-yaml:
 check-markdown:
 	git ls-files -z -c -o --exclude-standard -- '*.md' | sed -z 's/^/:/' | xargs -0 -r markdownlint-cli2 --config .markdownlint-cli2.jsonc --
 
-# Repo-wide Dockerfile lint with Hadolint (installed in Dockerfile.ci); Containerfiles are
-# left to the image work. --config and `env -i` keep host config and HADOLINT_* settings
-# out, so exceptions are reviewed `# hadolint ignore=` pragmas beside the instruction. No -r:
-# Dockerfile.ci always exists, so an empty selection fails. Unused Dockerfile.root is
-# excluded until #13 deletes it.
+# Dockerfile lint with Hadolint (installed in Dockerfile.ci). --config and `env -i` keep out
+# host config and HADOLINT_* settings, so exceptions can only be in-file `# hadolint ignore=`
+# pragmas. No -r: Dockerfile.ci always exists, so an empty selection fails. Unused
+# Dockerfile.root is excluded until #13 deletes it.
 .PHONY: check-dockerfiles
 check-dockerfiles:
 	git ls-files -z -c -o --exclude-standard -- ':(glob)**/Dockerfile*' ':(exclude)Dockerfile.root' | xargs -0 env -i PATH="$$PATH" hadolint --config .hadolint.yaml --no-color --
