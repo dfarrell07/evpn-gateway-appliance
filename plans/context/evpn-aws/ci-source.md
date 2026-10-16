@@ -137,17 +137,19 @@ not requirements. Recheck one against the current tool before relying on it.
   ```bash
   set -euo pipefail
   src=$(mktemp -d); trap 'rm -rf "$src"' EXIT
-  git checkout-index --all --prefix="$src/src/" && chmod -R a+rX "$src/src"
+  git checkout-index --all --prefix="$src/src/"
+  git -C "$src/src" init -q
+  git -C "$src/src" add --force --all -- .
+  chmod -R a+rX "$src/src"
   podman build -f "$src/src/Dockerfile.ci" --iidfile "$src/id" "$src/src"
   podman run --rm --network none --read-only --tmpfs /tmp -u 1234:0 -e HOME=/tmp \
-    -v "$src/src:/src:ro,Z" "$(cat "$src/id")" bash -c \
-    'set -e; python3 -m pip check; cp -r /src /tmp/w; cd /tmp/w; git init -q
-     git add --force --all -- .; make verify OFFLINE=1; git diff --exit-code'
+    "$(cat "$src/id")" bash -c 'set -e; python3 -m pip check; make verify OFFLINE=1'
   ```
 
   `HOME=/tmp` is needed because ansible-lint writes a cache under `$HOME` and the image root is
   read-only here. [`pip check`](https://pip.pypa.io/en/stable/cli/pip_check/) reports missing or
-  incompatible installed dependencies; the final `git diff` catches a check that rewrote source.
+  incompatible installed dependencies. Run against the image's `/src`: a writable copy would
+  hide its source-permission failures, and `git diff` would miss newly created untracked files.
 - [release#86815](https://github.com/openshift/release/pull/86815) is an open, do-not-merge
   experiment that builds #6's image with Prow's native image inputs
   ([`ac280109`, config](https://github.com/openshift/release/blob/ac2801091c39f2a043ac63df58947b18e3ae1b67/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml));
