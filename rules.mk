@@ -50,10 +50,11 @@ check-yaml:
 
 # Repo-wide Markdown lint with the root .markdownlint-cli2.jsonc (tool and host setup:
 # ci/markdownlint/README.md). markdownlint-cli2 reads arguments as globs; a leading ':'
-# makes each Git-selected path literal.
+# makes each Git-selected path literal. Require the root config instead of falling back
+# to native defaults when it is missing.
 .PHONY: check-markdown
 check-markdown:
-	git ls-files -z -c -o --exclude-standard -- '*.md' | sed -z 's/^/:/' | xargs -0 -r markdownlint-cli2 --
+	git ls-files -z -c -o --exclude-standard -- '*.md' | sed -z 's/^/:/' | xargs -0 -r markdownlint-cli2 --config .markdownlint-cli2.jsonc --
 
 # ── Ansible collection source checks ─────────────────────────────────────────
 # Lint, playbook syntax, collection build + tarball allowlist, and a clean-env

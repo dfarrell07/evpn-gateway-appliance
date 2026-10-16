@@ -1,7 +1,7 @@
 # Markdown CI tooling
 
 `make check-markdown` runs the [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2)
-pinned here with the root [configuration](../../.markdownlint-cli2.jsonc).
+pinned here with the required root [configuration](../../.markdownlint-cli2.jsonc).
 [Dockerfile.ci](../../Dockerfile.ci) installs it from this directory's
 [npm lock](package-lock.json) with install scripts disabled. To lint on the host:
 
