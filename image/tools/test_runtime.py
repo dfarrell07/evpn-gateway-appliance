@@ -267,13 +267,20 @@ class RuntimeTests(unittest.TestCase):
         environment = dict(self.environment, RUNTIME_TEST_SMOKE_STATUS="37", RUNTIME_TEST_CLEANUP_SECONDS="2")
         process = subprocess.Popen(["bash", str(self.runner)], env=environment, cwd=self.root,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and not any(item["args"][:2] == ["image", "rm"] for item in self.events()):
-            time.sleep(0.05)
-        os.killpg(process.pid, signal.SIGTERM)
-        self.assertEqual(process.wait(timeout=20), 37)
-        self.assertTrue((self.artifacts / "image-cleanup.log").is_file())
-        self.assertTrue(any(event["args"] == ["runtime-test-cleanup-completed"] for event in self.events()))
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not any(item["args"][:2] == ["image", "rm"] for item in self.events()):
+                time.sleep(0.05)
+            self.assertTrue(any(item["args"][:2] == ["image", "rm"] for item in self.events()),
+                            "runner did not reach image cleanup")
+            os.killpg(process.pid, signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=20), 37)
+            self.assertTrue((self.artifacts / "image-cleanup.log").is_file())
+            self.assertTrue(any(event["args"] == ["runtime-test-cleanup-completed"] for event in self.events()))
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
 
     def test_cleanup_failure_fails_otherwise_successful_run(self) -> None:
         result = self.run_runner(RUNTIME_TEST_CLEANUP_STATUS="41")

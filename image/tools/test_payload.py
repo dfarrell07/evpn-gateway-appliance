@@ -440,15 +440,24 @@ elif args[0] == "exec":
                         process = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE,
                                                    stderr=subprocess.STDOUT, start_new_session=True,
                                                    preexec_fn=default_sigint)
-                        deadline = time.monotonic() + 10
-                        while time.monotonic() < deadline and not (log.exists() and any(
-                                cancel_after[mode](json.loads(line)) for line in log.read_text().splitlines())):
-                            time.sleep(0.05)
-                        process.stdout.close()
-                        os.killpg(process.pid, signal.SIGTERM)
-                        cancelled = time.monotonic()
-                        result = subprocess.CompletedProcess(command, process.wait(timeout=30), "", "")
-                        self.assertLess(time.monotonic() - cancelled, 10)
+                        try:
+                            deadline = time.monotonic() + 10
+                            while time.monotonic() < deadline and not (log.exists() and any(
+                                    cancel_after[mode](json.loads(line)) for line in log.read_text().splitlines())):
+                                time.sleep(0.05)
+                            self.assertTrue(log.exists() and any(
+                                cancel_after[mode](json.loads(line)) for line in log.read_text().splitlines()),
+                                "smoke did not reach the cancellation point")
+                            process.stdout.close()
+                            os.killpg(process.pid, signal.SIGTERM)
+                            cancelled = time.monotonic()
+                            result = subprocess.CompletedProcess(command, process.wait(timeout=30), "", "")
+                            self.assertLess(time.monotonic() - cancelled, 10)
+                        finally:
+                            if process.poll() is None:
+                                os.killpg(process.pid, signal.SIGKILL)
+                                process.wait()
+                            process.stdout.close()
                     else:
                         result = subprocess.run(command, env=environment, text=True, capture_output=True,
                                                 check=False, timeout=30, preexec_fn=default_sigint)
