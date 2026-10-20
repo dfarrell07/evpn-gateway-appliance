@@ -21,6 +21,15 @@ if [[ $auth == "${ARTIFACT_DIR%/}/"* ]]; then
   echo "registry auth must stay outside the artifact directory" >&2
   exit 2
 fi
+# Never associate a new revision with outputs left by an earlier run.
+if [[ ! -r $ARTIFACT_DIR || ! -x $ARTIFACT_DIR ]] || (
+  shopt -s nullglob dotglob
+  entries=("$ARTIFACT_DIR"/*)
+  ((${#entries[@]} != 0))
+); then
+  echo "artifact directory must be readable, searchable, and empty" >&2
+  exit 2
+fi
 printf '%s\n' "$SOURCE_REVISION" >"$ARTIFACT_DIR/source-revision.txt"
 
 # Reject an unsuitable runner before downloading images or building anything.

@@ -107,11 +107,16 @@ Run it from a clean checkout on a disposable rootful Podman host with cgroup v2
 and enough disk space for the base and payloads:
 
 ```bash
+runtime_artifacts=$(mktemp -d /var/tmp/ega-runtime-artifacts.XXXXXXXX)
 sudo env SOURCE_REVISION="$(git rev-parse HEAD)" \
   REGISTRY_AUTH_FILE=/path/outside/repository/auth.json \
-  ARTIFACT_DIR=/var/tmp/ega-runtime-artifacts \
+  ARTIFACT_DIR="$runtime_artifacts" \
   timeout --kill-after=3m 45m bash image/tools/test-runtime.sh
 ```
+
+Use a new or empty artifact directory for each run. The runner rejects existing
+entries before writing output, preserving earlier evidence and preventing old
+image IDs or smoke logs from being attributed to a new source revision.
 
 The registry auth file must stay outside `image/` and `ARTIFACT_DIR`, so it is
 neither overwritten by test output nor included in collected artifacts. The

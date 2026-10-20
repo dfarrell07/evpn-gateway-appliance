@@ -48,6 +48,8 @@ elif arguments[0] == "build":
             Path(arguments[index + 1]).write_text("sha256:" + str(number) * 64 + "\n")
 elif arguments[0] == "runtime-test-smoke":
     print("smoke stage")
+    if os.environ.get("RUNTIME_TEST_BREAK_CLEANUP_LOG"):
+        (Path(os.environ["ARTIFACT_DIR"]).parent / "image-cleanup.log").mkdir()
     sys.exit(int(os.environ.get("RUNTIME_TEST_SMOKE_STATUS", "0")))
 elif arguments[:2] == ["image", "rm"]:
     time.sleep(float(os.environ.get("RUNTIME_TEST_CLEANUP_SECONDS", "0")))
@@ -111,6 +113,11 @@ class RuntimeTests(unittest.TestCase):
     def events(self) -> list[dict]:
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
+    def reset_outputs(self) -> None:
+        self.log.unlink(missing_ok=True)
+        if self.artifacts.exists():
+            shutil.rmtree(self.artifacts)
+
     def assert_no_build(self) -> None:
         self.assertFalse(any(event["args"][0] == "build" for event in self.events()))
 
@@ -147,9 +154,11 @@ class RuntimeTests(unittest.TestCase):
     def test_runtime_prerequisites_prevent_builds(self) -> None:
         for info in ("v2 true", "v1 false"):
             with self.subTest(info=info):
+                self.reset_outputs()
                 result = self.run_runner(RUNTIME_TEST_INFO=info)
                 self.assertNotEqual(result.returncode, 0)
                 self.assert_no_build()
+                self.assertEqual([event["args"][0] for event in self.events()], ["info"])
 
     def test_missing_and_invalid_inputs_prevent_builds(self) -> None:
         cases = (
@@ -201,10 +210,62 @@ class RuntimeTests(unittest.TestCase):
             auth_link.unlink()
             inside.unlink()
 
+    def test_reused_artifacts_are_rejected_without_changing_previous_evidence(self) -> None:
+        result = self.run_runner()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        previous = {path.relative_to(self.artifacts): path.read_bytes()
+                    for path in self.artifacts.rglob("*") if path.is_file()}
+        self.log.unlink()
+        result = self.run_runner(SOURCE_REVISION="b" * 40, RUNTIME_TEST_FAIL_BUILD="1")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("empty", result.stderr)
+        self.assertEqual(self.events(), [])
+        current = {path.relative_to(self.artifacts): path.read_bytes()
+                   for path in self.artifacts.rglob("*") if path.is_file()}
+        self.assertEqual(current, previous)
+
+    def test_nonempty_artifacts_include_hidden_entries_and_dangling_links(self) -> None:
+        for name, kind in ((".previous", "file"), ("\n", "file"),
+                           ("old-smoke", "directory"), (".link", "symlink"),
+                           ("source-revision.txt", "auth-symlink"),
+                           ("appliance-build.log", "auth-hardlink")):
+            with self.subTest(name=name, kind=kind):
+                self.reset_outputs()
+                self.artifacts.mkdir()
+                entry = self.artifacts / name
+                if kind == "directory":
+                    entry.mkdir()
+                elif kind in ("symlink", "auth-symlink"):
+                    entry.symlink_to(self.auth if kind == "auth-symlink" else self.root / "missing")
+                elif kind == "auth-hardlink":
+                    os.link(self.auth, entry)
+                else:
+                    entry.write_text("previous evidence")
+                original_auth = self.auth.read_bytes()
+                result = self.run_runner()
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertEqual(self.events(), [])
+                self.assertEqual(list(self.artifacts.iterdir()), [entry])
+                self.assertEqual(self.auth.read_bytes(), original_auth)
+
+    @unittest.skipIf(os.geteuid() == 0, "root bypasses directory access permissions")
+    def test_inaccessible_artifacts_are_rejected(self) -> None:
+        self.artifacts.mkdir()
+        for mode in (0o300, 0o600):
+            with self.subTest(mode=oct(mode)):
+                self.artifacts.chmod(mode)
+                try:
+                    result = self.run_runner()
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertEqual(self.events(), [])
+                finally:
+                    self.artifacts.chmod(0o700)
+                self.assertEqual(list(self.artifacts.iterdir()), [])
+
     def test_build_failure_stops_pipeline_and_preserves_status(self) -> None:
         for stage in (1, 2):
             with self.subTest(stage=stage):
-                self.log.unlink(missing_ok=True)
+                self.reset_outputs()
                 result = self.run_runner(RUNTIME_TEST_FAIL_BUILD=str(stage))
                 self.assertEqual(result.returncode, 23 + stage, result.stdout + result.stderr)
                 events = self.events()
@@ -232,19 +293,18 @@ class RuntimeTests(unittest.TestCase):
         result = self.run_runner(RUNTIME_TEST_CLEANUP_STATUS="41")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         # A broken log destination must fail without skipping image removal.
-        (self.artifacts / "image-cleanup.log").unlink()
-        (self.artifacts / "image-cleanup.log").mkdir()
         for smoke_status, expected in (("0", 1), ("37", 37)):
             with self.subTest(smoke_status=smoke_status):
-                self.log.unlink(missing_ok=True)
-                result = self.run_runner(RUNTIME_TEST_SMOKE_STATUS=smoke_status)
+                self.reset_outputs()
+                result = self.run_runner(RUNTIME_TEST_SMOKE_STATUS=smoke_status,
+                                         RUNTIME_TEST_BREAK_CLEANUP_LOG="1")
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
                 self.assertTrue(any(item["args"][:2] == ["image", "rm"] for item in self.events()))
 
     def test_cancellation_with_closed_output_preserves_status(self) -> None:
         for cleanup_status in ("0", "41"):
             with self.subTest(cleanup_status=cleanup_status):
-                self.log.unlink(missing_ok=True)
+                self.reset_outputs()
                 environment = dict(self.environment, RUNTIME_TEST_BLOCK_BUILD="1",
                                    RUNTIME_TEST_CLEANUP_STATUS=cleanup_status)
                 process = subprocess.Popen(["bash", str(self.runner)], env=environment, cwd=self.root,
