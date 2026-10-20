@@ -118,9 +118,7 @@ Use a new or empty artifact directory for each run. The runner rejects existing
 entries before writing output, preserving earlier evidence and preventing old
 image IDs or smoke logs from being attributed to a new source revision.
 
-The registry auth file must stay outside `image/` and `ARTIFACT_DIR`, so it is
-neither overwritten by test output nor included in collected artifacts. The
-runner checks resolved paths before writing artifacts. `BOOTC_BASE` and the six
+Keep registry auth outside `image/` and `ARTIFACT_DIR`. `BOOTC_BASE` and the six
 payload variables above are optional build overrides. The caller supplies one
 deadline for the complete run so cancellation reaches the builds and smoke
 together. The builds skip layer caching, and the check removes its completed

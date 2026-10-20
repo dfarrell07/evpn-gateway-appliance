@@ -142,11 +142,11 @@ wait_ready() {
     fi
     sleep 1
   done
-  echo "FRR and node-exporter did not become ready" >&2
+  echo "FRR and node-exporter did not become ready during $1" >&2
   return 1
 }
 
-wait_ready
+wait_ready startup
 
 # Masking the vendor drop-ins leaves plain VFS. Options would mean an inherited drop-in,
 # such as the bootc additional image store, still applies.
@@ -158,6 +158,6 @@ fi
 
 timeout --foreground --kill-after=5s 2m \
   podman exec "$container_name" systemctl restart frr.service node-exporter.service
-wait_ready
+wait_ready restart
 
 echo "nested offline smoke passed for $image (this does not qualify bootc install, upgrade, rollback, or VM boot)"

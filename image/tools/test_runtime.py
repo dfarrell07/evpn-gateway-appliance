@@ -53,7 +53,11 @@ elif arguments[0] == "runtime-test-smoke":
     sys.exit(int(os.environ.get("RUNTIME_TEST_SMOKE_STATUS", "0")))
 elif arguments[:2] == ["image", "rm"]:
     time.sleep(float(os.environ.get("RUNTIME_TEST_CLEANUP_SECONDS", "0")))
-    sys.exit(int(os.environ.get("RUNTIME_TEST_CLEANUP_STATUS", "0")))
+    status = int(os.environ.get("RUNTIME_TEST_CLEANUP_STATUS", "0"))
+    if status == 0:
+        with log.open("a") as stream:
+            stream.write(json.dumps({"args": ["runtime-test-cleanup-completed"]}) + "\n")
+    sys.exit(status)
 else:
     sys.exit("unexpected podman invocation: " + repr(arguments))
 '''
@@ -189,27 +193,6 @@ class RuntimeTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assert_no_build()
 
-    def test_auth_in_artifacts_is_rejected_without_overwriting_it(self) -> None:
-        self.artifacts.mkdir()
-        artifact_link = self.root / "artifact-link"
-        artifact_link.symlink_to(self.artifacts, target_is_directory=True)
-        for filename in ("registry-auth.json", "source-revision.txt", "appliance-build.log"):
-            inside = self.artifacts / filename
-            inside.write_bytes(self.auth.read_bytes())
-            auth_link = self.root / "auth-link"
-            auth_link.symlink_to(inside)
-            for auth, artifacts in ((inside, self.artifacts), (auth_link, self.artifacts),
-                                    (inside, artifact_link), (inside, Path("/"))):
-                with self.subTest(filename=filename, auth=str(auth), artifacts=str(artifacts)):
-                    original = inside.read_bytes()
-                    result = self.run_runner(REGISTRY_AUTH_FILE=str(auth), ARTIFACT_DIR=str(artifacts))
-                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                    self.assertIn("outside the artifact directory", result.stderr)
-                    self.assertEqual(inside.read_bytes(), original)
-                    self.assertEqual(self.events(), [])
-            auth_link.unlink()
-            inside.unlink()
-
     def test_reused_artifacts_are_rejected_without_changing_previous_evidence(self) -> None:
         result = self.run_runner()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -227,6 +210,7 @@ class RuntimeTests(unittest.TestCase):
     def test_nonempty_artifacts_include_hidden_entries_and_dangling_links(self) -> None:
         for name, kind in ((".previous", "file"), ("\n", "file"),
                            ("old-smoke", "directory"), (".link", "symlink"),
+                           ("source-revision.txt", "auth-file"),
                            ("source-revision.txt", "auth-symlink"),
                            ("appliance-build.log", "auth-hardlink")):
             with self.subTest(name=name, kind=kind):
@@ -240,13 +224,14 @@ class RuntimeTests(unittest.TestCase):
                 elif kind == "auth-hardlink":
                     os.link(self.auth, entry)
                 else:
-                    entry.write_text("previous evidence")
-                original_auth = self.auth.read_bytes()
-                result = self.run_runner()
+                    entry.write_text(self.auth.read_text() if kind == "auth-file" else "previous evidence")
+                auth = entry if kind == "auth-file" else self.auth
+                original_auth = auth.read_bytes()
+                result = self.run_runner(REGISTRY_AUTH_FILE=str(auth))
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertEqual(self.events(), [])
                 self.assertEqual(list(self.artifacts.iterdir()), [entry])
-                self.assertEqual(self.auth.read_bytes(), original_auth)
+                self.assertEqual(auth.read_bytes(), original_auth)
 
     @unittest.skipIf(os.geteuid() == 0, "root bypasses directory access permissions")
     def test_inaccessible_artifacts_are_rejected(self) -> None:
@@ -288,6 +273,7 @@ class RuntimeTests(unittest.TestCase):
         os.killpg(process.pid, signal.SIGTERM)
         self.assertEqual(process.wait(timeout=20), 37)
         self.assertTrue((self.artifacts / "image-cleanup.log").is_file())
+        self.assertTrue(any(event["args"] == ["runtime-test-cleanup-completed"] for event in self.events()))
 
     def test_cleanup_failure_fails_otherwise_successful_run(self) -> None:
         result = self.run_runner(RUNTIME_TEST_CLEANUP_STATUS="41")

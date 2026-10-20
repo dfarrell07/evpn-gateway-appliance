@@ -88,6 +88,11 @@ def make_dir_fixture(directory: Path, architectures=("amd64", "arm64")) -> str:
 
 
 class PayloadTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.dict(os.environ, {
+            key: value for key, value in os.environ.items() if not key.startswith("EGA_PAYLOAD_")
+        }, clear=True))
+
     def test_renderer_is_the_single_digest_source(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             temporary_path = Path(temporary)
@@ -107,6 +112,21 @@ class PayloadTests(unittest.TestCase):
             self.assertNotEqual(original, (second / "frr.container").read_text())
             self.assertIn("sha256:" + "b" * 64, (second / "node-exporter.container").read_text())
             self.assertIn("GlobalArgs=--storage-opt=additionalimagestore=/usr/lib/bootc/storage", original)
+
+    def test_renderer_uses_complete_ci_overrides(self) -> None:
+        overrides = {
+            "EGA_PAYLOAD_RHEL10_FRR_REPOSITORY": "registry.example.com/frr",
+            "EGA_PAYLOAD_RHEL10_FRR_TAG": "fixture",
+            "EGA_PAYLOAD_RHEL10_FRR_DIGEST": "sha256:" + "c" * 64,
+        }
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, overrides):
+            destination = Path(temporary)
+            payload.render_units(ROOT / "payload-images.yaml", "rhel10", ROOT / "rhel10", destination)
+            self.assertIn("Image=registry.example.com/frr@sha256:" + "c" * 64,
+                          (destination / "frr.container").read_text())
+            with mock.patch.dict(os.environ, {"EGA_PAYLOAD_RHEL10_FRR_TAG": ""}):
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    payload.render_units(ROOT / "payload-images.yaml", "rhel10", ROOT / "rhel10", destination)
 
     def test_renderer_rejects_missing_service_and_unresolved_token(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -438,6 +458,10 @@ elif args[0] == "exec":
                         result = subprocess.run(command, env=environment, text=True, capture_output=True,
                                                 check=False, timeout=30, preexec_fn=default_sigint)
                     self.assertEqual(result.returncode, status, result.stderr)
+                    if mode == "failed-service":
+                        self.assertIn("during startup", result.stderr)
+                    if mode == "failed-restart-metrics":
+                        self.assertIn("during restart", result.stderr)
                     self.assertEqual(list(scratch.iterdir()), [])
                     calls = [json.loads(line) for line in log.read_text().splitlines()]
                     if mode in ("rootless", "old-cgroups"):
