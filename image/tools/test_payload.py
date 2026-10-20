@@ -175,25 +175,19 @@ class PayloadTests(unittest.TestCase):
             temporary_path = Path(temporary)
             units = temporary_path / "units"
             units.mkdir()
-            reference = "example/frr@sha256:" + "a" * 64
-            (units / "frr.container").write_text(f"Image={reference}\n")
             cache = temporary_path / "cache"
-            cache.mkdir()
-            (cache / "index.json").write_text(
-                json.dumps(
-                    {
-                        "version": 1,
-                        "images": [
-                            {
-                                "unit": "frr.container",
-                                "reference": reference,
-                                "cache_path": "frr",
-                                "digest": "sha256:" + "a" * 64,
-                            }
-                        ],
-                    }
-                )
-            )
+            root_digest = make_dir_fixture(cache / "frr")
+            # A valid first payload must not load before the missing second cache is rejected.
+            images = []
+            for name, value in (("frr", root_digest), ("node-exporter", "sha256:" + "a" * 64)):
+                reference = f"registry.example.com/{name}@{value}"
+                (units / f"{name}.container").write_text(f"Image={reference}\n")
+                images.append({
+                    "unit": f"{name}.container", "reference": reference,
+                    "cache_path": name, "digest": value,
+                    "native_architecture": "amd64", "os": "linux",
+                })
+            (cache / "index.json").write_text(json.dumps({"version": 1, "images": images}))
             runner = mock.Mock(side_effect=AssertionError("loader ran before validation"))
             with self.assertRaisesRegex(ValueError, "missing .*manifest"):
                 payload.load_images(cache, units, runner=runner)
@@ -375,6 +369,7 @@ elif args[0] == "exec":
             time.sleep(30)
         restarted.touch()
     elif cmd[0] == "curl":
+        assert cmd[1:3] == ["--noproxy", "*"], "loopback metrics must bypass inherited proxies"
         print('unrelated_metric 1' if mode == "failed-restart-metrics" and restarted.exists()
               else 'node_exporter_build_info{version="fixture"} 1')
     elif cmd[0] not in ("journalctl", "systemctl"):

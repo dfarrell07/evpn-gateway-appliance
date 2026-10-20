@@ -128,7 +128,7 @@ except ValueError:
 sys.exit(not isinstance(bgp, dict) or bgp.get("localAS") != 65000
          or bgp.get("routerId") != "192.0.2.1")
 ' || return 1
-  probe "$container_name" curl --max-time 5 --fail --silent http://127.0.0.1:9100/metrics \
+  probe "$container_name" curl --noproxy '*' --max-time 5 --fail --silent http://127.0.0.1:9100/metrics \
     | grep '^node_exporter_build_info{' >/dev/null
 }
 
