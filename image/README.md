@@ -91,10 +91,11 @@ bash image/tools/smoke-nested.sh localhost/evpn-appliance-rhel10:nested-ci
 
 The smoke requires a rootful Podman runtime with cgroup v2, nested systemd,
 and privileged containers. It disables the container network, starts both
-services, checks FRR with `vtysh`, checks node-exporter metrics on localhost,
-and repeats those checks after a restart. It also requires the nested store to be
-plain VFS, with no inherited options. A prerequisite failure is reported
-as unavailable. This is an offline nested-container check and does not qualify
+services, checks the fixture's local AS and router ID with `vtysh`, checks
+node-exporter metrics on localhost, and repeats those checks after a restart.
+It also requires the nested store to be plain VFS, with no inherited options.
+A prerequisite failure is reported as unavailable. This is an offline
+nested-container check and does not qualify
 bootc installation, upgrade, rollback, or a virtual machine boot.
 Docker and kind runners need their own privileged systemd and cgroup setup.
 The supplied smoke runner uses Podman.
