@@ -113,7 +113,9 @@ sudo env SOURCE_REVISION="$(git rev-parse HEAD)" \
   timeout --kill-after=3m 45m bash image/tools/test-runtime.sh
 ```
 
-The registry auth file must stay outside `image/`. `BOOTC_BASE` and the six
+The registry auth file must stay outside `image/` and `ARTIFACT_DIR`, so it is
+neither overwritten by test output nor included in collected artifacts. The
+runner checks resolved paths before writing artifacts. `BOOTC_BASE` and the six
 payload variables above are optional build overrides. The caller supplies one
 deadline for the complete run so cancellation reaches the builds and smoke
 together. The builds skip layer caching, and the check removes its completed

@@ -180,6 +180,27 @@ class RuntimeTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assert_no_build()
 
+    def test_auth_in_artifacts_is_rejected_without_overwriting_it(self) -> None:
+        self.artifacts.mkdir()
+        artifact_link = self.root / "artifact-link"
+        artifact_link.symlink_to(self.artifacts, target_is_directory=True)
+        for filename in ("registry-auth.json", "source-revision.txt", "appliance-build.log"):
+            inside = self.artifacts / filename
+            inside.write_bytes(self.auth.read_bytes())
+            auth_link = self.root / "auth-link"
+            auth_link.symlink_to(inside)
+            for auth, artifacts in ((inside, self.artifacts), (auth_link, self.artifacts),
+                                    (inside, artifact_link), (inside, Path("/"))):
+                with self.subTest(filename=filename, auth=str(auth), artifacts=str(artifacts)):
+                    original = inside.read_bytes()
+                    result = self.run_runner(REGISTRY_AUTH_FILE=str(auth), ARTIFACT_DIR=str(artifacts))
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("outside the artifact directory", result.stderr)
+                    self.assertEqual(inside.read_bytes(), original)
+                    self.assertEqual(self.events(), [])
+            auth_link.unlink()
+            inside.unlink()
+
     def test_build_failure_stops_pipeline_and_preserves_status(self) -> None:
         for stage in (1, 2):
             with self.subTest(stage=stage):

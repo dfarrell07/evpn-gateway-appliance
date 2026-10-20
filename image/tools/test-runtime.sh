@@ -17,6 +17,10 @@ if [[ ! -f $auth || ! -r $auth || $auth == "$root/image/"* ]]; then
 fi
 mkdir -p -- "$ARTIFACT_DIR"
 ARTIFACT_DIR=$(realpath -e -- "$ARTIFACT_DIR")
+if [[ $auth == "${ARTIFACT_DIR%/}/"* ]]; then
+  echo "registry auth must stay outside the artifact directory" >&2
+  exit 2
+fi
 printf '%s\n' "$SOURCE_REVISION" >"$ARTIFACT_DIR/source-revision.txt"
 
 # Reject an unsuitable runner before downloading images or building anything.
