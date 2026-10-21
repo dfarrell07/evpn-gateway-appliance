@@ -9,6 +9,7 @@ Restart=always
 RestartSec=10
 ExecStartPre=-/usr/bin/podman rm -f node_exporter
 ExecStart=/usr/bin/podman run \
+    --pull=never \
     --name node_exporter \
     --network host \
     --rm \
