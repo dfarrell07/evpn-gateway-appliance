@@ -53,6 +53,9 @@ elif arguments[0] == "runtime-test-smoke":
     sys.exit(int(os.environ.get("RUNTIME_TEST_SMOKE_STATUS", "0")))
 elif arguments[:2] == ["image", "rm"]:
     time.sleep(float(os.environ.get("RUNTIME_TEST_CLEANUP_SECONDS", "0")))
+    # Like native Podman, die of SIGPIPE if the cleanup log reader has gone.
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    print("Untagged:", *arguments[2:], flush=True)
     status = int(os.environ.get("RUNTIME_TEST_CLEANUP_STATUS", "0"))
     if status == 0:
         with log.open("a") as stream:

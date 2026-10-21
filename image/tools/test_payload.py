@@ -328,6 +328,8 @@ elif args[0] == "run":
     sys.exit(17 if mode.startswith("failed-run") else 0)
 elif args[0] == "rm":
     assert args[-1] == state.read_text()
+    if mode == "cancelled-removal":
+        time.sleep(1)
     # Native Podman can raise SIGPIPE when a stop warning reaches a closed reader.
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     os.write(2, b"stopping smoke container\\n")
@@ -385,7 +387,7 @@ elif args[0] == "exec":
             "rootless": 2, "old-cgroups": 2, "wrong-driver": 1, "inherited-store": 1, "signal": 143, "interrupt": 130,
             "hung-frr": 1, "hung-cleanup": 1, "hung-restart": 124,
             "cancelled-output": 143, "cancelled-output-failed-cleanup": 143,
-            "cancelled-probe": 143, "cancelled-diagnostics": 1,
+            "cancelled-probe": 143, "cancelled-diagnostics": 1, "cancelled-removal": 0,
         }
         # Cancelled modes are terminated as a process group once this call starts.
         cancel_after = {
@@ -393,6 +395,8 @@ elif args[0] == "exec":
             "cancelled-output-failed-cleanup": lambda call: call[0] == "run" and state.exists(),
             "cancelled-probe": lambda call: "is-active" in call,
             "cancelled-diagnostics": lambda call: call[0] == "inspect",
+            # A signal during removal must not end its log reader and SIGPIPE Podman mid-removal.
+            "cancelled-removal": lambda call: call[0] == "rm",
         }
         with tempfile.TemporaryDirectory(prefix="ega smoke ") as temporary:
             directory = Path(temporary)
@@ -471,7 +475,8 @@ elif args[0] == "exec":
                     if mode in ("rootless", "old-cgroups"):
                         self.assertEqual([call[0] for call in calls], ["info"])
                         continue
-                    self.assertEqual(calls[-1][0], "rm")
+                    # Removal bounds systemd's stop grace.
+                    self.assertEqual(calls[-1][:4], ["rm", "-f", "--time", "1"])
                     name = next(call for call in calls if call[0] == "run")
                     name = name[name.index("--name") + 1]
                     # Full inspection can contain credentials; only these fields are recorded.
