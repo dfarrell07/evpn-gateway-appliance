@@ -33,7 +33,15 @@ os.close(fd)'; then
   exit 2
 fi
 
+storage_conf="$(dirname "$0")/../rhel10/storage.conf"
+if [[ ! -f $storage_conf ]]; then
+  echo "prerequisite unavailable: $storage_conf" >&2
+  exit 2
+fi
+
 config=$(mktemp -d)
+storage_conf_mount=$(mktemp)
+cp "$storage_conf" "$storage_conf_mount"
 container_id=""
 cleanup() {
   status=$?
@@ -45,6 +53,7 @@ cleanup() {
     fi
     podman rm -f "$container_id" >/dev/null 2>&1 || true
   fi
+  rm -f "$storage_conf_mount"
   rm -rf "$config"
 }
 trap cleanup EXIT
@@ -61,6 +70,7 @@ EOF
 
 container_id=$(podman run -d -t --pull=never --privileged --network none --cgroupns=host --systemd=always \
   -v "$config:/etc/frr:Z" \
+  -v "$storage_conf_mount:/etc/containers/storage.conf.d/99-evpn-vfs.conf:Z" \
   "$image" /sbin/init)
 
 exec_in() {

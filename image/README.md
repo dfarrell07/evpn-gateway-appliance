@@ -46,6 +46,8 @@ After the build, run this command from the repository root.
 image/tools/smoke-nested.sh localhost/evpn-appliance-rhel10:ci
 ```
 
+The smoke mounts image/rhel10/storage.conf so nested Podman uses the vfs driver. The image does not contain that file.
+
 Success is this line.
 
 ```text

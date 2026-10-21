@@ -46,7 +46,6 @@ COPY payload-load.sh /usr/libexec/evpn-appliance/payload-load.sh
 COPY payload-load.service /etc/systemd/system/payload-load.service
 COPY node-exporter.service /etc/systemd/system/node-exporter.service
 COPY frr-container.service /etc/systemd/system/frr-container.service
-COPY storage.conf /etc/containers/storage.conf.d/99-evpn-vfs.conf
 
 RUN chmod 755 /usr/libexec/evpn-appliance/payload-load.sh \
     && systemctl enable payload-load.service frr-container.service node-exporter.service
