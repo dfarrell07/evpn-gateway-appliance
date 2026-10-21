@@ -39,100 +39,167 @@ if [[ ! -f $storage_conf ]]; then
   exit 2
 fi
 
-config=$(mktemp -d)
-storage_conf_mount=$(mktemp)
-cp "$storage_conf" "$storage_conf_mount"
-container_id=""
+if [[ -n ${ARTIFACT_DIR:-} ]]; then
+  mkdir -p -- "$ARTIFACT_DIR"
+fi
+work=$(mktemp -d)
+container_name="ega-smoke-${work##*/}"
+started=false
+
+diagnostics() {
+  # The logging pipeline runs this function in a subshell; keep cleanup's signal guard.
+  trap : INT TERM
+  # Select fields explicitly: full container inspection can contain credentials.
+  timeout --kill-after=1s 4s podman inspect --format \
+    '{{.Id}} {{.State.Status}} {{.State.ExitCode}}' "$container_name" || true
+  timeout --kill-after=1s 4s podman exec "$container_name" systemctl --no-pager status \
+    payload-load.service frr-container.service node-exporter.service || true
+  timeout --kill-after=1s 4s podman exec "$container_name" journalctl --no-pager -n 80 \
+    -u payload-load.service -u frr-container.service -u node-exporter.service || true
+  # The nested Podman comes from the base's repositories at build time, so record it.
+  timeout --kill-after=1s 4s podman exec "$container_name" podman info \
+    --format '{{.Store.GraphDriverName}} {{.Version.Version}}' || true
+  timeout --kill-after=1s 4s podman exec "$container_name" podman ps -a \
+    --format '{{.Names}} {{.Status}}' || true
+  # Systemd's boot output is the only record if exec never works.
+  timeout --kill-after=1s 10s podman logs --tail 200 "$container_name" || true
+}
+
 cleanup() {
-  status=$?
-  if [[ -n $container_id ]]; then
-    if [[ $status -ne 0 ]]; then
-      podman logs "$container_id" >&2 || true
-      podman exec "$container_id" journalctl --no-pager -n 80 \
-        -u payload-load.service -u frr-container.service -u node-exporter.service >&2 || true
+  local status=$?
+  local cleanup_log=/dev/null
+  # Guard before dropping the EXIT trap: a second signal must not cut cleanup short.
+  # Each step is bounded and checks its own status.
+  trap : INT TERM
+  trap - EXIT
+  set +e
+  if [[ $started == true ]]; then
+    if [[ -n ${ARTIFACT_DIR:-} ]]; then
+      cleanup_log=$ARTIFACT_DIR/runtime.txt
+      if ! diagnostics 2>&1 | (trap '' INT TERM; exec tee "$ARTIFACT_DIR/runtime.txt") >/dev/null; then
+        echo "failed to save smoke diagnostics" >&2
+        if [[ $status == 0 ]]; then status=1; fi
+      fi
+    else
+      diagnostics >&2
     fi
-    podman rm -f "$container_id" >/dev/null 2>&1 || true
+    # Bound systemd's stop grace and allow removal of the nested VFS store.
+    # Podman can raise SIGPIPE on a stop warning if the caller's reader has gone.
+    if ! timeout --kill-after=1s 1m podman rm -f --time 1 --ignore "$container_name" 2>&1 \
+        | (trap '' INT TERM; exec tee -a "$cleanup_log") >/dev/null; then
+      echo "failed to remove smoke container $container_name" >&2
+      if [[ $status == 0 ]]; then status=1; fi
+    fi
   fi
-  rm -f "$storage_conf_mount"
-  rm -rf "$config"
+  if ! rm -rf -- "$work"; then
+    if [[ $status == 0 ]]; then status=1; fi
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# The caller's output reader can exit first on cancellation. Without this, bash's
+# report of a terminated child raises SIGPIPE, which sets status 141 and can end
+# cleanup at its first write to stderr.
+trap '' PIPE
 
-printf '%s\n' 'bgpd=yes' 'bfdd=yes' >"$config/daemons"
-cat >"$config/frr.conf" <<'EOF'
+# Copy the drop-in so :Z relabels the copy, not the checkout.
+cp -- "$storage_conf" "$work/storage.conf"
+mkdir -- "$work/frr"
+printf '%s\n' 'bgpd=yes' 'bfdd=yes' >"$work/frr/daemons"
+printf '%s\n' 'service integrated-vtysh-config' >"$work/frr/vtysh.conf"
+cat >"$work/frr/frr.conf" <<'EOF'
 hostname ega-smoke
 frr defaults traditional
-service integrated-vtysh-config
 log stdout
 router bgp 65000
  bgp router-id 192.0.2.1
 EOF
 
-container_id=$(podman run -d -t --pull=never --privileged --network none --cgroupns=host --systemd=always \
-  -v "$config:/etc/frr:Z" \
-  -v "$storage_conf_mount:/etc/containers/storage.conf.d/99-evpn-vfs.conf:Z" \
-  "$image" /sbin/init)
+# The image's storage settings are for a booted host; this nested Podman needs VFS.
+# Also mask the base's vendor drop-ins by name: a later drop-in alone leaves the vendor
+# image store and overlay options in effect.
+started=true
+podman run -d -t --name "$container_name" --pull=never --privileged --network none --cgroupns=host --systemd=always \
+  -v "$work/frr:/etc/frr:Z" \
+  -v "$work/storage.conf:/etc/containers/storage.conf:Z" \
+  -v "$work/storage.conf:/etc/containers/storage.conf.d/00-vendor.conf:Z" \
+  -v "$work/storage.conf:/etc/containers/storage.rootful.conf.d/00-vendor-rootful.conf:Z" \
+  "$image" /sbin/init
 
-exec_in() {
-  local err
-  err=$(mktemp)
-  if podman exec "$container_id" "$@" 2>"$err"; then
-    rm -f "$err"
-    return 0
+# Bound each probe so a hung command fails its poll instead of the caller's deadline.
+# --foreground keeps it in our process group, so the caller's timeout still reaches it.
+# Status 2 means the container has exited, so polling cannot succeed.
+probe() {
+  local status=0
+  timeout --foreground --kill-after=5s 30s podman exec "$@" 2>"$work/probe.err" || status=$?
+  if [[ $status -ne 0 ]] && grep -q 'state improper' "$work/probe.err"; then
+    cat "$work/probe.err" >&2
+    status=2
   fi
-  if grep -q 'state improper' "$err"; then
-    cat "$err" >&2
-    rm -f "$err"
-    return 2
-  fi
-  rm -f "$err"
-  return 1
-}
-
-wait_driver() {
-  local driver
-  for _ in $(seq 1 60); do
-    driver=$(podman exec "$container_id" podman info --format '{{.Store.GraphDriverName}}' 2>/dev/null || true)
-    if [[ $driver == vfs ]]; then
-      return 0
-    fi
-    sleep 1
-  done
-  echo "podman graph driver is ${driver:-unknown}, want vfs" >&2
-  return 1
+  return "$status"
 }
 
 ready() {
-  local unit metrics rc
+  local unit
   for unit in payload-load.service frr-container.service node-exporter.service; do
-    exec_in systemctl is-active --quiet "$unit" || return $?
+    probe "$container_name" systemctl is-active --quiet "$unit" || return
   done
-  exec_in podman exec frr vtysh -c 'show bgp summary' || return $?
-  metrics=$(mktemp)
-  exec_in python3 -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:9100/metrics", timeout=5).read().decode())' >"$metrics"
-  rc=$?
-  if [[ $rc -ne 0 ]]; then
-    rm -f "$metrics"
-    return "$rc"
-  fi
-  grep '^node_exporter_build_info{' "$metrics" >/dev/null
-  rc=$?
-  rm -f "$metrics"
-  return "$rc"
+  # vtysh can exit zero when the BGP instance is missing. Check the fixture state.
+  probe "$container_name" podman exec frr vtysh -c 'show bgp ipv4 unicast json' \
+    | probe -i "$container_name" python3 -c '
+import json, sys
+try:
+    bgp = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+sys.exit(not isinstance(bgp, dict) or bgp.get("localAS") != 65000
+         or bgp.get("routerId") != "192.0.2.1")
+' || return
+  # Podman forwards the host's proxy settings into the container; loopback must bypass them.
+  probe "$container_name" python3 -c '
+import urllib.request
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+print(opener.open("http://127.0.0.1:9100/metrics", timeout=5).read().decode())
+' | grep '^node_exporter_build_info{' >/dev/null
 }
 
+# Poll against a clock, not a count: one hung probe can take its full timeout every poll.
 wait_ready() {
-  local rc
-  for _ in $(seq 1 60); do
+  local deadline rc
+  deadline=$(($(date +%s) + 300))
+  while (($(date +%s) < deadline)); do
     ready && return 0
     rc=$?
     if [[ $rc -eq 2 ]]; then
-      echo "container exited before FRR and node-exporter were ready" >&2
+      echo "container exited before FRR and node-exporter were ready during $1" >&2
       return 1
     fi
     sleep 1
   done
-  echo "FRR and node-exporter did not become ready" >&2
+  echo "FRR and node-exporter did not become ready during $1" >&2
+  return 1
+}
+
+# Options would mean an inherited drop-in, such as the bootc image store, still applies.
+wait_store() {
+  local deadline rc store=""
+  deadline=$(($(date +%s) + 300))
+  while (($(date +%s) < deadline)); do
+    rc=0
+    store=$(probe "$container_name" podman info \
+      --format '{{.Store.GraphDriverName}} {{len .Store.GraphOptions}}') || rc=$?
+    if [[ $rc -eq 2 ]]; then
+      echo "container exited before its nested store was ready" >&2
+      return 1
+    fi
+    if [[ $rc -eq 0 && $store == "vfs 0" ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "nested smoke requires VFS storage without store options (got driver and option count: ${store:-unknown})" >&2
   return 1
 }
 
@@ -140,7 +207,8 @@ report_binary() {
   local payload=$1
   shift
   echo "Binary inventory for container $payload:"
-  podman exec -i "$container_id" podman exec -i "$payload" sh -es -- "$@" <<'EOF'
+  timeout --foreground --kill-after=5s 30s \
+    podman exec -i "$container_name" podman exec -i "$payload" sh -es -- "$@" <<'EOF'
 name=$1
 shift
 binary=$(command -v "$name") || {
@@ -159,15 +227,16 @@ fi
 EOF
 }
 
-wait_driver
-wait_ready
+wait_store
+wait_ready startup
 
 report_binary frr /usr/lib/frr/bgpd --version
 report_binary frr /usr/lib/frr/bfdd --version
 report_binary node_exporter node_exporter --version
 report_binary frr /frr-metrics
 
-podman exec "$container_id" systemctl restart frr-container.service node-exporter.service
-wait_ready
+timeout --foreground --kill-after=5s 2m \
+  podman exec "$container_name" systemctl restart frr-container.service node-exporter.service
+wait_ready restart
 
 echo "nested offline smoke passed for $image (this does not qualify bootc install, upgrade, rollback, or VM boot)"
