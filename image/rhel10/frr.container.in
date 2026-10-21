@@ -15,8 +15,11 @@ GlobalArgs=--storage-opt=additionalimagestore=/usr/lib/bootc/storage
 ContainerName=frr
 
 [Service]
-# /var/run links to /run. Systemd creates /run/frr on each start and removes it on stop.
+# /var/run links to /run. Systemd creates /run/frr before the first start of each boot.
+# Keep the same directory across stops and restarts: containers that bind-mount it,
+# such as the collection's frr_exporter, would otherwise keep the deleted one.
 RuntimeDirectory=frr
+RuntimeDirectoryPreserve=yes
 Restart=always
 
 [Install]
