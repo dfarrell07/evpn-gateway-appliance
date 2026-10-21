@@ -2,7 +2,7 @@
 
 Part of [openshift/evpn-gateway-appliance](https://github.com/openshift/evpn-gateway-appliance).
 
-RHEL 10 FRR is the host `frr` package (`frr.service`). It is not a container. node-exporter is the remaining payload image. The FRR version is the Konflux `rpms.lock.yaml` entry, which is not in this tree yet.
+The image embeds FRR and node-exporter. It does not install the frr RPM.
 
 
 ## Inventory checks
@@ -21,7 +21,10 @@ Release build:
 
 ```bash
 cd image/rhel10
-podman build -t "localhost/evpn-appliance-rhel10:dev" -f Containerfile .
+podman build \
+  --secret id=dockerconfig,src="${CONTAINER_AUTH_FILE:-$HOME/.docker/config.json}" \
+  -t "localhost/evpn-appliance-rhel10:dev" \
+  -f Containerfile .
 ```
 
 CI build. The base is `bootcImageCi` in `streams.yaml`.
@@ -29,9 +32,23 @@ CI build. The base is `bootcImageCi` in `streams.yaml`.
 ```bash
 cd image/rhel10
 podman build \
+  --secret id=dockerconfig,src="${CONTAINER_AUTH_FILE:-$HOME/.docker/config.json}" \
   --build-arg BOOTC_BASE=quay.io/centos-bootc/centos-bootc:stream10 \
   -t "localhost/evpn-appliance-rhel10:ci" \
   -f Containerfile .
 ```
 
-The release build needs pull access to `registry.redhat.io` for the bootc base and for payload digests in `payload-images.env`. The CI build does not, for the base.
+The release build pulls the RHEL bootc base and both payload images from `registry.redhat.io`. The CentOS base still pulls both payload images from `registry.redhat.io`.
+
+After the build, run this command from the repository root.
+
+```bash
+image/tools/smoke-nested.sh localhost/evpn-appliance-rhel10:ci
+```
+
+Success is this line.
+
+```text
+nested offline smoke passed for localhost/evpn-appliance-rhel10:ci (this does not qualify bootc install, upgrade, rollback, or VM boot)
+```
+
