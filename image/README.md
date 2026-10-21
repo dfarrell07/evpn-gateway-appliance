@@ -123,9 +123,10 @@ Keep registry auth outside `image/` and `ARTIFACT_DIR`. `BOOTC_BASE` and the six
 payload variables above are optional build overrides. The caller supplies one
 deadline for the complete run so cancellation reaches the builds and smoke
 together. The builds skip layer caching, and the check removes its completed
-images, preserving the original failure if cleanup also fails. Cancellation can
-leave Buildah working containers; tear down the disposable host after the check.
-Pulled base images remain.
+images, preserving the original failure if cleanup also fails. An interrupted
+runtime build's Buildah working container holds a copy of the registry secret, so
+the check removes it. Other interrupted builds and a forced kill can leave working
+containers; tear down the disposable host after the check. Pulled base images remain.
 
 `ARTIFACT_DIR` receives `source-revision.txt`, `host-podman.txt` (the host's
 cgroup version, rootless mode and Podman version), `appliance-image.id`,

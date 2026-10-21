@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -51,6 +52,11 @@ elif arguments[0] == "runtime-test-smoke":
     if os.environ.get("RUNTIME_TEST_BREAK_CLEANUP_LOG"):
         (Path(os.environ["ARTIFACT_DIR"]).parent / "image-cleanup.log").mkdir()
     sys.exit(int(os.environ.get("RUNTIME_TEST_SMOKE_STATUS", "0")))
+elif arguments[0] == "ps":
+    print(*os.environ.get("RUNTIME_TEST_WORKING_CONTAINERS", "").split(), sep="\n")
+    sys.exit(int(os.environ.get("RUNTIME_TEST_PS_STATUS", "0")))
+elif arguments[0] == "rm":
+    pass
 elif arguments[:2] == ["image", "rm"]:
     time.sleep(float(os.environ.get("RUNTIME_TEST_CLEANUP_SECONDS", "0")))
     # Like native Podman, die of SIGPIPE if the cleanup log reader has gone.
@@ -260,6 +266,31 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(sum(item["args"][0] == "build" for item in events), stage)
                 self.assertFalse(any(item["args"][0] == "runtime-test-smoke" for item in events))
                 self.assertTrue(any(item["args"][:2] == ["image", "rm"] for item in events))
+
+    def test_cleanup_removes_only_this_runs_interrupted_build_containers(self) -> None:
+        result = self.run_runner(RUNTIME_TEST_FAIL_BUILD="2", RUNTIME_TEST_WORKING_CONTAINERS="c1 c2")
+        self.assertEqual(result.returncode, 25, result.stdout + result.stderr)
+        calls = [event["args"] for event in self.events()]
+        build = next(call for call in calls if call[0] == "build")
+        repository = build[build.index("-t") + 1].split(":", 1)[0].removeprefix("localhost/")
+        listing = next(call for call in calls if call[0] == "ps")
+        self.assertIn("--external", listing)
+        name = listing[listing.index("--filter") + 1].removeprefix("name=")
+        # Buildah names a working container after its base image, numbering repeats.
+        for container, selected in ((f"{repository}-working-container", True),
+                                    (f"{repository}-working-container-1", True),
+                                    ("ega-runtime-00000000-working-container", False),
+                                    ("centos-bootc-working-container", False),
+                                    (f"x{repository}-working-container", False)):
+            self.assertEqual(bool(re.search(name, container)), selected, container)
+        removal = [call for call in calls if call[0] == "rm"]
+        self.assertEqual(removal, [["rm", "--force", "c1", "c2"]])
+        self.assertLess(calls.index(removal[0]), calls.index(next(call for call in calls if call[:2] == ["image", "rm"])))
+
+    def test_container_listing_failure_fails_cleanup_but_removes_images(self) -> None:
+        result = self.run_runner(RUNTIME_TEST_PS_STATUS="5")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertTrue(any(event["args"] == ["runtime-test-cleanup-completed"] for event in self.events()))
 
     def test_smoke_failure_is_not_hidden_by_cleanup(self) -> None:
         result = self.run_runner(RUNTIME_TEST_SMOKE_STATUS="37", RUNTIME_TEST_CLEANUP_STATUS="41")

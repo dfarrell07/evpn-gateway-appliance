@@ -40,15 +40,27 @@ fi
 printf -v tag 'localhost/ega-runtime-%08x' "$SRANDOM"
 appliance_image="$tag:appliance"
 ci_image="$tag:nested-ci"
+remove_images() {
+  local containers status=0
+  # An interrupted build leaves its Buildah working container, and the derivative's keeps
+  # a copy of the registry secret. Buildah names it after its base, this run's tag.
+  containers=$(timeout --kill-after=1s 30s podman ps --all --external --quiet \
+    --filter "name=^${tag#localhost/}-working-container(-[0-9]+)?\$") || status=$?
+  if [[ -n $containers ]]; then
+    # shellcheck disable=SC2086 # one container ID per word
+    timeout --kill-after=1s 30s podman rm --force $containers || status=$?
+  fi
+  timeout --kill-after=1s 30s podman image rm --ignore "$ci_image" "$appliance_image" || status=$?
+  return "$status"
+}
 cleanup() {
   local status=$?
   # Guard before dropping the EXIT trap: a second signal must not cut cleanup short.
   trap : INT TERM
   trap - EXIT
   set +e
-  if ! timeout --kill-after=1s 30s podman image rm --ignore "$ci_image" "$appliance_image" 2>&1 \
-      | (trap '' INT TERM; exec tee "$ARTIFACT_DIR/image-cleanup.log") >/dev/null; then
-    echo "failed to remove runtime test images; see image-cleanup.log" >&2
+  if ! remove_images 2>&1 | (trap '' INT TERM; exec tee "$ARTIFACT_DIR/image-cleanup.log") >/dev/null; then
+    echo "failed to remove runtime test containers or images; see image-cleanup.log" >&2
     if [[ $status == 0 ]]; then status=1; fi
   fi
   exit "$status"
@@ -60,7 +72,7 @@ trap 'exit 143' TERM
 trap '' PIPE
 
 # Disable layer caching so completed builds leave no intermediate images.
-# VM teardown also handles working containers left by an interrupted build.
+# VM teardown handles other working containers left by an interrupted appliance build.
 build_args=(--layers=false --authfile "$auth" --label "org.opencontainers.image.revision=$SOURCE_REVISION")
 if [[ -n ${BOOTC_BASE:-} ]]; then
   build_args+=(--build-arg "BOOTC_BASE=$BOOTC_BASE")
