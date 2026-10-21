@@ -15,13 +15,13 @@ Merged state rechecked on 2026-10-20 against main
 | Gate | Prow runs `make verify OFFLINE=1`; `verify: check`. `check` runs `check-corpus` (`tools/check-all.sh`: planning links and anchors; revision pins only without `OFFLINE`), `check-public` (public-safety scan), `check-yaml`, `check-markdown` and `check-ansible` (collection lint, playbook syntax, build with tarball allowlist, clean install, Builder introspection and role discovery) |
 | Runner | The merged [release config](https://github.com/openshift/release/blob/fbf3035dcf9869169a86a3658d74085119487570/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml) builds `ansible-test-runner` from the PR's `Dockerfile.ci`, overriding its base image, and reports required `ci/prow/images` and `ci/prow/verify` (since [release#86670](https://github.com/openshift/release/pull/86670), 2026-10-13) |
 | Tools | `Dockerfile.ci` pins ansible-core, ansible-lint, yamllint, ansible-builder and the four Galaxy dependencies, installs markdownlint-cli2 from `ci/markdownlint/package-lock.json`, and installs Git from the base repositories. Local `make` builds and runs the same image; `USE_IMAGE=0` uses host tools. `Dockerfile.root` is unused (#13 removes it); do not pin tools there |
-| Open | Ruff [#18](https://github.com/openshift/evpn-gateway-appliance/pull/18), ShellCheck [#19](https://github.com/openshift/evpn-gateway-appliance/pull/19) and Hadolint [#20](https://github.com/openshift/evpn-gateway-appliance/pull/20), image sources [#16](https://github.com/openshift/evpn-gateway-appliance/pull/16) (opened 2026-10-15; the prerequisite of #21; [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) is closed), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
+| Open | Ruff [#18](https://github.com/openshift/evpn-gateway-appliance/pull/18), ShellCheck [#19](https://github.com/openshift/evpn-gateway-appliance/pull/19) and Hadolint [#20](https://github.com/openshift/evpn-gateway-appliance/pull/20), image sources [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) (reopened 2026-10-21, on hold; [#16](https://github.com/openshift/evpn-gateway-appliance/pull/16), the base of #21, closed unmerged that day), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
 
-The open image PR [#16](https://github.com/openshift/evpn-gateway-appliance/pull/16)
-adds `payload-test` to `verify`. Runtime PR
-[#21](https://github.com/openshift/evpn-gateway-appliance/pull/21) adds `runtime-test`
-and installs the OpenSSH client and NSS wrapper. Both targets run image-tool
-regression tests. The proposed on-demand `aws-vm-rhel10` job
+Runtime PR [#21](https://github.com/openshift/evpn-gateway-appliance/pull/21) adds
+`runtime-test` and installs the OpenSSH client and NSS wrapper. It was built on #16,
+which added `payload-test`; both targets run image-tool regression tests. #16's
+author closed it on 2026-10-21, proposing #6's embedded images instead, so #21
+needs a new base. The proposed on-demand `aws-vm-rhel10` job
 ([release#87127](https://github.com/openshift/release/pull/87127), runtime step in
 [release#87348](https://github.com/openshift/release/pull/87348)) runs
 `image/tools/test-runtime.sh` on a RHEL VM to build and test the appliance.
@@ -323,7 +323,7 @@ Checked: 8.30.1, 2026-10-06 (`dir`, inline allow and `.gitleaksignore` rechecked
 
 ### Image sources
 
-- #6 (closed) at `67524c74`: the [Containerfile](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
+- #6 (reopened 2026-10-21; unchanged in these respects at `109d256a`) at `67524c74`: the [Containerfile](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/Containerfile)
   uses literal `ARG` defaults; nothing in the build reads
   [`payload-images.yaml`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/payload-images.yaml),
   [`payload-images.env`](https://github.com/openshift/evpn-gateway-appliance/blob/67524c74561280138e12fa55b4439ac131f7f8f7/image/rhel10/payload-images.env)
