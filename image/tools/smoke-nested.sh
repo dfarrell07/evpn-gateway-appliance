@@ -136,8 +136,36 @@ wait_ready() {
   return 1
 }
 
+report_binary() {
+  local payload=$1
+  shift
+  echo "Binary inventory for container $payload:"
+  podman exec -i "$container_id" podman exec -i "$payload" sh -es -- "$@" <<'EOF'
+name=$1
+shift
+binary=$(command -v "$name") || {
+  echo "missing binary: $name" >&2
+  exit 1
+}
+test -x "$binary" || {
+  echo "binary is not executable: $binary" >&2
+  exit 1
+}
+TZ=UTC stat -L --printf='path=%n\nsize_bytes=%s\nmodified=%y\nmode=%A\n' "$binary"
+sha256sum "$binary"
+if [ "$#" -gt 0 ]; then
+  "$binary" "$@" 2>&1
+fi
+EOF
+}
+
 wait_driver
 wait_ready
+
+report_binary frr /usr/lib/frr/bgpd --version
+report_binary frr /usr/lib/frr/bfdd --version
+report_binary node_exporter node_exporter --version
+report_binary frr /frr-metrics
 
 podman exec "$container_id" systemctl restart frr-container.service node-exporter.service
 wait_ready
