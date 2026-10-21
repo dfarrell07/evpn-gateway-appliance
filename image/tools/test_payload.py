@@ -320,6 +320,8 @@ if args[0] == "info":
     print("v1 false" if mode == "old-cgroups" else "v2 true" if mode == "rootless" else "v2 false")
 elif args[0] == "run":
     assert "--pull=never" in args and args[args.index("--network") + 1] == "none"
+    # Nested systemd needs these; the smoke also mounts its FRR fixture.
+    assert {"--privileged", "--cgroupns=host", "--systemd=always"} <= set(args)
     state.write_text(args[args.index("--name") + 1])
     if mode in ("signal", "interrupt"):
         os.kill(os.getppid(), signal.SIGTERM if mode == "signal" else signal.SIGINT)
@@ -363,6 +365,9 @@ elif args[0] == "exec":
             bgp["routerId"] = "192.0.2.2"
         print("invalid JSON" if mode == "malformed-frr" else json.dumps(bgp))
     elif cmd[0] == "python3":
+        # Like podman exec, give the command no stdin without -i.
+        if args[1] != "-i":
+            os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
         os.execv(sys.executable, [sys.executable, *cmd[1:]])
     elif cmd[:2] == ["podman", "info"]:
         print("overlay" if mode == "wrong-driver" else "vfs", 2 if mode == "inherited-store" else 0)
@@ -406,7 +411,7 @@ elif args[0] == "exec":
             (directory / "sleep").chmod(0o755)
             # Each clock reading advances 120s, so a 300s poll deadline allows two polls.
             (directory / "date").write_text(
-                '#!/bin/sh\nnow=$(cat "$TEST_SMOKE_CLOCK" 2>/dev/null || echo 0)\n'
+                '#!/bin/sh\n[ "$*" = +%s ] || exit 99\nnow=$(cat "$TEST_SMOKE_CLOCK" 2>/dev/null || echo 0)\n'
                 'echo $((now + 120)) >"$TEST_SMOKE_CLOCK"\necho "$now"\n'
             )
             (directory / "date").chmod(0o755)
