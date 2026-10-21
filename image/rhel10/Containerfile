@@ -18,6 +18,8 @@ RUN dnf install -y \
     iproute \
     podman \
     skopeo \
+    openssh-server \
+    cloud-init \
     && dnf clean all
 
 # Host /etc/frr is mounted over the image's config, so the packaged daemons
