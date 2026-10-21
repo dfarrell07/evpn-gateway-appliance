@@ -1,10 +1,10 @@
 # FRR alternate: embedded OpenShift FRR image. node-exporter is embedded too.
 # No frr RPM.
-#   podman build -f Containerfile.embed --secret id=dockerconfig,src=$HOME/.docker/config.json --build-arg BOOTC_BASE=... .
+#   podman build -f Containerfile --secret id=dockerconfig,src="${CONTAINER_AUTH_FILE:-$HOME/.docker/config.json}" --build-arg BOOTC_BASE=... .
 ARG BOOTC_BASE=registry.redhat.io/rhel10/rhel-bootc
 FROM ${BOOTC_BASE}
 
-ARG FRR_IMAGE=registry.redhat.io/openshift4/frr-rhel9:v4.22.0-202609221726.p2.g1277b23.assembly.stream.el9
+ARG FRR_IMAGE=registry.redhat.io/openshift4/frr-rhel9@sha256:82fd7cc0123f6286bad46231a9939799ae79c30b9369047d2ffd109dacefa76e
 ARG NODE_EXPORTER_IMAGE=registry.redhat.io/openshift4/ose-prometheus-node-exporter-rhel9@sha256:7d2884dc16f902e31b897d475d3e0dc09bc735df16b22544d0fefc4396a0ca48
 
 RUN dnf install -y \
@@ -46,7 +46,7 @@ COPY payload-load.sh /usr/libexec/evpn-appliance/payload-load.sh
 COPY payload-load.service /etc/systemd/system/payload-load.service
 COPY node-exporter.service /etc/systemd/system/node-exporter.service
 COPY frr-container.service /etc/systemd/system/frr-container.service
-COPY 99-evpn-vfs.conf /usr/share/containers/storage.conf.d/99-evpn-vfs.conf
+COPY storage.conf /etc/containers/storage.conf.d/99-evpn-vfs.conf
 
 RUN chmod 755 /usr/libexec/evpn-appliance/payload-load.sh \
     && systemctl enable payload-load.service frr-container.service node-exporter.service
