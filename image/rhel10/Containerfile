@@ -45,24 +45,7 @@ RUN mkdir -p /etc/wireguard && chmod 700 /etc/wireguard
 COPY payload-load.sh /usr/libexec/evpn-appliance/payload-load.sh
 COPY payload-load.service /etc/systemd/system/payload-load.service
 COPY node-exporter.service /etc/systemd/system/node-exporter.service
-
-RUN cat > /etc/systemd/system/frr-container.service <<'EOF'
-[Unit]
-Description=FRR from the embedded image
-After=payload-load.service
-Requires=payload-load.service
-ConditionPathExists=/etc/frr/frr.conf
-
-[Service]
-Restart=always
-ExecStartPre=-/usr/bin/podman rm -f frr
-ExecStart=/usr/bin/podman run --name frr --privileged --network host --rm \
-    -v /etc/frr:/etc/frr:Z -v /var/run/frr:/var/run/frr:Z frr:embedded
-ExecStop=/usr/bin/podman stop frr
-
-[Install]
-WantedBy=multi-user.target
-EOF
+COPY frr-container.service /etc/systemd/system/frr-container.service
 
 RUN chmod 755 /usr/libexec/evpn-appliance/payload-load.sh \
     && systemctl enable payload-load.service frr-container.service node-exporter.service
