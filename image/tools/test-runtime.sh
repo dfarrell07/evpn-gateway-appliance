@@ -44,11 +44,13 @@ remove_images() {
   local containers status=0
   # An interrupted build leaves its Buildah working container, and the derivative's keeps
   # a copy of the registry secret. Buildah names it after its base, this run's tag.
-  containers=$(timeout --kill-after=1s 30s podman ps --all --external --quiet \
+  # With the smoke's cleanup (up to 97s), these bounds total 160s, inside the 3m that the
+  # documented caller's --kill-after allows after cancellation.
+  containers=$(timeout --kill-after=1s 10s podman ps --all --external --quiet \
     --filter "name=^${tag#localhost/}-working-container(-[0-9]+)?\$") || status=$?
   if [[ -n $containers ]]; then
     # shellcheck disable=SC2086 # one container ID per word
-    timeout --kill-after=1s 30s podman rm --force $containers || status=$?
+    timeout --kill-after=1s 20s podman rm --force $containers || status=$?
   fi
   timeout --kill-after=1s 30s podman image rm --ignore "$ci_image" "$appliance_image" || status=$?
   return "$status"
