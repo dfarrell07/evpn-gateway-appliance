@@ -4,7 +4,6 @@ Part of [openshift/evpn-gateway-appliance](https://github.com/openshift/evpn-gat
 
 The image embeds FRR and node-exporter. It does not install the frr RPM.
 
-
 ## Inventory checks
 
 ```bash
@@ -53,4 +52,3 @@ Success is this line.
 ```text
 nested offline smoke passed for localhost/evpn-appliance-rhel10:ci (this does not qualify bootc install, upgrade, rollback, or VM boot)
 ```
-
