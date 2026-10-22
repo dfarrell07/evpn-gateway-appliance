@@ -52,8 +52,7 @@ deployed. All observations below are from 2026-10-22 unless otherwise dated.
 | [`FRRouting/frr` 10.4.3, `6ddbeb5e`](https://github.com/FRRouting/frr/tree/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra) | C daemons and CLI JSON producers. Used to establish candidate EVPN fields. The actual RHEL package may have downstream patches; verify fixtures against the chosen image |
 | [`tynany/frr_exporter` v1.12.0, `85392e48`](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/bgp.go) | Exporter selected by the merged Ansible role; comparison baseline for coverage lost on replacement |
 | EGA main, `5af03731` | Merged collection and source checks; no merged `image/` tree in this baseline |
-| [EGA image PR #6, `33e0be3e`](https://github.com/openshift/evpn-gateway-appliance/blob/33e0be3efb915b1e38d2a342571f30541a7d3fe6/image/rhel10/Containerfile) | Open proposal now embeds FRR and node-exporter. Its metrics unit is not installed/enabled. Earlier package-based descriptions in these plans refer to older PR revisions |
-| [EGA image PR #6, audit recheck `e3239e6c`](https://github.com/openshift/evpn-gateway-appliance/blob/e3239e6c59ef76b29eff0820a5ad2161a9b1e67d/image/rhel10/Containerfile) | The PR advanced during the audit. The product Containerfile and FRR/metrics unit files are unchanged from `33e0be3e`; build/CI-smoke and planning files changed. Its current source does not invalidate the runtime findings above |
+| [EGA image PR #6, `e3239e6c`](https://github.com/openshift/evpn-gateway-appliance/blob/e3239e6c59ef76b29eff0820a5ad2161a9b1e67d/image/rhel10/Containerfile) | Open proposal embeds FRR and node-exporter; its metrics unit is not installed/enabled. Product Containerfile and FRR/metrics units match the original `33e0be3e` inspection. Earlier package-based descriptions refer to older PR revisions |
 
 The upstream module requires Go 1.26 and uses client-go 0.37.1 and
 controller-runtime 0.25.1. Upstream unit integration fixtures select FRR 10.6.2;
@@ -121,13 +120,9 @@ Preserve those semantics; a cached allowed scrape does not prove the review API
 is reachable. Use fresh tokens/identities or a fresh filter instance when testing
 backend failure. A custom `--metrics-path` also changes the non-resource URL
 authorized by Kubernetes; existing `/metrics` RBAC does not grant every path.
-An in-process test of the real controller-runtime filter against a synthetic
-local review API confirmed 401 without a token, 200 when allowed, 403 when
-denied, and rejection of a separately unauthorized path. A previously allowed
-identity remained cached during a backend outage; a fresh filter/identity failed
-closed. An invalid token produced 500 in this dependency, so regression tests
-should preserve the inspected filter's behavior rather than assume every invalid
-token returns 401. This does not replace the cluster e2e lane.
+An invalid token produced 500 in the inspected filter, so tests should preserve
+its behavior rather than assume every invalid token returns 401. The synthetic
+review-API experiment below does not replace the cluster e2e lane.
 
 [Upstream #409](https://github.com/metallb/frr-k8s/pull/409), merged 2026-03-24 as
 `f7fdd2f3`, introduced this native TLS/RBAC path. Current defaults are HTTPS on
@@ -219,15 +214,16 @@ Observe the certificate watcher's returned error too. The current goroutine
 discards it, but [controller-runtime 0.25.1's `Start`](https://github.com/kubernetes-sigs/controller-runtime/blob/67b72c2517be1d2b0dec612477eb20c3c959a8aa/pkg/certwatcher/certwatcher.go)
 can fail initial watch registration before starting either watch or periodic
 reload, without logging that failure. Log non-cancellation failure and terminate
-serving through the same bounded shutdown path; do not silently keep serving the
-initial certificate indefinitely. Test registration failure separately from a
-temporary reload error, where retaining the last valid certificate is expected.
+serving through the same bounded shutdown path, exiting nonzero for supervisor
+restart. `Start` already retries registration for ten seconds; no additional
+retry subsystem is needed. Test registration failure separately from a temporary
+reload error, where retaining the last valid certificate is expected.
 
 Mount an appropriate certificate directory read-only when rotation uses atomic
 file replacement. An individually bind-mounted file retains the old inode after
 the host renames a replacement into its path; a directory mount sees the new
-file. This was reproduced with the chosen container engine. Exercise a real TLS
-handshake before/after rotation with fresh client connections and CA/name
+file. Exercise a real TLS handshake before/after rotation with fresh client
+connections and CA/name
 validation, including a temporarily mismatched pair. The watcher retaining its
 last valid certificate on read errors needs observable errors and expiry
 handling, not an assumption that every file change was applied.
@@ -252,6 +248,13 @@ To expose EVPN separately, retain that aggregate and add gauges such as
 silently treat a missing family as zero, and test mixed-family and EVPN-only
 neighbors. One TCP BGP session has shared message counters, so do not copy those
 counters onto each AFI/SAFI and imply independent route activity.
+
+FRR legitimately omits `sentPrefixCounter` when the family has no update
+subgroup, including the probe's configured but down peer. Model that field as
+optional: omit only its new advertised-prefix gauge, retain valid received
+counts and peer-down state, and keep collection successful. Preserve existing
+aggregate behavior. Schema validation must distinguish this supported absence
+from malformed data; a missing measurement is not an observed zero.
 
 BFD emits state, control/echo packet counters, session up/down events and zebra
 notifications, also by `peer,vrf`. Current identity does not include local
@@ -509,12 +512,9 @@ Choose the container listener and host publication together:
 | Private namespace, consumer sharing that namespace | Container loopback can work | Host loopback is a different interface; an external host consumer needs an explicit path |
 | Host namespace | Bind host loopback explicitly for a local-only endpoint | No container port publication; qualify any approved remote address separately |
 
-A rootless publication probe returned metrics inside both configurations, but a
-container bound to its own loopback could not be scraped through the published
-host port. Binding the private-container interface and publishing to host
-loopback succeeded. `--network=none` is useful for an internal socket/CLI probe;
-it does not by itself supply a host scrape path. Validate host reachability and
-the absence of unintended remote reachability on the target runtime.
+`--network=none` is useful for an internal socket/CLI probe; it does not supply a
+host scrape path. Validate host reachability and the absence of unintended remote
+reachability on the target runtime.
 
 Derive socket UID/GID and directory permissions from
 the selected package/image and runtime, rather than retaining world-writable
@@ -536,7 +536,7 @@ SELinux labels without qualification.
 
 ### Concrete EGA integration work
 
-At PR #6 `33e0be3e`, `frr-container.service` loads an embedded container and the
+At PR #6 `e3239e6c`, `frr-container.service` loads an embedded container and the
 image does not install or enable `frr-metrics.service`. That unused file still
 expects `/usr/bin/frr-metrics` and orders after `frr.service`, a different unit.
 The existing runtime-smoke work is separate and must be rebased/rechecked before
@@ -554,9 +554,9 @@ locations, as the [Containerfile contract](containerfile-refactor-spec.md) descr
 
 In PR #6 the router unit owns `RuntimeDirectory=frr`. Stopping it can remove that
 directory; an exporter already bind-mounted to the old directory will not follow
-a newly created directory at the same host path. A mount probe reproduced the
-stale-directory behavior. Choose either a stable, correctly owned runtime socket
-directory across service restarts or a dependency/recreation path that remounts
+a newly created directory at the same host path. Choose either a stable, correctly
+owned runtime socket directory across service restarts or a dependency/recreation
+path that remounts
 the exporter after directory replacement. Include that replacement in restart
 tests; restarting only the FRR process against a retained directory misses it.
 
@@ -628,14 +628,16 @@ The rows are dependencies, not a requirement for one large serial PR. Start
 downstream build/runtime canaries after slice 1 plus its necessary shutdown and
 access fixes; do not wait for every EVPN/DF metric to land. BGP/BFD dashboards can
 be developed against the established-session evidence while their final source
-and missing-data contracts are qualified. Full 7504 acceptance still requires
-all enabled views/alerts and the selected transport/latency sources.
+and missing-data contracts are qualified. Full 7504 acceptance requires every
+acceptance area, with role/topology applicability explicit; disabling a collector
+does not waive a criterion. Outstanding signal semantics need a measured source
+or an owner-approved criterion clarification, including route churn and latency.
 
 | Slice | Repository / concrete change | Required evidence |
 | --- | --- | --- |
 | 1. Standalone serving | frr-k8s: explicit opt-out from Kubernetes auth, unchanged default TLS/auth, CLI documentation and handler/startup tests | No service-account mount, no Kubernetes environment, nonexistent kubeconfig: standalone TLS scrape succeeds; default mode still fails; bad cluster credentials never bypass auth |
 | 2. Reliable collection | frr-k8s: status/duration, explicit BFD identity/compatibility and bounded CLI execution; reuse #507 and evaluate bulk BFD queries | Command/parse failure, duplicate identity and timeout visible; empty success distinct; BFD-only VRF covered; partial BFD read handled; concurrent scrapes bounded; no stranded CLI child; existing status-controller behavior preserved |
-| 3. EVPN prefixes | frr-k8s: retain per-family neighbor values and add gauges without changing legacy aggregates | IPv4/IPv6/EVPN-only and mixed sessions; existing metric fixtures unchanged; family disappearance, parse errors and peer resets covered |
+| 3. EVPN prefixes | frr-k8s: retain per-family neighbor values and add gauges without changing legacy aggregates | IPv4/IPv6/EVPN-only and mixed sessions; existing metric fixtures unchanged; down/unnegotiated family with absent advertised count; family disappearance, parse errors and peer resets covered |
 | 4. L2 VNI/MAC observations | frr-k8s: optional zebra EVPN collector with typed summary parsing and bounded labels | Empty/disabled EVPN, zero-MAC VNI, mixed L2/L3, `n/a`, unknown fields/commands, malformed JSON, disappearing VNI, scale/command budget |
 | 5. Local ES/DF and VTEP membership | frr-k8s, and FRRouting only if the agreed semantics require missing daemon data | Local/remote/bypass ES, active/down, DF failover, missing participant, bounded peer labels; no claim that membership proves reachability |
 | 6. Red Hat delivery | openshift/frr release branch and its native build pipeline | Upstream source carried downstream; actual built image exposes flags/series and passes architecture/FIPS checks; image publication/digest resolved |
@@ -697,7 +699,8 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 | Standalone prototype with cert path only and no private-key path | Listener started despite nonexistent cert path; confirms incomplete-pair fallback |
 | Standalone prototype with unbracketed IPv6 bind literal | Exit 1 with invalid-address construction; confirms the `JoinHostPort` follow-up |
 | Audit: supplied TLS certificate and SIGTERM | Trusted HTTPS succeeded; the unchanged certificate-watcher path kept the process alive after SIGTERM, while self-signed mode exited. The audit killed the remaining test process explicitly |
-| Audit: external-only shutdown overlay with a caller-owned context and bounded HTTP shutdown | Idle SIGTERM/SIGINT tests exited with both certificate modes. This overlay returns from `main` before waiting for shutdown completion; idle exit is insufficient evidence of graceful draining or child cleanup. Init forwarding and systemd/container deadlines remain implementation tests |
+| Audit: external-only shutdown overlay and blocked-handler process control | Idle signals exited with both certificate modes, but the overlay does not wait for shutdown completion. A process probe of that pattern exited before active-handler cleanup; waiting for shutdown completed cleanup and the request. This isolates lifecycle ordering, not exporter CLI/init/systemd qualification |
+| Audit: actual controller-runtime certificate watcher with files removed before `Start` | Registration failed after its ten-second retry, with no error logged and the initial certificate still available; neither watch nor periodic rereading started. Confirms the need to handle its returned error |
 | Audit: private namespace and host-loopback port publication | Container-loopback listener was healthy internally but unreachable through the published port; container-interface listener with host-loopback publication returned HTTP 200 |
 | Audit: atomic certificate-file and runtime-directory replacement | An individual file mount retained old content; a mounted directory exposed its replaced file. Recreating a mounted socket-directory pathname left the existing mount on the old directory |
 | Audit: real controller-runtime auth filter with a synthetic local review API | Allowed/denied/missing-token/custom-path behavior and cached-versus-fresh outage behavior matched the contract above; no cluster or real credentials used |
