@@ -114,6 +114,13 @@ an authenticated request without permission is a 403; backend errors fail the
 request. The exported `/livez` handler is outside that filter but on the TLS
 listener. Standalone FRR queries themselves use no Kubernetes client.
 
+The delegated filter caches authentication for one minute and authorization
+allow/deny results for five minutes/30 seconds in the inspected dependency.
+Preserve those semantics; a cached allowed scrape does not prove the review API
+is reachable. Use fresh tokens/identities or a fresh filter instance when testing
+backend failure. A custom `--metrics-path` also changes the non-resource URL
+authorized by Kubernetes; existing `/metrics` RBAC does not grant every path.
+
 [Upstream #409](https://github.com/metallb/frr-k8s/pull/409), merged 2026-03-24 as
 `f7fdd2f3`, introduced this native TLS/RBAC path. Current defaults are HTTPS on
 `0.0.0.0:9141`, path `/metrics`, TLS 1.3 minimum. A missing certificate pair leads
@@ -149,7 +156,7 @@ mode behind an ineffective warning.
 
 | Option | Fit and cost |
 | --- | --- |
-| Loopback HTTPS with an authenticated host proxy or local scraper | Recommended initial appliance candidate: uses the minimal upstream change; the deployment owns remote auth, certificates and allowed sources. A local scraper still needs an agreed shipping/ownership model |
+| Loopback HTTPS with an authenticated host proxy or local scraper | Bounded development configuration and a production candidate only with an owned access path. A proxy/scraper is additional software with build, support, upgrade and credential ownership; none is currently supplied by this change |
 | Native mTLS | Good candidate if direct remote appliance scraping is required: add a client CA and `RequireAndVerifyClientCert`, issuance/rotation, an explicit revocation policy and wrong/missing/untrusted-certificate tests. Current TLS flags configure the server certificate only; they do not authenticate the scraper |
 | Exporter-toolkit web configuration | Standard exporter approach worth discussing if basic auth/mTLS/config reload are needed broadly; introduces another configuration/dependency surface and overlaps existing TLS options, so avoid in the initial patch |
 | External kubeconfig with delegated Kubernetes auth | Can support an out-of-cluster exporter but still requires a cluster, credentials, network availability and Kubernetes review API permissions; does not meet standalone operation |
@@ -180,10 +187,31 @@ They need focused patches/tests where relevant, not a broad first-patch rewrite:
 - The main metrics package has no tests at the checked revision. TLS tests cover
   option parsing; actual supplied-certificate, hot-reload and client-trust behavior
   need targeted server tests if touched.
-- There is no graceful HTTP shutdown path. Certificate watchers own their signal
-  context, while the listener blocks in `ListenAndServeTLS`; verify service stop,
-  termination deadlines and restart behavior before deciding whether this needs
-  an exporter lifecycle patch.
+- Supplied-certificate mode intercepts SIGTERM/SIGINT for the certificate watcher
+  but does not stop the HTTPS listener. A process-level probe with a trusted
+  certificate remained running after SIGTERM; the self-signed control exited.
+  Treat this as a required lifecycle fix before appliance qualification, not
+  evidence that retaining the image's init process alone makes stop work.
+
+The metrics `main` should own one process context and its signal registration,
+pass that context to certificate watching, and explicitly stop the server with a
+fresh bounded shutdown context when termination arrives. `tlsconfig.For` is only
+called by this exporter in the inspected source, so adding a caller-owned
+context need not change the controller's TLS option parser or introduce a
+general service framework. Stop new requests, bound active collection/child
+cleanup, close the listener even if graceful draining times out, and exit within
+the container/systemd grace period. Test SIGTERM and SIGINT with self-signed and
+supplied certificates, while idle and during a blocked CLI query. A forced
+SIGKILL is a failed graceful-stop check.
+
+Mount an appropriate certificate directory read-only when rotation uses atomic
+file replacement. An individually bind-mounted file retains the old inode after
+the host renames a replacement into its path; a directory mount sees the new
+file. This was reproduced with the chosen container engine. Exercise a real TLS
+handshake before/after rotation with fresh client connections and CA/name
+validation, including a temporarily mismatched pair. The watcher retaining its
+last valid certificate on read errors needs observable errors and expiry
+handling, not an assumption that every file change was applied.
 
 ## Collection semantics and failure behavior
 
@@ -419,9 +447,23 @@ health-check container and needs review as the metrics runtime choice.
 The metrics process does not need FRR's broad routing capabilities. Test it with
 no capabilities, a read-only root filesystem, an appropriate non-root image
 user/group, only the needed config/socket mounts, and an explicit bind address.
-Collection through Unix sockets does not require the router's network namespace;
-evaluate a private namespace with explicit loopback port publication before
-copying host networking. Derive socket UID/GID and directory permissions from
+Collection through Unix sockets does not require the router's network namespace.
+Choose the container listener and host publication together:
+
+| Network layout | Container listener | Host access |
+| --- | --- | --- |
+| Private namespace with a published port | Bind a container-reachable interface, for example `0.0.0.0:9141`; expose no other publication | Publish explicitly to host loopback, for example `127.0.0.1:9141:9141`, for the selected local consumer |
+| Private namespace, consumer sharing that namespace | Container loopback can work | Host loopback is a different interface; an external host consumer needs an explicit path |
+| Host namespace | Bind host loopback explicitly for a local-only endpoint | No container port publication; qualify any approved remote address separately |
+
+A rootless publication probe returned metrics inside both configurations, but a
+container bound to its own loopback could not be scraped through the published
+host port. Binding the private-container interface and publishing to host
+loopback succeeded. `--network=none` is useful for an internal socket/CLI probe;
+it does not by itself supply a host scrape path. Validate host reachability and
+the absence of unintended remote reachability on the target runtime.
+
+Derive socket UID/GID and directory permissions from
 the selected package/image and runtime, rather than retaining world-writable
 directories as the access mechanism.
 Certificate paths/reload and `/run/frr` access must work under SELinux enforcing.
@@ -457,6 +499,14 @@ rollback and scrape recovery. Put image-owned units in the selected image's
 vendor-unit location and Ansible-owned overrides/configuration in its local
 locations, as the [Containerfile contract](containerfile-refactor-spec.md) describes.
 
+In PR #6 the router unit owns `RuntimeDirectory=frr`. Stopping it can remove that
+directory; an exporter already bind-mounted to the old directory will not follow
+a newly created directory at the same host path. A mount probe reproduced the
+stale-directory behavior. Choose either a stable, correctly owned runtime socket
+directory across service restarts or a dependency/recreation path that remounts
+the exporter after directory replacement. Include that replacement in restart
+tests; restarting only the FRR process against a retained directory misses it.
+
 Migrate `ansible/roles/evpn_monitoring/{tasks,defaults,meta}` and its README
 together, plus inventory examples, `ansible/README.md` and teardown. The merged
 role looks for `frr-exporter.service` and otherwise runs the legacy container;
@@ -465,6 +515,11 @@ Support a deliberate variable migration for `monitoring.frr_exporter` and its
 image input, reject unsupported modes before mutating the host, and verify
 deployment from the built/installed collection. Retire the legacy container/unit
 without stopping the selected new runtime. Preserve idempotence.
+On an enabled-to-disabled transition, stop/disable the managed metrics unit and
+remove its container as appropriate; merely skipping tasks leaves the previous
+exporter running. Teardown must stop the owning service before removing its
+container/configuration, otherwise `Restart=always` can recreate it. Keep cleanup
+limited to resources owned by this deployment.
 
 Use the approved rebuilt image digest in the native consumer. Current PR #6 pins
 4.22 content; a flag present in source or a developer overlay is not proof the
@@ -581,6 +636,9 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 | Same fixture process changed to exit 1 | `/metrics` still returned 200 with FRR session series absent; `/livez` returned 500. Confirms why collector status and real-series checks are required |
 | Standalone prototype with cert path only and no private-key path | Listener started despite nonexistent cert path; confirms incomplete-pair fallback |
 | Standalone prototype with unbracketed IPv6 bind literal | Exit 1 with invalid-address construction; confirms the `JoinHostPort` follow-up |
+| Audit: supplied TLS certificate and SIGTERM | Trusted HTTPS succeeded; the unchanged certificate-watcher path kept the process alive after SIGTERM, while self-signed mode exited. The audit killed the remaining test process explicitly |
+| Audit: private namespace and host-loopback port publication | Container-loopback listener was healthy internally but unreachable through the published port; container-interface listener with host-loopback publication returned HTTP 200 |
+| Audit: atomic certificate-file and runtime-directory replacement | An individual file mount retained old content; a mounted directory exposed its replaced file. Recreating a mounted socket-directory pathname left the existing mount on the old directory |
 | Pinned Red Hat 4.22 FRR image, `frr10-10.4.3-3.el9_8.2`, real daemons in an isolated rootless network namespace | Confirmed daemon startup, executable/user/group paths, both VRF discovery commands and actual FRR JSON. Router required `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN` additions in this lab; this is not a minimal-capability or host-security qualification |
 | Separate non-root exporter using that same image, no capabilities, read-only rootfs, shared socket volume, no cluster configuration | Prototype served 21 real FRR samples including BGP/BFD down-state for a synthetic unconnected peer; `/livez` 200. Supports the proposed separate-container runtime, not established peering, SELinux policy or FIPS qualification |
 | Real kernel L2/L3 VNIs within that router namespace | Verified a zero-MAC L2 VNI remains in the summary, L3 `numRemoteVteps` is `"n/a"`, summary/detail field shapes differ and BGP VNI output includes global metadata |
