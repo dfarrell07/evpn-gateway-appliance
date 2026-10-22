@@ -206,11 +206,22 @@ pass that context to certificate watching, and explicitly stop the server with a
 fresh bounded shutdown context when termination arrives. `tlsconfig.For` is only
 called by this exporter in the inspected source, so adding a caller-owned
 context need not change the controller's TLS option parser or introduce a
-general service framework. Stop new requests, bound active collection/child
-cleanup, close the listener even if graceful draining times out, and exit within
-the container/systemd grace period. Test SIGTERM and SIGINT with self-signed and
-supplied certificates, while idle and during a blocked CLI query. A forced
+general service framework. Stop new requests, cancel and bound active CLI work,
+and wait for HTTP shutdown/forced-close and child cleanup before returning from
+`main`. `ListenAndServeTLS` returns as soon as shutdown closes the listener;
+that return does not mean active requests finished. Close remaining connections
+on deadline and complete cleanup within the container/systemd grace period.
+Test SIGTERM and SIGINT with both certificate modes, while idle and during a
+blocked CLI query; assert cleanup completion, not only process exit. A forced
 SIGKILL is a failed graceful-stop check.
+
+Observe the certificate watcher's returned error too. The current goroutine
+discards it, but [controller-runtime 0.25.1's `Start`](https://github.com/kubernetes-sigs/controller-runtime/blob/67b72c2517be1d2b0dec612477eb20c3c959a8aa/pkg/certwatcher/certwatcher.go)
+can fail initial watch registration before starting either watch or periodic
+reload, without logging that failure. Log non-cancellation failure and terminate
+serving through the same bounded shutdown path; do not silently keep serving the
+initial certificate indefinitely. Test registration failure separately from a
+temporary reload error, where retaining the last valid certificate is expected.
 
 Mount an appropriate certificate directory read-only when rotation uses atomic
 file replacement. An individually bind-mounted file retains the old inode after
@@ -325,6 +336,8 @@ collection continues. Add a bounded CLI execution path using `CommandContext`,
 bounded output and explicit timeout errors; preserve a default wrapper for the
 status controller or update/test both callers. Bound total collection work as
 well as each command, and verify child-process cleanup and concurrent scrapes.
+Apply those bounds to `/livez`'s `show daemons` call too: it uses the same CLI
+outside the collectors and metrics authentication. Preserve its response meanings.
 
 VRF discovery currently runs `show bgp vrf all json`, dumping routes just to get
 VRF names. BGP does this once and BFD repeats it for peers and counters: at least
@@ -626,7 +639,7 @@ all enabled views/alerts and the selected transport/latency sources.
 | 4. L2 VNI/MAC observations | frr-k8s: optional zebra EVPN collector with typed summary parsing and bounded labels | Empty/disabled EVPN, zero-MAC VNI, mixed L2/L3, `n/a`, unknown fields/commands, malformed JSON, disappearing VNI, scale/command budget |
 | 5. Local ES/DF and VTEP membership | frr-k8s, and FRRouting only if the agreed semantics require missing daemon data | Local/remote/bypass ES, active/down, DF failover, missing participant, bounded peer labels; no claim that membership proves reachability |
 | 6. Red Hat delivery | openshift/frr release branch and its native build pipeline | Upstream source carried downstream; actual built image exposes flags/series and passes architecture/FIPS checks; image publication/digest resolved |
-| 7. Appliance/collection | EGA: selected runtime units and role migration, explicit endpoint policy and scrape wiring | Installed collection paired with image; SELinux-enforcing boot/restart/reboot/upgrade/rollback, registry-unavailable runtime and real BGP/BFD/EVPN series |
+| 7. Appliance/collection | EGA: selected runtime units and role migration, explicit endpoint policy and scrape wiring; requires the exporter lifecycle fixes described above | Approved scraper access path; certificate-watcher failure and blocked-query shutdown/cleanup verified; installed collection paired with image; SELinux-enforcing boot/restart/reboot/upgrade/rollback, registry-unavailable runtime and real BGP/BFD/EVPN series |
 | 8. Complete 7504 | EGA dashboard/rule sources and selected AWS/probe integration | Every acceptance area has a measured source; promtool fixtures, live dashboard state changes, failure injection, recovery and delivered notifications |
 
 ### First-patch test design
@@ -684,7 +697,7 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 | Standalone prototype with cert path only and no private-key path | Listener started despite nonexistent cert path; confirms incomplete-pair fallback |
 | Standalone prototype with unbracketed IPv6 bind literal | Exit 1 with invalid-address construction; confirms the `JoinHostPort` follow-up |
 | Audit: supplied TLS certificate and SIGTERM | Trusted HTTPS succeeded; the unchanged certificate-watcher path kept the process alive after SIGTERM, while self-signed mode exited. The audit killed the remaining test process explicitly |
-| Audit: external-only shutdown overlay with a caller-owned context and bounded HTTP shutdown | Both SIGTERM and SIGINT exited successfully with self-signed and supplied certificates in idle process tests. Blocked-CLI cleanup, init forwarding and systemd/container deadlines remain implementation tests |
+| Audit: external-only shutdown overlay with a caller-owned context and bounded HTTP shutdown | Idle SIGTERM/SIGINT tests exited with both certificate modes. This overlay returns from `main` before waiting for shutdown completion; idle exit is insufficient evidence of graceful draining or child cleanup. Init forwarding and systemd/container deadlines remain implementation tests |
 | Audit: private namespace and host-loopback port publication | Container-loopback listener was healthy internally but unreachable through the published port; container-interface listener with host-loopback publication returned HTTP 200 |
 | Audit: atomic certificate-file and runtime-directory replacement | An individual file mount retained old content; a mounted directory exposed its replaced file. Recreating a mounted socket-directory pathname left the existing mount on the old directory |
 | Audit: real controller-runtime auth filter with a synthetic local review API | Allowed/denied/missing-token/custom-path behavior and cached-versus-fresh outage behavior matched the contract above; no cluster or real credentials used |
