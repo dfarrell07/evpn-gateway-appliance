@@ -332,15 +332,21 @@ switching promhttp error options.
 
 `vtysh.Run` uses `exec.Command(...).CombinedOutput()` without a context/deadline.
 The HTTP server's three-second `ReadTimeout` bounds request reads, not FRR
-collection. Default promhttp options set no collection timeout or in-flight
-limit. A slow daemon or simultaneous scrapes can therefore create blocked child
-processes and repeated table walks. A timeout handler alone can return while its
-collection continues. Add a bounded CLI execution path using `CommandContext`,
-bounded output and explicit timeout errors; preserve a default wrapper for the
-status controller or update/test both callers. Bound total collection work as
-well as each command, and verify child-process cleanup and concurrent scrapes.
-Apply those bounds to `/livez`'s `show daemons` call too: it uses the same CLI
-outside the collectors and metrics authentication. Preserve its response meanings.
+collection. Use promhttp's existing `MaxRequestsInFlight` to bound admitted
+scrapes, returning 503 on excess rather than adding a queue/cache. Its HTTP
+`Timeout` does not cancel gathering. Since `Collector.Collect` receives no HTTP
+request context, derive one total collection budget from the exporter lifecycle
+context and share it across discovery and CLI reads; per-command limits must fit
+within that budget. Preserve a default wrapper for the status controller or
+update/test both callers.
+
+Use `CommandContext`, bounded output and explicit timeout errors, but also bound
+process/pipe waiting: cancellation kills only the direct process, and default
+`Wait` can outlive the deadline while a descendant holds an output pipe. A finite
+`Cmd.WaitDelay` bounds that wait; it does not terminate descendants. Test cleanup
+for any supported CLI path that spawns children. Apply execution/concurrency
+bounds to `/livez`'s `show daemons` too: it uses the same CLI outside the metrics
+handler's admission limit and authentication. Preserve its response meanings.
 
 VRF discovery currently runs `show bgp vrf all json`, dumping routes just to get
 VRF names. BGP does this once and BFD repeats it for peers and counters: at least
@@ -645,7 +651,7 @@ or an owner-approved criterion clarification, including route churn and latency.
 | Slice | Repository / concrete change | Required evidence |
 | --- | --- | --- |
 | 1. Standalone serving | frr-k8s: explicit opt-out from Kubernetes auth, unchanged default TLS/auth, CLI documentation and handler/startup tests | No service-account mount, no Kubernetes environment, nonexistent kubeconfig: standalone TLS scrape succeeds; default mode still fails; bad cluster credentials never bypass auth |
-| 2. Reliable collection | frr-k8s: status/duration, explicit BFD identity/compatibility and bounded CLI execution; reuse #507 and evaluate bulk BFD queries | Command/parse failure, duplicate identity and timeout visible; empty success distinct; BFD-only VRF covered; partial BFD read handled; concurrent scrapes bounded; no stranded CLI child; existing status-controller behavior preserved |
+| 2. Reliable collection | frr-k8s: status/duration, explicit BFD identity/compatibility, native scrape admission and bounded CLI execution; reuse #507 and evaluate bulk BFD queries | Command/parse failure, duplicate identity and timeout visible; empty success distinct; BFD-only VRF covered; partial BFD read handled; total multi-query budget, excess scrapes and recovery tested; no stranded CLI child/pipe wait; existing status-controller behavior preserved |
 | 3. EVPN prefixes | frr-k8s: retain per-family neighbor values and add gauges without changing legacy aggregates | IPv4/IPv6/EVPN-only and mixed sessions; existing metric fixtures unchanged; down/unnegotiated family with absent advertised count; family disappearance, parse errors and peer resets covered |
 | 4. L2 VNI/MAC observations | frr-k8s: optional zebra EVPN collector with typed summary parsing and bounded labels | Empty/disabled EVPN, zero-MAC VNI, mixed L2/L3, `n/a`, unknown fields/commands, malformed JSON, disappearing VNI, scale/command budget |
 | 5. Local ES/DF and VTEP membership | frr-k8s, and FRRouting only if the agreed semantics require missing daemon data | Local/remote/bypass ES, active/down, DF failover, missing participant, bounded peer labels; no claim that membership proves reachability |
@@ -699,8 +705,7 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 
 | Experiment | Result and limit |
 | --- | --- |
-| Baseline upstream package build and focused collector/liveness/TLS tests on Go 1.26.9 | Passed; metrics main package has no tests in the inspected source |
-| Focused parser tests in short mode, plus exporter/TLS `go vet` | Passed; parser run deliberately excludes Docker-backed integration |
+| Upstream package build, focused collector/liveness/TLS and short-mode parser tests, exporter/TLS `go vet`, on Go 1.26.9 | Passed; metrics main has no tests; parser run excludes Docker-backed integration |
 | Unmodified exporter, cluster variables removed, nonexistent kubeconfig | Exit 1 before listener setup, reporting failure to obtain in-cluster configuration |
 | External-only Go overlay adding the proposed explicit auth bypass | Built without modifying either FRR source checkout; prototype, not submitted implementation |
 | Prototype in a rootless read-only UBI container, network disabled, no capabilities or service-account mounts, synthetic `/usr/bin/vtysh` | HTTPS 200 with expected BGP and BFD samples and `/livez` 200; mixed-family advertised/received values were 7 and 10. This proves the executable path with fixtures, not actual FRR sockets, SELinux policy or FIPS qualification |
@@ -710,6 +715,7 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 | Audit: supplied TLS certificate and SIGTERM | Trusted HTTPS succeeded; the unchanged certificate-watcher path kept the process alive after SIGTERM, while self-signed mode exited. The audit killed the remaining test process explicitly |
 | Audit: external-only shutdown overlay and blocked-handler process control | Idle signals exited with both certificate modes, but the overlay does not wait for shutdown completion. A process probe of that pattern exited before active-handler cleanup; waiting for shutdown completed cleanup and the request. This isolates lifecycle ordering, not exporter CLI/init/systemd qualification |
 | Audit: actual controller-runtime certificate watcher with files removed before `Start` | Registration failed after its ten-second retry, with no error logged and the initial certificate still available; neither watch nor periodic rereading started. Confirms the need to handle its returned error |
+| Audit: native promhttp admission and Go subprocess pipe waiting | With limit 1 and one blocked Gather, excess request returned 503 without another Gather; release restored 200. A 50 ms command deadline took about 1 second with an inherited pipe, versus 70 ms with a 20 ms `WaitDelay`; descendants still required cleanup. Isolates library behavior, not production FRR qualification |
 | Audit: private namespace and host-loopback port publication | Container-loopback listener was healthy internally but unreachable through the published port; container-interface listener with host-loopback publication returned HTTP 200 |
 | Audit: atomic certificate-file and runtime-directory replacement | An individual file mount retained old content; a mounted directory exposed its replaced file. Recreating a mounted socket-directory pathname left the existing mount on the old directory |
 | Audit: real controller-runtime auth filter with a synthetic local review API | Allowed/denied/missing-token/custom-path behavior and cached-versus-fresh outage behavior matched the contract above; no cluster or real credentials used |
