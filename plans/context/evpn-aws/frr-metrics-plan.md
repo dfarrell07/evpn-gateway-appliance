@@ -53,6 +53,7 @@ deployed. All observations below are from 2026-10-22 unless otherwise dated.
 | [`tynany/frr_exporter` v1.12.0, `85392e48`](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/bgp.go) | Exporter selected by the merged Ansible role; comparison baseline for coverage lost on replacement |
 | EGA main, `5af03731` | Merged collection and source checks; no merged `image/` tree in this baseline |
 | [EGA image PR #6, `33e0be3e`](https://github.com/openshift/evpn-gateway-appliance/blob/33e0be3efb915b1e38d2a342571f30541a7d3fe6/image/rhel10/Containerfile) | Open proposal now embeds FRR and node-exporter. Its metrics unit is not installed/enabled. Earlier package-based descriptions in these plans refer to older PR revisions |
+| [EGA image PR #6, audit recheck `e3239e6c`](https://github.com/openshift/evpn-gateway-appliance/blob/e3239e6c59ef76b29eff0820a5ad2161a9b1e67d/image/rhel10/Containerfile) | The PR advanced during the audit. The product Containerfile and FRR/metrics unit files are unchanged from `33e0be3e`; build/CI-smoke and planning files changed. Its current source does not invalidate the runtime findings above |
 
 The upstream module requires Go 1.26 and uses client-go 0.37.1 and
 controller-runtime 0.25.1. Upstream unit integration fixtures select FRR 10.6.2;
@@ -120,6 +121,13 @@ Preserve those semantics; a cached allowed scrape does not prove the review API
 is reachable. Use fresh tokens/identities or a fresh filter instance when testing
 backend failure. A custom `--metrics-path` also changes the non-resource URL
 authorized by Kubernetes; existing `/metrics` RBAC does not grant every path.
+An in-process test of the real controller-runtime filter against a synthetic
+local review API confirmed 401 without a token, 200 when allowed, 403 when
+denied, and rejection of a separately unauthorized path. A previously allowed
+identity remained cached during a backend outage; a fresh filter/identity failed
+closed. An invalid token produced 500 in this dependency, so regression tests
+should preserve the inspected filter's behavior rather than assume every invalid
+token returns 401. This does not replace the cluster e2e lane.
 
 [Upstream #409](https://github.com/metallb/frr-k8s/pull/409), merged 2026-03-24 as
 `f7fdd2f3`, introduced this native TLS/RBAC path. Current defaults are HTTPS on
@@ -679,6 +687,7 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 | Audit: external-only shutdown overlay with a caller-owned context and bounded HTTP shutdown | Both SIGTERM and SIGINT exited successfully with self-signed and supplied certificates in idle process tests. Blocked-CLI cleanup, init forwarding and systemd/container deadlines remain implementation tests |
 | Audit: private namespace and host-loopback port publication | Container-loopback listener was healthy internally but unreachable through the published port; container-interface listener with host-loopback publication returned HTTP 200 |
 | Audit: atomic certificate-file and runtime-directory replacement | An individual file mount retained old content; a mounted directory exposed its replaced file. Recreating a mounted socket-directory pathname left the existing mount on the old directory |
+| Audit: real controller-runtime auth filter with a synthetic local review API | Allowed/denied/missing-token/custom-path behavior and cached-versus-fresh outage behavior matched the contract above; no cluster or real credentials used |
 | Pinned Red Hat 4.22 FRR image, `frr10-10.4.3-3.el9_8.2`, real daemons in an isolated rootless network namespace | Confirmed daemon startup, executable/user/group paths, both VRF discovery commands and actual FRR JSON. Router required `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN` additions in this lab; this is not a minimal-capability or host-security qualification |
 | Separate non-root exporter using that same image, no capabilities, read-only rootfs, shared socket volume, no cluster configuration | Prototype served 21 real FRR samples including BGP/BFD down-state for a synthetic unconnected peer; `/livez` 200. Supports the proposed separate-container runtime, not established peering, SELinux policy or FIPS qualification |
 | Real kernel L2/L3 VNIs within that router namespace | Verified a zero-MAC L2 VNI remains in the summary, L3 `numRemoteVteps` is `"n/a"`, summary/detail field shapes differ and BGP VNI output includes global metadata |
@@ -687,7 +696,8 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 | Audit: peer removal/recreation with the non-root exporter kept running | BGP/BFD scrape state changed 1 → 0 → 1; prefix aggregates matched the summed daemon family values. This used stable named socket storage, not the image unit's directory-removal lifecycle |
 | Audit: one up single-hop and two down multihop BFD sessions sharing peer/VRF | Registry reported duplicate metrics; partial HTTP 200 retained a down-state sample. Confirms the need for endpoint identity and validation before status/scope changes |
 
-The prototype containers and temporary socket volume were removed. No FRR
+The prototype processes, containers, socket volumes and private test network
+were removed. No FRR
 implementation change or new runtime artifact is shipped by this planning
 branch. Cluster tests, bootc/SELinux-enforcing tests,
 image rebuild/publication, certificate rotation, scale/fault injection and
