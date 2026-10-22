@@ -561,18 +561,27 @@ the exporter after directory replacement. Include that replacement in restart
 tests; restarting only the FRR process against a retained directory misses it.
 
 Migrate `ansible/roles/evpn_monitoring/{tasks,defaults,meta}` and its README
-together, plus inventory examples, `ansible/README.md` and teardown. The merged
-role looks for `frr-exporter.service` and otherwise runs the legacy container;
-renaming only the image unit causes the fallback to start another exporter.
+together, plus inventory examples, `ansible/README.md` and teardown. Include the
+FRR task/handler pairs in `evpn_onprem_appliance`, `evpn_cloud_workload` and
+`evpn_cloud_infra`: each selects `frr-container.service` at startup but its
+`Restart FRR` handler unconditionally manages Podman with `frr_image`. Template
+notifications are flushed before monitoring deployment. Make config-triggered
+restart use the selected lifecycle and payload, preserving the same-image
+router/exporter contract; startup and a successful first scrape alone miss this
+mismatch. The monitoring role looks for `frr-exporter.service` and otherwise runs
+the legacy container; renaming only the image unit starts another exporter.
 Support a deliberate variable migration for `monitoring.frr_exporter` and its
 image input, reject unsupported modes before mutating the host, and verify
 deployment from the built/installed collection. Retire the legacy container/unit
 without stopping the selected new runtime. Preserve idempotence.
-On an enabled-to-disabled transition, stop/disable the managed metrics unit and
-remove its container as appropriate; merely skipping tasks leaves the previous
-exporter running. Teardown must stop the owning service before removing its
-container/configuration, otherwise `Restart=always` can recreate it. Keep cleanup
-limited to resources owned by this deployment.
+Cover both FRR and node exporters on enabled-to-disabled transitions: stop/disable
+their managed units and remove their containers as appropriate; merely skipping
+tasks leaves them running. `ansible/playbooks/deploy.yml` applies monitoring to
+all three host groups, while current `teardown.yml` removes exporter containers
+only on-prem. Cleanup must cover every deployed group and stop the owning service
+before removing its container/configuration, otherwise `Restart=always` can
+recreate it. Test teardown and redeploy per group, limiting cleanup to resources
+owned by this deployment.
 
 Use the approved rebuilt image digest in the native consumer. Current PR #6 pins
 4.22 content; a flag present in source or a developer overlay is not proof the
