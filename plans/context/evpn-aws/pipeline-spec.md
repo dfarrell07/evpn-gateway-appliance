@@ -158,7 +158,7 @@ split as follows:
 | BGP sessions, route churn | `frr-metrics`: per-peer, per-VRF session state and message counters (updates, keepalives, notifications) | Sessions covered; update-message counts are a churn proxy, not counts of individual route additions/withdrawals. Qualify the dashboard's stated meaning |
 | Prefix counts | `frr-metrics`: sent and accepted counters **summed across every address family** of a neighbor ([`parse.go`](https://github.com/metallb/frr-k8s/blob/20c36775/internal/frr/parse.go)) | Partial: EVPN routes cannot be separated from IPv4/IPv6 on a session that carries both; OpenShift's `release-4.22` and `release-5.1` builds parse it the same way and label series only by peer and VRF |
 | BFD | `frr-metrics` BFD collector: control/echo packets, session up/down events | Covered |
-| VNI and MAC learning, VTEP and DF alerts | None | Gap. The legacy exporter's L2VPN collector provided them |
+| VNI and MAC learning, VTEP and DF alerts | None | Gap. The legacy L2VPN collector provides VNI MAC/ARP-ND and known remote-VTEP counts, not DF state, learning-event rates or VTEP reachability ([source comparison](frr-metrics-plan.md#legacy-migration-contract)) |
 | DX, VPN, latency, bandwidth | CloudWatch ([`AWS/DX`](https://docs.aws.amazon.com/directconnect/latest/UserGuide/monitoring-cloudwatch.html), [`AWS/VPN`](https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-cloudwatch-vpn.html) including `TunnelState`) | State and traffic/rates; latency needs a selected measurement source |
 | Cluster-side EVPN status | OVN-K's `ovnkube_clustermanager_cluster_user_defined_networks` gains a `transport` label, and CUDN and RouteAdvertisements condition metrics are planned ([CORENET-6581](https://redhat.atlassian.net/browse/CORENET-6581), Code Review) | Complements the appliance series from the OCP side; confirm names in the selected OCP release |
 
@@ -179,6 +179,12 @@ Interim options checked so far are the 4.22 binary, a build with authentication 
 exporter needs owner approval and standalone qualification. Configure the selected
 build's bind options and the deployment's TLS/authentication path explicitly; available
 flags and defaults differ by release.
+
+The [FRR metrics implementation plan](frr-metrics-plan.md) rechecks the 5.1 source
+on 2026-10-22, reproduces the failure, and proposes an explicit auth opt-out that
+preserves TLS and Kubernetes defaults. It separates that first change from
+collector-failure visibility, EVPN metrics, appliance integration and the full
+CORENET-7504 acceptance evidence. It does not resolve decisions 10 or 16.
 
 The 2026-10-01 review proposes adding EVPN metrics to `frr-metrics`; confirm the metric
 source, series and implementation owner before targeting those new series in dashboards.
