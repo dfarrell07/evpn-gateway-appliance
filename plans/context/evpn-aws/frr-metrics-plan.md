@@ -236,10 +236,24 @@ counters onto each AFI/SAFI and imply independent route activity.
 
 BFD emits state, control/echo packet counters, session up/down events and zebra
 notifications, also by `peer,vrf`. Current identity does not include local
-address/interface or session ID. Test multiple BFD sessions to the same peer in
-one VRF before assuming the label set uniquely identifies every supported
-topology; duplicate label sets are a gather error. BFD can be absent by design;
-only enable its failure alerts where sessions are expected.
+address/interface or single-hop versus multihop mode. The audit configured three
+valid sessions to one peer in one VRF: one established single-hop session and
+two down multihop sessions with different local addresses. The exporter emitted
+duplicate label sets, the registry rejected them, and `ContinueOnError` served
+HTTP 200 with a surviving down-state sample. This can misreport an established
+session; it is not merely a hypothetical cardinality issue.
+
+Define identity and compatibility before changing BFD query scope. Retain local
+address, interface and mode in parsing, and use the daemon session ID only to
+correlate observations across reads, not as an ever-changing metric label.
+Propose additive session families with stable endpoint labels; do not silently
+change the labels of existing `peer,vrf` families. Existing families can retain
+their meaning for uniquely identified groups. For ambiguous groups, agree an
+explicit aggregate contract or reject the unsupported ambiguity through
+collector failure; never select whichever sample happens to be gathered first.
+Test that every emitted family has unique label sets and that success is false
+when the selected contract cannot represent the data. BFD can be absent by
+design; only enable its failure alerts where sessions are expected.
 Its VRF discovery also comes from BGP, so qualify BFD-only VRFs before claiming
 it observes every configured BFD session in a standalone FRR instance. A real
 10.4.3 probe confirmed this gap: a configured BFD session in a kernel VRF without
@@ -267,15 +281,32 @@ return HTTP 200 with Go/process metrics and no BGP/BFD series. BFD can emit stat
 before its later counters query fails, so a scrape can also contain partial data.
 These are observed behaviors, not only theoretical risks.
 
+The existing handler does expose `promhttp_metric_handler_errors_total` through
+its registered handler options. It catches gathering/encoding errors, including
+duplicate metric sets; it does not catch a vtysh error merely logged by a
+collector. Its increment happens after gathering, so the failing response can
+still contain the previous counter value. This source behavior is explicit in
+[`client_golang` v1.24.0, `48dd383f`](https://github.com/prometheus/client_golang/blob/48dd383f94cc36bb0179724166383effd9f64847/prometheus/promhttp/http.go).
+Use that existing diagnostic alongside per-collector status rather than
+describing all error visibility as absent.
+
 Recommend a small common collection status contract, for example
 `frrk8s_collector_success{collector="bgp|bfd|evpn"}` and
 `frrk8s_collector_duration_seconds{collector=...}`. Exact names require review.
 Emit status for every enabled collector, distinguish an empty successful result
-from a failed read, and omit affected data on failure. A later last-success time
+from a failed read, and omit affected data on failure. Success means all required
+reads, schema/presence checks and metric-identity checks passed, not just that
+the CLI exited zero. Prefer constructing a complete bounded collector result
+before emitting it: a failed BFD counters read must not leave the same collector
+advertising success with only its state half. Separate independent collectors
+can still produce useful data when another fails. A later last-success time
 can help if background caching is introduced; never serve old cached values as
-current without freshness information. Adding status does not itself decide
-whether the HTTP scrape should fail when a required collector fails; agree and
-test that policy, preserving useful partial diagnostics where intended.
+current without freshness information. Initially preserve the handler's partial
+response policy and add explicit collector failure signals, avoiding a new
+whole-endpoint outage when one source fails. Alert on both exporter `up` and
+collector validity. A future required-collector policy must be an explicit
+contract change with healthy/partial/failed-response tests, not a side effect of
+switching promhttp error options.
 
 `vtysh.Run` uses `exec.Command(...).CombinedOutput()` without a context/deadline.
 The HTTP server's three-second `ReadTimeout` bounds request reads, not FRR
@@ -360,17 +391,18 @@ explicitly for the required appliance role after capability qualification.
 | Proposed series | Labels / type | Meaning and limits |
 | --- | --- | --- |
 | `frrk8s_evpn_vni_info` | `vni,vrf,type,interface`; gauge 1 | Observed inventory, not expected inventory or health. Keep descriptive interface labels on info rather than every measurement |
-| `frrk8s_evpn_macs` | `vni,vrf,type`; gauge | L2 valid MAC occupancy; keep L3 router-MAC meaning separate in documentation or a separate family |
-| `frrk8s_evpn_neighbors` | `vni,vrf,type`; gauge | L2 ARP/ND occupancy; L3 next-hop semantics need a separate name or an explicit type contract |
+| `frrk8s_evpn_macs` | `vni,vrf`; gauge, L2 only | L2 valid MAC occupancy; omit for L3 VNIs rather than mixing router MACs into the same measurement |
+| `frrk8s_evpn_neighbors` | `vni,vrf`; gauge, L2 only | L2 ARP/ND occupancy; L3 next hops require their own future family |
 | `frrk8s_evpn_remote_vteps` | `vni,vrf`; gauge | L2 known remote-VTEP count, not reachability. Omit when not applicable |
 | `frrk8s_evpn_remote_vtep_present` | `vni,vrf,vtep`; gauge 1, optional | Membership for expected-specific-VTEP checks; bounded by configured VNI/peer scale and emitted only if that requirement needs it |
 | `frrk8s_evpn_es_df` | `esi`; gauge 0/1 for applicable local ES | Local DF role; do not infer per-VNI role from an ES-wide flag or report every non-DF as failed |
 | `frrk8s_evpn_es_oper_up` | `esi`; gauge 0/1 | Local segment operational state from verified flags; absence, remote-only ES and bypass require explicit handling |
 | Collector status/duration | fixed `collector`; gauges | Completeness and cost of the enabled collector; alerts need these alongside exporter `up` |
 
-The final MAC/neighbor naming should resolve L2/L3 meaning before review. An
-initial L2-only metric family is preferable to a misleading generic series;
-parsing mixed L2/L3 output must still succeed. Add the address-family prefix
+Start with L2-only occupancy families and a VNI info family that can identify
+both types. Skip only the explicitly unsupported L3 measurements, while keeping
+mixed L2/L3 parsing and collector status valid; do not fail an entire appliance
+because an L3 VNI is present. Add the address-family prefix
 gauges independently of zebra's EVPN collector because a route relay needs them
 without owning local VNIs.
 
@@ -399,8 +431,8 @@ source for latency rather than making it a side effect of the exporter patch.
 
 FRR 10.4.3's BFD JSON has `rtt-min`, `rtt-avg` and `rtt-max` in microseconds,
 but these are BFD echo samples, not generic control-session or application
-latency. With no valid samples it reports zeros, as observed in the down-session
-probe; the exporter currently discards these fields. The
+latency. With no valid samples it reports zeros, including in the audit's up
+session with echo disabled; the exporter currently discards these fields. The
 [`bfd_packet.c` sampling path](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd_packet.c)
 and `bfdd_vty.c` must be checked before proposing RTT gauges. In this source
 `_display_rtt` initializes the minimum to 1000 microseconds, which can understate
@@ -571,10 +603,17 @@ The owner of 7504 can develop metric contracts and dashboard layouts while the
 standalone fix goes through upstream review. Do not wait for every release
 decision to write the minimal exporter patch and tests.
 
+The rows are dependencies, not a requirement for one large serial PR. Start
+downstream build/runtime canaries after slice 1 plus its necessary shutdown and
+access fixes; do not wait for every EVPN/DF metric to land. BGP/BFD dashboards can
+be developed against the established-session evidence while their final source
+and missing-data contracts are qualified. Full 7504 acceptance still requires
+all enabled views/alerts and the selected transport/latency sources.
+
 | Slice | Repository / concrete change | Required evidence |
 | --- | --- | --- |
 | 1. Standalone serving | frr-k8s: explicit opt-out from Kubernetes auth, unchanged default TLS/auth, CLI documentation and handler/startup tests | No service-account mount, no Kubernetes environment, nonexistent kubeconfig: standalone TLS scrape succeeds; default mode still fails; bad cluster credentials never bypass auth |
-| 2. Reliable collection | frr-k8s: status/duration and bounded CLI execution; reuse #507 and evaluate bulk BFD queries | Command/parse failure and timeout visible; empty success distinct; BFD-only VRF covered; partial BFD read handled; concurrent scrapes bounded; no stranded CLI child; existing status-controller behavior preserved |
+| 2. Reliable collection | frr-k8s: status/duration, explicit BFD identity/compatibility and bounded CLI execution; reuse #507 and evaluate bulk BFD queries | Command/parse failure, duplicate identity and timeout visible; empty success distinct; BFD-only VRF covered; partial BFD read handled; concurrent scrapes bounded; no stranded CLI child; existing status-controller behavior preserved |
 | 3. EVPN prefixes | frr-k8s: retain per-family neighbor values and add gauges without changing legacy aggregates | IPv4/IPv6/EVPN-only and mixed sessions; existing metric fixtures unchanged; family disappearance, parse errors and peer resets covered |
 | 4. L2 VNI/MAC observations | frr-k8s: optional zebra EVPN collector with typed summary parsing and bounded labels | Empty/disabled EVPN, zero-MAC VNI, mixed L2/L3, `n/a`, unknown fields/commands, malformed JSON, disappearing VNI, scale/command budget |
 | 5. Local ES/DF and VTEP membership | frr-k8s, and FRRouting only if the agreed semantics require missing daemon data | Local/remote/bypass ES, active/down, DF failover, missing participant, bounded peer labels; no claim that membership proves reachability |
@@ -637,16 +676,20 @@ contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 | Standalone prototype with cert path only and no private-key path | Listener started despite nonexistent cert path; confirms incomplete-pair fallback |
 | Standalone prototype with unbracketed IPv6 bind literal | Exit 1 with invalid-address construction; confirms the `JoinHostPort` follow-up |
 | Audit: supplied TLS certificate and SIGTERM | Trusted HTTPS succeeded; the unchanged certificate-watcher path kept the process alive after SIGTERM, while self-signed mode exited. The audit killed the remaining test process explicitly |
+| Audit: external-only shutdown overlay with a caller-owned context and bounded HTTP shutdown | Both SIGTERM and SIGINT exited successfully with self-signed and supplied certificates in idle process tests. Blocked-CLI cleanup, init forwarding and systemd/container deadlines remain implementation tests |
 | Audit: private namespace and host-loopback port publication | Container-loopback listener was healthy internally but unreachable through the published port; container-interface listener with host-loopback publication returned HTTP 200 |
 | Audit: atomic certificate-file and runtime-directory replacement | An individual file mount retained old content; a mounted directory exposed its replaced file. Recreating a mounted socket-directory pathname left the existing mount on the old directory |
 | Pinned Red Hat 4.22 FRR image, `frr10-10.4.3-3.el9_8.2`, real daemons in an isolated rootless network namespace | Confirmed daemon startup, executable/user/group paths, both VRF discovery commands and actual FRR JSON. Router required `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN` additions in this lab; this is not a minimal-capability or host-security qualification |
 | Separate non-root exporter using that same image, no capabilities, read-only rootfs, shared socket volume, no cluster configuration | Prototype served 21 real FRR samples including BGP/BFD down-state for a synthetic unconnected peer; `/livez` 200. Supports the proposed separate-container runtime, not established peering, SELinux policy or FIPS qualification |
 | Real kernel L2/L3 VNIs within that router namespace | Verified a zero-MAC L2 VNI remains in the summary, L3 `numRemoteVteps` is `"n/a"`, summary/detail field shapes differ and BGP VNI output includes global metadata |
 | Real BFD-only VRF and bulk BFD commands | Session existed in BFD output while both BGP discovery commands omitted the VRF. Unfiltered BFD peers and counters included it with explicit VRF/session fields |
+| Audit: two Red Hat FRR routers on a private internal rootless network | Established eBGP with IPv4/EVPN families and BFD; observed a remote VTEP and advertised/received family counts. No application VXLAN forwarding or DF/HA qualification |
+| Audit: peer removal/recreation with the non-root exporter kept running | BGP/BFD scrape state changed 1 → 0 → 1; prefix aggregates matched the summed daemon family values. This used stable named socket storage, not the image unit's directory-removal lifecycle |
+| Audit: one up single-hop and two down multihop BFD sessions sharing peer/VRF | Registry reported duplicate metrics; partial HTTP 200 retained a down-state sample. Confirms the need for endpoint identity and validation before status/scope changes |
 
 The prototype containers and temporary socket volume were removed. No FRR
 implementation change or new runtime artifact is shipped by this planning
-branch. Established-session and cluster tests, bootc/SELinux-enforcing tests,
+branch. Cluster tests, bootc/SELinux-enforcing tests,
 image rebuild/publication, certificate rotation, scale/fault injection and
 release qualification remain implementation work.
 
