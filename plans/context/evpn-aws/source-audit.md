@@ -79,6 +79,12 @@ before working on them.
 | [ ] | **Runtime containers are broadly privileged and exposed** | Source Owner / Security | FRR runs `podman run --privileged --network host` (`image/Containerfile:83-90`), which also runs it unconfined by SELinux; node-exporter mounts the whole host read-only (`-v /:/rootfs:ro`) on the host network (`:144-154`); frr_exporter uses the host network (`:112-122`). Neither exporter sets a listen address and no role configures a host firewall, so both metrics endpoints (node-exporter's default is 9100) listen unauthenticated on every interface. Establish the capabilities, devices and mounts each container needs, or drop the FRR container with the RPM option; bind or authenticate the metrics endpoints and restrict inbound access to the required peers; and cover all of it in 7511's exposure review and the SELinux-enforcing boot tests |
 | [ ] | **No BGP policy or limits** | Networking / Source Owner | Every FRR template sets `no bgp ebgp-requires-policy` (`frr-*.conf.j2:12`) and defines no route-map, prefix-list, `maximum-prefix` or route-target filtering; the relay re-advertises every EVPN route from each peer with `next-hop-unchanged`, and the OCP peer uses `ebgp-multihop 4`. Nothing at the relay constrains which routes, or how many, a peer may send. Multi-cluster isolation (7517), peer restriction (7511) and storm containment (7519) need explicit inbound/outbound policy and limits, plus tests that a rogue or misconfigured peer is contained |
 
+**Handler recheck, 2026-10-26:** merged #22 (`041cd2e`) makes each role's `Restart FRR`
+handler restart `frr-container.service` when `service_facts` lists it and fall back to
+Podman with `frr_image` otherwise. That narrows the handler half of this row to the
+fallback; the unit-name, image/daemon-file ownership and exporter-restart questions
+below remain open.
+
 **Lifecycle recheck, 2026-10-22:** #6 at `e3239e6c` now uses
 `frr-container.service`, matching the merged role's startup selection. Its
 embedded-image choice still differs from the role's Podman restart handler,

@@ -1,15 +1,22 @@
 # FRR metrics and observability plan (CORENET-7504)
 
 This is an implementation proposal and source investigation for
-[CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), checked 2026-10-22.
+[CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), checked 2026-10-22;
+source revisions and the story record refreshed 2026-10-26.
 Daniel Farrell is the story's current assignee. Its acceptance criteria cover
 dashboards and alerts for the complete EVPN solution; making `frr-metrics` work
 outside Kubernetes is the first enabling change, not the whole story.
 
 Implementation started in the public fork: [standalone auth, `fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go),
-then [certificate/HTTP lifecycle, `c0dc674`](https://github.com/dfarrell07/frr-k8s/blob/c0dc674b04d3f123f33a0ec27c7d2ad03cde7f47/cmd/metrics/exporter.go),
-checked 2026-10-23. These are unmerged, unreleased WIP changes; full upstream CI,
-real appliance qualification and CLI subprocess cancellation remain open.
+then [certificate/HTTP lifecycle, `c0dc674`](https://github.com/dfarrell07/frr-k8s/blob/c0dc674b04d3f123f33a0ec27c7d2ad03cde7f47/cmd/metrics/exporter.go).
+The branch was rechecked 2026-10-26 at [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go),
+which splits `main` into `run` and `serve`, selects the handler through an
+injectable factory, rejects an incomplete certificate/key pair, closes listeners on TLS
+setup failure and returns the certificate watcher's result. Focused tests and `go vet`
+passed there on Go 1.26.10. These are unmerged, unreleased WIP changes with no upstream
+issue or pull request yet; full upstream CI, real appliance qualification and CLI
+subprocess cancellation remain open. The experiment table below records the revision each
+probe ran against, and does not claim the isolated probes were repeated at `f62448f`.
 
 This document does not approve payload, endpoint exposure or support decisions.
 [Decisions 10 and 16](kickoff-decisions.md#decisions-at-a-glance) retain their
@@ -21,9 +28,11 @@ with this plan.
 
 ## Requirements and scope
 
-The live story is To Do, assigned to Daniel Farrell, with its last update on
-2026-10-22. The record has no subtasks, comments or issue links at inspection
-time. Related requirements:
+On 2026-10-26 the story is assigned to Daniel Farrell and has no subtasks or issue
+links. Its status field reads To Do although the work is in progress; Jira reverted
+attempted transitions for a reason not yet identified, so the status is not evidence
+of progress. Its three comments are two automation warnings and one progress note;
+the note repeats this plan's open items and adds no requirement. Related requirements:
 [CORENET-7499](https://redhat.atlassian.net/browse/CORENET-7499) replaces the legacy
 exporter; [CORENET-7505](https://redhat.atlassian.net/browse/CORENET-7505) requires
 the frr-k8s binary and pinned inputs. Those requirements do not make an upstream
@@ -57,7 +66,7 @@ deployed. All observations below are from 2026-10-22 unless otherwise dated.
 | [`FRRouting/frr` 10.4.3, `6ddbeb5e`](https://github.com/FRRouting/frr/tree/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra) | C daemons and CLI JSON producers. Used to establish candidate EVPN fields. The actual RHEL package may have downstream patches; verify fixtures against the chosen image |
 | [`tynany/frr_exporter` v1.12.0, `85392e48`](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/bgp.go) | Exporter selected by the merged Ansible role; comparison baseline for coverage lost on replacement |
 | Original EGA collection baseline, `5af03731` | Merged collection and source checks; no merged `image/` tree at that revision |
-| [EGA main, `be5a2b9a`](https://github.com/openshift/evpn-gateway-appliance/blob/be5a2b9ab49517c6c6082aabfadc78f5167f25d3/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23: embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
+| [EGA main, `041cd2e`](https://github.com/openshift/evpn-gateway-appliance/blob/041cd2e90ad39e821c45520d45ec12f5b41ff86f/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23 at `be5a2b9a`; the image tree is unchanged at `041cd2e` (checked 2026-10-26, after the emulated e2e lane #22). It embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
 
 The upstream module requires Go 1.26 and uses client-go 0.37.1 and
 controller-runtime 0.25.1. Upstream unit integration fixtures select FRR 10.6.2;
@@ -184,8 +193,12 @@ the [Prometheus exporter guidance](https://prometheus.io/docs/instrumenting/writ
 
 ### Adjacent findings to handle separately
 
-Source inspection and the standalone prototype exposed these existing behaviors.
-They need focused patches/tests where relevant, not a broad first-patch rewrite:
+Source inspection and the standalone prototype exposed these existing behaviors at
+upstream `0d3197b`. The WIP at `f62448f` already addresses the certificate-pair
+check, the signal/shutdown lifecycle and the certificate-watcher error; the
+unbracketed-IPv6 listener and the missing server tests for supplied-certificate
+reload remain. They need focused patches/tests where relevant, not a broad
+first-patch rewrite:
 
 - `tlsconfig.For` checks for **both** cert and key; providing only one silently
   selects a self-signed certificate. Reject an incomplete pair before serving.
@@ -270,9 +283,26 @@ duplicate label sets, the registry rejected them, and `ContinueOnError` served
 HTTP 200 with a surviving down-state sample. This can misreport an established
 session; it is not merely a hypothetical cardinality issue.
 
+FRR's session key is the address family, multihop flag, peer, local address,
+interface, VRF name and BFD name
+([`struct bfd_key`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd.h)),
+so `(peer, vrf)` is a strict subset of it. Both the peers and the counters JSON use the
+same header, which carries `peer`, `local`, `vrf`, `interface` and `multihop`, and
+both carry the session `id`
+([`_peer_json_header`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c)).
+The exporter's counters struct keeps only `peer`, which discards that identity. The
+header omits `vrf` when the session's VRF name is empty, whereas the upstream
+fixtures show `"vrf":"default"`; the parser must handle both and the chosen image's
+real output must settle which one it emits. Source reading did not establish
+whether `local` is omitted for a zero address in every mode; recheck it against real
+output.
+
 Define identity and compatibility before changing BFD query scope. Retain local
 address, interface and mode in parsing, and use the daemon session ID only to
-correlate observations across reads, not as an ever-changing metric label.
+correlate observations across reads, not as an ever-changing metric label. Join
+the peers read to the counters read on that ID with the full key as a cross-check,
+never on peer address alone; fail the collector on a duplicate full key or a
+counters entry with no matching peer.
 Propose additive session families with stable endpoint labels; do not silently
 change the labels of existing `peer,vrf` families. Existing families can retain
 their meaning for uniquely identified groups. For ambiguous groups, agree an
@@ -545,11 +575,15 @@ SELinux labels without qualification.
 
 ### Concrete EGA integration work
 
-At EGA main `be5a2b9a`, `frr-container.service` loads an embedded container and the
+At EGA main `041cd2e`, `frr-container.service` loads an embedded container and the
 image does not install or enable `frr-metrics.service`. That unused file still
 expects `/usr/bin/frr-metrics` and orders after `frr.service`, a different unit.
 The existing runtime-smoke work is separate and must be rebased/rechecked before
 changing it; a binary hash in smoke evidence is not an exporter scrape.
+The emulated e2e lane (`test/e2e`, merged in #22 for CORENET-7508) sets
+`frr_exporter: false` and defers metrics validation to this story. It is the natural
+place to add exporter, restart-recovery and scrape checks once a runnable exporter
+exists; today it validates none of them.
 
 Agree one image/collection service contract: unit/container names, which side
 owns defaults/configuration, command flags, port/path, restart dependencies,
@@ -572,12 +606,13 @@ tests; restarting only the FRR process against a retained directory misses it.
 Migrate `ansible/roles/evpn_monitoring/{tasks,defaults,meta}` and its README
 together, plus inventory examples, `ansible/README.md` and teardown. Include the
 FRR task/handler pairs in `evpn_onprem_appliance`, `evpn_cloud_workload` and
-`evpn_cloud_infra`: each selects `frr-container.service` at startup but its
-`Restart FRR` handler unconditionally manages Podman with `frr_image`. Template
-notifications are flushed before monitoring deployment. Make config-triggered
-restart use the selected lifecycle and payload, preserving the same-image
-router/exporter contract; startup and a successful first scrape alone miss this
-mismatch. The monitoring role looks for `frr-exporter.service` and otherwise runs
+`evpn_cloud_infra`. As of #22 each handler restarts `frr-container.service` when
+`service_facts` lists it and otherwise falls back to Podman with `frr_image`.
+Template notifications are flushed before monitoring deployment. Nothing restarts
+the exporter when the router unit restarts (the router unit owns `RuntimeDirectory`,
+below), and the Podman fallback still does not preserve the same-image
+router/exporter contract. Make config-triggered restart cover the exporter and the
+selected payload; startup and a successful first scrape alone miss this mismatch. The monitoring role looks for `frr-exporter.service` and otherwise runs
 the legacy container; renaming only the image unit starts another exporter.
 Support a deliberate variable migration for `monitoring.frr_exporter` and its
 image input, reject unsupported modes before mutating the host, and verify
@@ -585,9 +620,12 @@ deployment from the built/installed collection. Retire the legacy container/unit
 without stopping the selected new runtime. Preserve idempotence.
 Cover both FRR and node exporters on enabled-to-disabled transitions: stop/disable
 their managed units and remove their containers as appropriate; merely skipping
-tasks leaves them running. `ansible/playbooks/deploy.yml` applies monitoring to
-all three host groups, while current `teardown.yml` removes exporter containers
-only on-prem. Cleanup must cover every deployed group and stop the owning service
+tasks leaves them running. At `041cd2e`, `ansible/playbooks/deploy.yml` applies
+monitoring to all three host groups, while `teardown.yml` removes exporter containers
+only on-prem. Open PR [#23](https://github.com/openshift/evpn-gateway-appliance/pull/23)
+(CORENET-7515, not merged) would remove the `cloud_workload` play from production
+deploy and teardown and add `deploy-dev.yml`; recheck the group list after it lands.
+Cleanup must cover every deployed group and stop the owning service
 before removing its container/configuration, otherwise `Restart=always` can
 recreate it. Test teardown and redeploy per group, limiting cleanup to resources
 owned by this deployment.
@@ -706,6 +744,10 @@ image builds and Kind e2e. For EGA edits run `make verify OFFLINE=1` as required
 
 ### Experiments completed during this investigation
 
+The standalone-auth and lifecycle rows below ran against the WIP at the revision
+current when each ran (`fdf0421` through `c0dc674`); the 2026-10-26 recheck at
+`f62448f` repeated only focused tests and `go vet`, not these probes.
+
 Local experiment files stay outside the public repository. This public plan
 contains only this reviewed summary; no raw Jira, credentials or lab inventory.
 
@@ -741,8 +783,13 @@ remain implementation work.
 
 ## Evidence and open questions
 
-No matching standalone-auth PR was found in the searches used on 2026-10-22;
-that is a search observation, not proof that parallel work does not exist.
+No matching standalone-auth PR was found in the searches used on 2026-10-22, and
+a 2026-10-26 issue search of `metallb/frr-k8s` found none either; those are search
+observations, not proof that parallel work does not exist. The upstream pull-request
+template asks for an issue, with agreement on the approach, before a non-trivial
+change, so file one before sending these patches. Upstream issue
+[#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing cost
+that #507 addresses.
 [openshift/frr #141](https://github.com/openshift/frr/pull/141) is an open sync PR
 at `f31f540a`; its changed files did not include `cmd/metrics/exporter.go`.
 Recheck it and upstream #507 before proposing these patches upstream. Downstream's
