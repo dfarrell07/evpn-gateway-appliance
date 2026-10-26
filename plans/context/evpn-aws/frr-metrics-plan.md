@@ -2,7 +2,8 @@
 
 This is an implementation proposal and source investigation for
 [CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), checked 2026-10-22;
-source revisions and the story record refreshed 2026-10-26.
+the EGA and frr-k8s source revisions, the story record and the
+rows dated 2026-10-26 were refreshed then.
 Daniel Farrell is the story's current assignee. Its acceptance criteria cover
 dashboards and alerts for the complete EVPN solution; making `frr-metrics` work
 outside Kubernetes is the first enabling change, not the whole story.
@@ -55,7 +56,8 @@ adds the observability needed to complete the story.
 ## Source baseline and repository boundaries
 
 These are inspected source revisions, not claims that a build is published or
-deployed. All observations below are from 2026-10-22 unless otherwise dated.
+deployed. All observations below are from 2026-10-22 unless otherwise dated; rows and
+paragraphs that cite 2026-10-26 observations say so.
 
 | Repository / revision | What it contains and why it matters |
 | --- | --- |
@@ -623,8 +625,9 @@ their managed units and remove their containers as appropriate; merely skipping
 tasks leaves them running. At `041cd2e`, `ansible/playbooks/deploy.yml` applies
 monitoring to all three host groups, while `teardown.yml` removes exporter containers
 only on-prem. Open PR [#23](https://github.com/openshift/evpn-gateway-appliance/pull/23)
-(CORENET-7515, not merged) would remove the `cloud_workload` play from production
-deploy and teardown and add `deploy-dev.yml`; recheck the group list after it lands.
+(CORENET-7515, not merged) would move the `cloud_workload` play, including
+`evpn_monitoring`, from `deploy.yml` to a new `deploy-dev.yml` and leave `teardown.yml`
+unchanged; recheck the production group list after it lands.
 Cleanup must cover every deployed group and stop the owning service
 before removing its container/configuration, otherwise `Restart=always` can
 recreate it. Test teardown and redeploy per group, limiting cleanup to resources
@@ -787,7 +790,8 @@ No matching standalone-auth PR was found in the searches used on 2026-10-22, and
 a 2026-10-26 issue search of `metallb/frr-k8s` found none either; those are search
 observations, not proof that parallel work does not exist. The upstream pull-request
 template asks for an issue, with agreement on the approach, before a non-trivial
-change, so file one before sending these patches. Upstream issue
+change, so file one in the `metallb/frr-k8s` tracker (the template's link points at
+`metallb/metallb`) before sending these patches. Upstream issue
 [#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing cost
 that #507 addresses.
 [openshift/frr #141](https://github.com/openshift/frr/pull/141) is an open sync PR

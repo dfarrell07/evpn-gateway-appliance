@@ -164,7 +164,7 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   A](pipeline-spec.md#runtime-payload-corenet-7505), the Red Hat–built `frr-rhel9` image
   (2026-10-01). #16's 2026-10-15 snapshot proposed option A with the OCP 4.22 image as
   bound containers; #6's earlier `67524c74` snapshot proposed option B for RHEL 10.
-  Rechecked 2026-10-22: #16 is closed and open #6 at `e3239e6c` embeds the FRR image
+  Rechecked 2026-10-22: #16 is closed and #6 (open then, merged 2026-10-23) at `e3239e6c` embeds the FRR image
   under `frr-container.service`, without enabling its metrics unit
   ([source audit](frr-metrics-plan.md#source-baseline-and-repository-boundaries)).
   These source proposals do not approve the payload. Record owner/date approval
