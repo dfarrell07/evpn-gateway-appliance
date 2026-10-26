@@ -14,10 +14,18 @@ The branch was rechecked 2026-10-26 at [`f62448f`](https://github.com/dfarrell07
 which splits `main` into `run` and `serve`, selects the handler through an
 injectable factory, rejects an incomplete certificate/key pair, closes listeners on TLS
 setup failure and returns the certificate watcher's result. Focused tests and `go vet`
-passed there on Go 1.26.10. These are unmerged, unreleased WIP changes with no upstream
-issue or pull request yet; full upstream CI, real appliance qualification and CLI
-subprocess cancellation remain open. The experiment table below records the revision each
+passed there on Go 1.26.10. These are unmerged, unreleased WIP changes; full upstream CI,
+real appliance qualification and CLI subprocess cancellation remain open. The experiment table below records the revision each
 probe ran against, and does not claim the isolated probes were repeated at `f62448f`.
+
+Slice 1 alone, the opt-in flag, was proposed upstream on 2026-10-26 as
+[metallb/frr-k8s#518](https://github.com/metallb/frr-k8s/issues/518) with draft
+[PR #519](https://github.com/metallb/frr-k8s/pull/519). The draft is one commit on upstream
+main `58664da`: a `--disable-metrics-auth` flag (default false), a startup message,
+`newMetricsHandler(logger, handler, filterFactory)` and a table-driven test. It was
+scraped with real series from FRR 10.2.1 with an established BGP session and BFD up.
+Maintainers have not replied, so the approach is not agreed. The WIP branch above
+holds the lifecycle changes #519 deliberately omits.
 
 This document does not approve payload, endpoint exposure or support decisions.
 [Decisions 10 and 16](kickoff-decisions.md#decisions-at-a-glance) retain their
@@ -790,8 +798,8 @@ No matching standalone-auth PR was found in the searches used on 2026-10-22, and
 a 2026-10-26 issue search of `metallb/frr-k8s` found none either; those are search
 observations, not proof that parallel work does not exist. The upstream pull-request
 template asks for an issue, with agreement on the approach, before a non-trivial
-change, so file one in the `metallb/frr-k8s` tracker (the template's link points at
-`metallb/metallb`) before sending these patches. Upstream issue
+change, so slice 1 was filed as #518 (the template's link points at `metallb/metallb`)
+and opened as draft #519 on 2026-10-26; later slices need their own issues first. Upstream issue
 [#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing cost
 that #507 addresses.
 [openshift/frr #141](https://github.com/openshift/frr/pull/141) is an open sync PR
