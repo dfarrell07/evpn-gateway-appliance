@@ -45,6 +45,29 @@ existing status until accountable-owner approval is recorded. Read the controlli
 [source-audit lifecycle and exposure findings](source-audit.md#1-security--identity-findings)
 with this plan.
 
+## Status and next steps
+
+As of 2026-10-27:
+
+| Work | State | Blocked on |
+| --- | --- | --- |
+| Slice 1, `--disable-metrics-auth` (metallb/frr-k8s #518, #519) | Draft, revised; no maintainer reply; CI awaiting workflow approval | frr-k8s maintainers |
+| Lifecycle WIP (`f62448f` in the fork) | Unmerged; SIGTERM and vtysh stderr fixes prototyped and tested | Upstream submission ([order](#evidence-and-open-questions)) |
+| Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP | Decision 10 owner; supportability question |
+| Appliance unit, collection migration, e2e scrape | Source-level design | 7499/7504 split; #23 landing; router-unit SELinux and runtime-directory fixes |
+| BGP, BFD and interface rules and dashboards | Draft rules and promtool cases pass | Scrape location and job labels; PM answer on Grafana versus Perses |
+| VNI/MAC, VTEP, DF views and alerts | Not started | EVPN collector (slices 3 to 5); decision 16 |
+| DX, VPN and latency | Not started | AWS metric source and owner |
+
+Next, in order: (1) take the [asks](#evidence-and-open-questions) to their owners,
+starting with the 7499/7504 split, decision 10's interim payload and the Grafana
+question; (2) submit the SIGTERM fix upstream, then the vtysh stderr fix; (3) build
+the [interim exporter unit and e2e scrape](#proposed-units-ownership-and-e2e-checks)
+once the split is agreed; (4) land the
+[BGP, BFD and interface rules](#rules-and-dashboards-buildable-now) with a promtool
+gate once the scrape location is chosen; (5) open the slice 2 and EVPN metrics issues
+upstream.
+
 ## Requirements and scope
 
 On 2026-10-27 the story is assigned to Daniel Farrell, In Progress, and has no
@@ -233,6 +256,13 @@ first-patch rewrite:
   parsing. On FRR 10.6.2 without `/etc/frr/vtysh.conf`, `vtysh` prints a warning and the
   scrape returned HTTP 200 with no `frrk8s_*` series (checked 2026-10-27). The EGA roles
   deploy `/etc/frr/vtysh.conf` on the host; a separate exporter container must see it too.
+  `vtysh` exits 0 in that case, with valid JSON on stdout and the warning on stderr.
+  The same `Run` serves `/livez` and the status exporter. In-cluster deployments are
+  unaffected today because the Helm chart and CNO ship `vtysh.conf` into the shared
+  `/etc/frr`, but a failure is logged only as `exit status 1`. A prototype using
+  `Output()` and adding stderr to the error on failure passed tests that fail on the
+  current code, and the collector then parsed the real 10.6.2 output;
+  `frr_exporter` already separates stderr this way.
 - The main metrics package has no tests at the checked revision. TLS tests cover
   option parsing; actual supplied-certificate, hot-reload and client-trust behavior
   need targeted server tests if touched.
@@ -241,6 +271,13 @@ first-patch rewrite:
   certificate remained running after SIGTERM; the self-signed control exited.
   Treat this as a required lifecycle fix before appliance qualification, not
   evidence that retaining the image's init process alone makes stop work.
+  In-cluster deployments mask it: the Helm chart and CNO both set
+  `terminationGracePeriodSeconds: 0`. Under systemd it waits for the stop timeout.
+  A prototype passing the caller's context to `tlsconfig.For` and using
+  `ctrl.SetupSignalHandler()` with a bounded `srv.Shutdown`, the idiom of the other
+  frr-k8s binaries, stopped in about 0.6 s with exit 0 in both certificate modes,
+  against 15.6 s and SIGKILL before (checked 2026-10-27). It does not yet handle the
+  certificate watcher's returned error.
 
 The metrics `main` should own one process context and its signal registration,
 pass that context to certificate watching, and explicitly stop the server with a
@@ -797,6 +834,57 @@ and recovery. Use the existing
 No custom PromQL parser or dashboard framework is needed. Notification delivery
 and operator runbooks require a live integration check beyond rule evaluation.
 
+### Where metrics are scraped and shown
+
+Checked 2026-10-27; support statements come from Red Hat documentation and need
+confirmation from the owning teams.
+
+- OpenShift monitoring cannot use `ScrapeConfig`: the Cluster Monitoring Operator
+  sets `scrapeConfigSelector: null` for user-workload Prometheus on `release-4.22`
+  and main ([asset](https://github.com/openshift/cluster-monitoring-operator/blob/main/assets/prometheus-user-workload/prometheus.yaml)),
+  and the [4.22 support page](https://docs.redhat.com/en/documentation/monitoring_stack_for_red_hat_openshift/4.22/html-single/support_for_monitoring/index)
+  lists the `Probe` CRD and any configuration outside the config map reference as
+  unsupported. The remaining in-cluster route to an external target is a user-workload
+  `ServiceMonitor` on a Service without a selector plus a hand-made EndpointSlice;
+  Red Hat documentation does not describe it, so its support status is unknown.
+- The Cluster Observability Operator's MonitoringStack (GA in COO 1.5) selects
+  `ScrapeConfig` objects in its source, but its API reference does not document them.
+  It also documents remote-write and OTLP receivers, which would let an appliance push
+  instead of being scraped.
+- Grafana was removed from OpenShift monitoring in 4.11
+  ([KCS 4605641](https://access.redhat.com/solutions/4605641)). COO 1.5 made Perses
+  dashboards GA, reading OpenShift's Thanos Querier, with a Grafana JSON import tool
+  ([release notes](https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html-single/red_hat_openshift_cluster_observability_operator_release_notes/index)).
+  RHEL ships Grafana with PCP, and ACM observability includes Grafana; whether either
+  is a supported consumer here is unverified.
+- DX and VPN state live in CloudWatch at 5-minute resolution (`ConnectionState`,
+  `VirtualInterfaceBgpStatus`, `TunnelState`). Bringing them into Prometheus needs a
+  community exporter (YACE or `cloudwatch_exporter`) with AWS credentials and API
+  cost; the alternatives are CloudWatch alarms or a Grafana CloudWatch data source.
+  None covers on-prem.
+
+| Option | Fit | Main risk |
+| --- | --- | --- |
+| User-workload `ServiceMonitor` with a manual EndpointSlice, Perses dashboards, `PrometheusRule` alerts | Only path built from documented components; appliance series sit next to cluster frr-k8s and OVN-K series; `ServiceMonitor` TLS takes a CA, server name and client certificate from Secrets, fitting native mTLS | External-endpoint pattern support unconfirmed; manual endpoints; the scrape can ride the transport it monitors |
+| COO MonitoringStack with `ScrapeConfig` static targets | Documented stack with full TLS options | A second Prometheus and Alertmanager to own; `ScrapeConfig` undocumented |
+| Push from the appliance to a COO receiver | Exporter stays on loopback | Adds an agent to the appliance payload (decision 10) and an exposed, authenticated receiver |
+| Separate Prometheus and Grafana host | Fully flexible | A new component to own, outside the console and alerting |
+| Customer-run monitoring | Lowest cost | We ship sample configuration only; integration untested |
+
+Recommend the first option as the default proposal, with the COO MonitoringStack as
+the fallback if Monitoring says the external-endpoint pattern is unsupported. Keep
+the rule and dashboard sources independent of that choice. Whatever scrapes the
+appliance needs an "appliance unreachable" signal distinct from "transport down",
+because the scrape path may cross the DX or VPN link it reports on.
+
+The story title says "Grafana dashboards". Ask the PM whether that means Grafana
+JSON specifically: Red Hat no longer ships Grafana with OpenShift and Perses is the
+supported console UI, so a likely answer is Perses as the primary deliverable, with
+Grafana JSON as a secondary export if customers need it. Ask the OpenShift
+Monitoring team whether the external-endpoint `ServiceMonitor` pattern is supported,
+whether user-workload `ScrapeConfig` is planned, and whether COO `ScrapeConfig` is
+supported.
+
 ### Rules and dashboards buildable now
 
 The BGP, BFD and interface layers can be written now against the series the 4.22
@@ -845,8 +933,10 @@ they survive an appliance being down; a textfile on the appliance would vanish w
 it. Map CloudWatch dimensions (`VpnId`, `TunnelIpAddress`, `ConnectionId`,
 `VirtualInterfaceId`) to the same labels.
 
-Keep dashboards as plain Grafana JSON and rules as Prometheus rule YAML with
-`*_test.yaml` fixtures, in a source directory proposed as `monitoring/`, and ship them
+Keep rules as Prometheus rule YAML with `*_test.yaml` fixtures and dashboards in one
+source format chosen after the PM answers the Grafana question above (Grafana JSON,
+which Perses can import, or Perses dashboards as code), in a source directory proposed
+as `monitoring/`, and ship them
 in the collection only once a consumer exists
 ([pipeline-spec.md](pipeline-spec.md#metrics-corenet-74997504) proposes the monitoring
 role's files). A `check-monitoring` target in `make check` would run `promtool check
@@ -978,22 +1068,60 @@ Recheck it and upstream #507 before proposing these patches upstream. Downstream
 `OWNERS` identifies reviewers/approvers; coordinate the proposed behavior there
 and upstream rather than inferring approval from this plan.
 
-Reliable collection is the next source slice while the auth/lifecycle WIP is
-reviewed and qualified. Resolve these questions when they affect a concrete change:
+Upstream state on 2026-10-27: main is `58664da`; #506, #507, #518 and #519 are open
+with no maintainer comment on #518/#519, and CI on #519 awaits workflow approval.
+Unlabelled issues go stale after 30 inactive days and close 10 days later, so #518
+needs activity before about 2026-11-25. In
+[#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer answered a request
+to manage externally run FRR by restating the project's premise of a shared FRR on
+Kubernetes nodes, so keep #518 framed as reusing the exporter.
+[#513](https://github.com/metallb/frr-k8s/issues/513) (2026-10-22, no replies)
+proposes Grafana dashboard and alert-rule subcharts for the frr-k8s chart, with
+BGP/BFD session and NOTIFICATION alerts and promtool tests; it overlaps the BGP/BFD
+layer of this story, so coordinate there rather than duplicate. The merged
+[EVPN design](https://github.com/metallb/frr-k8s/blob/58664da64bb9388afc61009261524d6591b745f7/design/basic-evpn-support.md)
+leaves its Metrics section as "TBD.", which is the natural place to propose the EVPN
+collector. Downstream `openshift/frr` main promotes to 5.1, and release-5.1 and
+release-5.2 still equal main at `567c9101`, so an upstream change synced before the
+5.1 branch cut reaches 5.1 without a carry; after it, a cherry-pick needs a bug.
 
-- Upstream acceptance of the explicit auth flag name/semantics and which
-  downstream branches must carry it; record the implementation PRs here.
-- Decision 10's approved runtime payload and release build; decision 16's agreed
-  metric contract/qualification owner. Assigning the dashboard story does not
-  itself finalize those recorded decisions.
-- Loopback/proxy versus direct remote mTLS, scraper location, target discovery,
-  certificate issuance/rotation and service/role ownership.
-- Whether initial MAC occupancy meets the required learning view, and whether
-  precise move/learn/route-event rates need additional daemon instrumentation.
-- Exact VTEP failure and DF/HA semantics, expected participant/feature inventory,
-  supported topology/version matrix and convergence thresholds.
-- AWS metric collection and explicit latency measurement source; neither is
-  supplied by the standalone auth fix or an EVPN collector.
+Proposed upstream order, each with an issue first where the change is not an
+obvious bug:
+
+1. The SIGTERM fix above: an unambiguous bug with real-binary evidence that matches
+   the other binaries' idiom. It touches `exporter.go`, so rebase #519 after it.
+2. The vtysh stderr fix, after or rebased onto #507, which edits the same file.
+3. A ping on #518 around 2026-11-03 if it is still quiet.
+4. Slice 2 as an issue, then additive per-collector status and duration gauges,
+   then command deadlines and admission control; BFD identity needs agreement first
+   because it changes existing series.
+5. An EVPN metrics issue against the design's TBD section, linked from #513.
+
+FRR 10.6.2's real `show evpn vni json` matched the 10.4.3 assumptions above
+(numeric L2 `numRemoteVteps`, `"n/a"` for L3, the same keys, plus additive `vlan` and
+`bridge`); `show bgp l2vpn evpn vni json` still mixes global keys with VNI-keyed
+objects and reports `inKernel` as a string.
+
+Asks, by addressee:
+
+- **frr-k8s maintainers:** the scope and flag shape questions on #518, and whether
+  #513 should carry the BGP/BFD dashboards and alerts.
+- **openshift/frr owners:** which 5.x branches carry slice 1 and the bug fixes, and
+  the 5.1 branch-cut date.
+- **Decision 10 owner:** the embedded 4.22 `frr-metrics` as the interim payload,
+  the 5.x release build, and whether running that OpenShift payload component on a
+  RHEL 10 bootc host is supportable.
+- **Decision 16 owner:** the metric contract, including MAC occupancy as the
+  learning view, UPDATE rate as churn, and VTEP and DF/HA semantics.
+- **CORENET-7499 owner (unassigned):** the exporter swap, teardown and e2e
+  validation split with 7504.
+- **PM:** whether "Grafana dashboards" means Grafana JSON or Perses, and the
+  supported topology, version matrix and convergence thresholds.
+- **OpenShift Monitoring:** support for external-endpoint `ServiceMonitor`s and for
+  `ScrapeConfig` in user-workload monitoring or the COO MonitoringStack.
+- **Network and security:** the scrape path to each appliance (in-band or
+  management), certificate issuance and rotation, and the AWS metric source,
+  credentials and latency measurement.
 
 Keep paths, cited source snapshots and this document's section headings stable.
 Update evidence after each slice, distinguish proposed names from shipped

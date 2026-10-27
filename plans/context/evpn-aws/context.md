@@ -48,6 +48,8 @@ The source baseline summarized here is the internal prototype
 [`evpn-on-cloud` at `1c8e88873af8`](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/tree/1c8e88873af8)
 (2026-09-08). Its `docs/evpn-task-breakdown.md` is where every CORENET-7499–7524 story
 comes from, and the source audit and networking handoff cite its files and lines.
+The image described below is the prototype's; the merged `image/rhel10/Containerfile`
+(#6) instead embeds the OpenShift FRR image and node-exporter, with no `frr_exporter`.
 
 | Path | What it holds |
 | --- | --- |
