@@ -3,7 +3,8 @@
 This is an implementation proposal and source investigation for
 [CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), checked 2026-10-22;
 the EGA and frr-k8s source revisions, the story record and the
-rows dated 2026-10-26 were refreshed then.
+rows dated 2026-10-26 were refreshed then; the slice 1 upstream status was
+refreshed 2026-10-27.
 Daniel Farrell is the story's current assignee. Its acceptance criteria cover
 dashboards and alerts for the complete EVPN solution; making `frr-metrics` work
 outside Kubernetes is the first enabling change, not the whole story.
@@ -20,12 +21,21 @@ probe ran against, and does not claim the isolated probes were repeated at `f624
 
 Slice 1 alone, the opt-in flag, was proposed upstream on 2026-10-26 as
 [metallb/frr-k8s#518](https://github.com/metallb/frr-k8s/issues/518) with draft
-[PR #519](https://github.com/metallb/frr-k8s/pull/519). The draft is one commit on upstream
-main `58664da`: a `--disable-metrics-auth` flag (default false), a startup message,
-`newMetricsHandler(logger, handler, filterFactory)` and a table-driven test. It was
-scraped with real series from FRR 10.2.1 with an established BGP session and BFD up.
-Maintainers have not replied, so the approach is not agreed. The WIP branch above
-holds the lifecycle changes #519 deliberately omits.
+[PR #519](https://github.com/metallb/frr-k8s/pull/519); both were revised on 2026-10-27.
+The draft is one commit,
+[`ae39e72`](https://github.com/dfarrell07/frr-k8s/commit/ae39e72f19deae9c4d4785737bf9b175626cdbc6),
+on upstream main `58664da`: a `--disable-metrics-auth` flag (default false), an
+error-level message with the bind address and port once TLS is configured,
+`newMetricsHandler(disableAuth, handler, filterFactory)` with a table-driven test, a README
+section, and `go-logr/logr` moved to a direct `go.mod` requirement, which upstream's
+`go mod tidy` check requires. It was scraped with real series from FRR 10.6.2, the chart's
+pinned version, with BGP and BFD up. `make test`, golangci-lint and `go mod tidy` passed
+locally; the upstream Go jobs await maintainer workflow approval, and the image build
+and kind e2e lanes have not run. The issue asks whether maintainers accept standalone
+use and whether they prefer a boolean or a `--metrics-auth=kubernetes|none` enum; the PR
+offers `MaxRequestsInFlight` here or separately. Maintainers have not replied, so the
+approach is not agreed. The WIP branch above holds the lifecycle changes #519
+deliberately omits.
 
 This document does not approve payload, endpoint exposure or support decisions.
 [Decisions 10 and 16](kickoff-decisions.md#decisions-at-a-glance) retain their
@@ -177,7 +187,8 @@ the existing collector constructors and metric registry semantics in this patch.
 An operator-visible indication of disabled auth is useful, but the exporter
 currently selects error-level logging: a new `level.Warn` startup message would
 be filtered. Address that deliberately without logging tokens or hiding the
-mode behind an ineffective warning.
+mode behind an ineffective warning. #519 logs it with `level.Error` after TLS
+setup succeeds, so a later startup failure does not report an endpoint that never served.
 
 ### Access model beyond the first patch
 
@@ -214,7 +225,13 @@ first-patch rewrite:
   selects a self-signed certificate. Reject an incomplete pair before serving.
 - Listener construction uses `fmt.Sprintf("%s:%d", address, port)`. An unbracketed
   IPv6 literal such as `::1` fails. Use `net.JoinHostPort` and test IPv4, IPv6 and
-  hostname cases before offering an IPv6 example.
+  hostname cases before offering an IPv6 example. The default `0.0.0.0` bind is
+  dual-stack on Linux with `net.ipv6.bindv6only=0` (checked 2026-10-27: `*:` listener,
+  `[::1]` scrape returned 200), so a firewall must cover both families.
+- `vtysh.Run` uses `CombinedOutput`, so anything `vtysh` writes to stderr breaks JSON
+  parsing. On FRR 10.6.2 without `/etc/frr/vtysh.conf`, `vtysh` prints a warning and the
+  scrape returned HTTP 200 with no `frrk8s_*` series (checked 2026-10-27). The EGA roles
+  deploy `/etc/frr/vtysh.conf` on the host; a separate exporter container must see it too.
 - The main metrics package has no tests at the checked revision. TLS tests cover
   option parsing; actual supplied-certificate, hot-reload and client-trust behavior
   need targeted server tests if touched.
@@ -799,7 +816,8 @@ a 2026-10-26 issue search of `metallb/frr-k8s` found none either; those are sear
 observations, not proof that parallel work does not exist. The upstream pull-request
 template asks for an issue, with agreement on the approach, before a non-trivial
 change, so slice 1 was filed as #518 (the template's link points at `metallb/metallb`)
-and opened as draft #519 on 2026-10-26; later slices need their own issues first. Upstream issue
+and opened as draft #519 on 2026-10-26, both revised 2026-10-27; later slices need their
+own issues first. Upstream issue
 [#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing cost
 that #507 addresses.
 [openshift/frr #141](https://github.com/openshift/frr/pull/141) is an open sync PR
