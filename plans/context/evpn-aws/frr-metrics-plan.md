@@ -1,41 +1,34 @@
 # FRR metrics and observability plan (CORENET-7504)
 
 This is an implementation proposal and source investigation for
-[CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), checked 2026-10-22;
-the EGA and frr-k8s source revisions, the story record and the
-rows dated 2026-10-26 were refreshed then; the slice 1 upstream status was
-refreshed 2026-10-27.
-Daniel Farrell is the story's current assignee. Its acceptance criteria cover
-dashboards and alerts for the complete EVPN solution; making `frr-metrics` work
-outside Kubernetes is the first enabling change, not the whole story.
+[CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), first checked
+2026-10-22 and refreshed 2026-10-27; dated rows say when they were checked. Its
+acceptance criteria cover dashboards and alerts for the complete EVPN solution;
+making `frr-metrics` work outside Kubernetes is the first enabling change, not the
+whole story.
 
-Implementation started in the public fork: [standalone auth, `fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go),
-then [certificate/HTTP lifecycle, `c0dc674`](https://github.com/dfarrell07/frr-k8s/blob/c0dc674b04d3f123f33a0ec27c7d2ad03cde7f47/cmd/metrics/exporter.go).
-The branch was rechecked 2026-10-26 at [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go),
-which splits `main` into `run` and `serve`, selects the handler through an
-injectable factory, rejects an incomplete certificate/key pair, closes listeners on TLS
-setup failure and returns the certificate watcher's result. Focused tests and `go vet`
-passed there on Go 1.26.10. These are unmerged, unreleased WIP changes; full upstream CI,
-real appliance qualification and CLI subprocess cancellation remain open. The experiment table below records the revision each
-probe ran against, and does not claim the isolated probes were repeated at `f62448f`.
+Code in flight, all unmerged and unreleased:
 
-Slice 1 alone, the opt-in flag, was proposed upstream on 2026-10-26 as
-[metallb/frr-k8s#518](https://github.com/metallb/frr-k8s/issues/518) with draft
-[PR #519](https://github.com/metallb/frr-k8s/pull/519); both were revised on 2026-10-27.
-The draft is one commit,
-[`ae39e72`](https://github.com/dfarrell07/frr-k8s/commit/ae39e72f19deae9c4d4785737bf9b175626cdbc6),
-on upstream main `58664da`: a `--disable-metrics-auth` flag (default false), an
-error-level message with the bind address and port once TLS is configured,
-`newMetricsHandler(disableAuth, handler, filterFactory)` with a table-driven test, a README
-section, and `go-logr/logr` moved to a direct `go.mod` requirement, which upstream's
-`go mod tidy` check requires. It was scraped with real series from FRR 10.6.2, the chart's
-pinned version, with BGP and BFD up. `make test`, golangci-lint and `go mod tidy` passed
-locally; the upstream Go jobs await maintainer workflow approval, and the image build
-and kind e2e lanes have not run. The issue asks whether maintainers accept standalone
-use and whether they prefer a boolean or a `--metrics-auth=kubernetes|none` enum; the PR
-offers `MaxRequestsInFlight` here or separately. Maintainers have not replied, so the
-approach is not agreed. The WIP branch above holds the lifecycle changes #519
-deliberately omits.
+- Slice 1 upstream: [metallb/frr-k8s#518](https://github.com/metallb/frr-k8s/issues/518)
+  and draft [#519](https://github.com/metallb/frr-k8s/pull/519), one commit
+  [`ae39e72`](https://github.com/dfarrell07/frr-k8s/commit/ae39e72f19deae9c4d4785737bf9b175626cdbc6)
+  on main `58664da`: `--disable-metrics-auth` (default false), an error-level message
+  with the bind address and port once TLS is configured,
+  `newMetricsHandler(disableAuth, handler, filterFactory)` with a table-driven test, a
+  README section, and `go-logr/logr` as a direct `go.mod` requirement for upstream's
+  tidy check. Scraped with real series from FRR 10.6.2 (the chart's pin) with BGP and
+  BFD up; `make test`, golangci-lint and `go mod tidy` passed locally. The issue asks
+  whether maintainers accept standalone use and prefer a boolean or a
+  `--metrics-auth=kubernetes|none` enum; the approach is not agreed.
+- Lifecycle WIP that #519 omits, at
+  [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go)
+  (after [`fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go)
+  and [`c0dc674`](https://github.com/dfarrell07/frr-k8s/blob/c0dc674b04d3f123f33a0ec27c7d2ad03cde7f47/cmd/metrics/exporter.go)):
+  `main` split into `run` and `serve`, an injectable handler factory, rejection of an
+  incomplete certificate/key pair, listener cleanup on TLS failure and the
+  certificate watcher's result returned. Focused tests and `go vet` passed on Go
+  1.26.10 (2026-10-26); full CI, CLI subprocess cancellation and appliance
+  qualification remain. The experiment table records the revision each probe used.
 
 This document does not approve payload, endpoint exposure or support decisions.
 [Decisions 10 and 16](kickoff-decisions.md#decisions-at-a-glance) retain their
@@ -189,30 +182,21 @@ to an in-memory self-signed certificate. Earlier downstream 4.22 uses plain HTTP
 on `127.0.0.1:7573` and no native auth; substituting that binary also changes the
 listener/security contract and does not implement the change for the 5.1 target.
 
-### Recommended first patch
+### First patch as submitted
 
-Propose `--disable-metrics-auth`, default `false`; spelling remains subject to
-upstream review. In `newMetricsHandler`, return the existing Prometheus handler
-when explicitly selected, before calling `rbacFilter`. Leave TLS configuration
-and its defaults intact. Keep the default startup error when cluster config is
-missing and never fall back automatically after configuration/authentication
-errors. No new dependency, CRD, API service, kubeconfig or environment probe is
-needed for this feature.
-
-Document the option as disabling **Kubernetes authentication and authorization**,
-not disabling encryption. A standalone example should set the bind address and
-port explicitly and describe how the deployment restricts scraper access. Do not
-make `0.0.0.0` the appliance's implicit exposure policy. Do not add a Helm option
-that defaults cluster deployments to unauthenticated scraping.
-
-Prefer a small explicit parameter for handler selection, with tests of the auth
-branch and a substituted filter factory only if needed to test it cleanly. Keep
-the existing collector constructors and metric registry semantics in this patch.
-An operator-visible indication of disabled auth is useful, but the exporter
-currently selects error-level logging: a new `level.Warn` startup message would
-be filtered. Address that deliberately without logging tokens or hiding the
-mode behind an ineffective warning. #519 logs it with `level.Error` after TLS
-setup succeeds, so a later startup failure does not report an endpoint that never served.
+Draft #519 implements this: `--disable-metrics-auth`, default `false` (spelling subject to
+upstream review), makes `newMetricsHandler` return the Prometheus handler before
+calling `rbacFilter`. TLS and its defaults are unchanged, the default startup error
+without cluster config stays, and nothing falls back automatically after a
+configuration or authentication error. It adds no dependency, CRD, kubeconfig or
+environment probe, and no Helm option. The flag is documented as disabling
+Kubernetes authentication and authorization, not encryption, with an explicit bind
+address and access restriction in the example. Because the exporter logs only
+errors, the disabled-auth message is logged with `level.Error` once TLS setup has
+succeeded, so a later startup failure does not report an endpoint that never served.
+Its tests assert that the auth factory is not called when disabled, that an
+allowing filter wraps the real handler, that factory and filter errors expose
+nothing, and that the flag defaults to `false`.
 
 ### Access model beyond the first patch
 
@@ -702,13 +686,11 @@ rollback and scrape recovery. Put image-owned units in the selected image's
 vendor-unit location and Ansible-owned overrides/configuration in its local
 locations, as the [Containerfile contract](containerfile-refactor-spec.md) describes.
 
-The merged router unit owns `RuntimeDirectory=frr`. Stopping it can remove that
-directory; an exporter already bind-mounted to the old directory will not follow
-a newly created directory at the same host path. Choose either a stable, correctly
-owned runtime socket directory across service restarts or a dependency/recreation
-path that remounts
-the exporter after directory replacement. Include that replacement in restart
-tests; restarting only the FRR process against a retained directory misses it.
+The router unit's `RuntimeDirectory=frr` and private `:Z` label each break a second
+container's socket mount on restart; the fixes are under
+[proposed units](#proposed-units-ownership-and-e2e-checks). Include directory
+replacement in restart tests; restarting only the FRR process against a retained
+directory misses it.
 
 Migrate `ansible/roles/evpn_monitoring/{tasks,defaults,meta}` and its README
 together, plus inventory examples, `ansible/README.md` and teardown. Include the
@@ -973,29 +955,9 @@ or an owner-approved criterion clarification, including route churn and latency.
 | 7. Appliance/collection | EGA: selected runtime units and role migration, explicit endpoint policy and scrape wiring; requires the exporter lifecycle fixes described above | Approved scraper access path; certificate-watcher failure and blocked-query shutdown/cleanup verified; installed collection paired with image; SELinux-enforcing boot/restart/reboot/upgrade/rollback, registry-unavailable runtime and real BGP/BFD/EVPN series |
 | 8. Complete 7504 | EGA dashboard/rule sources and selected AWS/probe integration | Every acceptance area has a measured source; promtool fixtures, live dashboard state changes, failure injection, recovery and delivered notifications |
 
-### First-patch test design
+### Validation commands
 
-Use ordinary `testing`/`httptest` for branch and server behavior. Ensure standalone
-tests assert that the auth/config factory is not invoked, not just that some
-HTTP handler is returned. Avoid tests dependent on the developer's kubeconfig,
-service-account files or network.
-
-1. No cluster environment and `KUBECONFIG` pointing to a nonexistent file:
-   explicit standalone selection serves metrics over HTTPS without a bearer token.
-2. Default selection still calls the auth path and errors when configuration is
-   absent. An auth-factory error propagates rather than exposing metrics.
-3. Authorized/unauthorized/forbidden/backend-error paths remain covered in the
-   Kubernetes filter integration or existing cluster e2e lane; test `/livez`
-   separately because it intentionally bypasses metrics auth.
-4. Existing TLS settings and caller-supplied certificates are honored in both
-   modes. Plain HTTP must not start serving metrics as a side effect.
-5. Collector values/labels remain unchanged. A fixture scrape is useful for the
-   executable path, but final qualification includes actual FRR commands/sockets.
-6. Exercise the native image build as well as package build, especially if code
-   is split into files. Do not broaden the patch into Helm/default-generated
-   manifest changes unless an actual new cluster option requires them.
-
-Useful focused commands from the upstream root:
+Focused commands from the frr-k8s root:
 
 ```bash
 go test ./cmd/metrics/... ./internal/tlsconfig
@@ -1004,13 +966,13 @@ go vet ./cmd/metrics/... ./internal/tlsconfig
 go test -short ./internal/frr -run 'Test(Neighbour|Neighbours|UnnumberedNeighbours|Routes|BFDPeers|VRFs)$'
 ```
 
-`internal/frr` has a `TestMain` that starts Docker-backed FRR unless `-short` is
-set, even with a parser-only `-run` filter. Full upstream `make test` also runs
-code/manifests generation and envtest setup. Use those full native gates when
-preparing the implementation PR; focused commands alone do not establish full CI
-or real-FRR coverage. Upstream CI also checks generated files, Go lint/security,
-image builds and Kind e2e. For EGA edits run `make verify OFFLINE=1` as required by
-`AGENTS.md`; this document introduces no new source-CI tool or runtime gate.
+`internal/frr` has a `TestMain` that starts Docker-backed FRR unless `-short` is set,
+even with a parser-only `-run` filter. Before an upstream PR also run `make test`
+(generation and envtest), `go mod tidy` with no diff (the `check-generated` job), and
+golangci-lint built with the module's toolchain (Go 1.27.3); upstream CI adds gosec,
+image builds and kind e2e lanes. Tests must not depend on the developer's kubeconfig,
+service-account files or network. For EGA edits run `make check OFFLINE=1` as
+`AGENTS.md` requires.
 
 ### Experiments completed during this investigation
 
