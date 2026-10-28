@@ -185,8 +185,9 @@ on 2026-10-22, reproduces the failure, and proposes an explicit auth opt-out tha
 preserves TLS and Kubernetes defaults. It separates that first change from
 collector-failure visibility, EVPN metrics, appliance integration and the full
 CORENET-7504 acceptance evidence. It does not resolve decisions 10 or 16. The opt-out
-was proposed upstream as metallb/frr-k8s #518 and draft #519 (2026-10-26, revised
-2026-10-27) with no maintainer response yet. On 2026-10-27 the pinned 4.22 image's
+was proposed upstream as metallb/frr-k8s #518 and draft #519 (2026-10-26); after a
+2026-10-28 review, whether upstream will carry it is open (plan
+[options](frr-metrics-plan.md#if-upstream-declines-the-flag)). On 2026-10-27 the pinned 4.22 image's
 own `frr-metrics` was checked running without a cluster on loopback HTTP, with the
 same collector source as upstream; the plan's
 [interim exporter section](frr-metrics-plan.md#interim-exporter-from-the-embedded-422-image)

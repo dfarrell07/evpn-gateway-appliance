@@ -950,7 +950,7 @@ and recovery, maintenance, intentional removal, counter resets, BFD and BGP corr
 prefix limits, and interfaces flapping between down states. Alert names, job names,
 inventory series and thresholds are proposals; the README records the inventory schema.
 
-Reviews with extra test cases led to these changes, now in the drafts; `max_prefix` and
+These changes are in the drafts; `max_prefix` and
 the expected MTU are separate inventory series because PromQL cannot compare a label
 with a value, and inhibition stays a README note until an Alertmanager is chosen:
 
@@ -978,9 +978,9 @@ with a value, and inhibition stays a README note until an Alertmanager is chosen
   one path alert, BGP down with BFD up a control-plane warning, and BFD down with BGP up
   a path warning only where BGP is not BFD-registered. Alert when
   `node_network_mtu_bytes` differs from an expected `mtu`.
-- Add firing cases for node-collector failure, maintenance, intentional removal
-  (update the inventory before FRR), failover and recovery, and check by live reload
-  that a removed inventory item stops its alert.
+- Firing cases cover node-collector failure, maintenance, intentional removal (update
+  the inventory before FRR), failover and recovery; promtool cannot test rule reloads, so
+  check on a live Prometheus that a removed inventory item stops its alert.
 
 | Layer | Buildable now | Waits for |
 | --- | --- | --- |
@@ -1113,9 +1113,8 @@ expressions and promtool cases if useful, and reference #513 from the EVPN metri
 issue. The merged
 [EVPN design](https://github.com/metallb/frr-k8s/blob/58664da64bb9388afc61009261524d6591b745f7/design/basic-evpn-support.md)
 leaves its Metrics section as "TBD.", the natural place to propose the EVPN collector.
-Downstream `openshift/frr` main promotes to 5.1, and release-5.1 and release-5.2 still
-equal main at `567c9101`, so an upstream change synced before the 5.1 branch cut
-reaches 5.1 without a carry; after it, a cherry-pick needs a bug.
+Downstream `openshift/frr` main promotes to 5.1, so an upstream change synced before
+the 5.1 branch cut reaches 5.1 without a carry; after it, a cherry-pick needs a bug.
 
 Proposed upstream order, each with its own issue:
 
@@ -1156,7 +1155,8 @@ proposed owner includes the 7504 owner.
    [alternative](#if-upstream-declines-the-flag)) and the bug fixes, and the 5.1
    branch-cut date.
 8. **frr-k8s maintainers:** keep the flag, documented as unsupported outside a cluster, or
-   prefer an out-of-tree exporter that imports the collector (#519).
+   prefer a separate project (an out-of-tree exporter importing the collector, or a
+   generic one shared with metallb) (#519).
 9. **Network and security:** the scrape path to each appliance (in-band or management),
    certificate issuance, key storage on bootc, rotation and revocation, who can read
    the client-certificate Secret, and the AWS metric source, credentials and latency
