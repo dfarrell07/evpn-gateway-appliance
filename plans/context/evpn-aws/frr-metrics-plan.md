@@ -162,30 +162,22 @@ main
   ListenAndServeTLS
 ```
 
-`rest.InClusterConfig()` is unconditional in the baseline. The inherited
-`--kubeconfig` flag and `KUBECONFIG` are not used by this auth path. The filter
-delegates bearer-token authentication to Kubernetes TokenReview
-and authorization to SubjectAccessReview. Its absence of a token is a 401;
-an authenticated request without permission is a 403; backend errors fail the
-request. The exported `/livez` handler is outside that filter but on the TLS
-listener. Standalone FRR queries themselves use no Kubernetes client.
-
-The delegated filter caches authentication for one minute and authorization
-allow/deny results for five minutes/30 seconds in the inspected dependency.
-Preserve those semantics; a cached allowed scrape does not prove the review API
-is reachable. Use fresh tokens/identities or a fresh filter instance when testing
-backend failure. A custom `--metrics-path` also changes the non-resource URL
-authorized by Kubernetes; existing `/metrics` RBAC does not grant every path.
-An invalid token produced 500 in the inspected filter, so tests should preserve
-its behavior rather than assume every invalid token returns 401. The synthetic
-review-API experiment below does not replace the cluster e2e lane.
+`rest.InClusterConfig()` is unconditional in the baseline; the inherited
+`--kubeconfig` flag and `KUBECONFIG` are not used. The filter delegates bearer-token
+authentication to TokenReview and authorization to SubjectAccessReview: no token is a
+401, an authenticated request without permission a 403, an invalid token a 500, and
+backend errors fail the request. It caches authentication for one minute and
+authorization allow/deny for five minutes/30 seconds, so a cached allowed scrape does
+not prove the review API is reachable; test backend failure with fresh identities or a
+fresh filter. A custom `--metrics-path` changes the authorized non-resource URL. The
+`/livez` handler is outside the filter but on the TLS listener, and the FRR queries
+use no Kubernetes client.
 
 [Upstream #409](https://github.com/metallb/frr-k8s/pull/409), merged 2026-03-24 as
-`f7fdd2f3`, introduced this native TLS/RBAC path. Current defaults are HTTPS on
-`0.0.0.0:9141`, path `/metrics`, TLS 1.3 minimum. A missing certificate pair leads
-to an in-memory self-signed certificate. Earlier downstream 4.22 uses plain HTTP
-on `127.0.0.1:7573` and no native auth; substituting that binary also changes the
-listener/security contract and does not implement the change for the 5.1 target.
+`f7fdd2f3`, introduced this path: HTTPS on `0.0.0.0:9141`, path `/metrics`, TLS 1.3
+minimum, and an in-memory self-signed certificate when no pair is given. Downstream
+4.22 predates it and serves plain HTTP on `127.0.0.1:7573` with no native auth
+([interim exporter](#interim-exporter-from-the-embedded-422-image)).
 
 ### First patch as submitted
 
@@ -208,269 +200,177 @@ nothing, and that the flag defaults to `false`.
 
 | Option | Fit and cost |
 | --- | --- |
-| Loopback HTTPS with an authenticated host proxy or local scraper | Bounded development configuration and a production candidate only with an owned access path. A proxy/scraper is additional software with build, support, upgrade and credential ownership; none is currently supplied by this change |
-| Native mTLS | Good candidate if direct remote appliance scraping is required: add a client CA and `RequireAndVerifyClientCert`, issuance/rotation, an explicit revocation policy and wrong/missing/untrusted-certificate tests. Current TLS flags configure the server certificate only; they do not authenticate the scraper |
-| Exporter-toolkit web configuration | Standard exporter approach worth discussing if basic auth/mTLS/config reload are needed broadly; introduces another configuration/dependency surface and overlaps existing TLS options, so avoid in the initial patch |
-| External kubeconfig with delegated Kubernetes auth | Can support an out-of-cluster exporter but still requires a cluster, credentials, network availability and Kubernetes review API permissions; does not meet standalone operation |
-| Automatic unauthenticated fallback or restoring the old HTTP exporter | Reject for this change: changes security based on credential failure or replaces the intended target with a different release contract |
+| Loopback HTTPS with an authenticated host proxy or local scraper | A production candidate only with an owned access path; the proxy or scraper is more software to build, support and credential |
+| Native mTLS | Good candidate for direct remote scraping: a client CA with `RequireAndVerifyClientCert`, issuance, rotation, revocation policy and wrong/missing/untrusted-certificate tests. Today's TLS flags configure only the server certificate |
+| [Exporter-toolkit web configuration](https://github.com/prometheus/exporter-toolkit/blob/da538ec96a1e990f7891389c5264f81f0f69e9c8/docs/web-configuration.md) | Standard exporter approach with client-certificate and basic auth and request-time reload, but its format is labeled experimental and it overlaps the existing TLS options |
+| External kubeconfig with delegated Kubernetes auth | Still needs a reachable cluster, credentials and review-API permissions; not standalone |
+| Automatic unauthenticated fallback or restoring the old HTTP exporter | Reject: changes security on credential failure, or swaps in a different release contract |
 
-TLS trust must match the scraper's actual DNS/IP endpoint. Self-signed startup is
-a convenience for a lab, not certificate issuance or durable trust. The local
-prototype used `curl -k` only to isolate authentication behavior; that is not a
-production scrape configuration.
-
-The [exporter-toolkit web configuration at `da538ec9`](https://github.com/prometheus/exporter-toolkit/blob/da538ec96a1e990f7891389c5264f81f0f69e9c8/docs/web-configuration.md)
-supports client-certificate and basic-auth configuration with request-time
-reloads; its documentation labels the format experimental. That is an option
-to evaluate, not an established frr-k8s interface. The proposed bounded labels,
-optional expensive collectors and explicit collection-error reporting follow
-the [Prometheus exporter guidance](https://prometheus.io/docs/instrumenting/writing_exporters/).
+TLS trust must match the scraper's DNS or IP endpoint; a self-signed start is a lab
+convenience, and `curl -k` in prototypes only isolated authentication. Bounded labels,
+optional expensive collectors and explicit collection errors follow the
+[Prometheus exporter guidance](https://prometheus.io/docs/instrumenting/writing_exporters/).
 
 ### Adjacent findings to handle separately
 
-Source inspection and the standalone prototype exposed these existing behaviors at
-upstream `0d3197b`. The WIP at `f62448f` already addresses the certificate-pair
-check, the signal/shutdown lifecycle and the certificate-watcher error; the
-unbracketed-IPv6 listener and the missing server tests for supplied-certificate
-reload remain. They need focused patches/tests where relevant, not a broad
-first-patch rewrite:
+Existing behaviors at upstream `0d3197b`, each needing a focused patch and tests rather
+than a broad rewrite. The `f62448f` WIP already fixes the incomplete pair, the
+signal/shutdown lifecycle and the certificate-watcher error.
 
-- `tlsconfig.For` checks for **both** cert and key; providing only one silently
-  selects a self-signed certificate. Reject an incomplete pair before serving.
-- Listener construction uses `fmt.Sprintf("%s:%d", address, port)`. An unbracketed
-  IPv6 literal such as `::1` fails. Use `net.JoinHostPort` and test IPv4, IPv6 and
-  hostname cases before offering an IPv6 example. The default `0.0.0.0` bind is
-  dual-stack on Linux with `net.ipv6.bindv6only=0` (checked 2026-10-27: `*:` listener,
-  `[::1]` scrape returned 200), so a firewall must cover both families.
+- `tlsconfig.For` needs **both** cert and key; giving only one silently selects a
+  self-signed certificate. Reject an incomplete pair before serving.
+- The listener uses `fmt.Sprintf("%s:%d", address, port)`, so an unbracketed IPv6
+  literal such as `::1` fails; use `net.JoinHostPort` and test IPv4, IPv6 and hostnames.
+  The default `0.0.0.0` bind is dual-stack on Linux with `net.ipv6.bindv6only=0`
+  (checked 2026-10-27: `*:` listener, `[::1]` scrape 200), so firewalls must cover both
+  families.
 - `vtysh.Run` uses `CombinedOutput`, so anything `vtysh` writes to stderr breaks JSON
-  parsing. On FRR 10.6.2 without `/etc/frr/vtysh.conf`, `vtysh` prints a warning and the
-  scrape returned HTTP 200 with no `frrk8s_*` series (checked 2026-10-27). The EGA roles
-  deploy `/etc/frr/vtysh.conf` on the host; a separate exporter container must see it too.
-  `vtysh` exits 0 in that case, with valid JSON on stdout and the warning on stderr.
-  The same `Run` serves `/livez` and the status exporter. In-cluster deployments are
-  unaffected today because the Helm chart and CNO ship `vtysh.conf` into the shared
-  `/etc/frr`, but a failure is logged only as `exit status 1`. A minimal prototype,
-  held locally and not yet on a branch, uses `Output()` and adds stderr to the error
-  on failure; it passed tests that fail on the current code, and the collector then
-  parsed the real 10.6.2 output. `frr_exporter` already separates stderr this way.
-- The main metrics package has no tests at the checked revision. TLS tests cover
-  option parsing; actual supplied-certificate, hot-reload and client-trust behavior
-  need targeted server tests if touched.
-- Supplied-certificate mode intercepts SIGTERM/SIGINT for the certificate watcher
-  but does not stop the HTTPS listener. A process-level probe with a trusted
-  certificate remained running after SIGTERM; the self-signed control exited.
-  Treat this as a required lifecycle fix before appliance qualification, not
-  evidence that retaining the image's init process alone makes stop work.
-  In-cluster deployments mask it: the Helm chart and CNO both set
-  `terminationGracePeriodSeconds: 0` (upstream kustomize manifests use 10). Under
-  systemd it waits for the stop timeout.
-  The `f62448f` WIP fixes this as part of a larger lifecycle rework. A separate
-  minimal fix for upstream, held locally and not yet on a branch, passes the caller's
-  context to `tlsconfig.For` and uses `ctrl.SetupSignalHandler()` with a bounded
-  `srv.Shutdown`, the idiom of the other frr-k8s binaries. It stopped in about 0.6 s
-  with exit 0 in both certificate modes, against 15.6 s and SIGKILL before (checked
-  2026-10-27); unlike the WIP it leaves the certificate watcher's returned error to a
-  follow-up.
+  parsing. Without `/etc/frr/vtysh.conf`, FRR 10.6.2's `vtysh` exits 0 with valid JSON on
+  stdout and a warning on stderr, and the scrape returned 200 with no `frrk8s_*` series
+  (checked 2026-10-27). The same `Run` serves `/livez` and the status exporter.
+  In-cluster deployments are unaffected because the Helm chart and CNO ship `vtysh.conf`
+  into the shared `/etc/frr`, but failures there log only `exit status 1`. The EGA roles
+  deploy `/etc/frr/vtysh.conf` on the host; a separate exporter container must see one
+  too. A minimal fix, held locally and not yet on a branch, uses `Output()` and adds
+  stderr to the error on failure; its tests fail on the current code, and it parsed the
+  real 10.6.2 output. `frr_exporter` already separates stderr this way.
+- The metrics package has no tests at the checked revision; TLS tests cover option
+  parsing only.
+- With a supplied certificate, SIGTERM/SIGINT are captured for the certificate watcher
+  but nothing stops the listener: a trusted-certificate probe kept running after
+  SIGTERM while the self-signed control exited. The Helm chart and CNO mask it with
+  `terminationGracePeriodSeconds: 0` (upstream kustomize manifests use 10); under
+  systemd it waits for the stop timeout. Besides the WIP's larger rework, a minimal
+  upstream fix, held locally and not yet on a branch, passes the caller's context to
+  `tlsconfig.For` and uses `ctrl.SetupSignalHandler()` with a bounded `srv.Shutdown`, the
+  other frr-k8s binaries' idiom. It stopped in about 0.6 s with exit 0 in both
+  certificate modes, against 15.6 s and SIGKILL before (checked 2026-10-27), and leaves
+  the certificate watcher's error to a follow-up.
 
-The metrics `main` should own one process context and its signal registration,
-pass that context to certificate watching, and explicitly stop the server with a
-fresh bounded shutdown context when termination arrives. `tlsconfig.For` is only
-called by this exporter in the inspected source, so adding a caller-owned
-context need not change the controller's TLS option parser or introduce a
-general service framework. Stop new requests, cancel and bound active CLI work,
-and wait for HTTP shutdown/forced-close and child cleanup before returning from
-`main`. `ListenAndServeTLS` returns as soon as shutdown closes the listener;
-that return does not mean active requests finished. Close remaining connections
-on deadline and complete cleanup within the container/systemd grace period.
-Test SIGTERM and SIGINT with both certificate modes, while idle and during a
-blocked CLI query; assert cleanup completion, not only process exit. A forced
-SIGKILL is a failed graceful-stop check.
-
-Observe the certificate watcher's returned error too. The current goroutine
-discards it, but [controller-runtime 0.25.1's `Start`](https://github.com/kubernetes-sigs/controller-runtime/blob/67b72c2517be1d2b0dec612477eb20c3c959a8aa/pkg/certwatcher/certwatcher.go)
-can fail initial watch registration before starting either watch or periodic
-reload, without logging that failure. Log non-cancellation failure and terminate
-serving through the same bounded shutdown path, exiting nonzero for supervisor
-restart. `Start` already retries registration for ten seconds; no additional
-retry subsystem is needed. Test registration failure separately from a temporary
-reload error, where retaining the last valid certificate is expected.
-
-Mount an appropriate certificate directory read-only when rotation uses atomic
-file replacement. An individually bind-mounted file retains the old inode after
-the host renames a replacement into its path; a directory mount sees the new
-file. Exercise a real TLS handshake before/after rotation with fresh client
-connections and CA/name
-validation, including a temporarily mismatched pair. The watcher retaining its
-last valid certificate on read errors needs observable errors and expiry
-handling, not an assumption that every file change was applied.
+Lifecycle target: `main` owns one signal context, passes it to certificate watching,
+and on termination stops new requests, cancels and bounds active CLI work, and waits
+for HTTP shutdown or forced close and child cleanup within the systemd or container
+grace period. `ListenAndServeTLS` returning does not mean requests finished. Test
+SIGTERM and SIGINT in both certificate modes, idle and during a blocked CLI query,
+asserting cleanup rather than exit; a SIGKILL is a failure. Also observe the
+certificate watcher's error:
+[controller-runtime 0.25.1's `Start`](https://github.com/kubernetes-sigs/controller-runtime/blob/67b72c2517be1d2b0dec612477eb20c3c959a8aa/pkg/certwatcher/certwatcher.go)
+can fail registration after its own ten-second retry without logging, leaving neither
+watch nor periodic reload; log it and exit nonzero through the same shutdown path,
+separately from a transient reload error that keeps the last valid certificate.
+Mount certificate directories rather than files, since atomic replacement leaves a
+file mount on the old inode, and test real handshakes before and after rotation,
+including a temporarily mismatched pair.
 
 ## Collection semantics and failure behavior
 
 ### Existing series
 
 The BGP collector emits session state, advertised/received prefix occupancy and
-message counters by `peer,vrf`. Prefix series ending in `_total` are actually
-gauges: retain that existing contract, use their raw values, and do not apply
-`rate()` to them. UPDATE counters measure messages, not the number of routes
-announced/withdrawn. Do not rename existing series or add a label to them in a
-compatible feature patch.
+message counters by `peer,vrf`. The prefix series ending in `_total` are gauges: keep
+that contract and never `rate()` them. UPDATE counters count messages, not routes.
+Do not rename existing series or add labels to them in a compatible patch.
 
-`ParseNeighbours` currently sums `addressFamilyInfo` across families. A synthetic
-IPv4-plus-EVPN peer with 2+5 advertised and 3+7 received prefixes emits 7 and 10.
-To expose EVPN separately, retain that aggregate and add gauges such as
-`frrk8s_bgp_announced_prefixes` and `frrk8s_bgp_received_prefixes` labeled
-`peer,vrf,afi,safi`. Those names and normalized label values are proposals. FRR
-10.4.3 produces the JSON key `l2VpnEvpn`; map known families explicitly, do not
-silently treat a missing family as zero, and test mixed-family and EVPN-only
-neighbors. One TCP BGP session has shared message counters, so do not copy those
-counters onto each AFI/SAFI and imply independent route activity.
+`ParseNeighbours` sums `addressFamilyInfo` across families: a synthetic IPv4-plus-EVPN
+peer with 2+5 advertised and 3+7 received prefixes emits 7 and 10. To expose EVPN,
+keep that aggregate and add gauges such as `frrk8s_bgp_announced_prefixes` and
+`frrk8s_bgp_received_prefixes` labeled `peer,vrf,afi,safi` (proposed names). FRR 10.4.3
+uses the JSON key `l2VpnEvpn`; map known families explicitly, never treat a missing
+family as zero, and test mixed-family and EVPN-only neighbors. Message counters belong
+to the TCP session, so do not copy them onto each AFI/SAFI. FRR omits
+`sentPrefixCounter` when a family has no update subgroup (as for the probe's
+configured but down peer): omit only the new advertised gauge, keep received counts
+and peer state, and keep collection successful, while still rejecting malformed data.
 
-FRR legitimately omits `sentPrefixCounter` when the family has no update
-subgroup, including the probe's configured but down peer. Model that field as
-optional: omit only its new advertised-prefix gauge, retain valid received
-counts and peer-down state, and keep collection successful. Preserve existing
-aggregate behavior. Schema validation must distinguish this supported absence
-from malformed data; a missing measurement is not an observed zero.
+BFD emits state, control/echo packet counters, up/down events and zebra
+notifications, also by `peer,vrf`, without local address, interface or
+single-hop/multihop mode. The audit configured one established single-hop and two down
+multihop sessions to one peer in one VRF: the registry rejected the duplicate label
+sets and `ContinueOnError` served HTTP 200 with a surviving down-state sample, which
+misreports an established session.
 
-BFD emits state, control/echo packet counters, session up/down events and zebra
-notifications, also by `peer,vrf`. Current identity does not include local
-address/interface or single-hop versus multihop mode. The audit configured three
-valid sessions to one peer in one VRF: one established single-hop session and
-two down multihop sessions with different local addresses. The exporter emitted
-duplicate label sets, the registry rejected them, and `ContinueOnError` served
-HTTP 200 with a surviving down-state sample. This can misreport an established
-session; it is not merely a hypothetical cardinality issue.
+FRR's session key is family, multihop flag, peer, local address, interface, VRF and
+BFD name ([`struct bfd_key`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd.h)).
+Both the peers and counters JSON carry `peer`, `local`, `vrf`, `interface`,
+`multihop` and the session `id`
+([`_peer_json_header`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c)),
+but the exporter's counters struct keeps only `peer`. The header omits `vrf` when the
+name is empty while upstream fixtures show `"vrf":"default"`; handle both and settle it
+against the chosen image, and recheck whether `local` is omitted for a zero address.
+Retain the full identity in parsing, join peers to counters on the session ID with the
+full key as a cross-check (never on peer address), and fail the collector on a
+duplicate key or an unmatched counters entry. Add session families with stable
+endpoint labels instead of relabeling the existing ones; for ambiguous groups agree an
+explicit aggregate or fail collection, never pick whichever sample comes first.
 
-FRR's session key is the address family, multihop flag, peer, local address,
-interface, VRF name and BFD name
-([`struct bfd_key`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd.h)),
-so `(peer, vrf)` is a strict subset of it. Both the peers and the counters JSON use the
-same header, which carries `peer`, `local`, `vrf`, `interface` and `multihop`, and
-both carry the session `id`
-([`_peer_json_header`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c)).
-The exporter's counters struct keeps only `peer`, which discards that identity. The
-header omits `vrf` when the session's VRF name is empty, whereas the upstream
-fixtures show `"vrf":"default"`; the parser must handle both and the chosen image's
-real output must settle which one it emits. Source reading did not establish
-whether `local` is omitted for a zero address in every mode; recheck it against real
-output.
-
-Define identity and compatibility before changing BFD query scope. Retain local
-address, interface and mode in parsing, and use the daemon session ID only to
-correlate observations across reads, not as an ever-changing metric label. Join
-the peers read to the counters read on that ID with the full key as a cross-check,
-never on peer address alone; fail the collector on a duplicate full key or a
-counters entry with no matching peer.
-Propose additive session families with stable endpoint labels; do not silently
-change the labels of existing `peer,vrf` families. Existing families can retain
-their meaning for uniquely identified groups. For ambiguous groups, agree an
-explicit aggregate contract or reject the unsupported ambiguity through
-collector failure; never select whichever sample happens to be gathered first.
-Test that every emitted family has unique label sets and that success is false
-when the selected contract cannot represent the data. BFD can be absent by
-design; only enable its failure alerts where sessions are expected.
-Its VRF discovery also comes from BGP, so qualify BFD-only VRFs before claiming
-it observes every configured BFD session in a standalone FRR instance. A real
-10.4.3 probe confirmed this gap: a configured BFD session in a kernel VRF without
-a BGP instance was returned by the BFD CLI but its VRF was absent from both BGP
-discovery commands. The collector therefore never queries it. A VRF with an L3
-VNI appeared in BGP discovery, which must not be generalized to BFD-only VRFs.
-
-Prefer evaluating the bulk `show bfd peers json` and
-`show bfd peers counters json` commands, grouping their results by the explicit
-VRF field. Both returned the BFD-only VRF in the real probe. The
-[`bfdd_vty.c` producer](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c)
-filters only when a VRF is supplied. This can remove BFD's dependence on BGP
-discovery and reduce its command count to two. Extend the counters parser to
-retain VRF/session identity, handle default-VRF representation explicitly and
-test missing/recreated sessions between the two reads; do not merge counters
-from different VRFs merely because their peer IPs match. Qualify older supported
-FRR versions before changing the default query strategy.
+BFD's VRF discovery comes from BGP, so BFD-only VRFs are missed: a real 10.4.3 probe
+showed a BFD session in a kernel VRF without BGP in the BFD CLI but in neither BGP
+discovery command. The unfiltered bulk `show bfd peers json` and
+`show bfd peers counters json` returned it with explicit VRF and session fields
+([producer](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c)
+filters only when a VRF is given), which would also cut BFD to two commands. Test
+sessions disappearing or recreated between the two reads, do not merge counters across
+VRFs with the same peer IP, and qualify older supported FRR versions before changing
+the default. BFD can be absent by design; alert only where sessions are expected.
 
 ### Failure visibility and deadlines
 
 [Collectors](https://github.com/metallb/frr-k8s/tree/0d3197bbe0090b88b4a106c222cc8c5118168138/cmd/metrics/collector)
-log vtysh/parse errors and return without error metrics. `promhttp.ContinueOnError`
-cannot identify an error that the collector only logged. `/metrics` can still
-return HTTP 200 with Go/process metrics and no BGP/BFD series. BFD can emit state
-before its later counters query fails, so a scrape can also contain partial data.
-These are observed behaviors, not only theoretical risks.
+log vtysh and parse errors and emit nothing else, so `/metrics` can return 200 with
+only Go/process series, or partial BFD data when the counters read fails after state
+was emitted (both observed). `promhttp_metric_handler_errors_total` catches gathering
+and encoding errors, including duplicate metric sets, but not errors a collector only
+logs, and it increments after gathering
+([`client_golang` v1.24.0](https://github.com/prometheus/client_golang/blob/48dd383f94cc36bb0179724166383effd9f64847/prometheus/promhttp/http.go)).
 
-The existing handler does expose `promhttp_metric_handler_errors_total` through
-its registered handler options. It catches gathering/encoding errors, including
-duplicate metric sets; it does not catch a vtysh error merely logged by a
-collector. Its increment happens after gathering, so the failing response can
-still contain the previous counter value. This source behavior is explicit in
-[`client_golang` v1.24.0, `48dd383f`](https://github.com/prometheus/client_golang/blob/48dd383f94cc36bb0179724166383effd9f64847/prometheus/promhttp/http.go).
-Use that existing diagnostic alongside per-collector status rather than
-describing all error visibility as absent.
-
-Recommend a small common collection status contract, for example
+Add a small status contract, for example
 `frrk8s_collector_success{collector="bgp|bfd|evpn"}` and
-`frrk8s_collector_duration_seconds{collector=...}`. Exact names require review.
-Use a const `collector` label in each collector's status/duration descriptors:
+`frrk8s_collector_duration_seconds` (names for review), with a const `collector` label
+per collector because
 [separate collectors cannot register identical descriptors](https://github.com/prometheus/client_golang/blob/48dd383f94cc36bb0179724166383effd9f64847/prometheus/registry.go).
-Test registration and gathering with BGP, BFD and enabled EVPN together.
-Emit status for every enabled collector, distinguish an empty successful result
-from a failed read, and omit affected data on failure. Success means all required
-reads, schema/presence checks and metric-identity checks passed, not just that
-the CLI exited zero. Prefer constructing a complete bounded collector result
-before emitting it: a failed BFD counters read must not leave the same collector
-advertising success with only its state half. Separate independent collectors
-can still produce useful data when another fails. Preserve the handler's partial
-response policy and add explicit collector failure signals. Alert on exporter
-`up` and required collector status presence and validity.
+Emit status for every enabled collector, distinguish an empty successful read from a
+failed one, and count success only when every read, schema check and identity check
+passed. Build each collector's result completely before emitting it, so a failed BFD
+counters read cannot leave success with half the data; independent collectors still
+report when another fails.
 
-`vtysh.Run` uses `exec.Command(...).CombinedOutput()` without a context/deadline.
-The HTTP server's three-second `ReadTimeout` bounds request reads, not FRR
-collection. Use promhttp's existing `MaxRequestsInFlight` to bound admitted
-scrapes, returning 503 on excess rather than adding a queue/cache. Its HTTP
-`Timeout` does not cancel gathering. Since `Collector.Collect` receives no HTTP
-request context, derive one total collection budget from the exporter lifecycle
-context and share it across discovery and CLI reads; per-command limits must fit
-within that budget. Preserve a default wrapper for the status controller or
-update/test both callers.
+`vtysh.Run` has no deadline, and the server's three-second `ReadTimeout` bounds only
+request reads. Bound admitted scrapes with promhttp's `MaxRequestsInFlight` (503 on
+excess). Its `Timeout` does not cancel gathering, and `Collector.Collect` gets no
+request context, so derive one collection budget from the exporter's lifecycle
+context and share it across discovery and CLI reads. Use `CommandContext` with bounded
+output and a finite `Cmd.WaitDelay`: cancellation kills only the direct process, and
+`Wait` can otherwise outlast the deadline while a descendant holds a pipe. Apply the
+same bounds to `/livez`'s `show daemons`, which runs outside the admission limit and
+authentication, and keep a default wrapper for the status controller.
 
-Use `CommandContext`, bounded output and explicit timeout errors, but also bound
-process/pipe waiting: cancellation kills only the direct process, and default
-`Wait` can outlive the deadline while a descendant holds an output pipe. A finite
-`Cmd.WaitDelay` bounds that wait; it does not terminate descendants. Test cleanup
-for any supported CLI path that spawns children. Apply execution/concurrency
-bounds to `/livez`'s `show daemons` too: it uses the same CLI outside the metrics
-handler's admission limit and authentication. Preserve its response meanings.
-
-VRF discovery currently runs `show bgp vrf all json`, dumping routes just to get
-VRF names. BGP does this once and BFD repeats it for peers and counters: at least
-three full VRF/table discovery commands per scrape before their per-VRF queries.
-[Upstream #507](https://github.com/metallb/frr-k8s/pull/507) changes discovery to
-`show bgp vrfs json` and updates fixtures. Reuse that change if merged rather
-than duplicating it. Its new JSON shape must match the parser; swapping only the
-command is wrong. Evaluate a shared per-scrape VRF list after that improvement;
-avoid a background polling/cache subsystem unless measurements justify one.
+VRF discovery runs `show bgp vrf all json`, dumping routes to get VRF names, at least
+three times per scrape. [Upstream #507](https://github.com/metallb/frr-k8s/pull/507)
+switches to `show bgp vrfs json` with a matching parser; reuse it rather than
+swapping only the command, then consider one shared per-scrape VRF list without a
+background cache.
 
 ### Liveness has a narrower meaning
 
-`/livez` calls `show daemons` and expects zebra, bgpd, watchfrr, staticd and bfdd.
-A command failure gives 500 and a missing expected daemon gives 404. Success
-proves neither BGP peering nor EVPN forwarding. Preserve existing Kubernetes
-probe behavior; do not replace it with an always-successful process probe.
-
-Do not infer that the appliance's two-line `bgpd=yes`/`bfdd=yes` file necessarily
-prevents zebra/staticd startup: FRRouting 10.4.3's
+`/livez` runs `show daemons` and expects zebra, bgpd, watchfrr, staticd and bfdd: a
+command failure is 500 and a missing daemon 404. Success proves neither peering nor
+forwarding; keep the Kubernetes probe behavior. The appliance's `bgpd=yes`/`bfdd=yes`
+daemons file does not necessarily stop zebra or staticd: FRRouting 10.4.3's
 [`daemon_list`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/tools/frrcommon.sh.in)
-forces zebra/staticd/mgmtd on when available. Inspect the selected packaged script
-and actual daemon list. If supported appliances intentionally omit BFD/staticd,
-separate process liveness from an explicitly configured daemon-readiness policy;
-test the actual lifecycle rather than weakening cluster probes speculatively.
+forces zebra, staticd and mgmtd on when available. Check the packaged script and the
+real daemon list before separating liveness from a configured readiness policy.
 
 ## EVPN data sources and proposed metric contract
 
 ### What FRR 10.4.3 actually exposes
 
-The evidence is the JSON-producing C code, not guessed command output. Retain
-synthetic fixtures modeled on it and obtain reviewed output from the exact RHEL
-payload before finalizing parsers. Upstream topotest expected JSON can be a
-partial match, so a fixture alone is not a complete schema.
+The evidence is the JSON-producing C code
+([`zebra_evpn.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_evpn.c), [`zebra_vxlan.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_vxlan.c),
+[`zebra_evpn_mac.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_evpn_mac.c), [`zebra_evpn_mh.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_evpn_mh.c),
+[`zebra_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_vty.c), [`bgp_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bgpd/bgp_vty.c),
+[`bgp_evpn_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bgpd/bgp_evpn_vty.c)) plus real output, not guessed command
+output. Topotest expected JSON can be a partial match, so a fixture alone is not a
+schema; confirm parsers against the exact RHEL payload.
 
 | Command | Verified shape / meaning | Consequence for the collector |
 | --- | --- | --- |
@@ -482,24 +382,16 @@ partial match, so a fixture alone is not a complete schema.
 | `show evpn mac vni all json` | VNI-keyed MAC maps, omitting zero-MAC VNIs; entries have `type` of `local`, `remote` or `auto`, sequences, duplicate flags and forwarding metadata | Useful for optional local/remote/duplicate aggregates, expensive at scale. Do not publish MAC/IP/sequence as time-series labels |
 | `show evpn es detail json` | Array of segment objects with `esi`, optional `accessPort`, `flags`, `dfPreference`, counts and remote VTEP details | Candidate local ES/DF metrics; require `local` applicability and explicit operational flags. A remote-only segment without `nonDF` is not evidence that this appliance is DF |
 
-Primary producer evidence:
-[`zebra_evpn.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_evpn.c),
-[`zebra_vxlan.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_vxlan.c),
-[`zebra_evpn_mac.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_evpn_mac.c),
-[`zebra_evpn_mh.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_evpn_mh.c)
-and [`zebra_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra/zebra_vty.c).
-BGP family keys and kernel-presence fields come from
-[`bgp_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bgpd/bgp_vty.c) and
-[`bgp_evpn_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bgpd/bgp_evpn_vty.c).
+FRR 10.6.2's real `show evpn vni json` matched this on 2026-10-27 (numeric L2
+`numRemoteVteps`, `"n/a"` for L3, the same keys, plus additive `vlan` and `bridge`);
+`show bgp l2vpn evpn vni json` still mixes global keys with VNI-keyed objects and
+reports `inKernel` as a string.
 
-The summary avoids serializing every MAC, but it is not constant cost:
-`num_valid_macs` walks the MAC table, excluding internal auto-only entries.
-Full MAC commands traverse and serialize much more data; FRR itself calls the
-detail operations expensive at scale. Benchmark expected VNI/MAC cardinalities,
-JSON size and daemon CPU before choosing collection intervals. If a local/remote
-split becomes required at high scale, a FRRouting summary enhancement may be
-preferable to dumping every MAC. That would require a separate C/RHEL-package
-delivery path, not only an openshift/frr Go patch.
+The summary avoids serializing every MAC but is not constant cost (`num_valid_macs`
+walks the table), and FRR calls the full MAC commands expensive at scale. Benchmark
+expected VNI/MAC counts, JSON size and daemon CPU before choosing intervals; a
+local/remote split at high scale may need a FRRouting summary enhancement, which is a
+C/RHEL-package delivery path, not an openshift/frr Go patch.
 
 ### Proposed additive metrics
 
@@ -520,53 +412,35 @@ explicitly for the required appliance role after capability qualification.
 | `frrk8s_evpn_es_oper_up` | `esi`; gauge 0/1 | Local segment operational state from verified flags; absence, remote-only ES and bypass require explicit handling |
 | Collector status/duration | fixed `collector`; gauges | Completeness and cost of the enabled collector; alerts need these alongside exporter `up` |
 
-Start with L2-only occupancy families and a VNI info family that can identify
-both types. Skip only the explicitly unsupported L3 measurements, while keeping
-mixed L2/L3 parsing and collector status valid; do not fail an entire appliance
-because an L3 VNI is present. Add the address-family prefix
-gauges independently of zebra's EVPN collector because a route relay needs them
-without owning local VNIs.
-
-Use optional/pointer fields or explicit presence checks for required numbers and
-booleans. Tolerate additive unknown JSON fields but reject malformed required
-fields, mismatched VNI keys, invalid ranges and unexpected measurement types.
-Do not let Go zero values turn an absent field into healthy state. Test `{}`, `[]`,
-missing optional arrays, mixed L2/L3, unknown commands, warning text with an exit
-status of zero, truncated JSON, one failed subquery and a disappearing VNI.
+Start with L2-only occupancy and a VNI info family that identifies both types; skip
+only unsupported L3 measurements, keeping mixed parsing and collector status valid.
+Add the per-family prefix gauges independently of this collector, since a route relay
+needs them without local VNIs. Use pointer fields or presence checks so Go zero values
+never turn an absent field into healthy state; tolerate unknown fields but reject
+malformed required ones, mismatched VNI keys and wrong types. Test `{}`, `[]`, missing
+optional arrays, mixed L2/L3, unknown commands, warning text with exit status 0,
+truncated JSON, one failed subquery and a disappearing VNI.
 
 ### Learning, reachability and DF need honest semantics
 
-Plotting MAC occupancy over time provides a useful learning view. `rate()` on an
-occupancy gauge is not a learning-event rate, and differences between sampled
-tables miss intermediate moves. Per-MAC sequence values and duplicate-detection
-counts are not a ready-made global monotonic MAC-mobility counter. True learn,
-withdraw or move rates need a defined source event/counter and reset behavior.
-Keep individual MAC diagnostics in on-demand FRR commands, not Prometheus labels.
+MAC occupancy over time is a useful learning view, but `rate()` of it is not a
+learning-event rate, sampling misses intermediate moves, and per-MAC sequence numbers
+are not a global mobility counter. True learn, withdraw or move rates need a defined
+source counter. Keep per-MAC diagnostics in on-demand FRR commands, not labels.
 
-A known remote VTEP or an established BGP session does not prove its VXLAN data
-path works. BGP next hops can differ from BGP peers, especially through a relay.
-Define VTEP alerts using the requirement's intended signal: missing expected
-control-plane membership, a mapped BFD session, an interface failure, or an
-explicit data-plane probe. Name each accordingly. Choose a supported measurement
-source for latency rather than making it a side effect of the exporter patch.
+A known remote VTEP or an established session does not prove the VXLAN data path, and
+BGP next hops can differ from peers through a relay. Name VTEP alerts after their
+actual signal: missing expected membership, a mapped BFD session, an interface failure
+or an explicit data-plane probe. FRR 10.4.3's BFD `rtt-min/avg/max` are echo samples in
+microseconds, report zeros with no samples (including the audit's up session with echo
+off), and `_display_rtt` starts the minimum at 1000 µs
+([`bfd_packet.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd_packet.c)); they are not a general latency source, and
+missing samples must not read as zero latency.
 
-FRR 10.4.3's BFD JSON has `rtt-min`, `rtt-avg` and `rtt-max` in microseconds,
-but these are BFD echo samples, not generic control-session or application
-latency. With no valid samples it reports zeros, including in the audit's up
-session with echo disabled; the exporter currently discards these fields. The
-[`bfd_packet.c` sampling path](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd_packet.c)
-and `bfdd_vty.c` must be checked before proposing RTT gauges. In this source
-`_display_rtt` initializes the minimum to 1000 microseconds, which can understate
-the minimum when every stored sample is larger; recheck the selected RHEL
-package's patched source. Adding those JSON fields alone would neither establish
-measurement validity nor satisfy the full latency criterion. Do not represent
-missing echo measurements as healthy zero latency.
-
-DF role changes are legitimate failover. Alert only against the intended local
-ES/HA policy with convergence time, coverage checks and all expected active
-participants. Summing DF gauges from currently visible nodes cannot prove a
-single DF when a participant is unobserved. Account for bypass, startup delay and
-administratively down segments before defining a zero/multiple-DF alert.
+DF role changes are legitimate failover. Alert only against the intended local ES/HA
+policy with convergence time and all expected participants; summing DF gauges from
+visible nodes cannot prove a single DF when one is unobserved. Account for bypass,
+startup delay and administratively down segments.
 
 ### Legacy migration contract
 
@@ -579,61 +453,36 @@ also exposes collector success/duration, and its
 [CLI wrapper](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/command.go)
 has execution timeouts. Preserve that operational visibility when replacing it.
 
-Migration tests should compare intended meanings, not force the legacy names,
-sentinel values or mislabeled `_total` gauges into new series. Inventory existing
-dashboards/rules before removing the old exporter. No Grafana dashboard or alert
-source was found in the merged EGA collection at the inspected revision.
+Migration tests compare intended meanings, not legacy names, sentinels or mislabeled
+`_total` gauges. Inventory existing dashboards and rules before removing the old
+exporter; the merged EGA collection has none.
 
 ## Runtime, image and collection integration
 
 ### Preferred appliance candidate
 
-The concrete proposal is under
-[proposed units](#proposed-units-ownership-and-e2e-checks) (host network, loopback
-port 7573); the tables below record the alternatives and constraints.
+Run the exporter as its own container **from the same pinned FRR image**, command
+`/frr-metrics`, keeping the image's tini entrypoint. That keeps the image's vtysh, RHEL
+users, glibc and binary provenance while separating the exporter's lifecycle from
+routing. It is a runtime proposal under decisions 10 and 16, not an approved unit, and
+adds no health-check container (which CORENET-7505 prohibits). The concrete design is
+under [proposed units](#proposed-units-ownership-and-e2e-checks).
 
-For the merged embedded-FRR image, prefer running the exporter in
-a separately managed container **from the same pinned FRR image**, with its
-command set to `/frr-metrics` while retaining the image's tini entrypoint. That
-preserves its own vtysh, RHEL users,
-glibc and binary provenance while separating its lifecycle from routing. This is
-a proposed runtime choice under decision 10, not an approved unit definition.
-CORENET-7505 prohibits an extra health-check container; this proposal adds no
-health-check container and needs review as the metrics runtime choice.
-
-The metrics process does not need FRR's broad routing capabilities. Test it with
-no capabilities, a read-only root filesystem, an appropriate non-root image
-user/group, only the needed config/socket mounts, and an explicit bind address.
-Collection through Unix sockets does not require the router's network namespace.
-Choose the container listener and host publication together:
-
-| Network layout | Container listener | Host access |
-| --- | --- | --- |
-| Private namespace with a published port | Bind a container-reachable interface, for example `0.0.0.0:9141`; expose no other publication | Publish explicitly to host loopback, for example `127.0.0.1:9141:9141`, for the selected local consumer |
-| Private namespace, consumer sharing that namespace | Container loopback can work | Host loopback is a different interface; an external host consumer needs an explicit path |
-| Host namespace | Bind host loopback explicitly for a local-only endpoint | No container port publication; qualify any approved remote address separately |
-
-`--network=none` is useful for an internal socket/CLI probe; it does not supply a
-host scrape path. Validate host reachability and the absence of unintended remote
-reachability on the target runtime.
-
-Derive socket UID/GID and directory permissions from
-the selected package/image and runtime, rather than retaining world-writable
-directories as the access mechanism.
-Certificate paths/reload and `/run/frr` access must work under SELinux enforcing.
-A read-only socket-directory mount does not make the FRR command API read-only:
-the process can still connect to the VTY socket. Restrict process identity and
-mounts accordingly. Shared sockets need a shared labeling design; mounting the
-same source into two containers with independent private `:Z` relabels can break
-the other consumer. Do not solve this by copying `--privileged` or disabling
-SELinux labels without qualification.
+The exporter needs no routing capabilities or the router's network namespace, since it
+talks over Unix sockets; test it with no capabilities, a read-only root, a non-root
+image user, only the socket mount and an explicit bind address. A private namespace
+needs a container-reachable listener published to host loopback (a container-loopback
+listener was unreachable through the published port in the audit); host networking
+binds host loopback directly. A read-only socket mount does not make the FRR command
+API read-only, so access control rests on process identity, and two containers with
+independent private `:Z` relabels of one directory break each other.
 
 | Alternative | Assessment |
 | --- | --- |
-| Host-extracted exporter | Needs compatible dynamic libraries, host `/usr/bin/vtysh`, socket/config permissions and matching architecture. Current embedded design installs no host FRR RPM, so copying only `/frr-metrics` is incomplete |
-| `podman exec frr /frr-metrics` | Useful for a bounded experiment, but a client process and a container-replacement lifecycle are harder to supervise independently. Prove signals, orphan cleanup, exporter restart and FRR recreation before selecting it |
-| Wrapper that backgrounds the exporter with FRR | Couples routing and metrics supervision/termination. Avoid replacing the image entrypoint with an ad hoc multi-process shell merely to launch metrics |
-| Host FRR package plus host exporter | Can be coherent but changes the embedded-container direction and requires the payload decision, library/FIPS checks and paired-role lifecycle validation |
+| Host-extracted exporter | Needs compatible libraries, a host `/usr/bin/vtysh`, socket permissions and matching architecture; the embedded design has no host FRR RPM |
+| `podman exec frr /frr-metrics` | Harder to supervise independently; prove signals, orphan cleanup and FRR recreation first |
+| Wrapper backgrounding the exporter with FRR | Couples routing and metrics lifecycles; avoid an ad hoc multi-process entrypoint |
+| Host FRR package plus host exporter | Changes the embedded-container direction; needs the payload decision, library/FIPS checks and lifecycle validation |
 
 ### Interim exporter from the embedded 4.22 image
 
@@ -683,67 +532,38 @@ bootc systemd lifecycle and FIPS mode.
 
 ### Concrete EGA integration work
 
-At EGA main `43e3188`, `frr-container.service` loads an embedded container and the
-image does not install or enable `frr-metrics.service`. That unused file still
-expects `/usr/bin/frr-metrics` and orders after `frr.service`, a different unit.
-The existing runtime-smoke work is separate and must be rebased/rechecked before
-changing it; a binary hash in smoke evidence is not an exporter scrape.
-The emulated e2e lane (`test/e2e`, merged in #22 for CORENET-7508) sets
-`frr_exporter: false` and defers metrics validation to this story. It is the natural
-place to add exporter, restart-recovery and scrape checks once a runnable exporter
-exists; today it validates none of them.
+At EGA main `43e3188`, `frr-container.service` runs the embedded FRR and nothing
+installs or enables `frr-metrics.service`, an unused file that expects
+`/usr/bin/frr-metrics` and orders after `frr.service`, a different unit. The emulated e2e
+lane (`test/e2e`, #22, CORENET-7508) sets `frr_exporter: false` and defers metrics
+validation to this story. The monitoring role looks for `frr-exporter.service` and
+otherwise runs the legacy container, so renaming only the image unit would start a
+second exporter. Each role's FRR handler restarts `frr-container.service` when present
+and otherwise falls back to Podman with `frr_image`; that fallback cannot keep the
+same-image router/exporter pairing.
 
-Agree one image/collection service contract: unit/container names, which side
-owns defaults/configuration, command flags, port/path, restart dependencies,
-user/group, socket and certificate locations, logs and externally scraped labels.
-`After=` orders service startup; it does not mean FRR is ready or cause restarts
-when a dependency is recreated. Test start-before-config, FRR late readiness,
-FRR crash/replacement, exporter crash, role-notified restart, reboot, upgrade,
-rollback and scrape recovery. Put image-owned units in the selected image's
-vendor-unit location and Ansible-owned overrides/configuration in its local
-locations, as the [Containerfile contract](containerfile-refactor-spec.md) describes.
+Agree one image/collection contract: unit and container names, which side owns
+configuration, flags, port, path, restart dependencies, user, socket and certificate
+locations, logs and scraped labels. Put image-owned units in the vendor location and
+Ansible-owned overrides in local locations, per the
+[Containerfile contract](containerfile-refactor-spec.md). Migrate
+`ansible/roles/evpn_monitoring` and its README with the inventory examples,
+`ansible/README.md` and teardown; reject unsupported modes before touching the host,
+retire the legacy container without stopping the new runtime, keep idempotence, and
+verify from the built collection. On disable, stop both exporters' units and remove
+their containers; skipping tasks leaves them running.
 
-The router unit's `RuntimeDirectory=frr` and private `:Z` label each break a second
-container's socket mount on restart; the fixes are under
-[proposed units](#proposed-units-ownership-and-e2e-checks). Include directory
-replacement in restart tests; restarting only the FRR process against a retained
-directory misses it.
-
-Migrate `ansible/roles/evpn_monitoring/{tasks,defaults,meta}` and its README
-together, plus inventory examples, `ansible/README.md` and teardown. Include the
-FRR task/handler pairs in `evpn_onprem_appliance`, `evpn_cloud_workload` and
-`evpn_cloud_infra`. As of #22 each handler restarts `frr-container.service` when
-`service_facts` lists it and otherwise falls back to Podman with `frr_image`.
-Template notifications are flushed before monitoring deployment. Nothing restarts
-the exporter when the router unit restarts (the router unit owns `RuntimeDirectory`,
-below), and the Podman fallback still does not preserve the same-image
-router/exporter contract. Make config-triggered restart cover the exporter and the
-selected payload; startup and a successful first scrape alone miss this mismatch.
-The monitoring role looks for `frr-exporter.service` and otherwise runs
-the legacy container; renaming only the image unit starts another exporter.
-Support a deliberate variable migration for `monitoring.frr_exporter` and its
-image input, reject unsupported modes before mutating the host, and verify
-deployment from the built/installed collection. Retire the legacy container/unit
-without stopping the selected new runtime. Preserve idempotence.
-Cover both FRR and node exporters on enabled-to-disabled transitions: stop/disable
-their managed units and remove their containers as appropriate; merely skipping
-tasks leaves them running. At `43e3188`, `ansible/playbooks/deploy.yml` applies
-monitoring to all three host groups, while `teardown.yml` removes exporter containers
-only on-prem. Open PR [#23](https://github.com/openshift/evpn-gateway-appliance/pull/23)
-(CORENET-7515, not merged) would move the `cloud_workload` play, including
-`evpn_monitoring`, from `deploy.yml` to a new `deploy-dev.yml` and leave `teardown.yml`
-unchanged; recheck the production group list after it lands.
-Cleanup must cover every deployed group and stop the owning service
-before removing its container/configuration, otherwise `Restart=always` can
-recreate it. Test teardown and redeploy per group, limiting cleanup to resources
-owned by this deployment.
-
-Use the approved rebuilt image digest in the native consumer. The merged Containerfile pins
-4.22 content; a flag present in source or a developer overlay is not proof the
-pinned image contains it. Verify `/frr-metrics --help`, actual startup and required
-series from every target-platform binary. Keep build provenance/SBOM and runtime
-evidence. Recheck Red Hat Go/FIPS behavior on the actual candidate rather than
-copying the upstream statically built development binary into a release image.
+`deploy.yml` applies monitoring to all three host groups while `teardown.yml` removes
+exporter containers only on-prem; EGA [#23](https://github.com/openshift/evpn-gateway-appliance/pull/23)
+(CORENET-7515, open) moves the `cloud_workload` play to a new `deploy-dev.yml`, so
+recheck the production groups after it lands. Teardown must stop each owning service
+before removing its container, since `Restart=always` recreates it, and cover every
+group. Test start before configuration, late FRR readiness, FRR crash and replacement
+(including runtime-directory replacement), exporter crash, role-notified restart,
+reboot, upgrade, rollback and scrape recovery. A binary hash in smoke evidence is not a
+scrape, and a flag in source is not proof the pinned image has it: verify
+`/frr-metrics --help`, startup and series for every target-platform binary of the
+approved digest, keeping provenance and FIPS evidence.
 
 ### Proposed units, ownership and e2e checks
 
@@ -799,23 +619,23 @@ from HTTP (4.22) to HTTPS (5.x, which also needs the slice 1 flag and its TLS
 settings), so the e2e check and any scrape configuration take the scheme as a
 variable.
 
-Two router-unit changes are prerequisites. Its `-v /var/run/frr:/var/run/frr:Z` mount
-locks a confined second container out: because the router runs `--privileged`, the
-relabel is a fixed private category rather than a new one per start, but a confined
-exporter still got `EACCES` until the router used a shared `:z` label (checked on the
-Fedora host). The router is already unconfined (`spc_t`), so `:z` removes nothing from
-it; it lets a confined container that bind-mounts the directory reach it, which only
-root can arrange. Do not use `label=disable` on the exporter. The router also owns
-`RuntimeDirectory=frr` with mode 0777: the directory survived crash and `systemctl
-restart` with `RuntimeDirectoryPreserve=restart` but was replaced by stop then start,
-and a running container kept the deleted directory. `PartOf=` recreating the exporter
-with the router is what covers that; keep `RuntimeDirectoryPreserve=restart` as a
-second safeguard, or use an image-owned `tmpfiles.d` entry with the image's numeric
-IDs (998:997, after checking they are free on the RHEL 10 base). Drop the
-world-writable mode as part of the privileged-runtime finding in the
-[source audit](source-audit.md#1-security--identity-findings). On the Fedora host, a
-SIGKILL of the router restarted the exporter, and a disabled exporter started by hand
-stayed down.
+Two router-unit changes are prerequisites, both checked on the Fedora host:
+
+- Its `-v /var/run/frr:/var/run/frr:Z` mount locks a confined exporter out (`EACCES`).
+  Because the router runs `--privileged`, the private category is fixed rather than
+  new per start, but only a shared `:z` label let the exporter connect. The router is
+  already unconfined (`spc_t`), so `:z` takes nothing from it and only lets a
+  root-arranged confined mount reach the directory; do not use `label=disable` on the
+  exporter.
+- Its `RuntimeDirectory=frr` (mode 0777) survived a crash and `systemctl restart` with
+  `RuntimeDirectoryPreserve=restart`, but stop then start replaced it, and a running
+  container kept the deleted directory. `PartOf=` recreating the exporter is what
+  covers that; keep `RuntimeDirectoryPreserve=restart` as a safeguard or use an
+  image-owned `tmpfiles.d` entry with the image's numeric IDs (998:997, once checked
+  free on the RHEL 10 base), and drop the world-writable mode with the
+  privileged-runtime finding in the [source audit](source-audit.md#1-security--identity-findings).
+  A SIGKILL of the router restarted the exporter, and a disabled exporter started by
+  hand stayed down.
 
 Proposed for the collection: replace `monitoring.frr_exporter` with a
 `monitoring.frr_metrics` switch that requires `frr-metrics.service` in `service_facts`
@@ -849,42 +669,30 @@ The nested lane does not prove SELinux enforcing; that needs the real AMI.
 
 ### Scraping, expectations, dashboards and rules
 
-Choose where Prometheus lives and how it discovers/reaches each appliance before
-authoring a deployable scrape configuration. A cluster ServiceMonitor for frr-k8s
-does not automatically discover external appliances. Agree an external-target
-mechanism, network path, CA/server-name/client credentials, rotation and job
-labels; keep credentials outside dashboard/rule source. Do not grant the
-appliance Kubernetes API access solely to scrape it.
+Principles that hold whichever scraper is chosen:
 
-Use a stable configured appliance identity and role across FRR, node and transport
-sources. Exporter `instance` values often differ by port, so joins on `instance`
-alone will not join a node-exporter target with an FRR target. Retain job/instance
-for provenance while defining explicit join keys and duplicate-target behavior.
-The infrastructure relay is not expected to have VXLAN interfaces/local VNIs;
-the [production topology](networking-spec.md) and enabled role determine which
-panels/alerts apply.
-
-Observed inventory cannot detect something that vanished before the scrape.
-Derive a small declared expectation set from validated deployment configuration
-for enabled collectors, peers, VNIs, segments and transport resources. A node-exporter
-textfile or equivalent versioned scrape configuration is a candidate, not a new
-generic inventory framework. Define its update/removal ownership and freshness.
-Compare expected and observed identities explicitly; a global `absent()` test
-does not enumerate per-peer or per-VNI omissions. Keep exporter-down,
-collector-failed, expected-object-missing and object-observed-down distinct.
-Treat required collector status missing while `up == 1` as unavailable:
-[comparisons against zero do not detect absent series](https://prometheus.io/docs/prometheus/latest/querying/operators/#comparison-binary-operators).
-Include successful HTTP scraping with required status omitted in rule fixtures.
-
-Plan dashboards in layers: appliance/service/interface state; BGP/AFI/SAFI and
-BFD; VNI/MAC/segment observations; DX/VPN and explicit probes. Show unavailable
-or unsupported data as such, not healthy zero. Define alert thresholds and
-convergence timers with the owner; test healthy, failure, missing series,
-partial collection, counter reset, maintenance/intentional removal, failover
-and recovery. Use the existing
-[native promtool rule-test contract](pipeline-spec.md#metrics-corenet-74997504).
-No custom PromQL parser or dashboard framework is needed. Notification delivery
-and operator runbooks require a live integration check beyond rule evaluation.
+- A cluster ServiceMonitor for frr-k8s does not discover external appliances. Agree
+  the external-target mechanism, network path, CA, server name, client credentials,
+  rotation and job labels before writing a scrape configuration; keep credentials out
+  of rule and dashboard sources, and never give the appliance Kubernetes API access
+  just to be scraped.
+- Join sources on a configured appliance identity and role, not `instance`, whose port
+  differs per exporter; define duplicate-target behavior. The relay has no VXLAN
+  devices or local VNIs, so the [production topology](networking-spec.md) and enabled
+  role decide which panels and alerts apply.
+- Observed inventory cannot show what vanished before the scrape, so compare against a
+  declared expected set derived from validated deployment configuration, with its
+  update, removal and freshness owned. A global `absent()` does not enumerate per-peer
+  or per-VNI omissions, and
+  [comparisons against zero do not detect absent series](https://prometheus.io/docs/prometheus/latest/querying/operators/#comparison-binary-operators).
+  Keep exporter down, collector failed, expected object missing and object observed
+  down distinct.
+- Layer dashboards: appliance, service and interface state; BGP per family and BFD;
+  VNI, MAC and segment observations; DX, VPN and explicit probes. Show unavailable data
+  as unavailable, not zero. Test healthy, failure, missing series, partial collection,
+  counter reset, maintenance and intentional removal, failover and recovery with the
+  [native promtool contract](pipeline-spec.md#metrics-corenet-74997504); notification
+  delivery and runbooks need a live check beyond rule evaluation.
 
 ### Where metrics are scraped and shown
 
@@ -1061,19 +869,13 @@ in `Dockerfile.ci` and added as
 
 ## Implementation sequence and validation
 
-Each slice needs its own evidence; keep independent fixes separately reviewable.
-The owner of 7504 can develop metric contracts and dashboard layouts while the
-standalone fix goes through upstream review. Do not wait for every release
-decision to write the minimal exporter patch and tests.
-
-The rows are dependencies, not a requirement for one large serial PR. Start
-downstream build/runtime canaries after slice 1 plus its necessary shutdown and
-access fixes; do not wait for every EVPN/DF metric to land. BGP/BFD dashboards can
-be developed against the established-session evidence while their final source
-and missing-data contracts are qualified. Full 7504 acceptance requires every
-acceptance area, with role/topology applicability explicit; disabling a collector
-does not waive a criterion. Outstanding signal semantics need a measured source
-or an owner-approved criterion clarification, including route churn and latency.
+Each slice needs its own evidence and stays separately reviewable; the rows are
+dependencies, not one serial PR. Metric contracts and dashboards can proceed while the
+standalone fix is in upstream review, and downstream build and runtime canaries can
+start after slice 1 and its shutdown and access fixes. Full 7504 acceptance needs every
+acceptance area with role applicability explicit; disabling a collector does not waive
+a criterion, and churn and latency need a measured source or an owner-approved
+clarification.
 
 | Slice | Repository / concrete change | Required evidence |
 | --- | --- | --- |
@@ -1107,64 +909,50 @@ service-account files or network. For EGA edits run `make check OFFLINE=1` as
 
 ### Experiments completed during this investigation
 
-The standalone-auth and lifecycle rows below ran against the WIP at the revision
-current when each ran (`fdf0421` through `c0dc674`); the 2026-10-26 recheck at
-`f62448f` repeated only focused tests and `go vet`, not these probes.
-
-Local experiment files stay outside the public repository. This public plan
-contains only this reviewed summary; no raw Jira, credentials or lab inventory.
+Rows ran against the WIP revision current at the time (`fdf0421` through `c0dc674`);
+the 2026-10-26 recheck at `f62448f` repeated only focused tests and `go vet`. Checks
+dated 2026-10-27 are recorded in the sections they inform. Experiment files stay
+outside this public repository; test processes, containers and networks were removed.
 
 | Experiment | Result and limit |
 | --- | --- |
-| Upstream package build, focused collector/liveness/TLS and short-mode parser tests, exporter/TLS `go vet`, on Go 1.26.9 | Passed; metrics main has no tests; parser run excludes Docker-backed integration |
-| Unmodified exporter, cluster variables removed, nonexistent kubeconfig | Exit 1 before listener setup, reporting failure to obtain in-cluster configuration |
-| Auth WIP: focused unit/race/vet/lint and native Dockerfile builder stage | Passed; all four binaries built. This is not the full upstream CI or cluster e2e suite |
-| Auth WIP: native-built exporter in an isolated rootless read-only container, no capabilities or cluster configuration, synthetic vtysh | Both certificate modes served expected BGP/BFD samples over trusted HTTPS; default/explicit-false auth still rejected absent cluster configuration. TLS defaults, explicit minimum version, liveness and mode notice checked. Fixture coverage does not qualify FRR sockets or a release image |
-| Same fixture process changed to exit 1 | `/metrics` still returned 200 with FRR session series absent; `/livez` returned 500. Confirms why collector status and real-series checks are required |
-| Standalone prototype with cert path only and no private-key path | Listener started despite nonexistent cert path; confirms incomplete-pair fallback |
-| Standalone prototype with unbracketed IPv6 bind literal | Exit 1 with invalid-address construction; confirms the `JoinHostPort` follow-up |
-| Audit: supplied TLS certificate and SIGTERM | Trusted HTTPS succeeded; the unchanged certificate-watcher path kept the process alive after SIGTERM, while self-signed mode exited. The audit killed the remaining test process explicitly |
-| Lifecycle WIP: HTTP drain tests and native-built exporter signal probes | Active-request, listener/watcher-error and forced-close tests passed. With the selected image's init retained, idle SIGTERM/SIGINT exited zero with both certificate modes after a verified HTTPS request. Blocked CLI, real FRR/socket access and appliance lifecycle remain unqualified |
-| Audit: actual controller-runtime certificate watcher with files removed before `Start` | Registration failed after its ten-second retry, with no error logged and the initial certificate still available; neither watch nor periodic rereading started. Confirms the need to handle its returned error |
-| Audit: native promhttp admission and Go subprocess pipe waiting | With limit 1 and one blocked Gather, excess request returned 503 without another Gather; release restored 200. A 50 ms command deadline took about 1 second with an inherited pipe, versus 70 ms with a 20 ms `WaitDelay`; descendants still required cleanup. Isolates library behavior, not production FRR qualification |
-| Audit: private namespace and host-loopback port publication | Container-loopback listener was healthy internally but unreachable through the published port; container-interface listener with host-loopback publication returned HTTP 200 |
-| Audit: atomic certificate-file and runtime-directory replacement | An individual file mount retained old content; a mounted directory exposed its replaced file. Recreating a mounted socket-directory pathname left the existing mount on the old directory |
-| Audit: real controller-runtime auth filter with a synthetic local review API | Allowed/denied/missing-token/custom-path behavior and cached-versus-fresh outage behavior matched the contract above; no cluster or real credentials used |
-| Pinned Red Hat 4.22 FRR image, `frr10-10.4.3-3.el9_8.2`, real daemons in an isolated rootless network namespace | Confirmed daemon startup, executable/user/group paths, both VRF discovery commands and actual FRR JSON. Router required `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN` additions in this lab; this is not a minimal-capability or host-security qualification |
-| Separate non-root exporter using that same image, no capabilities, read-only rootfs, shared socket volume, no cluster configuration | Prototype served 21 real FRR samples including BGP/BFD down-state for a synthetic unconnected peer; `/livez` 200. Supports the proposed separate-container runtime, not established peering, SELinux policy or FIPS qualification |
-| Real kernel L2/L3 VNIs within that router namespace | Verified a zero-MAC L2 VNI remains in the summary, L3 `numRemoteVteps` is `"n/a"`, summary/detail field shapes differ and BGP VNI output includes global metadata |
-| Real BFD-only VRF and bulk BFD commands | Session existed in BFD output while both BGP discovery commands omitted the VRF. Unfiltered BFD peers and counters included it with explicit VRF/session fields |
-| Audit: two Red Hat FRR routers on a private internal rootless network | Established eBGP with IPv4/EVPN families and BFD; observed a remote VTEP and advertised/received family counts. No application VXLAN forwarding or DF/HA qualification |
-| Audit: peer removal/recreation with the non-root exporter kept running | BGP/BFD scrape state changed 1 → 0 → 1; prefix aggregates matched the summed daemon family values. This used stable named socket storage, not the image unit's directory-removal lifecycle |
-| Audit: one up single-hop and two down multihop BFD sessions sharing peer/VRF | Registry reported duplicate metrics; partial HTTP 200 retained a down-state sample. Confirms the need for endpoint identity and validation before status/scope changes |
-
-Test processes, containers, socket volumes and the private test network were
-removed. FRR implementation lives in the linked WIP fork; this planning branch
-ships no runtime artifact. Cluster tests, actual release-image rebuild/publication,
-bootc/SELinux/FIPS qualification, blocked CLI cleanup and scale/fault injection
-remain implementation work.
+| Upstream build, focused collector/liveness/TLS and short parser tests, `go vet`, Go 1.26.9 | Passed; metrics `main` has no tests; Docker-backed integration excluded |
+| Unmodified exporter, no cluster variables, nonexistent kubeconfig | Exit 1 before listener setup, failing to get in-cluster configuration |
+| Auth WIP: unit, race, vet, lint and the native Dockerfile builder stage | Passed; all four binaries built; not full upstream CI or cluster e2e |
+| Auth WIP: native-built exporter, rootless read-only container, no capabilities or cluster config, synthetic vtysh | Both certificate modes served BGP/BFD samples over trusted HTTPS; default and explicit-false auth still rejected missing cluster config; fixtures do not qualify FRR sockets |
+| Same fixture with vtysh exiting 1 | `/metrics` 200 with session series absent; `/livez` 500 |
+| Cert path without key path | Listener started despite a nonexistent cert path (incomplete-pair fallback) |
+| Unbracketed IPv6 bind | Exit 1 constructing the address (`JoinHostPort` follow-up) |
+| Supplied certificate and SIGTERM | Process stayed alive; self-signed mode exited |
+| Lifecycle WIP: HTTP drain tests and signal probes | Drain, watcher-error and forced-close tests passed; idle SIGTERM/SIGINT exited 0 in both modes with tini; blocked CLI, real sockets and appliance lifecycle unqualified |
+| controller-runtime certificate watcher with files removed before `Start` | Registration failed after ten seconds with nothing logged; neither watch nor reload started |
+| promhttp admission and Go subprocess pipe waiting | Limit 1 with one blocked gather returned 503 without another gather; a 50 ms deadline took about 1 s with an inherited pipe versus 70 ms with a 20 ms `WaitDelay`; descendants still needed cleanup |
+| Private namespace and host-loopback publication | Container-loopback listener unreachable through the published port; container-interface listener returned 200 |
+| Atomic certificate-file and runtime-directory replacement | A file mount kept old content; a directory mount saw the new file; a recreated socket-directory path left the existing mount on the old directory |
+| controller-runtime auth filter with a synthetic review API | Allow, deny, missing token, custom path and cached-versus-fresh outage behavior matched the contract above; no real credentials |
+| Pinned 4.22 FRR image (`frr10-10.4.3-3.el9_8.2`), real daemons, rootless network namespace | Daemon startup, paths, both VRF discovery commands and real JSON confirmed; the lab router needed `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN` |
+| Separate non-root exporter from that image, no capabilities, read-only, shared socket volume | Served 21 real samples including down state for an unconnected peer; `/livez` 200 |
+| Real kernel L2/L3 VNIs | Zero-MAC L2 VNI stays in the summary; L3 `numRemoteVteps` is `"n/a"`; summary and detail shapes differ; BGP VNI output has global metadata |
+| BFD-only VRF and bulk BFD commands | The session appeared in BFD output but not BGP discovery; unfiltered BFD peers and counters included it |
+| Two Red Hat FRR routers on a private network | eBGP with IPv4/EVPN and BFD established; a remote VTEP and per-family counts observed; no VXLAN forwarding or DF/HA |
+| Peer removal and recreation with the exporter running | Scrape state went 1, 0, 1; prefix aggregates matched summed family values (stable socket storage, not the unit's directory lifecycle) |
+| One up single-hop and two down multihop BFD sessions on one peer and VRF | Duplicate-metric error; partial 200 kept a down-state sample |
 
 ## Evidence and open questions
 
-No matching standalone-auth PR was found in the searches used on 2026-10-22, and
-a 2026-10-26 issue search of `metallb/frr-k8s` found none either; those are search
-observations, not proof that parallel work does not exist. The upstream pull-request
-template asks for an issue, with agreement on the approach, before a non-trivial
-change, so slice 1 was filed as #518 (the template's link points at `metallb/metallb`)
-and opened as draft #519 on 2026-10-26, both revised 2026-10-27; later slices need their
-own issues first. Upstream issue
-[#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing cost
-that #507 addresses.
-[openshift/frr #141](https://github.com/openshift/frr/pull/141) is an open sync PR
-at `f31f540a`; its changed files did not include `cmd/metrics/exporter.go`.
-Recheck it and upstream #507 before proposing these patches upstream. Downstream's
-`OWNERS` identifies reviewers/approvers; coordinate the proposed behavior there
-and upstream rather than inferring approval from this plan.
+Searches on 2026-10-22 and 2026-10-26 found no parallel standalone-auth work
+upstream, which is an observation, not proof. The upstream PR template asks for an
+agreed issue before non-trivial changes, so each later slice needs its own issue.
+Upstream [#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing
+cost that #507 addresses. [openshift/frr #141](https://github.com/openshift/frr/pull/141)
+is an open sync PR at `f31f540a` that does not touch `cmd/metrics/exporter.go`.
+Coordinate behavior with downstream `OWNERS` and upstream rather than inferring
+approval from this plan.
 
 Upstream state on 2026-10-27: main is `58664da`; #506, #507, #518 and #519 are open
 with no maintainer comment on #518/#519, and CI on #519 awaits workflow approval.
 Unlabeled issues go stale after 30 inactive days and close 10 days later, so #518
-needs activity before about 2026-11-25. In
+needs activity before about 2026-11-25. Issue
 [#420](https://github.com/metallb/frr-k8s/issues/420) established that frr-k8s assumes a
 node-shared FRR on Kubernetes; #518 asks only to reuse the exporter outside it.
 [#513](https://github.com/metallb/frr-k8s/issues/513) (2026-10-22, no replies)
@@ -1188,11 +976,6 @@ obvious bug:
    then command deadlines and admission control; BFD identity needs agreement first
    because it changes existing series.
 5. An EVPN metrics issue against the design's TBD section, linked from #513.
-
-FRR 10.6.2's real `show evpn vni json` matched the 10.4.3 assumptions above
-(numeric L2 `numRemoteVteps`, `"n/a"` for L3, the same keys, plus additive `vlan` and
-`bridge`); `show bgp l2vpn evpn vni json` still mixes global keys with VNI-keyed
-objects and reports `inKernel` as a string.
 
 Asks, by addressee. Owners in [kickoff-decisions.md](kickoff-decisions.md) are
 proposed, not accountable, so route each ask through the 7504 assignee; decision 16's
