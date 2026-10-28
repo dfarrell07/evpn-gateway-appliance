@@ -40,7 +40,7 @@ As of 2026-10-28:
 | --- | --- | --- |
 | Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft; reviewed 2026-10-28 and slimmed to the requested +18/−3 | Lead maintainer's doubt about distributing the binary outside frr-k8s ([options](#if-upstream-declines-the-flag)) |
 | Lifecycle WIP (`f62448f` in the fork) | Unmerged | Splitting into upstream-sized changes |
-| Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/917970c203eb3df630ca19bbedb8028aeaa63de3) (2026-10-27), each one commit on main with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
+| Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/917970c203eb3df630ca19bbedb8028aeaa63de3) (2026-10-27), each one commit on main `58664da` with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
 | Image exporter unit and router-unit fixes | Design; unit directives checked rootless on a Fedora host | A draft PR can open now; merging waits on the interim decision, socket-directory hardening and a rootful test on the appliance |
 | Collection migration, teardown, e2e scrape | Design | 7499/7504 split; EGA #23 landing |
@@ -207,8 +207,7 @@ outside the project and suggested "a separate project … generic enough to be c
 by multiple parties". The concern is owning a standalone binary's support and
 packaging, not the code, and it is unresolved. The exporter already exists twice, as
 metallb's `frr-tools/metrics` (`metallb_` names) and frr-k8s's `cmd/metrics`
-(`frrk8s_`), so a shared project would also remove
-that duplication; no maintainer has proposed that. A similar auth opt-out for metallb,
+(`frrk8s_`); no maintainer has proposed merging them. A similar auth opt-out for metallb,
 [metallb#3086](https://github.com/metallb/metallb/issues/3086), was withdrawn without a
 maintainer reply.
 
@@ -220,9 +219,8 @@ maintainer reply.
 | New generic exporter consumed by frr-k8s and metallb | Removes the duplication; needs maintainer buy-in, an owner and a prefix-compatibility plan; not before the 5.1 cut |
 | Keep `tynany/frr_exporter`, the collection's current exporter | Per-AFI series and different labels and state values need a mapping; check its counter coverage first |
 
-Next: ask whether the flag is acceptable if documented as unsupported, or whether an
-out-of-tree exporter importing the collector is preferred; raise a shared project
-only if a maintainer wants one. Meanwhile keep the 4.22 interim for BGP and BFD and
+Next: ask 8 ([questions](#evidence-and-open-questions)); raise merging with metallb's
+exporter only if a maintainer wants it. Meanwhile keep the 4.22 interim for BGP and BFD and
 plan 5.x on one of the first three rows. If `frr_exporter` stays possible, write its
 mapping into the `ega:` recording rules as a spec: the drafts join on frr-k8s's
 `peer` and `vrf` labels and 0/1 state, so swapping exporters is not free.
@@ -277,9 +275,10 @@ listener and server tests for supplied certificates remain.
   but nothing stops the listener: a trusted-certificate probe kept running after
   SIGTERM while the self-signed control exited. This is a required fix before
   appliance qualification; keeping the image's init process does not fix it. The Helm
-  chart and kustomize pass a certificate only when one is configured (the chart default
-  is self-signed), while CNO always does and masks the hang with
-  `terminationGracePeriodSeconds: 0`; under systemd it waits for the stop timeout.
+  chart passes a certificate only when `tls.metricsTLSSecret` is set (default
+  self-signed) and kustomize never does, while CNO always does; the chart and CNO set
+  `terminationGracePeriodSeconds: 0`, which masks the hang; under systemd it waits for
+  the stop timeout.
   Besides the WIP's larger rework, a minimal upstream fix ([`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff)) passes the
   caller's context to
   `tlsconfig.For` and uses `ctrl.SetupSignalHandler()` with a bounded `srv.Shutdown`, the
@@ -572,7 +571,7 @@ The FRR image the appliance already pins (`openshift4/frr-rhel9@sha256:82fd7cc0�
 contains a `/frr-metrics` that needs no cluster. Its flags are `--metrics-bind-address`
 (default `127.0.0.1`), `--metrics-port` (default `7573`), `--metrics-path` and an unused
 `--kubeconfig`; it serves plain HTTP with no TLS or auth. Its collector sources,
-`liveness.go` and `internal/frr/parse.go` are byte-identical to upstream main `58664da`,
+`liveness.go` and `internal/frr/parse.go` are byte-identical to upstream main `6be1ff9`,
 and `vtysh/vtysh.go` differs only by a `#nosec` comment, so the series names and
 `peer`/`vrf` labels match the 5.x exporter; within the shipped code only `exporter.go`
 (listener, TLS, auth) differs. The image ships RHEL 9.8, `frr10-10.4.3-3.el9_8.2`,
@@ -715,10 +714,10 @@ ExecStop=/usr/bin/podman stop --ignore -t 10 frr-metrics
   `ExecStop` orphans the container until the next `--replace`; a Quadlet port would
   use `Type=notify` with `--sdnotify=conmon`.
 
-The endpoint is the same address and port for 4.22 and 5.x, but the scheme changes
-from HTTP (4.22) to HTTPS (5.x, which also needs the slice 1 flag or
-[an alternative](#if-upstream-declines-the-flag), and its TLS settings), so the e2e
-check and any scrape configuration take the scheme as a variable.
+With explicit bind and port flags the endpoint is the same address and port for 4.22 and
+5.x, but the scheme changes from HTTP (4.22) to HTTPS (5.x, which also needs the slice 1
+flag or [an alternative](#if-upstream-declines-the-flag), and its TLS settings), so the
+e2e check and any scrape configuration take the scheme as a variable.
 
 Two router-unit changes are prerequisites:
 
