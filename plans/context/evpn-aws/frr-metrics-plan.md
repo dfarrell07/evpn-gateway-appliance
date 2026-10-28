@@ -14,9 +14,9 @@ Code in flight, all unmerged and unreleased:
   [`9a0eec0`](https://github.com/dfarrell07/frr-k8s/commit/9a0eec00fbc8830c92eea718b28b03557b8e6e83)
   on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). On 2026-10-28 a
   maintainer reviewed it ("the idea is fine") and asked for a smaller diff, which
-  `9a0eec0` applies; another maintainer asked whether frr-k8s should support running the
-  binary outside the project at all, suggesting a separate project. That question is
-  open.
+  `9a0eec0` applies; the lead maintainer doubted distributing the binary outside the
+  project and suggested a separate, generic project. That question is open
+  ([options](#if-upstream-declines-the-flag)).
 - Lifecycle WIP that #519 omits, at
   [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go)
   (after [`fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go)
@@ -40,7 +40,7 @@ As of 2026-10-27:
 
 | Work | State | Blocked on |
 | --- | --- | --- |
-| Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft; reviewed 2026-10-28 and slimmed to the requested +18/−3 | Maintainers' scope question (in-project flag or separate exporter) |
+| Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft; reviewed 2026-10-28 and slimmed to the requested +18/−3 | Lead maintainer's doubt about distributing the binary outside frr-k8s ([options](#if-upstream-declines-the-flag)) |
 | Lifecycle WIP (`f62448f` in the fork) | Unmerged | Splitting into upstream-sized changes |
 | Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/917970c203eb3df630ca19bbedb8028aeaa63de3) (2026-10-27), each one commit on main with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
@@ -201,6 +201,33 @@ reuse it enables and the access caveat. The reviewer called a dedicated unit tes
 excessive, so the PR has none; an earlier revision with an injected filter factory had
 one that caught the key mutations, and is kept as `backup/disable-metrics-auth-ae39e72`
 in the fork.
+
+### If upstream declines the flag
+
+On #519 the lead maintainer doubted that frr-k8s should distribute `frr-metrics` for use
+outside the project and suggested "a separate project … generic enough to be consumed
+by multiple parties". The concern is owning a standalone binary's support and
+packaging, not the code, and it is unresolved. The exporter already exists twice, as
+metallb's `frr-tools/metrics` (`metallb_` names) and frr-k8s's `cmd/metrics`
+(`frrk8s_`), both started by the same author, so a shared project would also remove
+that duplication; no maintainer has proposed that. A similar auth opt-out for metallb,
+[metallb#3086](https://github.com/metallb/metallb/issues/3086), was withdrawn without a
+maintainer reply.
+
+| Option | Fit |
+| --- | --- |
+| Flag kept in frr-k8s, documented as unsupported outside a cluster | Cheapest; may still be refused |
+| Out-of-tree exporter importing `cmd/metrics/collector` | Keeps the `frrk8s_*` names with no upstream support promise; its owner tracks an unversioned package |
+| Downstream carry of the flag in the Red Hat frr-k8s build | Supportable under decision 10; carry and rebase cost |
+| New generic exporter consumed by frr-k8s and metallb | Removes the duplication; needs maintainer buy-in, an owner and a prefix-compatibility plan; not before the 5.1 cut |
+| Keep `tynany/frr_exporter`, the collection's current exporter | Per-AFI series and different labels and state values need a mapping; check its counter coverage first |
+
+Next: ask whether the flag is acceptable if documented as unsupported, or whether an
+out-of-tree exporter importing the collector is preferred; raise a shared project
+only if a maintainer wants one. Meanwhile keep the 4.22 interim for BGP and BFD and
+plan 5.x on one of the first three rows. If `frr_exporter` stays possible, write its
+mapping into the `ega:` recording rules as a spec: the drafts join on frr-k8s's
+`peer` and `vrf` labels and 0/1 state, so swapping exporters is not free.
 
 ### Access model beyond the first patch
 
@@ -1078,9 +1105,10 @@ recheck it and #507 before proposing patches, and coordinate behavior with downs
 `OWNERS` and upstream rather than inferring approval from this plan.
 
 On 2026-10-28 #506, #507, #518 and #519 are open; #519 has the review and scope question
-above. In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer
-questioned non-Kubernetes use; whether #518's narrower ask is in scope is the
-maintainers' call. [#513](https://github.com/metallb/frr-k8s/issues/513)
+above. In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer turned
+down driving an externally managed FRR as against the project's premise, sharing "a
+single FRR instance running on kubernetes nodes": a different ask from #518, but the
+same scope line. [#513](https://github.com/metallb/frr-k8s/issues/513)
 (2026-10-22, no replies) proposes Grafana dashboard and alert-rule subcharts for the
 frr-k8s chart, covering in-cluster targets; offer its author the BGP/BFD rule
 expressions and promtool cases if useful, and reference #513 from the EVPN metrics
