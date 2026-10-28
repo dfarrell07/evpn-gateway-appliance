@@ -9,27 +9,24 @@ whole story.
 
 Code in flight, all unmerged and unreleased:
 
-- Slice 1 upstream: [#518](https://github.com/metallb/frr-k8s/issues/518)
-  and draft [#519](https://github.com/metallb/frr-k8s/pull/519), one commit
+- Slice 1 upstream: [#518](https://github.com/metallb/frr-k8s/issues/518) and draft
+  [#519](https://github.com/metallb/frr-k8s/pull/519), one commit
   [`ae39e72`](https://github.com/dfarrell07/frr-k8s/commit/ae39e72f19deae9c4d4785737bf9b175626cdbc6)
-  on main `58664da`: `--disable-metrics-auth` (default false), an error-level message
-  with the bind address and port once TLS is configured,
-  `newMetricsHandler(disableAuth, handler, filterFactory)` with a table-driven test, a
-  README section, and `go-logr/logr` as a direct `go.mod` requirement for upstream's
-  tidy check. Scraped with real series from FRR 10.6.2 (the chart's pin) with BGP and
-  BFD up; `make test`, golangci-lint and `go mod tidy` passed locally. The issue asks
-  whether maintainers accept standalone use and prefer a boolean or a
-  `--metrics-auth=kubernetes|none` enum; the approach is not agreed.
+  on main `58664da` ([details](#first-patch-as-submitted)), plus `go-logr/logr` as a
+  direct `go.mod` requirement for upstream's tidy check. Scraped with real series from
+  FRR 10.6.2 (the chart's pin) with BGP and BFD up; `make test`, golangci-lint and `go
+  mod tidy` passed locally. The issue asks whether maintainers accept standalone use and
+  prefer a boolean or a `--metrics-auth=kubernetes|none` enum; the approach is not
+  agreed.
 - Lifecycle WIP that #519 omits, at
   [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go)
   (after [`fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go)
   and [`c0dc674`](https://github.com/dfarrell07/frr-k8s/blob/c0dc674b04d3f123f33a0ec27c7d2ad03cde7f47/cmd/metrics/exporter.go)):
-  `main` split into `run` and `serve`, an injectable handler factory, rejection of an
-  incomplete certificate/key pair, listener cleanup on TLS failure and the
-  certificate watcher's result returned. Focused tests and `go vet` passed on Go
-  1.26.10 (2026-10-26); full CI, CLI subprocess cancellation and appliance
-  qualification remain. The experiment table records the revision each probe used;
-  checks dated 2026-10-27 are recorded in the sections they inform.
+  `main` split into `run`/`serve` with an injectable handler factory and listener
+  cleanup on TLS failure, plus the fixes listed under
+  [adjacent findings](#adjacent-findings-to-handle-separately). Focused tests and
+  `go vet` passed on Go 1.26.10 (2026-10-26); full CI, CLI subprocess cancellation and
+  appliance qualification remain.
 
 This document does not approve payload, endpoint exposure or support decisions.
 [Decisions 10 and 16](kickoff-decisions.md#decisions-at-a-glance) retain their existing
@@ -54,11 +51,11 @@ As of 2026-10-27:
 | VNI/MAC, VTEP and DF views and alerts | Not started | Upstream EVPN collector (slices 3 to 5) or an interim textfile source; decision 16; DF also needs CORENET-7502/7503 |
 | DX, VPN and latency | Not started | AWS metric source and an owner |
 
-Critical path: the VNI/MAC and VTEP/DF criteria need an upstream EVPN collector, with
-no upstream issue yet, merged and synced to `openshift/frr` before the 5.1 branch cut
-(date unknown); missing the cut means a carry and a bug. A proposed split so part of
-the story can close earlier: BGP, BFD and interface views and alerts on the interim
-exporter; EVPN VNI/MAC, VTEP and DF; and AWS DX, VPN and latency with its own owner.
+Critical path: the VNI/MAC and VTEP/DF criteria need an upstream EVPN collector, with no
+upstream issue yet, synced downstream before the 5.1 branch cut (date unknown). A
+proposed split so part of the story can close earlier: BGP, BFD and interface views and
+alerts on the interim exporter; EVPN VNI/MAC, VTEP and DF; and AWS DX, VPN and latency
+with its own owner.
 
 Next:
 
@@ -70,7 +67,7 @@ Next:
 4. Open a source PR for the [BGP, BFD and interface
    rules](#rules-and-dashboards-buildable-now) with a promtool gate.
 5. If #518 has no response in about two weeks, raise it with a maintainer through the
-   project's community channels; then open the slice 2 and EVPN metrics issues.
+   project's community channels.
 
 ## Requirements and scope
 
@@ -104,9 +101,8 @@ adds the observability needed to complete the story.
 
 ## Source baseline and repository boundaries
 
-These are inspected source revisions, not claims that a build is published or
-deployed. All observations below are from 2026-10-22 unless otherwise dated; rows and
-paragraphs that cite later observations (2026-10-26, 2026-10-27) say so.
+Inspected source revisions, not published or deployed builds; undated observations are
+from 2026-10-22.
 
 | Repository / revision | What it contains and why it matters |
 | --- | --- |
@@ -120,12 +116,10 @@ paragraphs that cite later observations (2026-10-26, 2026-10-27) say so.
 | [EGA main, `43e3188`](https://github.com/openshift/evpn-gateway-appliance/blob/43e3188bafc6b7c02fc45afd6d78220917cf1bdc/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23 at `be5a2b9a`; the image tree is unchanged at `43e3188` (checked 2026-10-27, after the emulated e2e lane EGA #22 and CI-only changes EGA #13 and #19). It embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
 
 Upstream main `58664da` (2026-10-26), the base of #519, has no `cmd/metrics`,
-`internal/frr` or `internal/tlsconfig` change since `0d3197bb`. Its `go.mod` keeps
-`go 1.26.0` with `toolchain go1.27.3`, and the image builder moved to Go 1.27.3
-(upstream [#514](https://github.com/metallb/frr-k8s/commit/76700f7e5fffc67ff6fa82d914ce73c041b39692)).
-The upstream module uses client-go 0.37.1 and
-controller-runtime 0.25.1. Upstream unit integration fixtures select FRR 10.6.2;
-that is not qualification against the previously inspected RHEL 10.4.3 payload.
+`internal/frr` or `internal/tlsconfig` change since `0d3197bb`; it builds with Go 1.27.3
+(upstream [#514](https://github.com/metallb/frr-k8s/commit/76700f7e5fffc67ff6fa82d914ce73c041b39692))
+and uses controller-runtime 0.25.1. Its integration fixtures select FRR 10.6.2, which
+does not qualify the RHEL 10.4.3 payload.
 
 The [ART 5.1 input at `7b8eb39d`](https://github.com/openshift-eng/ocp-build-data/blob/7b8eb39dbd3076ac757d0f811b72e7bed9997938/images/ose-frr.yml)
 selects the release branch and RHEL 9 build for `openshift5/frr-rhel9`, with a
@@ -189,7 +183,7 @@ listener, and the FRR queries use no Kubernetes client. The synthetic review-API
 experiment below does not replace the cluster e2e lane.
 
 [Upstream #409](https://github.com/metallb/frr-k8s/pull/409), merged 2026-03-24 (merge
-`a670e00`, commit `f7fdd2f`), introduced this path: HTTPS on `0.0.0.0:9141`, path
+`a670e00`), introduced this path: HTTPS on `0.0.0.0:9141`, path
 `/metrics`, TLS 1.3 minimum, and an in-memory self-signed certificate when no pair is
 given. Downstream 4.22 predates it and serves plain HTTP on `127.0.0.1:7573` with no
 native auth ([interim exporter](#interim-exporter-from-the-embedded-422-image));
@@ -207,8 +201,8 @@ environment probe, and no Helm option. The flag is documented as disabling
 Kubernetes authentication and authorization, not encryption, with an explicit bind
 address and access restriction in the example. Because the exporter logs only
 errors, the disabled-auth message is logged with `level.Error` once TLS setup has
-succeeded, so a TLS configuration failure does not report an endpoint; a later bind
-failure in `ListenAndServeTLS` still follows the message.
+succeeded (level open for review), so a TLS configuration failure does not report an
+endpoint; a later bind failure in `ListenAndServeTLS` still follows the message.
 Its tests assert that the auth factory is not called when disabled, that an
 allowing filter wraps the real handler, that factory and filter errors expose
 nothing, and that the flag defaults to `false`.
@@ -252,7 +246,7 @@ listener and server tests for supplied certificates remain.
   In-cluster deployments are unaffected because the Helm chart and CNO ship `vtysh.conf`
   into the shared `/etc/frr`, but failures there log only `exit status 1`. The EGA roles
   deploy `/etc/frr/vtysh.conf` on the host; a separate exporter container must see one
-  too. A minimal fix, held locally and not yet on a branch, uses `Output()` and adds
+  too. A minimal fix (held locally) uses `Output()` and adds
   stderr to the error on failure; its tests fail on the current code, and it parsed the
   real 10.6.2 output. `frr_exporter` already separates stderr this way.
 - The `cmd/metrics` main package (`exporter.go`) has no tests at the checked revision,
@@ -262,10 +256,11 @@ listener and server tests for supplied certificates remain.
   but nothing stops the listener: a trusted-certificate probe kept running after
   SIGTERM while the self-signed control exited. This is a required fix before
   appliance qualification; keeping the image's init process does not fix it. The Helm
-  chart and CNO hide it with
-  `terminationGracePeriodSeconds: 0` (upstream kustomize manifests use 10); under
-  systemd it waits for the stop timeout. Besides the WIP's larger rework, a minimal
-  upstream fix, held locally and not yet on a branch, passes the caller's context to
+  chart and kustomize pass a certificate only when one is configured (the chart default
+  is self-signed), while CNO always does and masks the hang with
+  `terminationGracePeriodSeconds: 0`; under systemd it waits for the stop timeout.
+  Besides the WIP's larger rework, a minimal upstream fix (held locally) passes the
+  caller's context to
   `tlsconfig.For` and uses `ctrl.SetupSignalHandler()` with a bounded `srv.Shutdown`, the
   other frr-k8s binaries' idiom. It stopped in about 0.6 s with exit 0 in both
   certificate modes, against 15.6 s and SIGKILL before (checked 2026-10-27), and leaves
@@ -577,17 +572,17 @@ bounding capabilities all zero.
 | No `/etc/frr/vtysh.conf` | 200, **no `frrk8s_*` series** (`invalid character '%'`) | **200** |
 | `podman stop` | Exits in about 0.3 s (no graceful-shutdown handler) | |
 
-This makes BGP/BFD collection, dashboard development and an e2e scrape possible now,
-without waiting for slice 1 upstream. It is an interim for development and e2e, not
-the target, and shipping it needs Product Security acceptance recorded under decision
-10. The listener is plain HTTP with no authentication, so it belongs only on host
-loopback, where every host process, every host-network container (the router,
+This allows BGP/BFD collection, dashboard development and an e2e scrape now, without
+slice 1; it is a development and e2e interim, not the target, and shipping it needs
+Product Security acceptance recorded under decision 10 (Product Security is a proposed
+owner there). The listener is plain HTTP with no authentication, so it belongs only on
+host loopback, where every host process, every host-network container (the router,
 node-exporter) and every SSH user can still read it and, because 4.22 has no admission
-limit, make each request run several vtysh commands against bgpd. The collector
-defects above (summed families, BFD identity, silent collection failure) apply
-unchanged; and every later release branch (release-4.23, release-5.0 to release-5.2)
-requires in-cluster config. `registry.redhat.io/openshift4/frr-rhel9` has tags up to
-v4.22. Builds after the pinned one include three rebuilds of the same source and
+limit, make each request run several vtysh commands against bgpd. The collector defects
+above (summed families, BFD identity, silent collection failure) apply unchanged; and
+every later release branch (release-4.23, release-5.0 to release-5.2) requires
+in-cluster config. `registry.redhat.io/openshift4/frr-rhel9` has tags up to v4.22.
+Builds after the pinned one include three rebuilds of the same source and
 `v4.22.0-202610241138.p2.g943578e`, whose source changes only Go and protobuf; the
 floating `v4.22.0` and `v4.22` tags move with each build, so pin by digest. Go and
 protobuf bumps are often CVE fixes, so check whether those builds fix CVEs and decide
@@ -651,12 +646,11 @@ copy an upstream statically built development binary into a release image.
 
 ### Proposed units, ownership and e2e checks
 
-A proposal, not yet run on an appliance. The directives below were checked rootless on
-a Fedora host with SELinux enforcing, Podman 5.8.8 and systemd 258 on 2026-10-27. The
+Proposed and not run on an appliance; the directives were checked rootless on a Fedora
+host with SELinux enforcing, Podman 5.8.8 and systemd 258 on 2026-10-27. The
 appliance is rootful and RHEL 10 ships systemd 257, so repeat the checks there,
 including whether a confined `container_t` exporter can connect to sockets created by
-the `spc_t` router; rootless, `--user frr` maps both containers to one subordinate UID
-rather than host UID 998.
+the `spc_t` router.
 
 On main, use a raw unit like `frr-container.service`; if the image moves to Quadlet,
 port both units together, since the router's unit name and every dependency change. A
@@ -684,29 +678,21 @@ ExecStop=/usr/bin/podman stop --ignore -t 10 frr-metrics
 ```
 
 - Enable it with an image-owned link,
-  `/usr/lib/systemd/system/frr-container.service.wants/frr-metrics.service`, rather
-  than `systemctl enable` in the Containerfile, which writes into `/etc`. Drop the
-  unused `frr-metrics.service`.
+  `/usr/lib/systemd/system/frr-container.service.wants/frr-metrics.service`, not
+  `systemctl enable` (which writes into `/etc`), and drop the unused unit.
 - `BindsTo=` with `After=` carried stop, restart and a SIGKILL crash-restart of the
-  router to the exporter; `PartOf=` added nothing. Without `After=` the exporter can
-  start before the runtime directory exists and is not stopped before it is removed,
-  and with it the exporter also skips when the router's `ConditionPathExists` fails.
-- The exporter has no signal handler and exits 143 on SIGTERM, which systemd records
-  as a failure on every router restart and reboot; `SuccessExitStatus=143` fixed that.
-  Check that tini returns 143, and whether the existing units need the same.
-- The default journald log driver logged every line twice; `--log-driver=none` left one
-  entry attributed to the unit (recheck rootful).
-- `--user frr` is the form checked with the 4.22 image; Podman resolves it from the
-  image even with `--read-only`, which already mounts tmpfs on `/tmp` and `/run`. Keep
-  the image's tini entrypoint; `--userns` would break the shared UID the socket
-  permissions rely on, and host networking avoids Podman NAT rules on a router.
-- Do not add a Podman healthcheck on `/livez`: it returns 200 when the scrape is empty.
-  Keep the image's own empty `vtysh.conf` rather than mounting `/etc/frr`, and give the
-  exporter's mount no `z`/`Z` option so the two containers do not keep relabeling it.
-  `/var/run` is a symlink to `/run` on the host.
-- With `Type=simple`, systemd's kill reaches only the Podman client, not the
-  container's own scope, so a failed `ExecStop` orphans the container until the next
-  `--replace`. A Quadlet port would use `Type=notify` with `--sdnotify=conmon`.
+  router to the exporter; `PartOf=` added nothing, and without `After=` the exporter
+  can start before the runtime directory exists.
+- `SuccessExitStatus=143` stops every router restart from recording a failure, since
+  the exporter has no signal handler (check tini returns 143); `--log-driver=none`
+  avoids duplicate journal lines.
+- `--user frr` resolves from the image even with `--read-only`; keep tini, no
+  `--userns` (the socket permissions rely on a shared UID), host networking, no
+  `/livez` healthcheck (it returns 200 on an empty scrape), the image's own
+  `vtysh.conf`, and no `z`/`Z` on the exporter's mount.
+- With `Type=simple`, systemd's kill reaches only the Podman client, so a failed
+  `ExecStop` orphans the container until the next `--replace`; a Quadlet port would
+  use `Type=notify` with `--sdnotify=conmon`.
 
 The endpoint is the same address and port for 4.22 and 5.x, but the scheme changes
 from HTTP (4.22) to HTTPS (5.x, which also needs the slice 1 flag and its TLS
@@ -720,17 +706,17 @@ Two router-unit changes are prerequisites:
   per start, but only a shared label let the exporter connect. A plain `:z`
   (`container_file_t:s0`) lets any confined container that bind-mounts the directory
   reach it, including an unprivileged user's rootless container, so land it only with
-  tighter ownership: an image-owned `tmpfiles.d` entry such as `d /run/frr 0750 998 997`,
-  or a fixed shared MCS level on both containers (`label=level:s0:cN,cM`). Do not use
+  tighter ownership, such as an image-owned `tmpfiles.d` entry `d /run/frr 0750 998 997`,
+  or with a fixed shared MCS level on both containers (`label=level:s0:cN,cM`). Do not use
   `label=disable`. Revisit the labeling when the router stops running privileged.
 - Its `RuntimeDirectory=frr` uses mode 0777, which lets any local user replace the
-  `*.vty` sockets; [source-audit.md](source-audit.md#1-security--identity-findings)
-  does not record that yet. Main sets no `RuntimeDirectoryPreserve=`, so the directory
-  is removed on stop and on automatic restart; with `=restart` it survived a crash and
-  `systemctl restart` but not stop then start, and a running container kept the deleted
-  directory. Recreating the exporter through `BindsTo=` covers that; a `tmpfiles.d`
-  directory also needs the router's shared relabel, since tmpfiles creates it as
-  `var_run_t`, and FRR's start scripts may set its owner themselves.
+  `*.vty` sockets and is not yet recorded in
+  [source-audit.md](source-audit.md#1-security--identity-findings); systemd resets it on
+  every start and removes it on stop. Replace `RuntimeDirectory=` with the `tmpfiles.d`
+  entry above, after confirming 998 and 997 are unallocated on the host (or reserving
+  them with `sysusers.d`), and keep the router's shared relabel, since tmpfiles creates
+  the directory as `var_run_t`. `BindsTo=` recreates the exporter when the directory is
+  replaced; a running container otherwise keeps the deleted one.
 
 Both containers use `frr:embedded`, which `payload-load.service` re-tags from the
 deployment's `/usr` image cache on every boot, so an upgrade or rollback keeps them
@@ -752,11 +738,11 @@ restart `frr-container.service`, and `BindsTo=` carries that to the exporter.
 
 | Work item | Story in [delivery-plan.md](delivery-plan.md) | Note |
 | --- | --- | --- |
-| Slice 1 upstream (#518, #519) | CORENET-7499 lists it; this plan tracks it for 7504 | Agree one home |
-| Image unit and router-unit fixes | Neither | 7504 can open a draft PR now; merging waits on the interim decision |
-| Role swap, variable migration, teardown | CORENET-7499 (unassigned) | Agree the split with the team |
-| e2e metrics scrape | `test/e2e/README.md` defers it to 7504; delivery-plan lists e2e validation under 7499 | Agree with the split |
-| Rules, dashboards, alerts | CORENET-7504 | Source PR can open now |
+| Slice 1 upstream (#518, #519) | CORENET-7499 lists it; this plan tracks it for 7504 | Ask 2 |
+| Image unit and router-unit fixes | Neither | Draft PR now; merging per the [status table](#status-and-next-steps) |
+| Role swap, variable migration, teardown | CORENET-7499 (unassigned) | Ask 2 |
+| e2e metrics scrape | CORENET-7504 (the 7508 row and `test/e2e/README.md` defer it) | |
+| Rules, dashboards, alerts | CORENET-7504 | Rules PR now; dashboards wait on the PM answer |
 
 A proposed order: (1) image unit, router-unit fixes and a 7573 scrape in
 `image/tools/smoke-nested.py`; (2) the role migration with teardown for every group,
@@ -783,8 +769,8 @@ Principles that hold whichever scraper is chosen:
   rotation and job labels before writing a scrape configuration; keep credentials out
   of rule and dashboard sources, and never give the appliance Kubernetes API access
   just to be scraped.
-- Join sources on a configured appliance identity and role, not `instance`, whose port
-  differs per exporter, keeping job and instance for provenance; define duplicate-target
+- Join on the appliance identity labels (below), not `instance`, whose port differs
+  per exporter; keep job and instance for provenance and define duplicate-target
   behavior. The relay is not expected to have VXLAN devices or local VNIs, so the
   [production topology](networking-spec.md) and enabled role decide which panels and
   alerts apply.
@@ -837,7 +823,7 @@ confirmation from the owning teams.
   default network. The CMO NetworkPolicy allows all egress, but an EgressFirewall or
   AdminNetworkPolicy may not, and scrapes do not use the cluster proxy. Two
   user-workload Prometheus replicas each scrape every target, so set an interval of at
-  least 30 seconds and a scrape timeout below the exporter's command deadline.
+  least 30 seconds and keep the exporter's collection budget below the scrape timeout.
 - User-workload Prometheus enforces a `namespace` label and overrides honored labels,
   so appliance series land in the ServiceMonitor's namespace, separate from the
   platform-scraped frr-k8s and OVN-K series. Both are visible through Thanos Querier;
@@ -853,8 +839,8 @@ confirmation from the owning teams.
   reference and release notes do not document them. A MonitoringStack is not behind
   Thanos Querier, so its dashboards need their own Perses data source and cannot join
   cluster frr-k8s series. It also documents remote-write and OTLP receivers, which
-  would let an appliance push instead of being scraped; its `webTLSConfig` takes only a
-  server certificate and key, with no client CA, so exposing a receiver needs a route
+  would let an appliance push instead of being scraped; its `webTLSConfig` has a server
+  certificate, key and CA but no client CA, so exposing a receiver needs a route
   and an authenticating proxy.
 - Grafana was removed from OpenShift monitoring in 4.11
   ([KCS 4605641](https://access.redhat.com/solutions/4605641)). COO 1.5 made Perses
@@ -909,9 +895,9 @@ Facts that shape them, checked 2026-10-27:
   `frrk8s_bgp_updates_total_received` are counters, while
   `frrk8s_bgp_{announced,received}_prefixes_total` are gauges. Session state is 1 only
   when Established, so administrative shutdown also reads 0.
-- No collection template configures a BFD peer (every role sets `bfdd=yes` only), so
-  BFD series are empty today and the BFD criterion cannot be demonstrated until someone
-  owns adding BFD configuration. Gate every BFD alert on a declared expected session.
+- No collection template configures a BFD peer (every role sets `bfdd=yes` only), so BFD
+  series are empty today and the BFD criterion waits on ask 3's owner. Gate every BFD
+  alert on a declared expected session.
 - Collection failure removes all BGP series while `up == 1`; one failed VRF query
   drops every BGP series, and an FRR with no neighbors looks the same. A failed BFD
   counters read keeps `frrk8s_bfd_session_up` but drops the event counters. Alert on
@@ -926,7 +912,7 @@ Facts that shape them, checked 2026-10-27:
   re-establishment, route refresh and soft clears produce full-table bursts, and
   End-of-RIB markers count too. Use them as a per-peer panel against a baseline,
   never as an alert threshold.
-- The appliance's node-exporter unit listens only on `127.0.0.1:9100` and enables
+- The image's node-exporter unit listens only on `127.0.0.1:9100` and enables
   neither the `systemd` collector (it also needs the D-Bus socket) nor a textfile
   directory, so a remote scrape and service-state panels both need a unit change. It
   embeds OpenShift's node-exporter build (the Podman path pins v1.9.1); confirm its
@@ -942,55 +928,34 @@ interface going `lowerlayerdown` with a netclass failure suppressing the
 missing-interface alert. Alert names, the `ega-frr-metrics`/`ega-node-exporter` job
 names and thresholds are proposals.
 
-Two reviews with extra test cases found the drafts need these changes before they
-land:
+Reviews with extra test cases found the drafts need these changes before the rules PR:
 
-- Gate BGP session-down on the expected inventory, with `for: 5m` (FRR's default
-  connect retry is about two minutes, so `for: 2m` pages on routine restarts), an
-  `admin_down` inventory flag (the exporter drops administrative state), and a
-  separate warning for peers outside the inventory.
-- Add a critical alert when every expected target of an appliance is down; losing a
-  whole appliance otherwise raises only warnings while one remote peer down is
-  critical. Add a `peer_appliance` inventory label so Alertmanager can inhibit the far
-  side's session alerts, and test routing with `amtool config routes test`.
-- Alert when the expected inventory itself is absent: without it every gated alert
-  goes quiet.
-- Put `role`, `site` and `pair` on every expected series so inventory-built alerts can
-  be routed, and gate the zero-prefixes alert on an `expect_prefixes` flag, since
-  announce-only peers legitimately receive nothing.
-- Add firing cases for node-collector failure, plus maintenance, intentional removal
-  (update the inventory before FRR), failover and recovery cases, or mark them pending.
-- All templates use `frr defaults traditional` (keepalive 60 s, hold time 180 s,
-  connect retry 120 s), so a silent path failure is noticed only at the hold time and
-  `for: 5m` pages about 8 minutes after loss; BFD or shorter timers, not a shorter
+- Gate session-down on the expected inventory with `for: 5m`, an `admin_down` flag (the
+  exporter drops administrative state) and an `expect_prefixes` flag for the
+  zero-prefix alert; warn separately on peers outside the inventory. The templates use
+  `frr defaults traditional` (keepalive 60 s, hold 180 s, connect retry 30 s), so a
+  silent path loss pages about 8 minutes later; BFD or shorter timers, not a shorter
   `for:`, reduce that.
-- Every template sets `maximum-prefix` without `restart`, so exceeding it tears the
-  session down until it is cleared by hand, and the session-down alert shows no
-  cause. Carry `max_prefix` on `ega_expected_bgp_session` and warn above 80% of it
-  (the summed gauge errs early until slice 3); warn on large prefix-count changes as a
-  route-leak signal; and say in the runbook that a manual clear is needed.
-- Ship the inventory-missing alert in a static `PrometheusRule` separate from the
-  generated one, which a deleted or rejected object would take down with it; render a
-  per-appliance item count and alert when the observed count differs, and rely on the
-  platform's rejected-resource and rule-failure alerts.
-- Label the inventory rules and the appliance alerts `leaf-prometheus` so they evaluate
-  together in user-workload Prometheus; only rules that join platform series go to
-  Thanos Ruler, with their own copy of any expected set. Give the inventory-missing
-  alert `for: 10m`, and check by live reload that a removed item stops its alert within
-  one evaluation interval.
-- Inhibit only the unreachable appliance's own collector and series-missing alerts,
-  not the far side's session-down, unless the far side's scrape path is independent of
-  the failed transport: that session alert is the best transport signal.
-- Make losing one member of a `pair` a warning and losing every member, or an unpaired
-  appliance, critical. Put `peer_role` on expected sessions and set severity by it.
-- Correlate BFD with BGP through the inventory (`bgp_peer` on
-  `ega_expected_bfd_session`, since BFD labels peers by IP and BGP by neighbor key):
-  BFD down with BGP up is a path warning, BGP down with BFD up a control-plane warning,
-  both down one path alert.
-- Put `mtu` on `ega_expected_interface` and alert when `node_network_mtu_bytes` differs,
-  since MTU drift drops large frames while sessions stay up.
-- Until slice 2, watch `scrape_duration_seconds` and `scrape_samples_scraped`; slice 2
-  can add a build-info series so mixed builds per role can be flagged.
+- Every template sets `maximum-prefix` without `restart`, so exceeding it holds the
+  session down until cleared by hand: carry `max_prefix` in the inventory, warn above
+  80% (the summed gauge errs early until slice 3), and note the manual clear in the
+  runbook.
+- Severity: one member of a `pair` down is a warning; every member, or an unpaired
+  appliance, is critical; set session severity by `peer_role`. Put `role`, `site` and
+  `pair` on every expected series for routing. Inhibit only the unreachable
+  appliance's own collector and series-missing alerts, not the far side's
+  session-down, which is the best transport signal.
+- Keep the inventory-missing alert in a static `PrometheusRule` (a deleted generated
+  one would take it along), compare a rendered per-appliance item count with the
+  observed one, and label inventory rules and appliance alerts `leaf-prometheus` so
+  they evaluate together; only joins with platform series go to Thanos Ruler.
+- Correlate BFD with BGP through `bgp_peer` on `ega_expected_bfd_session`: both down is
+  one path alert, BGP down with BFD up a control-plane warning, and BFD down with BGP up
+  a path warning only where BGP is not BFD-registered. Alert when
+  `node_network_mtu_bytes` differs from an expected `mtu`.
+- Add firing cases for node-collector failure, maintenance, intentional removal
+  (update the inventory before FRR), failover and recovery, and check by live reload
+  that a removed inventory item stops its alert.
 
 | Layer | Buildable now | Waits for |
 | --- | --- | --- |
@@ -1063,12 +1028,9 @@ go test -short ./internal/frr -run 'Test(Neighbour|Neighbours|UnnumberedNeighbou
 ```
 
 `internal/frr` has a `TestMain` that starts Docker-backed FRR unless `-short` is set,
-even with a parser-only `-run` filter. Before an upstream PR also run `make test`
-(generation and envtest), `go mod tidy` with no diff (the `check-generated` job), and
-golangci-lint built with the module's toolchain (Go 1.27.3); upstream CI adds gosec,
-image builds and kind e2e lanes. Tests must not depend on the developer's kubeconfig,
-service-account files or network. For EGA edits run `make check OFFLINE=1` as
-`AGENTS.md` requires.
+even with a parser-only `-run` filter. Before an upstream PR, run upstream's `make
+test`, `go mod tidy` with no diff and lint; tests must not depend on the developer's
+kubeconfig, service-account files or network.
 
 ### Experiments completed during this investigation
 
@@ -1076,8 +1038,6 @@ The standalone-auth and lifecycle rows ran against the WIP revision current at t
 (`fdf0421` through `c0dc674`, on Go 1.26.9); the 2026-10-26 recheck at `f62448f`
 repeated only focused tests and `go vet` on Go 1.26.10. "Audit" rows isolated one
 behavior each. Checks dated 2026-10-27 are recorded in the sections they inform.
-Experiment files stay outside this public repository, which holds no raw Jira,
-credentials or lab inventory; test processes, containers and networks were removed.
 
 | Experiment | Result and limit |
 | --- | --- |
@@ -1096,39 +1056,31 @@ credentials or lab inventory; test processes, containers and networks were remov
 | Audit: atomic certificate-file and runtime-directory replacement | A file mount kept old content; a directory mount saw the new file; a recreated socket-directory path left the existing mount on the old directory |
 | Audit: controller-runtime auth filter with a synthetic review API | Allow, deny, missing token, custom path and cached-versus-fresh outage behavior matched the contract above; no real credentials |
 | Pinned 4.22 FRR image (`frr10-10.4.3-3.el9_8.2`), real daemons, rootless network namespace | Daemon startup, paths, both VRF discovery commands and real JSON confirmed; the lab router needed `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN`, so this is not a minimal-capability or host-security qualification |
-| Separate non-root exporter from that image, no capabilities, read-only, shared socket volume | Served 21 real samples including down state for an unconnected peer; `/livez` 200. Supports the separate-container runtime, not established peering, SELinux policy or FIPS |
 | Real kernel L2/L3 VNIs | Zero-MAC L2 VNI stays in the summary; L3 `numRemoteVteps` is `"n/a"`; summary and detail shapes differ; BGP VNI output has global metadata |
 | BFD-only VRF and bulk BFD commands | The session appeared in BFD output but not BGP discovery; unfiltered BFD peers and counters included it |
 | Audit: two Red Hat FRR routers on a private network | eBGP with IPv4/EVPN and BFD established; a remote VTEP and per-family counts observed; no VXLAN forwarding or DF/HA |
 | Audit: peer removal and recreation with the exporter running | Scrape state went 1, 0, 1; prefix aggregates matched summed family values (stable socket storage, not the unit's directory lifecycle) |
 | Audit: one up single-hop and two down multihop BFD sessions on one peer and VRF | Duplicate-metric error; partial 200 kept a down-state sample |
 
-This planning branch ships no runtime artifact. Cluster tests, a release-image rebuild
-and publication, bootc, SELinux and FIPS qualification, blocked-CLI cleanup and scale
-and fault injection remain implementation work.
+Remaining: cluster tests, release-image rebuild and publication, bootc, SELinux and FIPS
+qualification, blocked-CLI cleanup, and scale and fault injection.
 
 ## Evidence and open questions
 
 A PR search on 2026-10-22 and an issue search of `metallb/frr-k8s` on 2026-10-26 found
 no parallel standalone-auth work, which is an observation, not proof. The upstream PR
-template asks for an agreed issue before non-trivial changes (its link points at
-`metallb/metallb`), so slice 1 was filed as #518 and opened as draft #519 on
-2026-10-26, both revised 2026-10-27, and each later slice needs its own issue.
+template asks for an agreed issue before non-trivial changes, so each slice needs its
+own issue (slice 1: #518 and #519, [status](#status-and-next-steps)).
 Upstream [#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing
 cost that #507 addresses. [openshift/frr #141](https://github.com/openshift/frr/pull/141),
 an open sync PR at `f31f540a`, did not touch `cmd/metrics/exporter.go` on 2026-10-22;
 recheck it and #507 before proposing patches, and coordinate behavior with downstream
 `OWNERS` and upstream rather than inferring approval from this plan.
 
-Upstream state on 2026-10-27: main is `58664da`; #506, #507, #518 and #519 are open
-with no maintainer comment on #518 or #519, and CI on #519 awaits workflow approval.
-The stale bot marks unlabeled issues after 30 inactive days and closes them 10 days
-later, so with last activity on 2026-10-26 or 27 it would mark #518 around 2026-11-25
-and close it around 2026-12-05. In
-[#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer noted that the
-project's premise is sharing a node FRR on Kubernetes; that issue later closed as
-stale. #518 is narrower, reusing the exporter outside a cluster, but whether it is in
-scope is the maintainers' call. [#513](https://github.com/metallb/frr-k8s/issues/513)
+On 2026-10-27 #506, #507, #518 and #519 are open with no maintainer comment on #518
+or #519. In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer
+questioned non-Kubernetes use; whether #518's narrower ask is in scope is the
+maintainers' call. [#513](https://github.com/metallb/frr-k8s/issues/513)
 (2026-10-22, no replies) proposes Grafana dashboard and alert-rule subcharts for the
 frr-k8s chart, covering in-cluster targets; offer its author the BGP/BFD rule
 expressions and promtool cases if useful, and reference #513 from the EVPN metrics
@@ -1141,9 +1093,8 @@ reaches 5.1 without a carry; after it, a cherry-pick needs a bug.
 
 Proposed upstream order, each with its own issue:
 
-1. The SIGTERM fix above, a bug the chart's zero grace period hides but kustomize's
-   10 seconds and systemd show; it matches the other binaries' idiom. It touches
-   `exporter.go`, so rebase #519 after it.
+1. The SIGTERM fix ([adjacent findings](#adjacent-findings-to-handle-separately)); it
+   touches `exporter.go`, so rebase #519 after it.
 2. The vtysh stderr fix, after or rebased onto #507, which edits the same file.
 3. Slice 2: additive per-collector status and duration gauges, then command deadlines
    and admission control; BFD identity needs agreement first because it changes
@@ -1157,18 +1108,17 @@ proposed owner includes the 7504 owner.
 1. **Decision 16 owner (Networking):** accept the pinned 4.22 `frr-metrics` on host
    loopback as the interim source for development and e2e, and decide whether VNI/MAC
    gets an interim textfile source; then the metric contract, including VTEP and DF/HA
-   semantics. Propose adding Product Security to decision 16.
+   semantics.
 2. **Epic owner (CORENET-7498):** CORENET-7499 is unassigned; propose that 7499 takes
    the role swap and teardown while 7504 takes the image unit, e2e scrape, rules and
    dashboards, and confirm the story split proposed in the status section.
-3. **PM:** dashboards as Perses with a Grafana JSON export unless Grafana-native or ACM
-   observability is required; the decision 1 Jira correction for the VNI/MAC
-   criterion; and an owner for BFD configuration and for AWS DX/VPN metrics.
+3. **PM:** the [Grafana question](#where-metrics-are-scraped-and-shown); the decision 1
+   Jira correction for the VNI/MAC criterion; and an owner for BFD configuration and for
+   AWS DX/VPN metrics.
 4. **Product Security:** whether an unauthenticated plain-HTTP loopback exporter is
-   acceptable at GA or only before it (and for node-exporter); shipping an OpenShift
-   4.22 payload image inside a RHEL 10 bootc product (CPE, errata, re-pinning); FIPS
-   validity of that container on a RHEL 10 FIPS host; whether the bootc SBOM must list
-   the nested image; whether full vtysh control held by the exporter identity is
+   acceptable at GA or only before it (and for node-exporter); the [interim payload
+   questions](#interim-exporter-from-the-embedded-422-image) (CPE, errata, SBOM, FIPS)
+   and who re-pins it; whether full vtysh control held by the exporter identity is
    acceptable; the required access model and who owns the CA and rotation; and whether
    metric labels (tenant VRFs, VTEPs) need data classification before entering
    user-workload monitoring.
@@ -1183,8 +1133,3 @@ proposed owner includes the 7504 owner.
    certificate issuance, key storage on bootc, rotation and revocation, who can read
    the client-certificate Secret, and the AWS metric source, credentials and latency
    measurement.
-
-Keep paths, cited source snapshots and this document's section headings stable.
-Update evidence after each slice, distinguish proposed names from shipped interfaces,
-and record actual approval in the existing decision gates rather than treating this
-plan as an approval record.
