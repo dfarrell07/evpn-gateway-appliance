@@ -214,7 +214,7 @@ maintainer reply.
 | Option | Fit |
 | --- | --- |
 | Flag kept in frr-k8s, documented as unsupported outside a cluster | Cheapest; may still be refused |
-| Out-of-tree exporter importing `cmd/metrics/collector` | Keeps the `frrk8s_*` names with no upstream support promise; its owner tracks an unversioned package |
+| Out-of-tree exporter importing `cmd/metrics/collector` | Keeps the `frrk8s_*` names with no upstream support promise; its owner tracks a package with no API stability guarantee |
 | Downstream carry of the flag in the Red Hat frr-k8s build | Supportable under decision 10; carry and rebase cost |
 | New generic exporter consumed by frr-k8s and metallb | Removes the duplication; needs maintainer buy-in, an owner and a prefix-compatibility plan; not before the 5.1 cut |
 | Keep `tynany/frr_exporter`, the collection's current exporter | Per-AFI series and different labels and state values need a mapping; check its counter coverage first |
@@ -593,9 +593,7 @@ bounding capabilities all zero.
 | `podman stop` | Exits in about 0.3 s (no graceful-shutdown handler) | |
 
 This allows BGP/BFD collection, dashboard development and an e2e scrape now, without
-slice 1; it is a development and e2e interim, not the target, and shipping it needs
-Product Security acceptance recorded under decision 10 (Product Security is a proposed
-owner there). The listener is plain HTTP with no authentication, so it belongs only on
+slice 1; it is a development and e2e interim, not the target. The listener is plain HTTP with no authentication, so it belongs only on
 host loopback, where every host process, every host-network container (the router,
 node-exporter) and every SSH user can still read it and, because 4.22 has no admission
 limit, make each request run several vtysh commands against bgpd. The collector defects
@@ -978,9 +976,8 @@ with a value, and inhibition stays a README note until an Alertmanager is chosen
   one path alert, BGP down with BFD up a control-plane warning, and BFD down with BGP up
   a path warning only where BGP is not BFD-registered. Alert when
   `node_network_mtu_bytes` differs from an expected `mtu`.
-- Firing cases cover node-collector failure, maintenance, intentional removal (update
-  the inventory before FRR), failover and recovery; promtool cannot test rule reloads, so
-  check on a live Prometheus that a removed inventory item stops its alert.
+- On intentional removal, update the inventory before FRR. promtool cannot test rule
+  reloads, so check on a live Prometheus that a removed inventory item stops its alert.
 
 | Layer | Buildable now | Waits for |
 | --- | --- | --- |
@@ -1109,8 +1106,7 @@ single FRR instance running on kubernetes nodes": a different ask from #518, but
 same scope line. [#513](https://github.com/metallb/frr-k8s/issues/513)
 (2026-10-22, no replies) proposes Grafana dashboard and alert-rule subcharts for the
 frr-k8s chart, covering in-cluster targets; offer its author the BGP/BFD rule
-expressions and promtool cases if useful, and reference #513 from the EVPN metrics
-issue. The merged
+expressions and promtool cases if useful. The merged
 [EVPN design](https://github.com/metallb/frr-k8s/blob/58664da64bb9388afc61009261524d6591b745f7/design/basic-evpn-support.md)
 leaves its Metrics section as "TBD.", the natural place to propose the EVPN collector.
 Downstream `openshift/frr` main promotes to 5.1, so an upstream change synced before
