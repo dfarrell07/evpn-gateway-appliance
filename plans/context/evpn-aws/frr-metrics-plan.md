@@ -718,8 +718,8 @@ ExecStop=/usr/bin/podman stop --ignore -t 10 frr-metrics
   use `Type=notify` with `--sdnotify=conmon`.
 
 The endpoint is the same address and port for 4.22 and 5.x, but the scheme changes
-from HTTP (4.22) to HTTPS (5.x, which also needs the slice 1 flag and its TLS
-settings), so the e2e check and any scrape configuration take the scheme as a
+from HTTP (4.22) to HTTPS (5.x, which also needs the slice 1 flag or
+[an alternative](#if-upstream-declines-the-flag), and its TLS settings), so the e2e check and any scrape configuration take the scheme as a
 variable.
 
 Two router-unit changes are prerequisites:
@@ -769,8 +769,8 @@ restart `frr-container.service`, and `BindsTo=` carries that to the exporter.
 
 A proposed order: (1) image unit, router-unit fixes and a 7573 scrape in
 `image/tools/smoke-nested.py`; (2) the role migration with teardown for every group,
-after EGA #23 lands; (3) e2e checks; (4) the 5.x payload switch once slice 1 and its
-downstream build exist. CORENET-7678's parked runtime work (closed EGA #21; its branch
+after EGA #23 lands; (3) e2e checks; (4) the 5.x payload switch once slice 1, or
+[an alternative](#if-upstream-declines-the-flag), and its downstream build exist. CORENET-7678's parked runtime work (closed EGA #21; its branch
 is not public) also edits these image files and must be rebased before either lands.
 
 In the e2e lane, the open job [openshift/release#87688](https://github.com/openshift/release/pull/87688)
@@ -1034,7 +1034,7 @@ clarification.
 
 | Slice | Repository / concrete change | Required evidence |
 | --- | --- | --- |
-| 1. Standalone serving | frr-k8s: explicit opt-out from Kubernetes auth, unchanged default TLS/auth, CLI documentation and handler/startup tests | No service-account mount, no Kubernetes environment, nonexistent kubeconfig: standalone TLS scrape succeeds; default mode still fails; bad cluster credentials never bypass auth |
+| 1. Standalone serving | frr-k8s, or [an alternative](#if-upstream-declines-the-flag): explicit opt-out from Kubernetes auth, unchanged default TLS/auth, CLI documentation and handler/startup tests | No service-account mount, no Kubernetes environment, nonexistent kubeconfig: standalone TLS scrape succeeds; default mode still fails; bad cluster credentials never bypass auth |
 | 2. Reliable collection | frr-k8s: status/duration, explicit BFD identity/compatibility, native scrape admission and bounded CLI execution; reuse #507 if merged and evaluate bulk BFD queries | Command/parse failure, duplicate identity and timeout visible; empty success distinct; BFD-only VRF covered; partial BFD read handled; total multi-query budget, excess scrapes and recovery tested; no stranded CLI child/pipe wait; existing status-controller behavior preserved |
 | 3. EVPN prefixes | frr-k8s: retain per-family neighbor values and add gauges without changing legacy aggregates | IPv4/IPv6/EVPN-only and mixed sessions; existing metric fixtures unchanged; down/unnegotiated family with absent advertised count; family disappearance, parse errors and peer resets covered |
 | 4. L2 VNI/MAC observations | frr-k8s: optional zebra EVPN collector with typed summary parsing and bounded labels | Empty/disabled EVPN, zero-MAC VNI, mixed L2/L3, `n/a`, unknown fields/commands, malformed JSON, disappearing VNI, scale/command budget |
@@ -1156,7 +1156,8 @@ proposed owner includes the 7504 owner.
    build.
 7. **openshift/frr owners:** which 5.x branches carry slice 1 and the bug fixes, and
    the 5.1 branch-cut date.
-8. **frr-k8s maintainers:** the scope and flag-shape questions on #518.
+8. **frr-k8s maintainers:** keep the flag, documented as unsupported outside a cluster, or
+   prefer an out-of-tree exporter that imports the collector (#519).
 9. **Network and security:** the scrape path to each appliance (in-band or management),
    certificate issuance, key storage on bootc, rotation and revocation, who can read
    the client-certificate Secret, and the AWS metric source, credentials and latency
