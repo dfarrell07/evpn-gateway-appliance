@@ -11,13 +11,12 @@ Code in flight, all unmerged and unreleased:
 
 - Slice 1 upstream: [#518](https://github.com/metallb/frr-k8s/issues/518) and draft
   [#519](https://github.com/metallb/frr-k8s/pull/519), one commit
-  [`ae39e72`](https://github.com/dfarrell07/frr-k8s/commit/ae39e72f19deae9c4d4785737bf9b175626cdbc6)
-  on main `58664da` ([details](#first-patch-as-submitted)), plus `go-logr/logr` as a
-  direct `go.mod` requirement for upstream's tidy check. Scraped with real series from
-  FRR 10.6.2 (the chart's pin) with BGP and BFD up; `make test`, golangci-lint and `go
-  mod tidy` passed locally. The issue asks whether maintainers accept standalone use and
-  prefer a boolean or a `--metrics-auth=kubernetes|none` enum; the approach is not
-  agreed.
+  [`7986c9a`](https://github.com/dfarrell07/frr-k8s/commit/7986c9aff2ed43ddfe5d54a71ac77f671f2d214b)
+  on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). On 2026-10-28 a
+  maintainer reviewed it ("the idea is fine") and asked for a smaller diff, which
+  `7986c9a` applies; another maintainer asked whether frr-k8s should support running the
+  binary outside the project at all, suggesting a separate project. That question is
+  open.
 - Lifecycle WIP that #519 omits, at
   [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go)
   (after [`fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go)
@@ -41,7 +40,7 @@ As of 2026-10-27:
 
 | Work | State | Blocked on |
 | --- | --- | --- |
-| Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft, opened 2026-10-26 and revised 2026-10-27; CI awaiting workflow approval | Upstream review |
+| Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft; reviewed 2026-10-28 and slimmed to the requested +18/−3 | Maintainers' scope question (in-project flag or separate exporter) |
 | Lifecycle WIP (`f62448f` in the fork) | Unmerged | Splitting into upstream-sized changes |
 | Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/917970c203eb3df630ca19bbedb8028aeaa63de3) (2026-10-27), each one commit on main with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
@@ -191,20 +190,17 @@ implement the change for the 5.1 target.
 
 ### First patch as submitted
 
-Draft #519 adds `--disable-metrics-auth` (default `false`; spelling subject to upstream
-review). When it is set, `newMetricsHandler` returns the Prometheus handler without
-calling `rbacFilter`. TLS and its defaults are unchanged, the default startup error
-without cluster config stays, and nothing falls back automatically after a
-configuration or authentication error. It adds no dependency, CRD, kubeconfig or
-environment probe, and no Helm option. The flag is documented as disabling
-Kubernetes authentication and authorization, not encryption, with an explicit bind
-address and access restriction in the example. Because the exporter logs only
-errors, the disabled-auth message is logged with `level.Error` once TLS setup has
-succeeded (level open for review), so a TLS configuration failure does not report an
-endpoint; a later bind failure in `ListenAndServeTLS` still follows the message.
-Its tests assert that the auth factory is not called when disabled, that an
-allowing filter wraps the real handler, that factory and filter errors expose
-nothing, and that the flag defaults to `false`.
+Draft #519 adds `--disable-metrics-auth` (default `false`). When it is set,
+`newMetricsHandler(disableAuth bool)` returns the Prometheus handler before calling
+`rbacFilter`; TLS and its defaults are unchanged, the default startup error without
+cluster config stays, and nothing falls back automatically on a configuration or
+authentication error. The existing "Starting exporter" log line gains a
+`metricsAuthDisabled` field (info level, so the exporter's error-level logging hides
+it by default). A short README section at the end documents the flag, the dashboard
+reuse it enables and the access caveat. The reviewer called a dedicated unit test
+excessive, so the PR has none; an earlier revision with an injected filter factory had
+one that caught the key mutations, and is kept as `backup/disable-metrics-auth-ae39e72`
+in the fork.
 
 ### Access model beyond the first patch
 
@@ -1081,8 +1077,8 @@ an open sync PR at `f31f540a`, did not touch `cmd/metrics/exporter.go` on 2026-1
 recheck it and #507 before proposing patches, and coordinate behavior with downstream
 `OWNERS` and upstream rather than inferring approval from this plan.
 
-On 2026-10-27 #506, #507, #518 and #519 are open with no maintainer comment on #518
-or #519. In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer
+On 2026-10-28 #506, #507, #518 and #519 are open; #519 has the review and scope question
+above. In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer
 questioned non-Kubernetes use; whether #518's narrower ask is in scope is the
 maintainers' call. [#513](https://github.com/metallb/frr-k8s/issues/513)
 (2026-10-22, no replies) proposes Grafana dashboard and alert-rule subcharts for the
