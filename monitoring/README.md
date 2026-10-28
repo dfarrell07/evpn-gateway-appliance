@@ -4,7 +4,7 @@ DRAFT. These are Prometheus alert rules, their `promtool test rules` cases and a
 for the BGP, BFD and interface layers. They are not wired into the collection or CI. Alert
 names, job names, inventory series, thresholds and `for:` values are proposals until the
 7504 owner accepts them; see
-[rules and dashboards buildable now](https://github.com/dfarrell07/evpn-gateway-appliance/blob/f9ecb4b484f23fb3694352153b9e3932104d8912/plans/context/evpn-aws/frr-metrics-plan.md#rules-and-dashboards-buildable-now)
+[rules and dashboards buildable now](https://github.com/dfarrell07/evpn-gateway-appliance/blob/be138ec7aa03932d28f1e97cbf705bafa0c80da1/plans/context/evpn-aws/frr-metrics-plan.md#rules-and-dashboards-buildable-now)
 in the draft plan (EGA #24).
 
 ## Scrape contract (assumed)
