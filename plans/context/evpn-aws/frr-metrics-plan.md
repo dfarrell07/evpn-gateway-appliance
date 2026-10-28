@@ -12,11 +12,9 @@ Code in flight, all unmerged and unreleased:
 - Slice 1 upstream: [#518](https://github.com/metallb/frr-k8s/issues/518) and draft
   [#519](https://github.com/metallb/frr-k8s/pull/519), one commit
   [`9a0eec0`](https://github.com/dfarrell07/frr-k8s/commit/9a0eec00fbc8830c92eea718b28b03557b8e6e83)
-  on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). On 2026-10-28 a
-  maintainer reviewed it ("the idea is fine") and asked for a smaller diff, which
-  `9a0eec0` applies; the lead maintainer doubted distributing the binary outside the
-  project and suggested a separate, generic project. That question is open
-  ([options](#if-upstream-declines-the-flag)).
+  on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). Reviewed 2026-10-28
+  and slimmed as asked; whether upstream will distribute the binary outside the project
+  is open ([options](#if-upstream-declines-the-flag)).
 - Lifecycle WIP that #519 omits, at
   [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go)
   (after [`fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go)
@@ -59,14 +57,13 @@ with its own owner.
 Next:
 
 1. Take the [asks](#evidence-and-open-questions) to their owners in the order listed.
-2. Submit the SIGTERM fix upstream, then the vtysh stderr fix.
+2. Answer the maintainers on #519 (ask 8, see
+   [If upstream declines the flag](#if-upstream-declines-the-flag)), then submit the SIGTERM
+   fix upstream and then the vtysh stderr fix.
 3. Open a draft EGA PR for the [image unit](#proposed-units-ownership-and-e2e-checks)
    and its smoke scrape.
 4. Open a source PR for the [BGP, BFD and interface
    rules](#rules-and-dashboards-buildable-now) with a promtool gate.
-5. Answer the maintainers on #519 (ask 8, see
-   [If upstream declines the flag](#if-upstream-declines-the-flag)) before other upstream
-   submissions; do not wait on #518.
 
 ## Requirements and scope
 
@@ -88,8 +85,8 @@ binary a supported Red Hat build.
 
 Decision 1 already tracks correcting 7504's VNI/MAC criterion in Jira; fold the
 "MAC occupancy as the learning view" and "UPDATE rate as churn" clarifications into
-that edit. Exporter lifecycle and TLS hardening below improves 5.x production use but
-is not required for 7504 acceptance; propose tracking it with CORENET-7511
+that edit. Exporter lifecycle and TLS hardening below improve 5.x production use but
+are not required for 7504 acceptance; propose tracking it with CORENET-7511
 (hardening).
 
 Keep the first FRR change small enough to review independently: explicit
@@ -197,7 +194,7 @@ Draft #519 adds `--disable-metrics-auth` (default `false`). When it is set,
 cluster config stays, and nothing falls back automatically on a configuration or
 authentication error. The existing "Starting exporter" log line gains a
 `metricsAuthDisabled` field (info level, so the exporter's error-level logging hides
-it by default). A short README section at the end documents the flag, the dashboard
+it by default). A short README section documents the flag, the dashboard
 reuse it enables and the access caveat. The reviewer called a dedicated unit test
 excessive, so the PR has none; an earlier revision with an injected filter factory had
 one that caught the key mutations, and is kept as `backup/disable-metrics-auth-ae39e72`
@@ -210,7 +207,7 @@ outside the project and suggested "a separate project … generic enough to be c
 by multiple parties". The concern is owning a standalone binary's support and
 packaging, not the code, and it is unresolved. The exporter already exists twice, as
 metallb's `frr-tools/metrics` (`metallb_` names) and frr-k8s's `cmd/metrics`
-(`frrk8s_`), both started by the same author, so a shared project would also remove
+(`frrk8s_`), so a shared project would also remove
 that duplication; no maintainer has proposed that. A similar auth opt-out for metallb,
 [metallb#3086](https://github.com/metallb/metallb/issues/3086), was withdrawn without a
 maintainer reply.
@@ -1156,8 +1153,9 @@ proposed owner includes the 7504 owner.
    [where metrics are scraped](#where-metrics-are-scraped-and-shown).
 6. **Decision 10 owner:** accept the 4.22 payload for the interim and the 5.x release
    build.
-7. **openshift/frr owners:** which 5.x branches carry slice 1 and the bug fixes, and
-   the 5.1 branch-cut date.
+7. **openshift/frr owners:** which 5.x branches carry slice 1 (or its
+   [alternative](#if-upstream-declines-the-flag)) and the bug fixes, and the 5.1
+   branch-cut date.
 8. **frr-k8s maintainers:** keep the flag, documented as unsupported outside a cluster, or
    prefer an out-of-tree exporter that imports the collector (#519).
 9. **Network and security:** the scrape path to each appliance (in-band or management),
