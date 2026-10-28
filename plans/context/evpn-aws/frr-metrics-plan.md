@@ -43,11 +43,11 @@ As of 2026-10-27:
 | --- | --- | --- |
 | Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft, opened 2026-10-26 and revised 2026-10-27; CI awaiting workflow approval | Upstream review |
 | Lifecycle WIP (`f62448f` in the fork) | Unmerged | Splitting into upstream-sized changes |
-| Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/613d5652b169da9550374c81dec653a4eb37c831) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/a25c15096ef49a3902f4fe44cead5231a6848b5f) (2026-10-27), each one commit on main with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
+| Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/b1765b25355ea55ca9bfbee877a6cdea8c13bea1) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/c46814d76a29f60c21fa21fd8b771ba63737db48) (2026-10-27), each one commit on main with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
 | Image exporter unit and router-unit fixes | Design; unit directives checked rootless on a Fedora host | A draft PR can open now; merging waits on the interim decision, socket-directory hardening and a rootful test on the appliance |
 | Collection migration, teardown, e2e scrape | Design | 7499/7504 split; EGA #23 landing |
-| BGP, BFD and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/9cfd51fcd1da55afb2bc8899a67207d1cb8932e0/monitoring) pass promtool but need the alert fixes below | Nothing for a source PR with parameterized job labels; deployment needs the scrape location; PM answer on Grafana versus Perses |
+| BGP, BFD and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/0026e36283751b141a6e84448bdd805ed133f748/monitoring) pass promtool but need the alert fixes below | Nothing for a source PR with parameterized job labels; deployment needs the scrape location; PM answer on Grafana versus Perses |
 | VNI/MAC, VTEP and DF views and alerts | Not started | Upstream EVPN collector (slices 3 to 5) or an interim textfile source; decision 16; DF also needs CORENET-7502/7503 |
 | DX, VPN and latency | Not started | AWS metric source and an owner |
 
@@ -245,9 +245,10 @@ listener and server tests for supplied certificates remain.
   In-cluster deployments are unaffected because the Helm chart and CNO ship `vtysh.conf`
   into the shared `/etc/frr`, but failures there log only `exit status 1`. The EGA roles
   deploy `/etc/frr/vtysh.conf` on the host; a separate exporter container must see one
-  too. A minimal fix ([`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/a25c15096ef49a3902f4fe44cead5231a6848b5f)) uses `Output()` and adds
-  stderr to the error on failure; its tests fail on the current code, and it parsed the
-  real 10.6.2 output. `frr_exporter` already separates stderr this way.
+  too. A minimal fix ([`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/c46814d76a29f60c21fa21fd8b771ba63737db48)) uses `Output()` and on
+  failure adds stderr, or stdout when stderr is empty (vtysh prints unknown-command
+  errors there), to the error; its tests fail on the current code, and it parsed the
+  real 10.6.2 output. `frr_exporter` also keeps the streams separate.
 - The `cmd/metrics` main package (`exporter.go`) has no tests at the checked revision,
   and TLS tests cover option parsing only; supplied-certificate, hot-reload and
   client-trust behavior need targeted server tests when touched.
@@ -258,7 +259,7 @@ listener and server tests for supplied certificates remain.
   chart and kustomize pass a certificate only when one is configured (the chart default
   is self-signed), while CNO always does and masks the hang with
   `terminationGracePeriodSeconds: 0`; under systemd it waits for the stop timeout.
-  Besides the WIP's larger rework, a minimal upstream fix ([`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/613d5652b169da9550374c81dec653a4eb37c831)) passes the
+  Besides the WIP's larger rework, a minimal upstream fix ([`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/b1765b25355ea55ca9bfbee877a6cdea8c13bea1)) passes the
   caller's context to
   `tlsconfig.For` and uses `ctrl.SetupSignalHandler()` with a bounded `srv.Shutdown`, the
   other frr-k8s binaries' idiom. It stopped in about 0.6 s with exit 0 in both
@@ -917,7 +918,7 @@ Facts that shape them, checked 2026-10-27:
   embeds OpenShift's node-exporter build (the Podman path pins v1.9.1); confirm its
   version, and note that `--collector.netclass.netlink` drops `adminstate`.
 
-A draft of 14 alerts, 26 panels and eight `promtool test rules` cases ([`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/9cfd51fcd1da55afb2bc8899a67207d1cb8932e0/monitoring))
+A draft of 14 alerts, 26 panels and eight `promtool test rules` cases ([`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/0026e36283751b141a6e84448bdd805ed133f748/monitoring))
 passed `promtool check rules --lint=all --lint-fatal` and
 `promtool test rules` with promtool 3.5.0. The cases cover healthy operation with
 VXLAN in `unknown`, exporter down and never-discovered targets, BGP series missing
