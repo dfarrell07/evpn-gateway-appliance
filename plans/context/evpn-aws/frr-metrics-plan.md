@@ -2,7 +2,7 @@
 
 This is an implementation proposal and source investigation for
 [CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), first checked
-2026-10-22 and refreshed 2026-10-27; dated rows say when they were checked. Its
+2026-10-22 and refreshed 2026-10-28; dated rows say when they were checked. Its
 acceptance criteria cover dashboards and alerts for the complete EVPN solution;
 making `frr-metrics` work outside Kubernetes is the first enabling change, not the
 whole story.
@@ -36,7 +36,7 @@ findings](source-audit.md#1-security--identity-findings) with this plan.
 
 ## Status and next steps
 
-As of 2026-10-27:
+As of 2026-10-28:
 
 | Work | State | Blocked on |
 | --- | --- | --- |
@@ -64,8 +64,9 @@ Next:
    and its smoke scrape.
 4. Open a source PR for the [BGP, BFD and interface
    rules](#rules-and-dashboards-buildable-now) with a promtool gate.
-5. If #518 has no response in about two weeks, raise it with a maintainer through the
-   project's community channels.
+5. Answer the maintainers on #519 (ask 8, see
+   [If upstream declines the flag](#if-upstream-declines-the-flag)) before other upstream
+   submissions; do not wait on #518.
 
 ## Requirements and scope
 
@@ -113,7 +114,7 @@ from 2026-10-22.
 | Original EGA collection baseline, `5af03731` | Merged collection and source checks; no merged `image/` tree at that revision |
 | [EGA main, `43e3188`](https://github.com/openshift/evpn-gateway-appliance/blob/43e3188bafc6b7c02fc45afd6d78220917cf1bdc/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23 at `be5a2b9a`; the image tree is unchanged at `43e3188` (checked 2026-10-27, after the emulated e2e lane EGA #22 and CI-only changes EGA #13 and #19). It embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
 
-Upstream main `58664da` (2026-10-26), the base of #519, has no `cmd/metrics`,
+Upstream main `6be1ff9` (2026-10-28), the base of #519, has no `cmd/metrics`,
 `internal/frr` or `internal/tlsconfig` change since `0d3197bb`; it builds with Go 1.27.3
 (upstream [#514](https://github.com/metallb/frr-k8s/commit/76700f7e5fffc67ff6fa82d914ce73c041b39692))
 and uses controller-runtime 0.25.1. Its integration fixtures select FRR 10.6.2, which
@@ -719,8 +720,8 @@ ExecStop=/usr/bin/podman stop --ignore -t 10 frr-metrics
 
 The endpoint is the same address and port for 4.22 and 5.x, but the scheme changes
 from HTTP (4.22) to HTTPS (5.x, which also needs the slice 1 flag or
-[an alternative](#if-upstream-declines-the-flag), and its TLS settings), so the e2e check and any scrape configuration take the scheme as a
-variable.
+[an alternative](#if-upstream-declines-the-flag), and its TLS settings), so the e2e
+check and any scrape configuration take the scheme as a variable.
 
 Two router-unit changes are prerequisites:
 
@@ -761,7 +762,7 @@ restart `frr-container.service`, and `BindsTo=` carries that to the exporter.
 
 | Work item | Story in [delivery-plan.md](delivery-plan.md) | Note |
 | --- | --- | --- |
-| Slice 1 upstream (#518, #519) | CORENET-7499 lists it; this plan tracks it for 7504 | Ask 2 |
+| Slice 1 upstream (#518, #519) | CORENET-7499 lists it; this plan tracks it for 7504 | Asks 2 and 8 |
 | Image unit and router-unit fixes | Neither | Draft PR now; merging per the [status table](#status-and-next-steps) |
 | Role swap, variable migration, teardown | CORENET-7499 (unassigned) | Ask 2 |
 | e2e metrics scrape | CORENET-7504 (the 7508 row and `test/e2e/README.md` defer it) | |
@@ -770,8 +771,9 @@ restart `frr-container.service`, and `BindsTo=` carries that to the exporter.
 A proposed order: (1) image unit, router-unit fixes and a 7573 scrape in
 `image/tools/smoke-nested.py`; (2) the role migration with teardown for every group,
 after EGA #23 lands; (3) e2e checks; (4) the 5.x payload switch once slice 1, or
-[an alternative](#if-upstream-declines-the-flag), and its downstream build exist. CORENET-7678's parked runtime work (closed EGA #21; its branch
-is not public) also edits these image files and must be rebased before either lands.
+[an alternative](#if-upstream-declines-the-flag), and its downstream build exist.
+CORENET-7678's parked runtime work (closed EGA #21; its branch is not public) also
+edits these image files and must be rebased before either lands.
 
 In the e2e lane, the open job [openshift/release#87688](https://github.com/openshift/release/pull/87688)
 (head `3250ff5` on 2026-10-27) bakes `ocp/4.22:metallb-frr` into the appliance as
@@ -1027,7 +1029,7 @@ in `Dockerfile.ci` and added as
 Each slice needs its own evidence and stays separately reviewable; the rows are
 dependencies, not one serial PR. Metric contracts and dashboards can proceed while the
 standalone fix is in upstream review, and downstream build and runtime canaries can
-start after slice 1 and its shutdown and access fixes. Full 7504 acceptance needs every
+start after slice 1 (or [an alternative](#if-upstream-declines-the-flag)) and its shutdown and access fixes. Full 7504 acceptance needs every
 acceptance area with role applicability explicit; disabling a collector does not waive
 a criterion, and churn and latency need a measured source or an owner-approved
 clarification.
