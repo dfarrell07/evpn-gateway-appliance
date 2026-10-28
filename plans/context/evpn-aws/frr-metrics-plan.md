@@ -11,10 +11,10 @@ Code in flight, all unmerged and unreleased:
 
 - Slice 1 upstream: [#518](https://github.com/metallb/frr-k8s/issues/518) and draft
   [#519](https://github.com/metallb/frr-k8s/pull/519), one commit
-  [`7986c9a`](https://github.com/dfarrell07/frr-k8s/commit/7986c9aff2ed43ddfe5d54a71ac77f671f2d214b)
+  [`9a0eec0`](https://github.com/dfarrell07/frr-k8s/commit/9a0eec00fbc8830c92eea718b28b03557b8e6e83)
   on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). On 2026-10-28 a
   maintainer reviewed it ("the idea is fine") and asked for a smaller diff, which
-  `7986c9a` applies; another maintainer asked whether frr-k8s should support running the
+  `9a0eec0` applies; another maintainer asked whether frr-k8s should support running the
   binary outside the project at all, suggesting a separate project. That question is
   open.
 - Lifecycle WIP that #519 omits, at
