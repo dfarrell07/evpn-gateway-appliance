@@ -43,11 +43,11 @@ As of 2026-10-27:
 | --- | --- | --- |
 | Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft, opened 2026-10-26 and revised 2026-10-27; CI awaiting workflow approval | Upstream review |
 | Lifecycle WIP (`f62448f` in the fork) | Unmerged | Splitting into upstream-sized changes |
-| Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/13f50b1856b3427d5197f81490f6f7be1981ce4d) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/a0b636d71885c567f295f979da77e0aa4085a494) (2026-10-27), each one commit on main with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
+| Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/b15fcfbefe5b225e770c3024a72a1d9c7f6a453e) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/cc76caa374c22a422a58bf086c76d8b15516aa1a) (2026-10-27), each one commit on main with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
 | Image exporter unit and router-unit fixes | Design; unit directives checked rootless on a Fedora host | A draft PR can open now; merging waits on the interim decision, socket-directory hardening and a rootful test on the appliance |
 | Collection migration, teardown, e2e scrape | Design | 7499/7504 split; EGA #23 landing |
-| BGP, BFD and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/dbf530e45b015df96ba9b53623e622a70be0a27a/monitoring) apply the alert fixes below and pass promtool | Nothing for a source PR with parameterized job labels; deployment needs the scrape location; PM answer on Grafana versus Perses |
+| BGP, BFD and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/5ba355daf73d59ea1010be3f4f7c45395800359d/monitoring) apply the alert fixes below and pass promtool | Nothing for a source PR with parameterized job labels; deployment needs the scrape location; PM answer on Grafana versus Perses |
 | VNI/MAC, VTEP and DF views and alerts | Not started | Upstream EVPN collector (slices 3 to 5) or an interim textfile source; decision 16; DF also needs CORENET-7502/7503 |
 | DX, VPN and latency | Not started | AWS metric source and an owner |
 
@@ -245,7 +245,7 @@ listener and server tests for supplied certificates remain.
   In-cluster deployments are unaffected because the Helm chart and CNO ship `vtysh.conf`
   into the shared `/etc/frr`, but failures there log only `exit status 1`. The EGA roles
   deploy `/etc/frr/vtysh.conf` on the host; a separate exporter container must see one
-  too. A minimal fix ([`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/a0b636d71885c567f295f979da77e0aa4085a494)) uses `Output()` and on
+  too. A minimal fix ([`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/cc76caa374c22a422a58bf086c76d8b15516aa1a)) uses `Output()` and on
   failure adds stderr, or stdout when stderr is empty (vtysh prints unknown-command
   errors there), to the error; its tests fail on the current code, and it parsed the
   real 10.6.2 output. `frr_exporter` also keeps the streams separate.
@@ -259,7 +259,7 @@ listener and server tests for supplied certificates remain.
   chart and kustomize pass a certificate only when one is configured (the chart default
   is self-signed), while CNO always does and masks the hang with
   `terminationGracePeriodSeconds: 0`; under systemd it waits for the stop timeout.
-  Besides the WIP's larger rework, a minimal upstream fix ([`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/13f50b1856b3427d5197f81490f6f7be1981ce4d)) passes the
+  Besides the WIP's larger rework, a minimal upstream fix ([`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/b15fcfbefe5b225e770c3024a72a1d9c7f6a453e)) passes the
   caller's context to
   `tlsconfig.For` and uses `ctrl.SetupSignalHandler()` with a bounded `srv.Shutdown`, the
   other frr-k8s binaries' idiom. It stopped in about 0.6 s with exit 0 in both
@@ -918,14 +918,16 @@ Facts that shape them, checked 2026-10-27:
   embeds OpenShift's node-exporter build (the Podman path pins v1.9.1); confirm its
   version, and note that `--collector.netclass.netlink` drops `adminstate`.
 
-Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/dbf530e45b015df96ba9b53623e622a70be0a27a/monitoring) (19 alerts, 6 recording rules, 26 panel queries and 12
-`promtool test rules` cases) pass `promtool check rules --lint=all --lint-fatal` and
-`promtool test rules` with promtool 3.5.0 (rechecked 2026-10-28). The cases cover healthy
-operation with VXLAN in `unknown`, missing inventory, exporter down and missing targets,
-BGP series missing while `up == 1`, unpaired and paired failover and recovery,
-maintenance, intentional removal, counter resets, BFD and BGP correlation, prefix limits,
-and interfaces flapping between down states. Alert names, job names, inventory series and
-thresholds are proposals; the README records the inventory schema.
+Drafts on
+[`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/5ba355daf73d59ea1010be3f4f7c45395800359d/monitoring)
+(19 alerts in 20 rules, 6 recording rules, 26 panel queries and 17 `promtool test rules`
+cases, about 92% of rule mutants caught) pass `promtool check rules --lint=all
+--lint-fatal` and `promtool test rules` with promtool 3.5.0 (rechecked 2026-10-28). The
+cases cover healthy operation with VXLAN in `unknown`, missing inventory, exporter down
+and missing targets, BGP series missing while `up == 1`, unpaired and paired failover
+and recovery, maintenance, intentional removal, counter resets, BFD and BGP correlation,
+prefix limits, and interfaces flapping between down states. Alert names, job names,
+inventory series and thresholds are proposals; the README records the inventory schema.
 
 Reviews with extra test cases led to these changes, now in the drafts; `max_prefix` and
 the expected MTU are separate inventory series because PromQL cannot compare a label
@@ -941,8 +943,9 @@ with a value, and inhibition stays a README note until an Alertmanager is chosen
   session down until cleared by hand: carry `max_prefix` in the inventory, warn above
   80% (the summed gauge errs early until slice 3), and note the manual clear in the
   runbook.
-- Severity: one member of a `pair` down is a warning; every member, or an unpaired
-  appliance, is critical; set session severity by `peer_role`. Put `role`, `site` and
+- Severity: a session down is a warning while another session in its
+  `redundancy_group` is up and critical otherwise; groups span appliances, so a relay's
+  sessions to both members of an on-prem pair back each other up. Put `role`, `site` and
   `pair` on every expected series for routing. Inhibit only the unreachable
   appliance's own collector and series-missing alerts, not the far side's
   session-down, which is the best transport signal.
