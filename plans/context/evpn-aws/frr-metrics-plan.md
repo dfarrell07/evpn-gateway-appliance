@@ -64,13 +64,7 @@ Next:
 
 ## Requirements and scope
 
-On 2026-10-27 the story has an assignee, is In Progress, and has no
-subtasks or issue links. Its comments are automation warnings and progress notes
-that link the plan and upstream PRs; they add no requirement. Related requirements:
-[CORENET-7499](https://redhat.atlassian.net/browse/CORENET-7499) replaces the legacy
-exporter; [CORENET-7505](https://redhat.atlassian.net/browse/CORENET-7505) requires
-the frr-k8s binary and pinned inputs. Those requirements do not make an upstream
-binary a supported Red Hat build.
+On 2026-10-27 the story is assigned and In Progress, with no subtasks or issue links; its comments are automation warnings and progress notes, not requirements. Related: [CORENET-7499](https://redhat.atlassian.net/browse/CORENET-7499) replaces the legacy exporter; [CORENET-7505](https://redhat.atlassian.net/browse/CORENET-7505) requires the frr-k8s binary and pinned inputs. Neither makes an upstream binary a supported Red Hat build.
 
 | 7504 acceptance area | Existing source or candidate | Work needed |
 | --- | --- | --- |
@@ -87,11 +81,7 @@ that edit. Exporter lifecycle and TLS hardening below improve 5.x production use
 propose tracking them with CORENET-7511 (hardening). They do not gate rule and dashboard
 authoring, but the appliance slice (7) requires them before it deploys the exporter.
 
-Keep the first FRR change small enough to review independently: explicit
-standalone authentication selection, tests and documentation. It should not
-introduce an appliance-specific controller, build another image distribution,
-change Kubernetes defaults, or require a running cluster. Subsequent source work
-adds the observability needed to complete the story.
+Keep the first FRR change small enough to review independently: explicit standalone authentication selection, tests and documentation. It should not introduce an appliance-specific controller, build another image distribution, change Kubernetes defaults, or require a running cluster.
 
 ## Source baseline and repository boundaries
 
@@ -185,29 +175,11 @@ implement the change for the 5.1 target.
 
 ### First patch as submitted
 
-Upstream #519 adds `--disable-metrics-auth` (default `false`). When it is set,
-`newMetricsHandler(disableAuth bool)` returns the Prometheus handler before calling
-`rbacFilter`; TLS and its defaults are unchanged, the default startup error without
-cluster config stays, and nothing falls back automatically on a configuration or
-authentication error. The existing "Starting exporter" log line gains a
-`metricsAuthDisabled` field (info level, so the exporter's error-level logging hides
-it by default). A short README section documents the flag, the dashboard
-reuse it enables and the access caveat. The PR has no dedicated unit test (the reviewer
-called one excessive); the injected-factory version is on fork branch
-`backup/disable-metrics-auth-ae39e72`.
+Upstream #519 adds `--disable-metrics-auth` (default `false`). When set, `newMetricsHandler(disableAuth bool)` returns the Prometheus handler before calling `rbacFilter`; TLS and its defaults are unchanged, the default startup error without cluster config stays, and nothing falls back automatically on a configuration or authentication error. The "Starting exporter" log line gains a `metricsAuthDisabled` field (info level, hidden by the exporter's error-level logging). A short README section documents the flag, the dashboard reuse it enables and the access caveat. The PR has no dedicated unit test (the reviewer called one excessive); the injected-factory version is on fork branch `backup/disable-metrics-auth-ae39e72`.
 
 ### If upstream declines the flag
 
-On #519 the lead maintainer doubted that frr-k8s should distribute `frr-metrics` for use
-outside the project and suggested "a separate project … generic enough to be consumed
-by multiple parties". His concern is a different FRR configuration or metric set
-adding branches that frr-k8s CI cannot test. On 2026-10-29 an EGA teammate answered
-that no divergence is expected, that a shared project is the fallback if it happens,
-and asked for a quick decision; there has been no reply. The exporter already exists
-twice, as metallb's `frr-tools/metrics` (`metallb_` names) and frr-k8s's `cmd/metrics`
-(`frrk8s_`); no maintainer has proposed merging them. A similar auth opt-out for metallb,
-[metallb#3086](https://github.com/metallb/metallb/issues/3086), was withdrawn without a
-maintainer reply.
+On #519 the lead maintainer doubted that frr-k8s should distribute `frr-metrics` for use outside the project and suggested "a separate project … generic enough to be consumed by multiple parties", fearing a different FRR configuration or metric set adding branches that frr-k8s CI cannot test. On 2026-10-29 an EGA teammate answered that no divergence is expected and a shared project is the fallback; there has been no reply. The exporter already exists twice, as metallb's `frr-tools/metrics` (`metallb_` names) and frr-k8s's `cmd/metrics` (`frrk8s_`). A similar metallb auth opt-out, [metallb#3086](https://github.com/metallb/metallb/issues/3086), was withdrawn without a maintainer reply.
 
 | Option | Fit |
 | --- | --- |
@@ -508,15 +480,7 @@ and 7503 to exist.
 
 ### Legacy migration contract
 
-The v1.12.0 L2VPN collector runs BGP L2VPN EVPN session and prefix collection plus
-`show evpn vni json` for the VNI gauges. It is off by default and provides aggregate
-MAC, ARP/ND and remote-VTEP gauges (`bgp_l2vpn_evpn_*_total`, gauges despite the suffix) with labels
-`vni,type,vxlanIf,tenantVrf`. Its remote-VTEP gauge uses `-1` for nonnumeric output.
-It does **not** provide DF metrics, per-MAC mobility events or VTEP reachability.
-Its [common collector](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/collector.go)
-also exposes collector success/duration, and its
-[CLI wrapper](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/command.go)
-has execution timeouts. Preserve that operational visibility when replacing it.
+The v1.12.0 L2VPN collector is off by default. It runs BGP L2VPN EVPN session and prefix collection plus `show evpn vni json`, and provides aggregate MAC, ARP/ND and remote-VTEP gauges (`bgp_l2vpn_evpn_*_total`, gauges despite the suffix) labeled `vni,type,vxlanIf,tenantVrf`; remote-VTEP uses `-1` for nonnumeric output. It does **not** provide DF metrics, per-MAC mobility events or VTEP reachability. Its [common collector](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/collector.go) exposes collector success/duration and its [CLI wrapper](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/command.go) has execution timeouts; preserve that visibility when replacing it.
 
 Migration tests compare intended meanings, not legacy names, sentinels or mislabeled
 `_total` gauges. Inventory existing dashboards and rules before removing the old
@@ -712,14 +676,7 @@ e2e check and any scrape configuration take the scheme as a variable.
 
 Two router-unit changes are prerequisites:
 
-- Its `-v /var/run/frr:/var/run/frr:Z` mount locks a confined exporter out (`EACCES`).
-  Because the router runs `--privileged`, the private category is fixed rather than new
-  per start, but only a shared label let the exporter connect. A plain `:z`
-  (`container_file_t:s0`) lets any confined container that bind-mounts the directory
-  reach it, including an unprivileged user's rootless container, so land it only with
-  tighter ownership, such as an image-owned `tmpfiles.d` entry `d /run/frr 0750 998 997`,
-  or with a fixed shared MCS level on both containers (`label=level:s0:cN,cM`). Do not use
-  `label=disable`. Revisit the labeling when the router stops running privileged.
+- Its `-v /var/run/frr:/var/run/frr:Z` mount locks a confined exporter out (`EACCES`); only a shared label let the exporter connect. A plain `:z` (`container_file_t:s0`) lets any confined container that bind-mounts the directory reach it, including an unprivileged user's rootless container, so land it only with tighter ownership (an image-owned `tmpfiles.d` entry `d /run/frr 0750 998 997`) or a fixed shared MCS level on both containers (`label=level:s0:cN,cM`). Do not use `label=disable`. Revisit when the router stops running privileged.
 - Its `RuntimeDirectory=frr` uses mode 0777, which lets any local user replace the
   `*.vty` sockets and is not yet recorded in
   [source-audit.md](source-audit.md#1-security--identity-findings); systemd resets it on
@@ -859,16 +816,7 @@ confirmation from the owning teams.
   would let an appliance push instead of being scraped; its `webTLSConfig` has a server
   certificate, key and CA but no client CA, so exposing a receiver needs a route
   and an authenticating proxy.
-- Grafana was removed from OpenShift monitoring in 4.11
-  ([KCS 4605641](https://access.redhat.com/solutions/4605641)). COO 1.5 made Perses
-  dashboards GA, with a Grafana JSON import tool
-  ([release notes](https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html-single/red_hat_openshift_cluster_observability_operator_release_notes/index)).
-  Its default data source is the cluster-wide Thanos Querier, so non-admin viewers
-  need `cluster-monitoring-view` or a namespace-scoped data source.
-  RHEL ships Grafana with PCP. ACM observability does not scrape external targets; it
-  federates user-workload series named in its allowlist from each managed cluster and
-  ships a Grafana that accepts custom dashboards, so it layers on top of the first
-  option below. Confirm with the PM whether ACM is in scope.
+- Grafana was removed from OpenShift monitoring in 4.11 ([KCS 4605641](https://access.redhat.com/solutions/4605641)). COO 1.5 made Perses dashboards GA, with a Grafana JSON import tool ([release notes](https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html-single/red_hat_openshift_cluster_observability_operator_release_notes/index)). Its default data source is the cluster-wide Thanos Querier, so non-admin viewers need `cluster-monitoring-view` or a namespace-scoped data source. ACM observability does not scrape external targets; it federates allowlisted user-workload series from each managed cluster and ships a Grafana that accepts custom dashboards, so it layers on the first option below. Confirm with the PM whether ACM is in scope.
 - DX state is in CloudWatch at 5-minute intervals by default (`ConnectionState`,
   `VirtualInterfaceBgpStatus`); VPN `TunnelState` is published as it becomes
   available. Bringing them into Prometheus needs a
@@ -891,16 +839,7 @@ unsupported. Keep the rule and dashboard sources independent of that choice. Wha
 scrapes the appliance needs an "appliance unreachable" signal distinct from "transport
 down", because the scrape path may cross the DX or VPN link it reports on.
 
-The story title says "Grafana dashboards". Ask the PM whether that means Grafana
-JSON specifically: Red Hat no longer ships Grafana with OpenShift and Perses is the
-supported console UI, so a likely answer is Perses as the primary deliverable, with
-Grafana JSON as a secondary export if customers need it. Ask the OpenShift
-Monitoring team: (a) is a user-namespace `ServiceMonitor` on manual endpoints for
-off-cluster IPs supported on 4.22 and later; (b) is user-workload `ScrapeConfig` or an
-additional-scrape-config field on any roadmap; (c) is COO `monitoring.rhobs/v1alpha1`
-`ScrapeConfig` supported, and from which COO version; (d) is
-`namespacesWithoutLabelEnforcement` the recommended way to join appliance and frr-k8s
-series in rules; (e) which Perses data source and RBAC should non-admin viewers use.
+The story title says "Grafana dashboards". Ask the PM whether that means Grafana JSON specifically: Red Hat no longer ships Grafana with OpenShift and Perses is the supported console UI, so Perses is the likely primary deliverable, with Grafana JSON as a secondary export. Ask the OpenShift Monitoring team: (a) is a user-namespace `ServiceMonitor` on manual endpoints for off-cluster IPs supported on 4.22 and later; (b) is user-workload `ScrapeConfig` or an additional-scrape-config field on any roadmap; (c) is COO `monitoring.rhobs/v1alpha1` `ScrapeConfig` supported, and from which COO version; (d) is `namespacesWithoutLabelEnforcement` the recommended way to join appliance and frr-k8s series; (e) which Perses data source and RBAC should non-admin viewers use.
 
 ### Rules and dashboards buildable now
 
@@ -1055,10 +994,7 @@ kubeconfig, service-account files or network.
 
 ### Experiments completed during this investigation
 
-The standalone-auth and lifecycle rows ran against the WIP revision current at the time
-(`fdf0421` through `c0dc674`); the 2026-10-26 recheck at `f62448f` repeated only
-focused tests and `go vet`. "Audit" rows isolated one
-behavior each. Checks dated 2026-10-27 are recorded in the sections they inform.
+The standalone-auth and lifecycle rows ran against WIP revisions `fdf0421` through `c0dc674`; the 2026-10-26 recheck at `f62448f` repeated only focused tests and `go vet`. "Audit" rows isolated one behavior each.
 
 | Experiment | Result and limit |
 | --- | --- |
@@ -1132,13 +1068,7 @@ proposed owner includes the 7504 owner.
 3. **PM:** the [Grafana question](#where-metrics-are-scraped-and-shown); the decision 1
    Jira correction for the VNI/MAC criterion; and an owner for BFD configuration and for
    AWS DX/VPN metrics.
-4. **Product Security:** whether an unauthenticated plain-HTTP loopback exporter is
-   acceptable at GA or only before it (and for node-exporter); the [interim payload
-   questions](#interim-exporter-from-the-embedded-422-image) (CPE, errata, SBOM, FIPS)
-   and who re-pins it; whether full vtysh control held by the exporter identity is
-   acceptable; the required access model and who owns the CA and rotation; and whether
-   metric labels (tenant VRFs, VTEPs) need data classification before entering
-   user-workload monitoring.
+4. **Product Security:** whether an unauthenticated plain-HTTP loopback exporter is acceptable at GA or only before it (and for node-exporter); the [interim payload questions](#interim-exporter-from-the-embedded-422-image) (CPE, errata, SBOM, FIPS) and who re-pins it; whether exporter-held full vtysh control is acceptable; the access model, CA and rotation owner; and whether tenant VRF and VTEP labels need data classification before user-workload monitoring.
 5. **OpenShift Monitoring:** the five questions in
    [where metrics are scraped](#where-metrics-are-scraped-and-shown).
 6. **Decision 10 owner:** accept the 4.22 payload for the interim and the 5.x release
