@@ -1,0 +1,85 @@
+# Real output of frr-metrics-exporter (`make smoke`, FRR 10.4.3, 2026-11-02) fed through the
+# rules, with only the scrape labels added (job, instance, appliance, role, site). It guards
+# the label contract between the exporter and the rules: the BFD series carry local, interface
+# and multihop, EVPN series carry vni and vrf, and BGP has an extra unreachable peer. The
+# inventory declares one BGP peer (relaying EVPN), its BFD session and VNI 10100.
+rule_files:
+- ega-alerts.yaml
+evaluation_interval: 1m
+tests:
+- name: real-exporter-output-is-healthy
+  input_series:
+  - {series: 'ega_expected_inventory_items{appliance="r1"}', values: 4x40}
+  - {series: 'ega_expected_target{appliance="r1",role="onprem",site="dc1",job="ega-frr-metrics"}', values: 1x40}
+  - {series: 'ega_expected_bgp_session{appliance="r1",role="onprem",site="dc1",vrf="default",peer="10.77.0.3",peer_role="relay",admin_down="false",expect_prefixes="true"}', values: 1x40}
+  - {series: 'ega_expected_bfd_session{appliance="r1",role="onprem",site="dc1",vrf="default",peer="10.77.0.3",bgp_peer="10.77.0.3"}', values: 1x40}
+  - {series: 'ega_expected_vni{appliance="r1",role="onprem",site="dc1",vrf="default",vni="10100"}', values: 1x40}
+  - {series: 'up{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1"}', values: 1x40}
+  - {series: 'frrk8s_bfd_control_packet_input{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 17x40}
+  - {series: 'frrk8s_bfd_control_packet_output{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 17x40}
+  - {series: 'frrk8s_bfd_echo_packet_input{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bfd_echo_packet_output{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bfd_session_down_events{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bfd_session_up{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bfd_session_up_events{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bfd_zebra_notifications{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="eth0",local="10.77.0.2",multihop="false",peer="10.77.0.3",vrf="default"}', values: 2x40}
+  - {series: 'frrk8s_bgp_announced_prefixes_total{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 4x40}
+  - {series: 'frrk8s_bgp_announced_prefixes_total{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_family_announced_prefixes{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",afi="ipv4",peer="10.77.0.3",safi="unicast",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_family_announced_prefixes{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",afi="l2vpn",peer="10.77.0.3",safi="evpn",vrf="default"}', values: 3x40}
+  - {series: 'frrk8s_bgp_family_received_prefixes{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",afi="ipv4",peer="10.77.0.3",safi="unicast",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_family_received_prefixes{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",afi="ipv4",peer="10.77.0.9",safi="unicast",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_family_received_prefixes{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",afi="l2vpn",peer="10.77.0.3",safi="evpn",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_keepalives_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_keepalives_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_keepalives_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_keepalives_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_notifications_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_notifications_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_opens_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_opens_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_opens_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_opens_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_received_prefixes_total{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 2x40}
+  - {series: 'frrk8s_bgp_received_prefixes_total{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_route_refresh_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_route_refresh_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_total_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 8x40}
+  - {series: 'frrk8s_bgp_total_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_total_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 8x40}
+  - {series: 'frrk8s_bgp_total_sent{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_updates_total{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 6x40}
+  - {series: 'frrk8s_bgp_updates_total{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_bgp_updates_total_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.3",vrf="default"}', values: 6x40}
+  - {series: 'frrk8s_bgp_updates_total_received{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",peer="10.77.0.9",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_evpn_macs{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",vni="10100",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_evpn_neighbors{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",vni="10100",vrf="default"}', values: 0x40}
+  - {series: 'frrk8s_evpn_remote_vteps{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",vni="10100",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_evpn_vni_info{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="vxlan10100",type="L2",vni="10100",vrf="default"}', values: 1x40}
+  - {series: 'frrk8s_evpn_vni_info{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",interface="vxlan50001",type="L3",vni="50001",vrf="red"}', values: 1x40}
+  - {series: 'frrk8s_scrape_collector_success{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",collector="bfd"}', values: 1x40}
+  - {series: 'frrk8s_scrape_collector_success{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",collector="bgp"}', values: 1x40}
+  - {series: 'frrk8s_scrape_collector_success{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="onprem",site="dc1",collector="evpn"}', values: 1x40}
+  alert_rule_test:
+  - {eval_time: 35m, alertname: EGAInventoryMissing, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGAExporterDown, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGAFrrBgpSeriesMissing, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGAFrrCollectorFailed, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGABgpSessionDown, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGABgpDownBfdUp, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGABgpExpectedSessionMissing, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGABgpSessionFlapping, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGAEvpnNoPrefixesReceived, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGAEvpnVniMissing, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGAEvpnVniNoRemoteVtep, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGABfdSessionDown, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGABfdExpectedSessionMissing, exp_alerts: []}
+  - {eval_time: 35m, alertname: EGABfdSessionFlapping, exp_alerts: []}
+  # The exporter really reports a second neighbor the inventory does not list.
+  - eval_time: 35m
+    alertname: EGABgpUnexpectedSession
+    exp_alerts:
+    - exp_labels: {severity: warning, component: bgp, job: ega-frr-metrics, instance: "r1:9141", appliance: r1, role: onprem, site: dc1, vrf: default, peer: 10.77.0.9}
+      exp_annotations: {summary: 'BGP neighbor 10.77.0.9 (vrf default) on r1 is not in the inventory', description: 'FRR has a neighbor the inventory does not list, so no session alert covers it. Add it to the inventory or remove it from FRR; dynamic "bgp listen" neighbors always land here.'}
