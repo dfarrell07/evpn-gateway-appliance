@@ -202,7 +202,7 @@ upstream. A textfile producer is custom code with its own owner, metric contract
 maintenance cost; choose it with the 7504 owner, and use existing FRR and bridge diagnostics
 during early role/build work. None of this is a prerequisite for source CI. Confirm the OpenShift build's collectors match upstream.
 
-When the rules arrive, use pinned `promtool check rules --lint-fatal` and
+When the rules arrive, use pinned `promtool check rules --lint=all --lint-fatal` and
 [`promtool test rules`](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
 for syntax and declared healthy, firing, recovery and missing-series cases. Native fixtures
 support empty expected alerts; a healthy filter returning no series is not automatically a

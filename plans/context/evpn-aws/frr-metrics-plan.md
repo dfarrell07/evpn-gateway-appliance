@@ -915,7 +915,7 @@ Facts that shape them, checked 2026-10-27:
   `frrk8s_bgp_updates_total_received` are counters, while
   `frrk8s_bgp_{announced,received}_prefixes_total` are gauges. Session state is 1 only
   when Established, so administrative shutdown also reads 0.
-- No collection template configures a BFD peer (every role sets `bfdd=yes` only), so BFD
+- No collection template configures a BFD peer (every role that renders `/etc/frr/daemons` sets `bfdd=yes` only), so BFD
   series are empty today and the BFD criterion waits on ask 3's owner. Gate every BFD
   alert on a declared expected session.
 - Collection failure removes all BGP series while `up == 1`; one failed VRF query
@@ -984,7 +984,7 @@ with a value, and inhibition stays a README note until an Alertmanager is chosen
 | --- | --- | --- |
 | Appliance, VLAN, tunnel | `up`, uptime, `node_network_info` operstate, carrier changes, throughput, errors/drops, MTU for the role's devices (`vxlan{10000+vlan}`, `br-vni*`, `trunk.*`, `wg0` in development) | systemd collector for service state; a selected per-tunnel IPsec source |
 | BGP, prefixes, churn | Session state, expected-versus-up, prefix gauges (all families summed), UPDATE rates as a churn proxy, OPEN/NOTIFICATION re-establishment counts | Per-family prefixes (slice 3); owner acceptance of UPDATE rate as churn |
-| VNI and MAC | Per-VNI VXLAN device traffic and inventory from node-exporter | VNI, MAC/ARP occupancy and remote VTEPs (slice 4), or an interim node-exporter textfile from `show evpn vni json` that kickoff-decisions lists as an option (decision 16) |
+| VNI and MAC | Per-VNI VXLAN device traffic and inventory from node-exporter | VNI, MAC/ARP occupancy and remote VTEPs (slice 4), or an interim node-exporter textfile (for example from `show evpn vni json`; kickoff-decisions lists `vtysh`/`bridge fdb` textfile series as an option, decision 16) |
 | BFD, DX, VPN, latency | BFD state, down events and packet rates where a session is declared | BFD identity fix before trusting values; CloudWatch for DX/VPN; a latency source |
 | Alerts | Exporter down or missing target, appliance unreachable, inventory missing, BGP series missing, gather errors, expected session down or missing, flapping, zero accepted prefixes where expected, gated BFD, interface down or missing, node collector failure | VTEP, DF/ES and transport alerts |
 
