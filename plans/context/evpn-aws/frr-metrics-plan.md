@@ -2,28 +2,25 @@
 
 This is an implementation proposal and source investigation for
 [CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504), first checked
-2026-10-22 and refreshed 2026-10-28; dated rows say when they were checked. Its
+2026-10-22 and refreshed 2026-10-29; dated rows say when they were checked. Its
 acceptance criteria cover dashboards and alerts for the complete EVPN solution;
 making `frr-metrics` work outside Kubernetes is the first enabling change, not the
 whole story.
 
-Code in flight, all unmerged and unreleased:
+Code in flight, all unmerged and unreleased (see [status](#status-and-next-steps)):
 
-- Slice 1 upstream: [#518](https://github.com/metallb/frr-k8s/issues/518) and draft
+- Slice 1 upstream: [#518](https://github.com/metallb/frr-k8s/issues/518) and
   [#519](https://github.com/metallb/frr-k8s/pull/519), one commit
   [`9a0eec0`](https://github.com/dfarrell07/frr-k8s/commit/9a0eec00fbc8830c92eea718b28b03557b8e6e83)
-  on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). Reviewed 2026-10-28
-  and slimmed as asked; whether upstream will distribute the binary outside the project
-  is open ([options](#if-upstream-declines-the-flag)).
+  on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). Whether upstream
+  will distribute the binary outside the project is open
+  ([options](#if-upstream-declines-the-flag)).
 - Lifecycle WIP that #519 omits, at
-  [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go)
-  (after [`fdf0421`](https://github.com/dfarrell07/frr-k8s/blob/fdf042173d728d4d93e2764f3a6c422a200059b3/cmd/metrics/exporter.go)
-  and [`c0dc674`](https://github.com/dfarrell07/frr-k8s/blob/c0dc674b04d3f123f33a0ec27c7d2ad03cde7f47/cmd/metrics/exporter.go)):
+  [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go):
   `main` split into `run`/`serve` with an injectable handler factory and listener
-  cleanup on TLS failure, plus the fixes listed under
-  [adjacent findings](#adjacent-findings-to-handle-separately). Focused tests and
-  `go vet` passed on Go 1.26.10 (2026-10-26); full CI, CLI subprocess cancellation and
-  appliance qualification remain.
+  cleanup on TLS failure, plus the [adjacent findings](#adjacent-findings-to-handle-separately).
+  Focused tests and `go vet` passed on Go 1.26.10 (2026-10-26); full CI, CLI subprocess
+  cancellation and appliance qualification remain.
 
 This document does not approve payload, endpoint exposure or support decisions.
 [Decisions 10 and 16](kickoff-decisions.md#decisions-at-a-glance) retain their existing
@@ -34,11 +31,11 @@ findings](source-audit.md#1-security--identity-findings) with this plan.
 
 ## Status and next steps
 
-As of 2026-10-28:
+As of 2026-10-29:
 
 | Work | State | Blocked on |
 | --- | --- | --- |
-| Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Draft; reviewed 2026-10-28 and slimmed to the requested +18/−3 | Lead maintainer's doubt about distributing the binary outside frr-k8s ([options](#if-upstream-declines-the-flag)) |
+| Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Open; review comments applied, +18/−3; behind main | Lead maintainer's doubt about distributing the binary outside frr-k8s; no reply since our 2026-10-29 answer ([options](#if-upstream-declines-the-flag)) |
 | Lifecycle WIP (`f62448f` in the fork) | Unmerged | Splitting into upstream-sized changes |
 | Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/917970c203eb3df630ca19bbedb8028aeaa63de3) (2026-10-27), each one commit on main `58664da` with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
@@ -110,10 +107,10 @@ from 2026-10-22.
 | [`FRRouting/frr` 10.4.3, `6ddbeb5e`](https://github.com/FRRouting/frr/tree/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra) | C daemons and CLI JSON producers. Used to establish candidate EVPN fields. The actual RHEL package may have downstream patches; verify fixtures against the chosen image |
 | [`tynany/frr_exporter` v1.12.0, `85392e48`](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/bgp.go) | Exporter selected by the merged Ansible role; comparison baseline for coverage lost on replacement |
 | Original EGA collection baseline, `5af03731` | Merged collection and source checks; no merged `image/` tree at that revision |
-| [EGA main, `43e3188`](https://github.com/openshift/evpn-gateway-appliance/blob/43e3188bafc6b7c02fc45afd6d78220917cf1bdc/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23 at `be5a2b9a`; the image tree is unchanged at `43e3188` (checked 2026-10-27, after the emulated e2e lane EGA #22 and CI-only changes EGA #13 and #19). It embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
+| [EGA main, `cbc7d43`](https://github.com/openshift/evpn-gateway-appliance/blob/cbc7d436e9836c51ee7f8b51c49bd9b533d93024/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23 at `be5a2b9a`; since then the image tree changed only by a Hadolint comment (checked 2026-10-29), while the emulated e2e lane (EGA #22) and the test-collection split (EGA #25) landed. It embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
 
 Upstream main `6be1ff9` (2026-10-28), the base of #519, has no `cmd/metrics`,
-`internal/frr` or `internal/tlsconfig` change since `0d3197bb`; it builds with Go 1.27.3
+`internal/frr` or `internal/tlsconfig` change since `0d3197bb`, and none through `eec32ea` (2026-10-29); it builds with Go 1.27.3
 (upstream [#514](https://github.com/metallb/frr-k8s/commit/76700f7e5fffc67ff6fa82d914ce73c041b39692))
 and uses controller-runtime 0.25.1. Its integration fixtures select FRR 10.6.2, which
 does not qualify the RHEL 10.4.3 payload.
@@ -189,7 +186,7 @@ implement the change for the 5.1 target.
 
 ### First patch as submitted
 
-Draft #519 adds `--disable-metrics-auth` (default `false`). When it is set,
+Upstream #519 adds `--disable-metrics-auth` (default `false`). When it is set,
 `newMetricsHandler(disableAuth bool)` returns the Prometheus handler before calling
 `rbacFilter`; TLS and its defaults are unchanged, the default startup error without
 cluster config stays, and nothing falls back automatically on a configuration or
@@ -205,9 +202,11 @@ in the fork.
 
 On #519 the lead maintainer doubted that frr-k8s should distribute `frr-metrics` for use
 outside the project and suggested "a separate project … generic enough to be consumed
-by multiple parties". The concern is owning a standalone binary's support and
-packaging, not the code, and it is unresolved. The exporter already exists twice, as
-metallb's `frr-tools/metrics` (`metallb_` names) and frr-k8s's `cmd/metrics`
+by multiple parties". His concern is a different FRR configuration or metric set
+adding branches that frr-k8s CI cannot test. On 2026-10-29 an EGA teammate answered
+that no divergence is expected, that a shared project is the fallback if it happens,
+and asked for a quick decision; there has been no reply. The exporter already exists
+twice, as metallb's `frr-tools/metrics` (`metallb_` names) and frr-k8s's `cmd/metrics`
 (`frrk8s_`); no maintainer has proposed merging them. A similar auth opt-out for metallb,
 [metallb#3086](https://github.com/metallb/metallb/issues/3086), was withdrawn without a
 maintainer reply.
@@ -527,7 +526,7 @@ has execution timeouts. Preserve that operational visibility when replacing it.
 
 Migration tests compare intended meanings, not legacy names, sentinels or mislabeled
 `_total` gauges. Inventory existing dashboards and rules before removing the old
-exporter; the merged EGA collection had none at `43e3188`.
+exporter; the merged EGA collection had none at `cbc7d43`.
 
 ## Runtime, image and collection integration
 
@@ -622,7 +621,7 @@ support window.
 
 ### Concrete EGA integration work
 
-At EGA main `43e3188`, `frr-container.service` runs the embedded FRR and nothing
+At EGA main `cbc7d43`, `frr-container.service` runs the embedded FRR and nothing
 installs or enables `frr-metrics.service`, an unused file that expects
 `/usr/bin/frr-metrics` and orders after `frr.service`, a different unit. The emulated e2e
 lane (`test/e2e`, #22, CORENET-7508) sets `frr_exporter: false` and defers metrics
@@ -646,7 +645,7 @@ retire the legacy container without stopping the new runtime, keep idempotence, 
 verify from the built collection. On disable, stop both exporters' units and remove
 their containers; skipping tasks leaves them running.
 
-At `43e3188`, `deploy.yml` applies monitoring to all three host groups while
+At `cbc7d43`, `deploy.yml` applies monitoring to all three host groups while
 `teardown.yml` removes exporter containers only on-prem; EGA
 [#23](https://github.com/openshift/evpn-gateway-appliance/pull/23) (CORENET-7515, open)
 moves the `cloud_workload` play to a new `deploy-dev.yml` and leaves `teardown.yml`
@@ -1100,8 +1099,8 @@ an open sync PR at `f31f540a`, did not touch `cmd/metrics/exporter.go` on 2026-1
 recheck it and #507 before proposing patches, and coordinate behavior with downstream
 `OWNERS` and upstream rather than inferring approval from this plan.
 
-On 2026-10-28 #506, #507, #518 and #519 are open; #519 has the review and scope question
-above. In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer turned
+On 2026-10-29 #506, #507, #518 and #519 are open; #519 has the scope question above.
+In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer turned
 down driving an externally managed FRR as against the project's premise, sharing "a
 single FRR instance running on kubernetes nodes": a different ask from #518, but the
 same scope line. [#513](https://github.com/metallb/frr-k8s/issues/513)
