@@ -9,7 +9,7 @@ A7	rate(node_network_receive_errors_total{appliance=~"$appliance",device=~"$ifac
 A8	node_network_mtu_bytes{appliance=~"$appliance",device=~"$iface"}
 A10	node_scrape_collector_success{job="ega-node-exporter",appliance=~"$appliance"}
 B1	frrk8s_bgp_session_up{appliance=~"$appliance"}
-B2	count by (appliance) (frrk8s_bgp_session_up{appliance=~"$appliance"} == 1 and on(appliance, vrf, peer) ega_expected_bgp_session) / on(appliance) count by (appliance) (ega_expected_bgp_session{appliance=~"$appliance"})
+B2	count by (appliance) (frrk8s_bgp_session_up{appliance=~"$appliance"} == 1 and on(appliance, vrf, peer) ega_expected_bgp_session{admin_down!="true"}) / on(appliance) count by (appliance) (ega_expected_bgp_session{appliance=~"$appliance", admin_down!="true"})
 B3	frrk8s_bgp_received_prefixes_total{appliance=~"$appliance"}
 B4	frrk8s_bgp_announced_prefixes_total{appliance=~"$appliance"}
 B5	rate(frrk8s_bgp_updates_total_received{appliance=~"$appliance"}[$__rate_interval])

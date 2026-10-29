@@ -44,6 +44,9 @@ Rendered as a generated `PrometheusRule` with one recording rule per item
 - `bgp_peer` is the BGP neighbor registered with the BFD session (`neighbor X bfd`);
   leave it out for a standalone session. Limits and MTUs are separate series because
   PromQL cannot compare a label with a value.
+- There is no "appliance unreachable" alert. `EGAExporterDown` only reports a failed
+  scrape; a signal distinct from transport failure depends on the scrape path the plan
+  has not chosen.
 - The collection on `main` supplies no `site`, `pair` or interface MTU yet, so leave those
   out until it does.
 
