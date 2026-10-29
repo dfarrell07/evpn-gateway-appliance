@@ -274,8 +274,8 @@ listener and server tests for supplied certificates remain.
   client-trust behavior need targeted server tests when touched.
 - With a supplied certificate, SIGTERM/SIGINT are captured for the certificate watcher
   but nothing stops the listener: a trusted-certificate probe kept running after
-  SIGTERM while the self-signed control exited. This is a required fix before
-  appliance qualification; keeping the image's init process does not fix it. The Helm
+  SIGTERM while the self-signed control exited. This is proposed as a fix needed before
+  appliance qualification (decision 19 is open); keeping the image's init process does not fix it. The Helm
   chart passes a certificate only when `tls.metricsTLSSecret` is set (default
   self-signed) and kustomize never does, while CNO always does; the chart and CNO set
   `terminationGracePeriodSeconds: 0`, which masks the hang; under systemd it waits for
@@ -609,7 +609,7 @@ who advances the pin, how often and against which scanner. Using it needs:
 - the interim-source answer under decision 16 (the
   [Observability](kickoff-decisions.md#gate-c-stage--trial-publication) gate lists the
   4.22 binary as an option);
-- an accepted payload under decision 10 (still open); and
+- the payload answer under decision 10 (open); and
 - Product Security's view on running an OpenShift 4.22 payload component (CPE
   `cpe:/a:redhat:openshift:4.22::el9`, RHEL 9 userspace) inside a RHEL 10 bootc
   product: errata ownership, whether the bootc SBOM enumerates the nested image, and
@@ -702,7 +702,7 @@ ExecStop=/usr/bin/podman stop --ignore -t 10 frr-metrics
   router to the exporter; `PartOf=` added nothing, and without `After=` the exporter
   can start before the runtime directory exists.
 - `SuccessExitStatus=143` stops every router restart from recording a failure, since
-  the exporter has no signal handler (check tini returns 143); `--log-driver=none`
+  the unfixed exporter in self-signed mode has no signal handler (check tini returns 143; the SIGTERM fix exits 0); `--log-driver=none`
   avoids duplicate journal lines.
 - `--user frr` resolves from the image even with `--read-only`; keep tini, no
   `--userns` (the socket permissions rely on a shared UID), host networking, no
@@ -983,7 +983,7 @@ with a value, and inhibition stays a README note until an Alertmanager is chosen
 | Layer | Buildable now | Waits for |
 | --- | --- | --- |
 | Appliance, VLAN, tunnel | `up`, uptime, `node_network_info` operstate, carrier changes, throughput, errors/drops, MTU for the role's devices (`vxlan{10000+vlan}`, `br-vni*`, `trunk.*`, `wg0` in development) | systemd collector for service state; a selected per-tunnel IPsec source |
-| BGP, prefixes, churn | Session state, expected-versus-up, prefix gauges (all families summed), UPDATE rates as a churn proxy, OPEN/NOTIFICATION re-establishment counts | Per-family prefixes (slice 3); owner acceptance of UPDATE rate as churn |
+| BGP, prefixes, churn | Session state, expected-versus-up, prefix gauges (all families summed), UPDATE rates as a churn proxy, OPEN and sent-NOTIFICATION counters as re-establishment indicators | Per-family prefixes (slice 3); owner acceptance of UPDATE rate as churn |
 | VNI and MAC | Per-VNI VXLAN device traffic and inventory from node-exporter | VNI, MAC/ARP occupancy and remote VTEPs (slice 4), or an interim node-exporter textfile (for example from `show evpn vni json`; kickoff-decisions lists `vtysh`/`bridge fdb` textfile series as an option, decision 16) |
 | BFD, DX, VPN, latency | BFD state, down events and packet rates where a session is declared | BFD identity fix before trusting values; CloudWatch for DX/VPN; a latency source |
 | Alerts | Exporter down or missing target, appliance unreachable, inventory missing, BGP series missing, gather errors, expected session down or missing, flapping, zero accepted prefixes where expected, gated BFD, interface down or missing, node collector failure | VTEP, DF/ES and transport alerts |
