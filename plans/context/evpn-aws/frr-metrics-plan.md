@@ -216,7 +216,7 @@ maintainer reply.
 | --- | --- |
 | Flag kept in frr-k8s, documented as unsupported outside a cluster | Cheapest; may still be refused |
 | Out-of-tree exporter importing `cmd/metrics/collector` | Keeps the `frrk8s_*` names with no upstream support promise; its owner tracks a package with no API stability guarantee |
-| Downstream carry of the flag in the Red Hat frr-k8s build | Supportable under decision 10; carry and rebase cost |
+| Downstream carry of the flag in the Red Hat frr-k8s build | Support terms are open under decision 10; carry and rebase cost |
 | New generic exporter consumed by frr-k8s and metallb | Removes the duplication; needs maintainer buy-in, an owner and a prefix-compatibility plan; not before the 5.1 cut |
 | Keep `tynany/frr_exporter`, the collection's current exporter | Per-AFI series and different labels and state values need a mapping; check its counter coverage first |
 
@@ -269,7 +269,7 @@ listener and server tests for supplied certificates remain.
   failure adds stderr, or stdout when stderr is empty (vtysh prints unknown-command
   errors there), to the error; its tests fail on the current code, and it parsed the
   real 10.6.2 output. `frr_exporter` also keeps the streams separate.
-- The `cmd/metrics` main package (`exporter.go`) has no tests at the checked revision,
+- The `cmd/metrics` main package (`exporter.go`) has no tests at upstream `0d3197bb` (the `f62448f` WIP adds auth and server tests),
   and TLS tests cover option parsing only; supplied-certificate, hot-reload and
   client-trust behavior need targeted server tests when touched.
 - With a supplied certificate, SIGTERM/SIGINT are captured for the certificate watcher
@@ -501,8 +501,7 @@ actual signal: missing expected membership, a mapped BFD session, an interface f
 or an explicit data-plane probe, and choose a supported latency source rather than
 making latency a side effect of the exporter patch. FRR 10.4.3's BFD
 `rtt-min/avg/max` are echo samples in microseconds that the exporter currently
-discards; they report zeros with no samples (including the audit's up session with
-echo off), and `_display_rtt` in [`bfdd_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c) starts the minimum
+discards; they report zeros with no samples, and `_display_rtt` in [`bfdd_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c) starts the minimum
 at 1000 µs, which can understate it. Check the
 [`bfd_packet.c` sampling path](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd_packet.c) and the selected RHEL package's
 patched source before proposing RTT gauges; missing samples must never read as zero
@@ -538,7 +537,7 @@ Run the exporter as its own container **from the same pinned FRR image**, comman
 `/frr-metrics`, keeping the image's tini entrypoint. That keeps the image's vtysh, RHEL
 users, glibc and binary provenance while separating the exporter's lifecycle from
 routing. It is a runtime proposal under decisions 10 and 16, not an approved unit, and
-adds no health-check container (which CORENET-7505 prohibits). The concrete design is
+adds no health-check container (CORENET-7505 asks for Ansible health checks without an extra container). The concrete design is
 under [proposed units](#proposed-units-ownership-and-e2e-checks).
 
 The exporter needs no routing capabilities or the router's network namespace, since it
@@ -610,7 +609,7 @@ who advances the pin, how often and against which scanner. Using it needs:
 - the interim-source answer under decision 16 (the
   [Observability](kickoff-decisions.md#gate-c-stage--trial-publication) gate lists the
   4.22 binary as an option);
-- decision 10's payload acceptance; and
+- an accepted payload under decision 10 (still open); and
 - Product Security's view on running an OpenShift 4.22 payload component (CPE
   `cpe:/a:redhat:openshift:4.22::el9`, RHEL 9 userspace) inside a RHEL 10 bootc
   product: errata ownership, whether the bootc SBOM enumerates the nested image, and
@@ -792,7 +791,8 @@ Principles that hold whichever scraper is chosen:
 - Join on the appliance identity labels (below), not `instance`, whose port differs
   per exporter; keep job and instance for provenance and define duplicate-target
   behavior. The relay is not expected to have VXLAN devices or local VNIs, so the
-  [production topology](networking-spec.md) and enabled role decide which panels and
+  deployment topology (not yet approved; [networking-spec.md](networking-spec.md) records only lab
+  and test topologies) and enabled role decide which panels and
   alerts apply.
 - Observed inventory cannot show what vanished before the scrape, so compare against a
   declared expected set derived from validated deployment configuration, with its
@@ -947,7 +947,7 @@ cases cover healthy operation with VXLAN in `unknown`, missing inventory, export
 and missing targets, BGP series missing while `up == 1`, unpaired and paired failover
 and recovery, maintenance, intentional removal, counter resets, BFD and BGP correlation,
 prefix limits, and interfaces flapping between down states. Alert names, job names,
-inventory series and thresholds are proposals; the README records the inventory schema.
+inventory series and thresholds are proposals; the drafts' `monitoring/README.md` records the inventory schema.
 
 These changes are in the drafts; `max_prefix` and
 the expected MTU are separate inventory series because PromQL cannot compare a label
@@ -1008,7 +1008,7 @@ source format chosen after the PM answers the Grafana question above (Grafana JS
 which Perses can import, or Perses dashboards as code), in a source directory proposed
 as `monitoring/`, and ship them
 in the collection only once a consumer exists
-([pipeline-spec.md](pipeline-spec.md#metrics-corenet-74997504) proposes the monitoring
+([pipeline-spec.md](pipeline-spec.md#publication) proposes the monitoring
 role's files). A `check-monitoring` target in `make check` would run `promtool check
 rules --lint=all --lint-fatal` and `promtool test rules` (plus `amtool check-config`
 and `amtool config routes test` if inhibitions ship as Alertmanager configuration), and
