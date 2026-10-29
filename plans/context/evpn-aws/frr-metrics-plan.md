@@ -48,9 +48,10 @@ As of 2026-10-28:
 | VNI/MAC, VTEP and DF views and alerts | Not started | Upstream EVPN collector (slices 3 to 5) or an interim textfile source; decision 16; DF also needs CORENET-7502/7503 |
 | DX, VPN and latency | Not started | AWS metric source and an owner |
 
-Critical path: the VNI/MAC and VTEP/DF criteria need an upstream EVPN collector, with no
-upstream issue yet, synced downstream before the 5.1 branch cut (date unknown). A
-proposed split so part of the story can close earlier: BGP, BFD and interface views and
+Critical path: the VNI/MAC and VTEP/DF criteria need an approved EVPN data source. The
+proposed one is an upstream EVPN collector, with no upstream issue yet, synced downstream
+before the 5.1 branch cut (date unknown); decision 16 also lists an interim node-exporter
+textfile. A proposed split so part of the story can close earlier: BGP, BFD and interface views and
 alerts on the interim exporter; EVPN VNI/MAC, VTEP and DF; and AWS DX, VPN and latency
 with its own owner.
 
@@ -85,9 +86,9 @@ binary a supported Red Hat build.
 
 Decision 1 already tracks correcting 7504's VNI/MAC criterion in Jira; fold the
 "MAC occupancy as the learning view" and "UPDATE rate as churn" clarifications into
-that edit. Exporter lifecycle and TLS hardening below improve 5.x production use but
-are not required for 7504 acceptance; propose tracking it with CORENET-7511
-(hardening).
+that edit. Exporter lifecycle and TLS hardening below improve 5.x production use;
+propose tracking them with CORENET-7511 (hardening). They do not gate rule and dashboard
+authoring, but the appliance slice (7) requires them before it deploys the exporter.
 
 Keep the first FRR change small enough to review independently: explicit
 standalone authentication selection, tests and documentation. It should not
