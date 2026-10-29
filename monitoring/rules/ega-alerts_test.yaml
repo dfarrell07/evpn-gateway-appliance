@@ -129,6 +129,7 @@ tests:
 - name: unpaired-down-admin-down-unexpected-and-recovery
   input_series:
   - {series: 'ega_expected_target{appliance="r1",role="relay",site="aws1",job="ega-frr-metrics"}', values: 1x30}
+  - {series: 'up{job="ega-frr-metrics",instance="r1:9141",appliance="r1",role="relay",site="aws1"}', values: 1x30}
   - {series: 'ega_expected_bgp_session{appliance="r1",role="relay",site="aws1",vrf="default",peer="192.0.2.1",peer_role="leaf",admin_down="false",expect_prefixes="true"}', values: 1x30}
   - {series: 'ega_expected_bgp_session{appliance="r1",role="relay",site="aws1",vrf="default",peer="198.51.100.7",peer_role="leaf",admin_down="false",expect_prefixes="true"}', values: 1x30}
   - {series: 'ega_expected_bgp_session{appliance="r1",role="relay",site="aws1",vrf="default",peer="198.51.100.8",peer_role="leaf",admin_down="true",expect_prefixes="false"}', values: 1x30}
@@ -254,9 +255,16 @@ tests:
   - {series: 'up{job="ega-frr-metrics",instance="a1:9141",appliance="a1",role="onprem",site="dc1"}', values: 1x40}
   - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="a1:9141",appliance="a1",role="onprem",site="dc1",vrf="default",peer="192.0.2.1"}', values: 1x40}
   - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="a1:9141",appliance="a1",role="onprem",site="dc1",vrf="default",peer="198.51.100.7"}', values: 1x12 stale}
+  # Control: never in the inventory, so it alerts after 15m while the removed peer never does.
+  - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="a1:9141",appliance="a1",role="onprem",site="dc1",vrf="default",peer="198.51.100.99"}', values: 1x40}
   alert_rule_test:
   - {eval_time: 12m, alertname: EGABgpUnexpectedSession, exp_alerts: []}
-  - {eval_time: 35m, alertname: EGABgpUnexpectedSession, exp_alerts: []}
+  - {eval_time: 12m, alertname: EGAInventoryMissing, exp_alerts: []}
+  - eval_time: 35m
+    alertname: EGABgpUnexpectedSession
+    exp_alerts:
+    - exp_labels: {severity: warning, component: bgp, job: ega-frr-metrics, instance: "a1:9141", appliance: a1, role: onprem, site: dc1, vrf: default, peer: 198.51.100.99}
+      exp_annotations: {summary: 'BGP neighbor 198.51.100.99 (vrf default) on a1 is not in the inventory', description: *bgp_unexpected}
   - {eval_time: 35m, alertname: EGABgpExpectedSessionMissing, exp_alerts: []}
   - {eval_time: 35m, alertname: EGABgpSessionDown, exp_alerts: []}
   - {eval_time: 35m, alertname: EGAInventoryMissing, exp_alerts: []}
@@ -487,6 +495,28 @@ tests:
   input_series:
   # m1 is in maintenance with every failure that an inventory-gated alert detects.
   - {series: 'ega_maintenance{appliance="m1"}', values: 1x30}
+  - {series: 'ega_maintenance{appliance="m2"}', values: 1x30}
+  - {series: 'ega_maintenance{appliance="m3"}', values: 1x30}
+  # m2: exporter scrape failing. m3: exporter up but no BGP series for its expected session.
+  - {series: 'ega_expected_target{appliance="m2",role="onprem",site="dc1",job="ega-frr-metrics"}', values: 1x30}
+  - {series: 'up{job="ega-frr-metrics",instance="m2:9141",appliance="m2",role="onprem",site="dc1"}', values: 0x30}
+  - {series: 'ega_expected_target{appliance="m3",role="onprem",site="dc1",job="ega-frr-metrics"}', values: 1x30}
+  - {series: 'up{job="ega-frr-metrics",instance="m3:9141",appliance="m3",role="onprem",site="dc1"}', values: 1x30}
+  - {series: 'ega_expected_bgp_session{appliance="m3",role="onprem",site="dc1",vrf="default",peer="192.0.2.1",peer_role="leaf",admin_down="false",expect_prefixes="false"}', values: 1x30}
+  # m1: a down session with no BFD, a down session whose BFD is up, a flapping session,
+  # an up session with zero accepted prefixes, and a down interface.
+  - {series: 'ega_expected_bgp_session{appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.4",peer_role="leaf",admin_down="false",expect_prefixes="false"}', values: 1x30}
+  - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="m1:9141",appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.4"}', values: 0x30}
+  - {series: 'ega_expected_bgp_session{appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.8",peer_role="leaf",admin_down="false",expect_prefixes="false"}', values: 1x30}
+  - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="m1:9141",appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.8"}', values: 0x30}
+  - {series: 'ega_expected_bfd_session{appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.10",bgp_peer="192.0.2.8"}', values: 1x30}
+  - {series: 'frrk8s_bfd_session_up{job="ega-frr-metrics",instance="m1:9141",appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.10"}', values: 1x30}
+  - {series: 'frrk8s_bgp_opens_received{job="ega-frr-metrics",instance="m1:9141",appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.1"}', values: 0+1x30}
+  - {series: 'ega_expected_bgp_session{appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.11",peer_role="leaf",admin_down="false",expect_prefixes="true"}', values: 1x30}
+  - {series: 'frrk8s_bgp_session_up{job="ega-frr-metrics",instance="m1:9141",appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.11"}', values: 1x30}
+  - {series: 'frrk8s_bgp_received_prefixes_total{job="ega-frr-metrics",instance="m1:9141",appliance="m1",role="onprem",site="dc1",vrf="default",peer="192.0.2.11"}', values: 0x30}
+  - {series: 'ega_expected_interface{appliance="m1",role="onprem",site="dc1",device="eth8"}', values: 1x30}
+  - {series: 'node_network_info{job="ega-node-exporter",instance="m1:9100",appliance="m1",role="onprem",site="dc1",device="eth8",operstate="down"}', values: 1x30}
   - {series: 'ega_expected_target{appliance="m1",role="onprem",site="dc1",job="ega-frr-metrics"}', values: 1x30}
   - {series: 'ega_expected_target{appliance="m1",role="onprem",site="dc1",job="ega-node-exporter"}', values: 1x30}
   - {series: 'up{job="ega-frr-metrics",instance="m1:9141",appliance="m1",role="onprem",site="dc1"}', values: 1x30}
@@ -520,6 +550,13 @@ tests:
   - {eval_time: 25m, alertname: EGAExpectedInterfaceMissing, exp_alerts: []}
   - {eval_time: 25m, alertname: EGAInterfaceMtuMismatch, exp_alerts: []}
   - {eval_time: 25m, alertname: EGANodeCollectorFailed, exp_alerts: []}
+  - {eval_time: 25m, alertname: EGAExporterDown, exp_alerts: []}
+  - {eval_time: 25m, alertname: EGAFrrBgpSeriesMissing, exp_alerts: []}
+  - {eval_time: 25m, alertname: EGABgpSessionDown, exp_alerts: []}
+  - {eval_time: 25m, alertname: EGABgpDownBfdUp, exp_alerts: []}
+  - {eval_time: 25m, alertname: EGABgpSessionFlapping, exp_alerts: []}
+  - {eval_time: 25m, alertname: EGABgpNoPrefixesReceived, exp_alerts: []}
+  - {eval_time: 25m, alertname: EGAInterfaceDown, exp_alerts: []}
 
 # Inventory rendered without admin_down: counts as not administratively down.
 - name: admin-down-label-missing
