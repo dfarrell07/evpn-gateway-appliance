@@ -107,11 +107,8 @@ does not qualify the RHEL 10.4.3 payload.
 
 The [ART 5.1 input at `7b8eb39d`](https://github.com/openshift-eng/ocp-build-data/blob/7b8eb39dbd3076ac757d0f811b72e7bed9997938/images/ose-frr.yml)
 selects the release branch and RHEL 9 build for `openshift5/frr-rhel9`, with a
-modification selecting `frr10`. A build-data declaration is not evidence of
-customer registry availability. Resolve the actual image only after the change
-lands and its build is available. The prior
-[binary/FIPS evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)
-must be repeated for that candidate.
+modification selecting `frr10`. A build-data declaration does not show customer registry availability; resolve the actual image once the change lands and builds. Repeat the prior
+[binary/FIPS evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs) for that candidate.
 
 ### Files to change or preserve
 
@@ -309,15 +306,7 @@ but the exporter's counters struct keeps only `peer`. At 10.4.3 the header omits
 address and `vrf` and `interface` when empty, while upstream fixtures show
 `"vrf":"default"`; treat a missing `vrf` as unknown, not `default`, and verify it on the
 chosen image.
-Retain the full identity in parsing and join peers to counters on the session ID (used
-only to correlate the two reads, never as a label) with the full key as a cross-check,
-never on peer address. Fail the collector on a duplicate key; a session present in
-only one of the two reads is a routine race, so emit what is consistent and report the
-collector as partial. Either add `local`, `interface` and `multihop` labels to the
-existing BFD series with a release note, or add parallel session families; present
-both in the BFD identity issue. Never pick whichever sample comes first, and test
-that every family has unique label sets and that success is false when the chosen
-contract cannot represent the data.
+Retain the full identity in parsing and join peers to counters on the session ID (a correlation key, never a label) with the full key as a cross-check, never on peer address. Fail the collector on a duplicate key. A session present in only one read is a routine race: emit what is consistent and report the collector as partial. Either add `local`, `interface` and `multihop` labels to the existing BFD series with a release note, or add parallel session families; present both in the BFD identity issue. Test that every family has unique label sets and that success is false when the chosen contract cannot represent the data.
 
 BFD's VRF discovery comes from BGP, so BFD-only VRFs are missed: a real 10.4.3 probe
 showed a BFD session in a kernel VRF without BGP in the BFD CLI but in neither BGP
@@ -480,7 +469,7 @@ and 7503 to exist.
 
 ### Legacy migration contract
 
-The v1.12.0 L2VPN collector is off by default. It runs BGP L2VPN EVPN session and prefix collection plus `show evpn vni json`, and provides aggregate MAC, ARP/ND and remote-VTEP gauges (`bgp_l2vpn_evpn_*_total`, gauges despite the suffix) labeled `vni,type,vxlanIf,tenantVrf`; remote-VTEP uses `-1` for nonnumeric output. It does **not** provide DF metrics, per-MAC mobility events or VTEP reachability. Its [common collector](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/collector.go) exposes collector success/duration and its [CLI wrapper](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/command.go) has execution timeouts; preserve that visibility when replacing it.
+The v1.12.0 L2VPN collector is off by default. It runs BGP L2VPN EVPN session and prefix collection plus `show evpn vni json`, and provides aggregate MAC, ARP/ND and remote-VTEP gauges (`bgp_l2vpn_evpn_*_total`, gauges despite the suffix) labeled `vni,type,vxlanIf,tenantVrf`; remote-VTEP uses `-1` for nonnumeric output. It does **not** provide DF metrics, per-MAC mobility events or VTEP reachability. Its [common collector](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/collector.go) exposes collector success/duration and a socket timeout (default 20 s); its optional [vtysh wrapper](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/command.go) adds another; preserve that visibility when replacing it.
 
 Migration tests compare intended meanings, not legacy names, sentinels or mislabeled
 `_total` gauges. Inventory existing dashboards and rules before removing the old
@@ -549,19 +538,19 @@ bounding capabilities all zero.
 | No `/etc/frr/vtysh.conf` | 200, **no `frrk8s_*` series** (`invalid character '%'`) | **200** |
 | `podman stop` | Exits in about 0.3 s (no graceful-shutdown handler) | |
 
-This allows BGP/BFD collection, dashboard development and an e2e scrape now, without
-slice 1; it is a development and e2e interim, not the target. The listener is plain HTTP with no authentication, so it belongs only on
+This allows BGP/BFD collection, dashboard development and an e2e scrape without
+slice 1; it is an interim, not the target. The listener is plain HTTP with no authentication, so it belongs only on
 host loopback, where every host process, every host-network container (the router,
 node-exporter) and every SSH user can still read it and, because 4.22 has no admission
 limit, make each request run several vtysh commands against bgpd. The collector defects
 above (summed families, BFD identity, silent collection failure) apply unchanged; and
 every later release branch (release-4.23, release-5.0 to release-5.2) requires
 in-cluster config. `registry.redhat.io/openshift4/frr-rhel9` has tags up to v4.22.
-Builds after the pinned one include three rebuilds of the same source and
-`v4.22.0-202610241138.p2.g943578e`, whose source changes only Go and protobuf; the
-floating `v4.22.0` and `v4.22` tags move with each build, so pin by digest. Go and
-protobuf bumps are often CVE fixes, so check whether those builds fix CVEs and decide
-who advances the pin, how often and against which scanner. Using it needs:
+Later builds include three rebuilds of the same source and
+`v4.22.0-202610241138.p2.g943578e`, whose source changes only Go and protobuf. The
+floating `v4.22.0` and `v4.22` tags move with each build, so pin by digest. Such bumps
+are often CVE fixes: check whether these are, and decide who advances the pin, how often
+and against which scanner. Using it needs:
 
 - the interim-source answer under decision 16 (the
   [Observability](kickoff-decisions.md#gate-c-stage--trial-publication) gate lists the
@@ -606,8 +595,8 @@ their containers; skipping tasks leaves them running.
 At `cbc7d43`, `deploy.yml` applies monitoring to all three host groups while
 `teardown.yml` removes exporter containers only on-prem; EGA
 [#23](https://github.com/openshift/evpn-gateway-appliance/pull/23) (CORENET-7515, open)
-moves the `cloud_workload` play to a new `deploy-dev.yml` and leaves `teardown.yml`
-unchanged, so recheck the production groups after it lands. Teardown must stop each
+removes the `cloud_workload` play from `deploy.yml` (the roles move to the test
+collection) and leaves `teardown.yml` unchanged, so recheck the production groups after it lands. Teardown must stop each
 owning service before removing its container, since `Restart=always` recreates it, cover
 every group and remove only resources this deployment owns; test teardown and redeploy
 per group. `After=` orders startup only: it does not mean FRR is ready or restart the
@@ -719,8 +708,8 @@ after EGA #23 lands; (3) e2e checks; (4) the 5.x payload switch once slice 1, or
 CORENET-7678's parked runtime work (closed EGA #21; its branch is not public) also
 edits these image files and must be rebased before either lands.
 
-In the e2e lane, the open job [openshift/release#87688](https://github.com/openshift/release/pull/87688)
-(head `3250ff5` on 2026-10-27) bakes `ocp/4.22:metallb-frr` into the appliance as
+In the e2e lane, the job [openshift/release#87688](https://github.com/openshift/release/pull/87688)
+(merged 2026-10-29, head `3250ff5`) bakes `ocp/4.22:metallb-frr` into the appliance as
 `FRR_IMAGE`; confirm it is the same build as the pinned `frr-rhel9` with
 `/frr-metrics -h`. Enable the switch in `test/e2e/inventory/group_vars/all.yml` (and fix its
 Quadlet comments, since the image ships raw units). First tighten the existing `HEALTH: FRR
@@ -925,8 +914,7 @@ with a value, and inhibition stays a README note until an Alertmanager is chosen
 | Alerts | Exporter down or missing target, appliance unreachable, inventory missing, BGP series missing, gather errors, expected session down or missing, flapping, zero accepted prefixes where expected, gated BFD, interface down or missing, node collector failure | VTEP, DF/ES and transport alerts |
 
 Label every `frr-metrics` and node-exporter target with `appliance`, `role` and `site`
-(and `pair` for HA) generated from the Ansible inventory, and join on `appliance`, never
-`instance`. With user-workload monitoring, use one Service and endpoints per appliance
+(and `pair` for HA) generated from the Ansible inventory. With user-workload monitoring, use one Service and endpoints per appliance
 and copy those labels with ServiceMonitor `targetLabels`, or set them with per-endpoint
 `relabelings`. Generate the expected sets (`ega_expected_target`,
 `ega_expected_bgp_session`, `ega_expected_bfd_session`, `ega_expected_interface`, names
