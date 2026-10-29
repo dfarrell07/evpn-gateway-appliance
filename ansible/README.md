@@ -18,6 +18,8 @@ lab/dev/test environment.
 ```text
 galaxy.yml, meta/runtime.yml        Collection identity and metadata
 requirements.txt, bindep.txt        Control-node Python / system dependencies
+requirements.yml                    Hub install list (source checkout only; not shipped)
+LICENSE                             Apache-2.0
 meta/execution-environment.yml      Execution-environment dependency pointers
 roles/
 ├── evpn_onprem_appliance/          On-prem: VLAN trunk, VXLAN, FRR VTEP
@@ -38,15 +40,32 @@ tools/
 └── check-collection-tarball.sh     CI: assert the built tarball ships only approved paths
 ```
 
-`inventory/` and `ansible.cfg` are excluded from the published collection
+`inventory/`, `ansible.cfg` and `requirements.yml` are excluded from the published collection
 tarball (`galaxy.yml`'s `build_ignore`) — they're here for the "run
 straight from a source checkout" workflow below, not for the installed
 collection.
+
+## Installation
+
+From Red Hat Automation Hub, once the collection is published there (it is not yet;
+see [Status](#status)). Configure your authenticated Hub server in `ansible.cfg`
+using the server URL and token supplied by Automation Hub:
+
+```bash
+ansible-galaxy collection install network.evpn_gateway
+```
+
+Until then, use the source-checkout Quick start below. `provision-aws.yml` requires
+its unshipped `inventory/` template. WireGuard creates its key cache at
+`{{ playbook_dir }}/../.wg-keys/`; that control-node path must be writable.
 
 ## Prerequisites (control node)
 
 The machine running these playbooks needs:
 
+- **ansible-core** — declared minimum 2.16 (`meta/runtime.yml`); CI tests 2.21 on
+  Python 3.12 (`Dockerfile.ci`). Other core/Python pairs and the supported AAP matrix
+  remain unqualified. Dependency versions must support your selected pair.
 - **Collections** — `ansible-galaxy collection install .` (resolves
   `galaxy.yml`'s dependencies: ansible.utils, ansible.posix, amazon.aws,
   containers.podman).
@@ -95,7 +114,7 @@ This collection was restructured from the prototype with the fixes
 specifically:
 
 - Removed `host_key_checking = False` from `ansible.cfg`.
-- `no_log: true` on every task handling WireGuard private key material.
+- `no_log: true` on WireGuard key generation and cache tasks.
 - Fixed a `playbook_dir`-relative cross-role include that broke once
   installed from a real collection (`evpn_onprem_appliance`).
 - Added explicit `service_facts` gathering so the bootc-systemd-vs-podman
@@ -149,24 +168,17 @@ ownership):
 - `frr_exporter`/`node_exporter` use community container images that Red Hat
   does not build or security-track; supportable replacements are part of the
   runtime payload work (source-audit.md §2).
-- `ansible-lint` production-profile debt: 83 `var-naming[no-role-prefix]`
-  findings are tracked/skipped (see `.ansible-lint`) rather than fixed,
-  since renaming the shared variable API is a breaking change that needs
-  coordination, not a mechanical per-file change.
-- Collection shape (layout) and publication channel are unresolved.
+- Production lint still skips `var-naming[no-role-prefix]` (see `.ansible-lint`).
+- Collection shape (layout) is unresolved, and the publication destination is not final
+  (validated content on Automation Hub is being pursued; tracked in CORENET-7705).
 - The router AMI is selected by a "latest CentOS Stream 10" lookup, not a
   pinned release identity; upstream builds are rolling and get deregistered,
   and the image type is not guaranteed. A release-identified base belongs to
   the runtime payload work (source-audit.md §2).
-- The CI install smoke test installs the built tarball with `--no-deps
-  --offline`, so it verifies the collection builds, installs, and all roles
-  are discoverable, but **not** that `galaxy.yml`'s collection dependencies
-  (or the declared Python/system deps) actually resolve, nor that every FQCN
-  import is satisfiable. `ci-bootstrap-spec.md` ("Required source checks")
-  calls for verifying dependencies and FQCN imports, plus exercising the
-  roles in a supported AAP execution environment. Closing it means installing
-  the dependencies into the CI image and dropping `--no-deps` (and, for the
-  EE contract, a pinned test EE).
+- The CI install smoke resolves baked collection dependencies offline (Galaxy online)
+  and discovers installed roles. Builder introspection lists Python/system dependencies;
+  it does not install or exercise them. Runtime behavior and a supported AAP execution
+  environment still need qualification.
 - The appliance does not enforce inter-tenant (VNI/VLAN) data-plane isolation:
   with a VLAN-per-subnet layout, `ip_forward` plus a per-VNI SVI gateway in the
   global routing table means it routes between tenant subnets. The health-check
@@ -174,6 +186,11 @@ ownership):
   model (VRF-per-tenant or a forwarding filter, or accepting inter-tenant
   routing). CORENET-7508 calls for L2/VNI isolation testing in integration CI.
 
-This work tracks against the EVPN Gateway Appliance delivery plan proposed
-in [PR #2](https://github.com/openshift/evpn-gateway-appliance/pull/2)
-(not merged into this repository).
+Validated-content readiness is tracked in
+[CORENET-7705](https://redhat.atlassian.net/browse/CORENET-7705) and
+[planning PR #27](https://github.com/openshift/evpn-gateway-appliance/pull/27).
+
+## License and conduct
+
+Apache-2.0; see [LICENSE](LICENSE). Contributors follow the
+[Ansible Code of Conduct](https://docs.ansible.com/ansible/latest/community/code_of_conduct.html).
