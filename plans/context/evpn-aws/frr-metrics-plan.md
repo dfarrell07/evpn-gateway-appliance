@@ -15,12 +15,6 @@ Code in flight, all unmerged and unreleased (see [status](#status-and-next-steps
   on upstream main `6be1ff9` ([details](#first-patch-as-submitted)). Whether upstream
   will distribute the binary outside the project is open
   ([options](#if-upstream-declines-the-flag)).
-- Lifecycle WIP that #519 omits, at
-  [`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go):
-  `main` split into `run`/`serve` with an injectable handler factory and listener
-  cleanup on TLS failure, plus the [adjacent findings](#adjacent-findings-to-handle-separately).
-  Focused tests pass; full CI, CLI subprocess cancellation and appliance
-  qualification remain.
 
 This document does not approve payload, endpoint exposure or support decisions.
 [Decisions 10 and 16](kickoff-decisions.md#decisions-at-a-glance) retain their existing
@@ -36,12 +30,12 @@ As of 2026-10-29:
 | Work | State | Blocked on |
 | --- | --- | --- |
 | Slice 1, `--disable-metrics-auth` (upstream #518, #519) | Open; review comments applied, +18/−3; behind main | Lead maintainer's doubt about distributing the binary outside frr-k8s; no reply since our 2026-10-29 answer ([options](#if-upstream-declines-the-flag)) |
-| Lifecycle WIP (`f62448f` in the fork) | Unmerged | Splitting into upstream-sized changes |
+| Lifecycle WIP ([`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go) in the fork) | Unmerged; `main` split into `run`/`serve` with listener cleanup on TLS failure, plus the [adjacent findings](#adjacent-findings-to-handle-separately); focused tests pass, full CI, CLI subprocess cancellation and appliance qualification remain | Splitting into upstream-sized changes |
 | Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/917970c203eb3df630ca19bbedb8028aeaa63de3) (2026-10-27), each one commit on main `58664da` with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
 | Image exporter unit and router-unit fixes | Design; unit directives checked rootless on a Fedora host | A draft PR can open now; merging waits on the interim decision, socket-directory hardening and a rootful test on the appliance |
 | Collection migration, teardown, e2e scrape | Design | 7499/7504 split; EGA #23 landing |
-| BGP, BFD and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/corenet-7504-monitoring-drafts/monitoring) apply the alert fixes below and pass promtool | Nothing for a source PR with parameterized job labels; deployment needs the scrape location; PM answer on Grafana versus Perses |
+| BGP, BFD and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/corenet-7504-monitoring-drafts/monitoring) apply the alert fixes below and pass promtool | Nothing blocks a source PR (job labels parameterized); deployment needs the scrape location; PM answer on Grafana versus Perses |
 | VNI/MAC, VTEP and DF views and alerts | Not started | Upstream EVPN collector (slices 3 to 5) or an interim textfile source; decision 16; DF also needs CORENET-7502/7503 |
 | DX, VPN and latency | Not started | AWS metric source and an owner |
 
@@ -361,7 +355,7 @@ callers.
 
 VRF discovery runs `show bgp vrf all json`, dumping routes to get VRF names, at least
 three times per scrape. [Upstream #507](https://github.com/metallb/frr-k8s/pull/507)
-(head `f70dd12` on 2026-10-27) switches to `show bgp vrfs json` with a matching
+(head `f70dd12`, open on 2026-10-29) switches to `show bgp vrfs json` with a matching
 parser; reuse it if merged rather than swapping only the command, then consider one
 shared per-scrape VRF list, avoiding a background cache unless measurements justify
 one.
@@ -469,7 +463,7 @@ and 7503 to exist.
 
 ### Legacy migration contract
 
-The v1.12.0 L2VPN collector is off by default. It runs BGP L2VPN EVPN session and prefix collection plus `show evpn vni json`, and provides aggregate MAC, ARP/ND and remote-VTEP gauges (`bgp_l2vpn_evpn_*_total`, gauges despite the suffix) labeled `vni,type,vxlanIf,tenantVrf`; remote-VTEP uses `-1` for nonnumeric output. It does **not** provide DF metrics, per-MAC mobility events or VTEP reachability. Its [common collector](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/collector.go) exposes collector success/duration and a socket timeout (default 20 s); its optional [vtysh wrapper](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/command.go) adds another; preserve that visibility when replacing it.
+The v1.12.0 L2VPN collector is off by default. It runs BGP L2VPN EVPN session and prefix collection plus `show evpn vni json`, and provides aggregate MAC, ARP/ND and remote-VTEP gauges (`bgp_l2vpn_evpn_*_total`, gauges despite the suffix) labeled `vni,type,vxlanIf,tenantVrf`; remote-VTEP uses `-1` for nonnumeric output. It does **not** provide DF metrics, per-MAC mobility events or VTEP reachability. Its [common collector](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/collector.go) exposes collector success/duration and a socket timeout (default 20 s); its optional [vtysh wrapper](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/command.go) adds its own timeout; preserve that visibility when replacing it.
 
 Migration tests compare intended meanings, not legacy names, sentinels or mislabeled
 `_total` gauges. Inventory existing dashboards and rules before removing the old
@@ -665,7 +659,7 @@ e2e check and any scrape configuration take the scheme as a variable.
 
 Two router-unit changes are prerequisites:
 
-- Its `-v /var/run/frr:/var/run/frr:Z` mount locks a confined exporter out (`EACCES`); only a shared label let the exporter connect. A plain `:z` (`container_file_t:s0`) lets any confined container that bind-mounts the directory reach it, including an unprivileged user's rootless container, so land it only with tighter ownership (an image-owned `tmpfiles.d` entry `d /run/frr 0750 998 997`) or a fixed shared MCS level on both containers (`label=level:s0:cN,cM`). Do not use `label=disable`. Revisit when the router stops running privileged.
+- Its `-v /var/run/frr:/var/run/frr:Z` mount locks a confined exporter out (`EACCES`); only a shared label connected. A plain `:z` (`container_file_t:s0`) lets any confined container that bind-mounts the directory reach it, including a rootless one, so land it only with tighter ownership (an image-owned `tmpfiles.d` entry `d /run/frr 0750 998 997`) or a fixed shared MCS level on both containers (`label=level:s0:cN,cM`). Never use `label=disable`; revisit when the router stops running privileged.
 - Its `RuntimeDirectory=frr` uses mode 0777, which lets any local user replace the
   `*.vty` sockets and is not yet recorded in
   [source-audit.md](source-audit.md#1-security--identity-findings); systemd resets it on
@@ -874,7 +868,7 @@ and recovery, maintenance, intentional removal, counter resets, BFD and BGP corr
 prefix limits, and interfaces flapping between down states. Alert names, job names,
 inventory series and thresholds are proposals; the drafts' `monitoring/README.md` records the inventory schema.
 
-These changes are in the drafts; `max_prefix` and
+The drafts also implement the following; `max_prefix` and
 the expected MTU are separate inventory series because PromQL cannot compare a label
 with a value, and inhibition stays a README note until an Alertmanager is chosen:
 
@@ -1019,7 +1013,7 @@ an open sync PR at `f31f540a`, did not touch `cmd/metrics/exporter.go` on 2026-1
 recheck it and #507 before proposing patches, and coordinate behavior with downstream
 `OWNERS` and upstream rather than inferring approval from this plan.
 
-On 2026-10-29 #506, #507, #518 and #519 are open; #519 has the scope question above.
+On 2026-10-29 #506, #507, #518 and #519 are open; #519 carries the scope question (ask 8).
 In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer turned
 down driving an externally managed FRR as against the project's premise, sharing "a
 single FRR instance running on kubernetes nodes": a different ask from #518, but the
