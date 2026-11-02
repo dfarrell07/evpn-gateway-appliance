@@ -92,7 +92,7 @@ from 2026-10-22.
 | [`tynany/frr_exporter` v1.12.0, `85392e48`](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/bgp.go) | Exporter selected by the merged Ansible role; comparison baseline for coverage lost on replacement |
 | Original EGA collection baseline, `5af03731` | Merged collection and source checks; no merged `image/` tree at that revision |
 | [EGA main, `cbc7d43`](https://github.com/openshift/evpn-gateway-appliance/blob/cbc7d436e9836c51ee7f8b51c49bd9b533d93024/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23 at `be5a2b9a`; since then the image tree changed only by a Hadolint comment (checked 2026-10-29), while the emulated e2e lane (EGA #22) and the test-collection split (EGA #25) landed. It embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
-| Internal prototype `evpn-on-cloud` at `1c8e88873af8` (checked 2026-10-29) | Ships `tynany/frr_exporter` (BGP, L2VPN, BFD collectors) and node-exporter, `vtysh` health checks and dashboard and alert names in its task breakdown, but no alert rules or dashboards. Its checks go beyond this plan's rules in three places: the relay must have no VXLAN devices, WireGuard needs a recent handshake, and each stretch is pinged end to end. The task breakdown already plans replacing `frr_exporter` with `/frr-metrics` |
+| Internal prototype `evpn-on-cloud` at `1c8e88873af8` (read in full 2026-11-02) | Runs `tynany/frr_exporter` (`:9342`, BGP, L2VPN and BFD collectors, unpinned `:latest`) and node-exporter, plus 16 deploy-time `vtysh`/`wg`/`ping` health checks. It has no alert rules or dashboards despite its plan marking them done; its task breakdown plans replacing the exporter with `/frr-metrics`. Mapped in [What the prototype's checks become](#what-the-prototypes-checks-become) |
 
 Upstream main `6be1ff9` (2026-10-28), the base of #519, has no `cmd/metrics`,
 `internal/frr` or `internal/tlsconfig` change since `0d3197bb`, and none through `eec32ea` (2026-10-29); it builds with Go 1.27.3
@@ -262,12 +262,18 @@ keep that aggregate and add per-family gauges labeled `peer,vrf,afi,safi`. Choos
 visibly different from the existing `_total` gauges, for example
 `frrk8s_bgp_family_announced_prefixes` and `frrk8s_bgp_family_received_prefixes`, and
 leave the final names to the slice 3 issue. FRR 10.4.3
-uses the JSON key `l2VpnEvpn`; map known families explicitly, never treat a missing
-family as zero, and test mixed-family and EVPN-only neighbors. Message counters belong
+names the families `ipv4Unicast`, `ipv6Unicast`, `ipv4Vpn` and `l2VpnEvpn`; map them
+explicitly to afi/safi, skip and log unknown keys rather than deriving them from the
+camel case, never treat a missing family as zero, and test mixed-family and EVPN-only
+neighbors. The legacy aggregate already includes EVPN counts (an EVPN-only peer's
+gauge equals its EVPN count), and `show bgp neighbors json` has no `vrf` key for
+default-VRF peers, so fix that label value in the tests. Message counters belong
 to the TCP session, so do not copy them onto each AFI/SAFI. FRR omits
 `sentPrefixCounter` when a family has no update subgroup (as for the probe's
 configured but down peer): omit only the new advertised gauge, keep received counts
 and peer state, and keep collection successful, while still rejecting malformed data.
+The existing `int` fields decode an absent key as 0, so the per-family fields need
+pointers (checked 2026-10-29 on a two-router lab).
 
 BFD emits state, control/echo packet counters, up/down events and zebra
 notifications, also by `peer,vrf`, without local address, interface or
@@ -282,10 +288,11 @@ BFD name ([`struct bfd_key`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71b
 Both the peers and counters JSON carry `peer`, `local`, `vrf`, `interface`,
 `multihop` and the session `id`
 ([`_peer_json_header`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c)),
-but the exporter's counters struct keeps only `peer`. At 10.4.3 the header omits `local` for a zero
-address and `vrf` and `interface` when empty, while upstream fixtures show
-`"vrf":"default"`; treat a missing `vrf` as unknown, not `default`, and verify it on the
-chosen image.
+but the exporter's counters struct keeps only `peer`. In a 2026-10-29 lab on 10.4.3, `vrf`
+(`"default"` for the default VRF), `local` and `id` were present on every session,
+down ones included; only `interface` was absent, on multihop sessions. The `6be1ff9`
+parser labels sessions with the VRF it queried, not the session's own `vrf` field;
+take it from the field.
 Retain the full identity in parsing and join peers to counters on the session ID (a correlation key, never a label) with the full key as a cross-check, never on peer address. Fail the collector on a duplicate key. A session present in only one read is a routine race: emit what is consistent and report the collector as partial. Either add `local`, `interface` and `multihop` labels to the existing BFD series with a release note, or add parallel session families; present both in the BFD identity issue. Test that every family has unique label sets and that success is false when the chosen contract cannot represent the data.
 
 BFD's VRF discovery comes from BGP, so BFD-only VRFs are missed: a real 10.4.3 probe
@@ -297,7 +304,8 @@ generalized to BFD-only VRFs). The unfiltered bulk `show bfd peers json` and
 filters only when a VRF is given), which would also cut BFD to two commands. Test
 sessions disappearing or recreated between the two reads, do not merge counters across
 VRFs with the same peer IP, and qualify older supported FRR versions before changing
-the default. BFD can be absent by design; alert only where sessions are expected.
+the default. A filter naming a nonexistent VRF returns `[]` with success, so an empty
+result does not prove the VRF has no sessions. BFD can be absent by design; alert only where sessions are expected.
 
 ### Failure visibility and deadlines
 
@@ -372,13 +380,13 @@ schema; confirm parsers against the exact RHEL payload.
 
 | Command | Verified shape / meaning | Consequence for the collector |
 | --- | --- | --- |
-| `show evpn json` | Global object with `numVnis`, `numL2Vnis`, `numL3Vnis`, duplicate-detection configuration and multihoming details; disabled EVPN can return `{}` | Useful capability/context observation; do not interpret `{}` as an enabled appliance with every metric zero |
+| `show evpn json` | Global object with `numVnis`, `numL2Vnis`, `numL3Vnis`, duplicate-detection settings and `startupDelay`; with no VNIs it returns `{}` (the count keys are absent, not 0) | Useful capability/context observation; do not interpret `{}` as an enabled appliance with every metric zero |
 | `show evpn vni json` | Object keyed by VNI; L2 entries contain `vni`, `type`, `vxlanIf`, `tenantVrf`, `numMacs`, `numArpNd`, numeric `numRemoteVteps`, optional `remoteVteps` array of IP strings | Best first bulk source for VNI inventory and counts; a known zero-MAC VNI still has an entry |
 | Same command, L3 entry | `numMacs` counts router MACs, `numArpNd` counts next hops, and `numRemoteVteps` is the string `"n/a"` | Distinguish VNI type and semantics; omit unsupported remote-VTEP measurement rather than invent zero or port the legacy `-1` sentinel |
-| `show evpn vni <vni> json` / `show evpn vni detail json` | Single object / array of detailed objects. L2 uses `vxlanInterface`, and `remoteVteps` entries are objects with `ip,flood`; L3 detail has a state | Do not reuse the summary struct blindly or invent a common L2 `state` field. Prefer the summary before adding per-VNI detail queries |
+| `show evpn vni <vni> json` / `show evpn vni detail json` | Single object / array of detailed objects; both give `{}` when no VNI matches. L2 uses `vxlanInterface` and `remoteVteps` entries are objects with `ip,flood`; L3 uses `vxlanIntf`, has a `state` and no `numMacs`, `numArpNd` or `numRemoteVteps` | Do not reuse the summary struct blindly or invent a common L2 `state` field. Prefer the summary before adding per-VNI detail queries |
 | `show bgp l2vpn evpn vni json` | Top-level global metadata alongside VNI-keyed objects with string-valued `inKernel` (`"True"`/`"False"`), type, RD/RTs and originator fields | Do not decode every top-level key as a VNI. Describes control-plane knowledge and kernel presence, not end-to-end VNI health |
 | `show evpn mac vni all json` | VNI-keyed MAC maps, omitting zero-MAC VNIs; entries have `type` of `local`, `remote` or `auto`, sequences, duplicate flags and forwarding metadata | Useful for optional local/remote/duplicate aggregates, expensive at scale. Do not publish MAC/IP/sequence as time-series labels |
-| `show evpn es detail json` | Array of segment objects with `esi`, optional `accessPort`, `flags`, `dfPreference`, counts and remote VTEP details | Candidate local ES/DF metrics; require `local` applicability and the explicit flags (`local`, `df`, `nonDF`, `operUp`). A remote-only segment without `nonDF` is not evidence that this appliance is DF |
+| `show evpn es detail json` | Array (one object for `show evpn es <esi> json`) with `esi`, optional `accessPort`, `flags` (string array: `local`, `remote`, `df`, `nonDF`, `readyForBgp`, `operUp`), numeric `dfPreference` and counts, and `vteps`; the summary form lacks `df`, `nonDF` and `operUp` | Candidate local ES/DF metrics from the detail form only; export DF only when `local` is in `flags`. A remote-only segment has `remote` and neither `df` nor `nonDF`. DF is per ES: `show evpn es-evi json` has no DF data |
 
 FRR 10.6.2's real `show evpn vni json` matched this on 2026-10-27 (numeric L2
 `numRemoteVteps`, `"n/a"` for L3, the same keys, plus additive `vlan` and `bridge`);
@@ -401,12 +409,12 @@ explicitly for the required appliance role after capability qualification.
 
 | Proposed series | Labels / type | Meaning and limits |
 | --- | --- | --- |
-| `frrk8s_evpn_vni_info` | `vni,vrf,type,interface`; gauge 1 | Observed inventory, not expected inventory or health. Keep descriptive interface labels on info rather than every measurement |
-| `frrk8s_evpn_macs` | `vni,vrf`; gauge, L2 only | L2 valid MAC occupancy; omit for L3 VNIs rather than mixing router MACs into the same measurement |
+| `frrk8s_evpn_vni_info` | `vni,vrf,type,interface`; gauge 1 | All four labels come from `show evpn vni json` (`tenantVrf`, `vxlanIf`). Observed inventory, not expected inventory or health. Keep descriptive interface labels on info rather than every measurement |
+| `frrk8s_evpn_macs` | `vni,vrf`; gauge, L2 only | All MACs zebra holds for the L2 VNI, local plus remote (a split needs `show evpn mac vni all json`); omit for L3 VNIs rather than mixing router MACs into the same measurement |
 | `frrk8s_evpn_neighbors` | `vni,vrf`; gauge, L2 only | L2 ARP/ND occupancy; L3 next hops require their own future family |
 | `frrk8s_evpn_remote_vteps` | `vni,vrf`; gauge | L2 known remote-VTEP count, not reachability. Omit when not applicable |
-| `frrk8s_evpn_remote_vtep_present` | `vni,vrf,vtep`; gauge 1, optional | Membership for expected-specific-VTEP checks; bounded by configured VNI/peer scale and emitted only if that requirement needs it |
-| `frrk8s_evpn_es_df` | `esi`; gauge 0/1 for applicable local ES | Local DF role; do not infer per-VNI role from an ES-wide flag or report every non-DF as failed |
+| `frrk8s_evpn_remote_vtep_present` | `vni,vrf,vtep`; gauge 1, optional | Membership for expected-specific-VTEP checks, readable from the summary `remoteVteps` array; bounded by configured VNI/peer scale and emitted only if that requirement needs it |
+| `frrk8s_evpn_es_df` | `esi`; gauge 0/1 for applicable local ES | 1 if `df` is in `flags`, 0 if `nonDF`, omitted if neither; do not infer per-VNI role from an ES-wide flag or report every non-DF as failed |
 | `frrk8s_evpn_es_oper_up` | `esi`; gauge 0/1 | Local segment operational state from verified flags; absence, remote-only ES and bypass require explicit handling |
 | Collector status/duration | fixed `collector`; gauges | Completeness and cost of the enabled collector; alerts need these alongside exporter `up` |
 
@@ -434,7 +442,7 @@ actual signal: missing expected membership, a mapped BFD session, an interface f
 or an explicit data-plane probe, and choose a supported latency source rather than
 making latency a side effect of the exporter patch. FRR 10.4.3's BFD
 `rtt-min/avg/max` are echo samples in microseconds that the exporter currently
-discards; they report zeros with no samples, and `_display_rtt` in [`bfdd_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c) starts the minimum
+discards; they come from a recent-sample window, not the session lifetime, and only on single-hop echo sessions; an up session with `echo-packet-output` 0 reports zeros, meaning no samples (checked 2026-10-29). `_display_rtt` in [`bfdd_vty.c`](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfdd_vty.c) starts the minimum
 at 1000 µs, which caps a larger true minimum. Check the
 [`bfd_packet.c` sampling path](https://github.com/FRRouting/frr/blob/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/bfdd/bfd_packet.c) and the selected RHEL package's
 patched source before proposing RTT gauges; missing samples must never read as zero
@@ -454,6 +462,27 @@ The v1.12.0 L2VPN collector is off by default. It runs BGP L2VPN EVPN session an
 Migration tests compare intended meanings, not legacy names, sentinels or mislabeled
 `_total` gauges. Inventory existing dashboards and rules before removing the old
 exporter; the merged EGA collection had none at `cbc7d43`.
+
+### What the prototype's checks become
+
+The prototype's checks run once at deploy time. Runtime signals belong in metrics;
+invariants of the deployed configuration belong in the collection's post-deploy checks,
+not in alert rules.
+
+| Prototype check | Here |
+| --- | --- |
+| FRR container running; BGP session Established per peer | Covered: `up`, `EGAFrrBgpSeriesMissing`, expected-session `EGABgpSessionDown` |
+| EVPN prefixes received above 0 per peer | Needs slice 3. Its sessions carry IPv4 unicast and EVPN together and the relay originates a `/32`, so the summed gauge is never 0; make a mixed session with IPv4 1 and EVPN 0 the slice 3 test |
+| Each VNI has a remote VTEP | Slice 4 `frrk8s_evpn_remote_vteps`; no interim source |
+| WireGuard recent handshake | No source: node-exporter has no WireGuard collector (v1.12.1 tree) and `wg0` is development only. The production tunnel source stays open under decision 16 |
+| Relay has no VXLAN devices | Not a runtime signal; assert after deploy |
+| Ping each stretch gateway | Its only end-to-end check. Needs the explicit data-plane probe named above; no exporter provides it |
+
+It enables `bfdd` but configures no BFD session, so declared-session BFD gating matches
+its use. It sets no BGP timers (FRR defaults, 180 s hold) although its design says 90 s,
+so `for: 5m` on session-down rules is not too short. Moving to `/frr-metrics` changes the
+port, adds TLS, and authentication unless disabled, to every scrape configuration, and drops the `bgp_*`
+names, so no consumer carries over.
 
 ## Runtime, image and collection integration
 
@@ -844,8 +873,8 @@ Facts that shape them, checked 2026-10-27:
 Drafts on
 [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/corenet-7504-monitoring-drafts/monitoring)
 (19 alerts in 20 rules, 8 recording rules, 25 panel queries and 17 `promtool test rules`
-cases) pass `promtool check rules --lint=all
---lint-fatal` and `promtool test rules` with promtool 3.5.0 (rechecked 2026-10-28). The
+cases; 46 of 48 hand-made single mutations were caught on 2026-10-29) pass `promtool check rules --lint=all
+--lint-fatal` and `promtool test rules` with promtool 3.5.0 (rechecked 2026-10-29). The
 cases cover healthy operation with VXLAN in `unknown`, missing inventory, exporter down
 and missing targets, BGP series missing while `up == 1`, unpaired and paired failover
 and recovery, maintenance, intentional removal, counter resets, BFD and BGP correlation,
@@ -885,7 +914,7 @@ with a value, and inhibition stays a README note until an Alertmanager is chosen
 
 | Layer | Buildable now | Waits for |
 | --- | --- | --- |
-| Appliance, VLAN, tunnel | `up`, uptime, `node_network_info` operstate, carrier changes, throughput, errors/drops, MTU for the role's devices (`vxlan{10000+vlan}`, `br-vni*`, `trunk.*`, `wg0` in development) | systemd collector for service state; a selected per-tunnel IPsec source |
+| Appliance, VLAN, tunnel | `up`, uptime, `node_network_info` operstate, carrier changes, throughput, errors/drops (`node_network_{receive,transmit}_{errs,drop}_total`), MTU for the role's devices (`vxlan{10000+vlan}`, `br-vni*`, `trunk.*`, `wg0` in development) | systemd collector for service state; a selected per-tunnel IPsec source |
 | BGP, prefixes, churn | Session state, expected-versus-up, prefix gauges (all families summed), UPDATE rates as a churn proxy, OPEN and sent-NOTIFICATION counters as re-establishment indicators | Per-family prefixes (slice 3); owner acceptance of UPDATE rate as churn |
 | VNI and MAC | Per-VNI VXLAN device traffic and inventory from node-exporter | VNI, MAC/ARP occupancy and remote VTEPs (slice 4), or an interim node-exporter textfile (for example from `show evpn vni json`; kickoff-decisions lists `vtysh`/`bridge fdb` textfile series as an option, decision 16) |
 | BFD, DX, VPN, latency | BFD state, down events and packet rates where a session is declared | BFD identity fix before trusting values; CloudWatch for DX/VPN; a latency source |
@@ -939,8 +968,8 @@ clarification.
 | 4. L2 VNI/MAC observations | frr-k8s: optional zebra EVPN collector with typed summary parsing and bounded labels | Empty/disabled EVPN, zero-MAC VNI, mixed L2/L3, `n/a`, unknown fields/commands, malformed JSON, disappearing VNI, scale/command budget |
 | 5. Local ES/DF and VTEP membership | frr-k8s, and FRRouting only if the agreed semantics require missing daemon data | Local/remote/bypass ES, active/down, DF failover, missing participant, bounded peer labels; no claim that membership proves reachability |
 | 6. Red Hat delivery | openshift/frr release branch and its native build pipeline | Upstream source carried downstream; actual built image exposes flags/series and passes architecture/FIPS checks; image publication/digest resolved |
-| 7. Appliance/collection | EGA: selected runtime units and role migration, explicit endpoint policy and scrape wiring; requires the exporter lifecycle fixes described above | Approved scraper access path; certificate-watcher failure and blocked-query shutdown/cleanup verified; installed collection paired with image; SELinux-enforcing boot/restart/reboot/upgrade/rollback, registry-unavailable runtime and real BGP/BFD/EVPN series |
-| 8. Complete 7504 | EGA dashboard/rule sources and selected AWS/probe integration | Every acceptance area has a measured source; promtool fixtures, live dashboard state changes, failure injection, recovery and delivered notifications |
+| 7. Appliance/collection | EGA: selected runtime units and role migration, explicit endpoint policy and scrape wiring; requires the exporter lifecycle fixes described above | Approved scraper access path; certificate-watcher failure and blocked-query shutdown/cleanup verified; installed collection paired with image; SELinux-enforcing boot/restart/reboot/upgrade/rollback, registry-unavailable runtime and real BGP/BFD series (EVPN series once slices 4 to 6 land) |
+| 8. Complete 7504 | EGA dashboard/rule sources (the BGP, BFD and interface ones can start now) and selected AWS/probe integration | Every acceptance area has a measured source; promtool fixtures, live dashboard state changes, failure injection, recovery and delivered notifications |
 
 ### Validation commands
 
