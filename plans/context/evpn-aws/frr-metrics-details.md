@@ -17,7 +17,6 @@ from 2026-10-22.
 | [`openshift/frr` release-4.22, `943578e5`](https://github.com/openshift/frr/blob/943578e55487fc99389a36e0b50ee3e02101050e/cmd/metrics/exporter.go) | Earlier HTTP exporter without native Kubernetes authentication; useful history and the interim option, not a 5.x fix |
 | [`FRRouting/frr` 10.4.3, `6ddbeb5e`](https://github.com/FRRouting/frr/tree/6ddbeb5eaf71bc5a3f05f22e211684fb85a34091/zebra) | C daemons and CLI JSON producers, used to establish candidate EVPN fields; verify fixtures against the chosen image's RHEL package |
 | [`tynany/frr_exporter` v1.12.0, `85392e48`](https://github.com/tynany/frr_exporter/blob/85392e48b7b85c243298f23faf0a92821a7f7a28/collector/bgp.go) | Exporter selected by the merged Ansible role; comparison baseline for coverage lost on replacement |
-| Original EGA collection baseline, `5af03731` | Merged collection and source checks; no merged `image/` tree at that revision |
 | [EGA main, `cbc7d43`](https://github.com/openshift/evpn-gateway-appliance/blob/cbc7d436e9836c51ee7f8b51c49bd9b533d93024/image/rhel10/Containerfile) | Image PR #6 merged 2026-10-23 at `be5a2b9a`; since then the image tree changed only by a Hadolint comment (checked 2026-10-29), while the emulated e2e lane (EGA #22) and the test-collection split (EGA #25) landed. It embeds FRR and node-exporter; its metrics unit is not installed/enabled. Source availability does not establish runtime qualification or approval of decisions 10/16 |
 | Internal prototype `evpn-on-cloud` at `1c8e88873af8` (read in full 2026-11-02) | Runs `tynany/frr_exporter` (`:9342`, BGP, L2VPN and BFD collectors, unpinned `:latest`) and node-exporter, plus 16 deploy-time `vtysh`/`wg`/`ping` health checks. It has no alert rules or dashboards despite its plan marking them done; its task breakdown plans replacing the exporter with `/frr-metrics`. Mapped in [What the prototype's checks become](#what-the-prototypes-checks-become) |
 
@@ -96,6 +95,8 @@ implement the change for 5.x.
 
 Upstream #519 adds `--disable-metrics-auth` (default `false`). When set, `newMetricsHandler(disableAuth bool)` returns the Prometheus handler before calling `rbacFilter`; TLS and its defaults are unchanged, the default startup error without cluster config stays, and nothing falls back automatically on a configuration or authentication error. The "Starting exporter" log line gains a `metricsAuthDisabled` field (info level, hidden by the exporter's error-level logging). A short README section documents the flag, the dashboard reuse it enables and the access caveat. The PR has no dedicated unit test (the reviewer called one excessive); the injected-factory version is on fork branch `backup/disable-metrics-auth-ae39e72`.
 
+If the flag is used, keep that change small enough to review independently: explicit standalone authentication selection, tests and documentation. It should not introduce an appliance-specific controller, build another image distribution, change Kubernetes defaults, or require a running cluster.
+
 ### Access model beyond the first patch
 
 | Option | Fit and cost |
@@ -116,7 +117,9 @@ start is a lab convenience, and scrape configurations must not set `insecureSkip
 These behaviors exist at upstream `0d3197bb`; each needs a focused patch and tests
 rather than a broad rewrite. The `f62448f` WIP already fixes the incomplete pair, the
 signal/shutdown lifecycle and the certificate-watcher error; the unbracketed IPv6
-listener and server-level tests with a supplied certificate remain.
+listener and server-level tests with a supplied certificate remain. They improve 5.x production
+use and do not gate rule and dashboard authoring; the 4.22 interim has no TLS or certificate
+watcher.
 
 - `tlsconfig.For` needs **both** cert and key; giving only one silently selects a
   self-signed certificate. Reject an incomplete pair before serving.
@@ -463,8 +466,7 @@ limit, make each request run several vtysh commands against bgpd. The collector 
 above (summed families, BFD identity, silent collection failure) apply unchanged; and
 every later release branch (release-4.23, release-5.0 to release-5.2) requires
 in-cluster config. `registry.redhat.io/openshift4/frr-rhel9` has tags up to v4.22.
-Later builds include three rebuilds of the same source and
-`v4.22.0-202610241138.p2.g943578e`, whose source changes only Go and protobuf. The
+The
 floating `v4.22.0` and `v4.22` tags move with each build, so pin by digest. Decide who
 advances the pin, how often and against which scanner. Using it needs:
 
@@ -723,7 +725,7 @@ confirmation from the owning teams.
   would let an appliance push instead of being scraped; its `webTLSConfig` has a server
   certificate, key and CA but no client CA, so exposing a receiver needs a route
   and an authenticating proxy.
-- Grafana was removed from OpenShift monitoring in 4.11 ([KCS 4605641](https://access.redhat.com/solutions/4605641)). COO 1.5 made Perses dashboards GA, with a Grafana JSON import tool ([release notes](https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html-single/red_hat_openshift_cluster_observability_operator_release_notes/index)). An admin creates its Thanos Querier data source, and viewer access uses Perses roles (COO guide; ask e confirms). ACM observability does not scrape external targets; it federates allowlisted user-workload series from each managed cluster and ships a Grafana that accepts custom dashboards, so it layers on the first option below. Confirm with the PM whether ACM is in scope.
+- Grafana was removed from OpenShift monitoring in 4.11 ([KCS 4605641](https://access.redhat.com/solutions/4605641)). COO 1.5 made Perses dashboards GA, with a Grafana JSON import tool ([release notes](https://docs.redhat.com/en/documentation/red_hat_openshift_cluster_observability_operator/1-latest/html-single/red_hat_openshift_cluster_observability_operator_release_notes/index)). An admin creates its Thanos Querier data source, and viewer access uses Perses roles (COO guide; ask e confirms). ACM observability does not scrape external targets; it federates allowlisted user-workload series from each managed cluster and ships a Grafana that accepts custom dashboards, so it layers on the plan's first scrape option. Confirm with the PM whether ACM is in scope.
 - DX state is in CloudWatch at 5-minute intervals by default (`ConnectionState`,
   `VirtualInterfaceBgpStatus`); VPN `TunnelState` has no verified interval. Bringing them into Prometheus needs a
   community exporter (YACE or `cloudwatch_exporter`) with AWS credentials and API
@@ -731,6 +733,16 @@ confirmation from the owning teams.
   None covers on-prem.
 
 ### Facts that shape the rules
+
+The draft test cases cover healthy operation with VXLAN in `unknown`, missing inventory, exporter
+down and missing targets, BGP series missing while `up == 1`, unpaired and paired failover and
+recovery, maintenance, intentional removal, counter resets, BFD and BGP correlation, prefix limits,
+and interfaces flapping between down states; 46 of 48 hand-made single mutations were caught on
+2026-10-29, before the EVPN additions. The drafts' `monitoring/README.md` records the inventory
+schema. Three alerts and two panels hardcode the `ega-frr-metrics` job. The proposed BFD labels
+(`local`, `interface`, `multihop`) leave the rules working, and `EGABfdSessionFlapping` alerts would
+carry them. In the lab a down device stayed listed in `show evpn vni`, so `EGAEvpnVniMissing` means
+unconfigured or deleted.
 
 Checked 2026-10-27:
 
@@ -807,7 +819,7 @@ be listed in advance. Map CloudWatch dimensions (`VpnId`, `TunnelIpAddress`,
 `ConnectionId`, `VirtualInterfaceId`) to the same labels.
 
 Keep rules as Prometheus rule YAML with `*_test.yaml` fixtures and dashboards in one
-source format chosen after the PM answers the Grafana question above (Grafana JSON,
+source format chosen after the PM answers ask 3 (Grafana JSON,
 which Perses can import, or Perses dashboards as code), in a source directory proposed
 as `monitoring/`, and ship them
 in the collection only once a consumer exists
@@ -823,6 +835,19 @@ in `Dockerfile.ci` and added as
 [ci-source.md describes](ci-source.md#how-to-add-a-check); it runs offline.
 
 ## Validation and experiments
+
+### Required evidence per slice
+
+| Slice | Required evidence |
+| --- | --- |
+| 1 | No service-account mount, no Kubernetes environment, nonexistent kubeconfig: standalone TLS scrape succeeds; default mode still fails; bad cluster credentials never bypass auth |
+| 2 | Command/parse failure, duplicate identity and timeout visible; empty success distinct; BFD-only VRF covered; partial BFD read handled; total multi-query budget, excess scrapes and recovery tested; no stranded CLI child/pipe wait; existing status-controller behavior preserved. Reuse #507 if merged and evaluate bulk BFD queries |
+| 3 | IPv4/IPv6/EVPN-only and mixed sessions; existing metric fixtures unchanged; down/unnegotiated family with absent advertised count; family disappearance, parse errors and peer resets covered |
+| 4 | Empty/disabled EVPN, zero-MAC VNI, mixed L2/L3, `n/a`, unknown fields/commands, malformed JSON, disappearing VNI, scale/command budget |
+| 5 | Local/remote/bypass ES, active/down, DF failover, missing participant, bounded peer labels; no claim that membership proves reachability |
+| 6 | Actual built image exposes flags/series and passes architecture/FIPS checks; image publication/digest resolved |
+| 7 | Approved scraper access path; certificate-watcher failure and blocked-query shutdown/cleanup verified; installed collection paired with image; SELinux-enforcing boot/restart/reboot/upgrade/rollback, registry-unavailable runtime and real BGP/BFD series (EVPN series once slices 4 to 6 land) |
+| 8 | Every acceptance area has a measured source; promtool fixtures, live dashboard state changes, failure injection, recovery and delivered notifications. Disabling a collector does not waive a criterion |
 
 ### Validation commands
 
@@ -842,35 +867,25 @@ kubeconfig, service-account files or network.
 
 ### Experiments completed during this investigation
 
-The standalone-auth and lifecycle rows ran against WIP revisions `fdf0421` through `c0dc674`; the 2026-10-26 recheck at `f62448f` repeated only focused tests and `go vet`. "Audit" rows isolated one behavior each.
+Results stated in a section above are not repeated here. The standalone-auth and lifecycle rows ran against WIP revisions `fdf0421` through `c0dc674`; the 2026-10-26 recheck at `f62448f` repeated only focused tests and `go vet`. "Audit" rows isolated one behavior each.
 
 | Experiment | Result and limit |
 | --- | --- |
 | Unmodified exporter, no cluster variables, nonexistent kubeconfig | Exit 1 before listener setup, failing to get in-cluster configuration |
 | Auth WIP: unit, race, vet, lint and the native Dockerfile builder stage | Passed; all four binaries built; not full upstream CI or cluster e2e |
 | Auth WIP: native-built exporter, rootless read-only container, no capabilities or cluster config, synthetic vtysh | Both certificate modes served BGP/BFD samples over trusted HTTPS; default and explicit-false auth still rejected missing cluster config; TLS defaults, minimum version, liveness and the mode notice checked; fixtures do not qualify FRR sockets or a release image |
-| Same fixture with vtysh exiting 1 | `/metrics` 200 with session series absent; `/livez` 500 |
-| Audit: supplied certificate and SIGTERM | Trusted HTTPS succeeded; the process stayed alive after SIGTERM and was killed explicitly; self-signed mode exited |
 | Lifecycle WIP: HTTP drain tests and signal probes | Drain, watcher-error and forced-close tests passed; idle SIGTERM/SIGINT exited 0 in both modes with tini; blocked CLI, real sockets and appliance lifecycle unqualified |
-| Audit: controller-runtime certificate watcher with files removed before `Start` | Registration failed after 10 seconds with nothing logged and the initial certificate still served; neither watch nor reload started |
-| Audit: promhttp admission and Go subprocess pipe waiting | Limit 1 with one blocked gather returned 503 without another gather, and release restored 200; a 50 ms deadline took about 1 s with an inherited pipe versus 70 ms with a 20 ms `WaitDelay`; descendants still needed cleanup. Library behavior only, not FRR qualification |
-| Audit: private namespace and host-loopback publication | Container-loopback listener unreachable through the published port; container-interface listener returned 200 |
-| Audit: atomic certificate-file and runtime-directory replacement | A file mount kept old content; a directory mount saw the new file; a recreated socket-directory path left the existing mount on the old directory |
 | Audit: controller-runtime auth filter with a synthetic review API | Allow, deny, missing token, custom path and cached-versus-fresh outage behavior matched the contract above; no real credentials |
 | Pinned 4.22 FRR image (`frr10-10.4.3-3.el9_8.2`), real daemons, rootless network namespace | Daemon startup, paths, both VRF discovery commands and real JSON confirmed; the lab router needed `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN`, so this is not a minimal-capability or host-security qualification |
-| Real kernel L2/L3 VNIs | Zero-MAC L2 VNI stays in the summary; L3 `numRemoteVteps` is `"n/a"`; summary and detail shapes differ; BGP VNI output has global metadata |
-| BFD-only VRF and bulk BFD commands | The session appeared in BFD output but not BGP discovery; unfiltered BFD peers and counters included it |
 | Audit: two Red Hat FRR routers on a private network | eBGP with IPv4/EVPN and BFD established; a remote VTEP and per-family counts observed; no VXLAN forwarding or DF/HA |
 | Audit: peer removal and recreation with the exporter running | Scrape state went 1, 0, 1; prefix aggregates matched summed family values (stable socket storage, not the unit's directory lifecycle) |
-| Audit: one up single-hop and two down multihop BFD sessions on one peer and VRF | Duplicate-metric error; partial 200 kept a down-state sample |
 
 Remaining: cluster tests, release-image rebuild and publication, bootc, SELinux and FIPS
 qualification, blocked-CLI cleanup, and scale and fault injection.
 
 ## Upstream evidence
 
-A PR search on 2026-10-22 and an issue search of `metallb/frr-k8s` on 2026-10-26 found
-no parallel standalone-auth work, which is an observation, not proof. The upstream PR
+The upstream PR
 template asks for an agreed issue before non-trivial changes, so each slice needs its
 own issue (slice 1: #518 and #519, [status](frr-metrics-plan.md#status-and-next-steps)).
 Upstream [#506](https://github.com/metallb/frr-k8s/issues/506) tracks the VRF-listing
@@ -879,7 +894,6 @@ an open sync PR at `f31f540a`, did not touch `cmd/metrics/exporter.go` on 2026-1
 recheck it and #507 before proposing patches, and coordinate behavior with downstream
 `OWNERS` and upstream rather than inferring approval from this plan.
 
-On 2026-11-02 #518 and #519 are open, and the maintainer has answered the scope question on #519 ([options](frr-metrics-plan.md#exporter-options)); #506 and #507 were open on 2026-10-29.
 In [#420](https://github.com/metallb/frr-k8s/issues/420) a maintainer pushed
 back on driving an externally managed FRR as against the project's premise (closed as stale), sharing "a
 single FRR instance running on kubernetes nodes": a different ask from #518, but the
