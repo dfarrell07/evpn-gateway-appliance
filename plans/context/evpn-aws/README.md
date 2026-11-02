@@ -87,7 +87,7 @@ parallel. Record accepted decisions in the decision list.
 | [BIB and delivery](bib-configuration-spec.md) | Disk task wiring, AWS tests and customer publication |
 | [Source findings](source-audit.md) | Public-import blockers and open defects at the inspected prototype revision |
 | [Networking handoff](networking-spec.md) | Source gaps and interfaces to networking/QE qualification |
-| [FRR metrics and observability](frr-metrics-plan.md) | CORENET-7504 source investigation, standalone exporter proposal, EVPN metric semantics and implementation/validation sequence |
+| [FRR metrics and observability](frr-metrics-plan.md) | CORENET-7504 exporter options, status, implementation slices and asks; [details](frr-metrics-details.md) hold the source investigation, metric semantics and runtime proposals |
 
 [Prior art](prior-art.md) identifies reusable code and its limits;
 [source evidence](source-evidence.md) records checked revisions and the reasons

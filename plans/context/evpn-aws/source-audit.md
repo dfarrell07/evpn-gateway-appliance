@@ -12,7 +12,7 @@ Collection PR #7 merged at `31cfdbb9` on 2026-10-14; the 2026-10-15 image-source
 observations below used #16 (`13189813`, then open) and #6 (`67524c74`, then on hold).
 On 2026-10-22, #16 was closed and #6 was open with embedded FRR at `e3239e6c`.
 PR #6 merged on 2026-10-23 at `be5a2b9a`
-([current source baseline](frr-metrics-plan.md#source-baseline-and-repository-boundaries)). Findings below belong to
+([current source baseline](frr-metrics-details.md#source-baseline-and-repository-boundaries)). Findings below belong to
 the prototype or explicitly dated earlier snapshots; recheck each on the imported revision
 before treating it as a current defect. Local qualification is not merged or deployed code.
 
@@ -84,7 +84,7 @@ before working on them.
 embedded-image choice still differed from the role's Podman restart handler,
 which used `frr_image` (see the 2026-10-26 handler recheck below); startup-name agreement does not resolve image/daemon-file
 ownership or restart/teardown. The
-[metrics runtime audit](frr-metrics-plan.md#concrete-ega-integration-work) adds the
+[metrics runtime audit](frr-metrics-details.md#concrete-ega-integration-work) adds the
 shared-socket-directory replacement and service-stop tests. The lifecycle and
 exposure rows remain open; these observations do not select a payload.
 
