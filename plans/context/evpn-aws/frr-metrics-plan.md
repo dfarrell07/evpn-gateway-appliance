@@ -25,7 +25,7 @@ findings](source-audit.md#1-security--identity-findings) with this plan.
 
 ## Status and next steps
 
-As of 2026-10-29:
+As of 2026-11-02:
 
 | Work | State | Blocked on |
 | --- | --- | --- |
@@ -33,10 +33,11 @@ As of 2026-10-29:
 | Lifecycle WIP ([`f62448f`](https://github.com/dfarrell07/frr-k8s/blob/f62448fab424fd46abf61787bd7b0cd30dbd436e/cmd/metrics/exporter.go) in the fork) | Unmerged; `main` split into `run`/`serve` with listener cleanup on TLS failure, plus the [adjacent findings](#adjacent-findings-to-handle-separately); focused tests pass, full CI, CLI subprocess cancellation and appliance qualification remain | Splitting into upstream-sized changes |
 | Minimal upstream SIGTERM and vtysh stderr fixes | Fork branches [`metrics-sigterm-shutdown`](https://github.com/dfarrell07/frr-k8s/commit/23d4584aa414740a2f297cf92dd33a2ba9a74dff) and [`metrics-vtysh-stderr`](https://github.com/dfarrell07/frr-k8s/commit/917970c203eb3df630ca19bbedb8028aeaa63de3) (2026-10-27), each one commit on main `58664da` with tests; `make test` and lint pass | Submission ([order](#evidence-and-open-questions)) |
 | Interim exporter from the pinned 4.22 FRR image | Checked live: works without a cluster on loopback HTTP; for development and e2e only until accepted | Decision 16 (interim source), decision 10 (payload), Product Security |
+| Standalone reference exporter ([`frr-metrics-exporter`](https://github.com/dfarrell07/frr-metrics-exporter), a prototype outside this repository) | Emits the slice 2 to 4 series from real FRR 10.4.3 and 10.6.2 output: per-family BGP prefixes, full BFD identity, EVPN VNI and L2 occupancy, collector status; tests use real captures; `make smoke` runs two FRR containers | Decision 10 prefers the series in the Red Hat–built `frr-metrics`, so this is the fallback and a source of fixtures and tests to port |
 | Image exporter unit and router-unit fixes | Design; unit directives checked rootless on a Fedora host | A draft PR can open now; merging waits on the interim decision, socket-directory hardening and a rootful test on the appliance |
 | Collection migration, teardown, e2e scrape | Design | 7499/7504 split; EGA #23 landing |
-| BGP, BFD and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/corenet-7504-monitoring-drafts/monitoring) apply the alert fixes below and pass promtool | Nothing blocks a source PR (job labels parameterized); deployment needs the scrape location; PM answer on Grafana versus Perses |
-| VNI/MAC, VTEP and DF views and alerts | Not started | Upstream EVPN collector (slices 3 to 5) or an interim textfile source; decision 16; DF also needs CORENET-7502/7503 |
+| BGP, EVPN and interface rules and dashboards | Drafts on [`corenet-7504-monitoring-drafts`](https://github.com/dfarrell07/evpn-gateway-appliance/tree/corenet-7504-monitoring-drafts/monitoring) pass promtool (mutation-checked tests, plus a test that feeds real exporter output through the rules). 2026-11-02: added EVPN prefixes, expected VNIs, remote VTEPs and collector failure, written to the proposed frr-k8s series names so they hold for either binary | Nothing blocks a source PR (job labels parameterized); deployment needs the scrape location; PM answer on Grafana versus Perses |
+| VNI/MAC, VTEP and DF views and alerts | VNI, MAC and VTEP rules and panels are drafted against the proposed `frrk8s_evpn_*` series; DF not started | An approved EVPN data source: an upstream EVPN collector (slices 3 to 5), the standalone reference exporter below, or an interim textfile; decision 16; DF also needs CORENET-7502/7503 |
 | DX, VPN and latency | Not started | AWS metric source and an owner |
 
 Critical path: the VNI/MAC and VTEP/DF criteria need an approved EVPN data source. The
@@ -53,8 +54,25 @@ Next:
    fix upstream and then the vtysh stderr fix.
 2. Open a draft EGA PR for the [image unit](#proposed-units-ownership-and-e2e-checks)
    and its smoke scrape.
-3. Open a source PR for the [BGP, BFD and interface
+3. Open a source PR for the [BGP, EVPN and interface
    rules](#rules-and-dashboards-buildable-now) with a promtool gate.
+
+Picking this up:
+
+- Requirements are the Jira acceptance criteria of CORENET-7504 (the plan's tables paraphrase
+  them). Two say "frr-k8s metrics binary", so the upstream path is the literal one.
+- The reference exporter is published (public, `main`). The plan commits and the monitoring drafts
+  branch (rewritten locally, so updating its fork copy needs a force-push) are not pushed; they
+  belong to the story assignee, so ask before pushing or opening anything.
+- The alert drafts keep working with the new BFD labels (`local`, `interface`, `multihop`)
+  except `EGABfdSessionFlapping`, whose alerts now carry them. Unaddressed criteria: DF (needs
+  EVPN multihoming) and DX, VPN, latency and bandwidth (needs the AWS source and an owner).
+- Local locations for now: the reference exporter checkout is
+  `~/repos/frr-metrics-exporter` (read its `AGENTS.md`), promtool 3.5.0 is
+  `~/ega-metrics-lab/prom/pt/promtool`, and the frr-k8s checkout for #519 is
+  `~/repos/frr-k8s-metrics-lifecycle`.
+- Verify with promtool 3.5.0 as in the drafts README. The Markdown gate (`make check
+  OFFLINE=1`) needs `markdownlint-cli2`, which some hosts lack.
 
 ## Requirements and scope
 
