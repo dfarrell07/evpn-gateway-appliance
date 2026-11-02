@@ -82,7 +82,7 @@ before working on them.
 **Lifecycle recheck, 2026-10-22:** #6 at `e3239e6c` now uses
 `frr-container.service`, matching the merged role's startup selection. Its
 embedded-image choice still differed from the role's Podman restart handler,
-which used `frr_image` (see the 2026-10-26 handler recheck above); startup-name agreement does not resolve image/daemon-file
+which used `frr_image` (see the 2026-10-26 handler recheck below); startup-name agreement does not resolve image/daemon-file
 ownership or restart/teardown. The
 [metrics runtime audit](frr-metrics-plan.md#concrete-ega-integration-work) adds the
 shared-socket-directory replacement and service-stop tests. The lifecycle and

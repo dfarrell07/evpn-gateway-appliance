@@ -244,11 +244,11 @@ run enforcing and check
 for AVC denials from FRR, the metrics binary and any container-run payload. Verify each
 binary's architecture per platform.
 
-The 2026-10-22 [FRR metrics audit](frr-metrics-plan.md#source-baseline-and-repository-boundaries)
+The 2026-10-22 [source audit](source-audit.md)
 rechecked #6 (open then, merged 2026-10-23) at `e3239e6c`: it now embeds FRR and node-exporter and does not
 enable the metrics unit; #16 is closed. Use that dated source baseline when
 designing the metrics lifecycle. The audit's
-[runtime proposal](frr-metrics-plan.md#preferred-appliance-candidate) includes
+[runtime proposal](frr-metrics-plan.md#runtime-shape-if-frr-metrics-is-chosen) includes
 non-root socket access, namespace/publication, certificate shutdown/rotation and
 directory-replacement tests. It does not settle decision 10 or qualify bootc.
 

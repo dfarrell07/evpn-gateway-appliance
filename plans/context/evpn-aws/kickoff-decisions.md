@@ -166,7 +166,7 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   bound containers; #6's earlier `67524c74` snapshot proposed option B for RHEL 10.
   Rechecked 2026-10-22: #16 is closed and #6 (open then, merged 2026-10-23) at `e3239e6c` embeds the FRR image
   under `frr-container.service`, without enabling its metrics unit
-  ([source audit](frr-metrics-plan.md#source-baseline-and-repository-boundaries)).
+  ([source audit](source-audit.md)).
   These source proposals do not approve the payload. Record owner/date approval
   before treating it as finalized. `openshift4/frr-rhel9` is published;
   `openshift5/frr-rhel9`, which the 5.1 target needs, was not in Pyxis on 2026-10-01. Still open:
