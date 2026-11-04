@@ -32,8 +32,8 @@ apply to the Hub destination.
    production-ready and `redhat-cop`. Record owner, date and approval evidence for collection
    scope/name and Hub destination/publisher in decisions 5 and 15 of
    [kickoff decisions](kickoff-decisions.md#decisions-at-a-glance).
-2. **Finish docs and production lint.** Merge #28 and #37. Preserve shared caller inputs;
-   document the four renamed AWS output facts and update their consumers. Verify fresh-clone
+2. **Finish docs and production lint.** Merge #28 and #37. Keep shared fabric inputs;
+   document seven prefixed AWS role inputs and four output facts, and update their callers. Verify fresh-clone
    production lint without skip/warn lists, the offline gate and the existing e2e lane.
 3. **Provide CI evidence.** Merge #36 before release#88274, then link successful Prow lint
    and sanity results in the issue. Keep network-dependent sanity setup outside offline
@@ -55,7 +55,7 @@ Each PR has one signed-off commit. These are pending changes, not claims about m
 | Docs, license and ownership | [#28](https://github.com/openshift/evpn-gateway-appliance/pull/28) | Offline gate, clean install and importer metadata pass; confirm CODEOWNERS access |
 | Controller dependencies | [#35](https://github.com/openshift/evpn-gateway-appliance/pull/35) | Artifact declares netaddr; native IP filter renders; AWS CLI remains a provisioning prerequisite |
 | Native sanity | [#36](https://github.com/openshift/evpn-gateway-appliance/pull/36) | Full core 2.21.4/Python 3.12 sanity passes; wrong-type runtime metadata rejected |
-| Role-owned variable names | [#37](https://github.com/openshift/evpn-gateway-appliance/pull/37) | Zero production-lint failures/warnings; defaults/overrides, inventory and cross-role key-cache probes pass; live e2e remains |
+| Role-owned variable names | [#37](https://github.com/openshift/evpn-gateway-appliance/pull/37) | Seven AWS input names and four output facts migrate; shared fabric inputs stay unchanged; verify production lint and role isolation, then live e2e |
 | Optional per-PR sanity job | [release#88274](https://github.com/openshift/release/pull/88274) | Native config validation and repeatable generation pass; collect a successful Prow run |
 
 Combined changes pass the offline gate and native sanity locally. Importer success does not
