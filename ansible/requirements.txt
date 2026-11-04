@@ -2,6 +2,7 @@
 #
 # Consumed by ansible-builder when building an execution environment, and recognized
 # by galaxy-importer. boto3/botocore back the amazon.aws modules used by the
-# AWS provisioning and teardown paths.
+# AWS provisioning and teardown paths. netaddr backs the ansible.utils IP filters.
 boto3
 botocore
+netaddr>=0.10.1
