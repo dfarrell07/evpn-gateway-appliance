@@ -34,6 +34,7 @@ apply to the Hub destination.
    [kickoff decisions](kickoff-decisions.md#decisions-at-a-glance).
 2. **Finish docs and production lint.** Merge #28 and #37. Keep shared fabric inputs;
    document seven prefixed AWS role inputs and four output facts, and update their callers. Verify fresh-clone
+   provisioning with private role defaults by scoping the AWS environment to the role. Verify
    production lint without skip/warn lists, the offline gate and the existing e2e lane.
 3. **Provide CI evidence.** Merge #36 before release#88274, then link successful Prow lint
    and sanity results in the issue. Keep network-dependent sanity setup outside offline
@@ -61,6 +62,9 @@ Each PR has one signed-off commit. These are pending changes, not claims about m
 Combined changes pass the offline gate and native sanity locally. Importer success does not
 replace strict production lint. When merging #28/#37, remove the lint-debt paragraph;
 reconcile other overlaps with #23/#31/#32. The separate [WireGuard output fix #34](https://github.com/openshift/evpn-gateway-appliance/pull/34)
-addresses the [source-audit finding](source-audit.md#1-security--identity-findings), outside this ticket's acceptance criteria.
+and [AWS credential output fix #39](https://github.com/openshift/evpn-gateway-appliance/pull/39)
+address [source-audit findings](source-audit.md#1-security--identity-findings), outside this ticket's acceptance criteria.
+Resolve #37/#39's playbook and README overlap by retaining the controller execution contract,
+role-scoped canonical region and prefixed inventory facts.
 AWS-module migration and new transports remain in their own stories. Update the issue and
 baseline table when fixes merge or reviewers accept exceptions.
