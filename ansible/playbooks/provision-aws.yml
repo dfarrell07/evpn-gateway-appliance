@@ -17,7 +17,7 @@
       ansible.builtin.assert:
         that:
           - ansible_connection | default('local') in ['local', 'ansible.builtin.local', 'ansible.legacy.local']
-          - not (ansible_become | default(false) | bool)
+          - ansible_become | default(false) is ansible.builtin.falsy(convert_bool=true)
         fail_msg: Provisioning requires local execution without privilege escalation to use controller credentials.
   roles:
     - role: evpn_aws_infra
