@@ -8,10 +8,9 @@ Collection FQCN: `network.evpn_gateway`.
 
 ## Status
 
-This collection is derived from an internal prototype. It is **not yet
-certified or published content** — see "Known limitations" below and each
-role's README for specific open items before relying on it beyond a
-lab/dev/test environment.
+This collection is derived from an internal prototype and is intended for
+**lab/dev/test use**. See "Known limitations" below and each role's README
+for open items before broader use.
 
 ## Layout
 
@@ -47,15 +46,15 @@ collection.
 
 ## Installation
 
-From Red Hat Automation Hub, once the collection is published there (it is not yet;
-see [Status](#status)). Configure your authenticated Hub server in `ansible.cfg`
-using the server URL and token supplied by Automation Hub:
+To install a published version from Red Hat Automation Hub, configure your
+authenticated Hub server in `ansible.cfg` using the server URL and token
+supplied by Automation Hub:
 
 ```bash
 ansible-galaxy collection install network.evpn_gateway
 ```
 
-Until then, use the source-checkout Quick start below. `provision-aws.yml` requires
+For source-checkout use, follow Quick start below. `provision-aws.yml` requires
 its unshipped `inventory/` template. WireGuard creates its key cache at
 `{{ playbook_dir }}/../.wg-keys/`; that control-node path must be writable.
 

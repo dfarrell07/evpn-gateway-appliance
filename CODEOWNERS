@@ -1,2 +1,2 @@
-# Mirrors OWNERS (used by Prow); keep the two in sync.
-* @jcaamano @dfarrell07 @rbbratta @vinnie1110
+# GitHub write maintainers; Prow review routing is configured in OWNERS.
+* @openshift/openshift-core-networking-team-maintainers
