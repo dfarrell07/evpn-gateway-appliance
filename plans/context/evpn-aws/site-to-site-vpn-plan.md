@@ -1,0 +1,209 @@
+# AWS Site-to-Site VPN transport
+
+**TGW with a shared infra VPC looks the better fit for multiple clusters; VGW remains
+a single-cluster option. Jaime (7498) and the 7501/7515 owners decide.**
+This is a proposal, not an approval. Evidence was rechecked on 2026-11-10 against
+appliance baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040).
+
+**First risk: OCP support.** [OCP 4.22 limits primary-CUDN EVPN to bare metal](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc);
+[Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc).
+AWS `.metal` remains [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
+[7498](https://redhat.atlassian.net/browse/CORENET-7498) and
+[OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413) seek AWS enablement;
+checked criteria/comments grant no support exception. AWS OCP tests remain experimental.
+Release needs an accountable platform/version decision or exception, beyond passing tests.
+
+## Requirements and scope
+
+7498 requires AWS VPN and Direct Connect; WG is development/test only.
+Proposed handoff: [7708](https://redhat.atlassian.net/browse/CORENET-7708) implements
+IPsec/DX host behavior and transport validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500)
+integrates AWS lifecycle, configuration handoff and acceptance. The contract separates
+transport endpoints, EVPN peers and VTEPs, and defines prefixes, policy, reachability,
+MTU and ownership. 7515 owns native-OCP integration; 7709 implements MTU/MSS/DF;
+7514 qualifies OCP internet mode; 7511 covers security/FIPS;
+[CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
+
+## Current code
+
+The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
+deliberately separates the infra relay from cluster VPCs behind TGW, matching
+[HPSTRAT-714’s multi-cluster scope](context.md). Its
+[task breakdown](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/evpn-task-breakdown.md)
+plans VPN/DX and later relay HA. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
+creates TGW infrastructure, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
+is invalid. 7501 still requests that pairing; [Jaime’s transit-VIF interpretation](kickoff-decisions.md#already-settled)
+needs an owner-recorded correction before claiming the criterion satisfied.
+
+## Design
+
+### VTEPs and gateway
+
+| Choice | TGW hub | VGW profile |
+| --- | --- | --- |
+| Topology | Infra relay serves attached cluster VPCs | Relay shares one cluster VPC; a separate infra hub needs another routing design |
+| VPN | Dynamic-routing ECMP; up to 5 Gbps/tunnel | One preferred AWS egress tunnel; no VPN ECMP |
+| DX | Transit VIF → DX gateway → TGW; maximum MTU 8500 | Private VIF → VGW, directly in one Region or via DX gateway; maximum MTU 9001 |
+| Trade-off | Shared hub, attachment/data fees and isolation policy | Cheaper, fewer resources, no inter-VPC transit hub |
+
+Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
+Select attachment propagation by table; constrain advertised prefixes at their BGP
+source. Approve isolation and nonoverlapping VPC CIDRs. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
+for on-premises VTEP/control prefixes and infra↔cluster control traffic through TGW;
+propagation does not populate VPC tables. Enable each required AZ.
+Remove owned WG-only TGW→infra/relay-ENI routes before VPN/DX; same-prefix static
+routes override propagated routes. Assert routing and capture relay traffic.
+[VGW preference and asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
+do not imply both directions use one tunnel. Test both tunnels and compatible
+TGW ECMP paths; aggregation does not guarantee one-flow throughput.
+
+Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
+ENI IPv4 VTEPs, the [node-IP case OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
+Verify primary-ENI annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
+[discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
+VPC CIDR propagation supplies underlay reachability. Deny [OCP-origin VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
+and VPC/control-prefix leaks at relay/appliance IPv4 ingress. Preserve EVPN next
+hops and independent covering routes. Test withdrawal, replacement, SGs/ACLs,
+UDP 4789/TCP 179, return paths and source/destination checks.
+
+### Direct Connect
+
+[AWS requires transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html).
+[Direct private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html)
+is same-Region; a [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html)
+can reach other-Region VGWs. [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
+originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not create
+missing forwarding routes. [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
+include six TGWs or twenty VGWs/DX gateway, 200 AWS→on-premises prefixes/TGW
+(IPv4+IPv6 combined), and default 100 on-premises prefixes per BGP session/family,
+configurable to 1,000. Both transports share the chosen gateway design; qualify
+[actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
+and the smallest VPN/DX failover budget, including existing flows.
+
+### BGP Cloud Connector
+
+[BCC `59f8b4b1`](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md)
+reconciles per-AZ Route Server peers and disables primary-ENI SourceDestCheck. Infrastructure
+owners provide Route Servers/endpoints and table associations/propagation.
+Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go)
+provide L3 reachability, not EVPN VTEP configuration. [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html)
+updates VPC tables, not TGW tables. Dummy VTEPs need per-node VPC routes plus
+TGW static/Connect routing; ENI VTEPs use existing VPC CIDRs. Keep on-premises return routes
+pointing to TGW, not workers.
+**Align without a 7500 dependency:** agree FRR/RouteAdvertisements and SourceDestCheck
+ownership. Optional coexistence must prove the [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
+cannot leak PodNetwork routes to EVPN peers; test deletion as well as startup.
+
+### EVPN peering
+
+Retain [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
+and [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2).
+7515 must scope discovery/ASN/RT policy per cluster. Separate transport endpoints
+from multihop EVPN peers and sources. Test-only WG uses a separate forwarding
+fixture; VPN/DX VXLAN bypasses the infra relay. Leave direct peering/HA changes to
+7515: #23 has one appliance neighbor and no HA. Qualify authentication, limits and recovery.
+
+### Test obligations
+
+B (local IPsec regression) adapts [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html)
+to Linux IPsec/FRR with synthetic keys; C (real AWS) checks [connection-specific configuration](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
+Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html),
+[DPD/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
+[maintenance MED](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
+failover and coordinated [AWS/host PSK changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
+Pin appliance/kernel/IPsec/FRR/OCP payloads; test reboot, FIPS and MTU/MSS/DF.
+Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
+and [OpenPERouter reflector cases](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go)
+against EGA artifacts. Standard [up-to-1.25-Gbps/140k-PPS tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
+are functional-test capacity; CNV owners set migration goodput, dirty rate,
+concurrency and recovery. Qualify [large tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) separately.
+
+### Cost model
+
+[Oregon rates](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json)
+and [VPN billing](https://aws.amazon.com/vpn/pricing/) below cover one VPN, two tunnel IPv4 addresses and the indicated attachments.
+Add compute, data, storage, logs, licensing and secrets.
+
+| Fixture | Hour | 24-hour leak |
+| --- | --- | --- |
+| VGW, one cluster VPC | $0.06 | $1.44 |
+| TGW, infra + one cluster | $0.21 | $5.04 |
+| TGW, infra + two clusters | $0.26 | $6.24 |
+| Large TGW, infra + one cluster | $0.76 | $18.24 |
+
+Each cluster/DX attachment adds $0.05/hour; [TGW processing](https://aws.amazon.com/transit-gateway/pricing/)
+is $0.02/GB entering TGW. DX port/partner charges are separate. Optional Route Server
+adds $0.75/endpoint-hour. A CI CGW public IPv4 adds $0.005/hour.
+At [Linux rates](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20West%20%28Oregon%29/Linux/index.json), a one-hour native-AMI fixture
+(m6i.xlarge CGW, two t3.small relay/peer) is ~$0.45/run or ~$1.79/day for four runs.
+Four-hour nightly OCP (six m6i.xlarge/cluster plus CGW/relay) is ~$6.32/day for one
+cluster or ~$11.13/day for two. Bootstrap, LB/NAT, storage, licensing, data and
+metal/CNV are extra; these are duration assumptions, not measurements.
+
+### CI on Prow
+
+[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml)
+provides real AWS OCP. PerfScale’s [5.0 network-workloads](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.0-nightly-x86.yaml)
+includes EVPN with a 14h timeout; [5.1 evpn](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.1-nightly-x86.yaml)
+is 6h and omits the required setup step. [Setup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift-qe/bgp-setup/openshift-qe-bgp-setup-commands.sh)
+disables CVO/CNO management and replaces FRR; reuse plumbing, not undeclared payload
+changes. Neither configuration proves EGA parity or successful execution.
+[CI wiring TODOs](ci-bootstrap-spec.md#test-placement) conflict with the
+[pinned EGA job](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml).
+[Pipeline’s new-profile wording](pipeline-spec.md#clusters-and-accounts) also needs
+owner reconciliation with approved-pool reuse.
+
+| Lane | Gateway | VPN | Relay | OCP | Remaining gap |
+| --- | --- | --- | --- | --- | --- |
+| Current emulation | Emulated | WG | Container | No | Fast regression only |
+| AWS + FRR | TGW/VGW | Real, two | #23 EC2 | No | New steps/IAM; cheaper cloud proof |
+| AWS + IPI | TGW/VGW | Real, two | #23 EC2 | Yes | Account/quotas, payload and AWS support qualification |
+
+AWS+IPI looks closest; Jaime/CI/QE choose cadence/gating. The [baremetalds EVPN verification](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
+is an OCP-side fallback, with different ENI fidelity. [AWS EC2-CGW scaffolding](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/README.md)
+and a [Libreswan/VXLAN lab](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/README.md)
+provide fixture plumbing. Replace the strongSwan template’s
+[IKEv1/Quagga defaults](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/vpn-gateway-strongswan.yml); the Libreswan template uses
+[static routes](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/infrastructure/cloudformation/eks-hybrid-datacenter.yaml), so neither establishes OCP/ECMP qualification.
+Place the native-AMI CGW in an unattached customer VPC with a [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html)
+and UDP 500/4500, without a bypass route. Nested fixtures need a
+[supported KVM host](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html)
+and separate budget; AWS hosting omits physical WAN conditions.
+
+Approve every eligible [`openshift-org-aws`](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cluster-profiles/cluster-profiles-config.yaml)
+member or an owned named/dedicated profile. [Boskos slices](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/generate-boskos.py)
+are concurrency, not AWS quota/IAM proof. Test Platform/account owners must confirm
+permissions, multi-cluster capacity, lease/region alignment and cleanup policies.
+[Provisioning](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)
+reads credentials in step pods; [SSH transport](../../../test/e2e/run_remote.sh) does not forward them. Keep APIs in trusted steps.
+Defaults are [2h/step](https://docs.ci.openshift.org/architecture/timeouts/#step-registry-test-process-timeouts),
+[8h decoration/24h global fallback](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml),
+all configurable. [Claimed clusters expire after four hours](https://github.com/openshift/ci-tools/blob/d5d01ecf301b98438187bae06654550f9d389a1a/pkg/steps/cluster_claim.go),
+not profile-provisioned IPI. Reserve cleanup time; journal resources, prove abort/partial-failure
+cleanup, confirm reapers, cap bytes and exclude PSKs from public artifacts.
+
+## Delivery and proof
+
+### Questions for owner decision
+
+1. Who approves AWS EVPN support scope or an exception?
+2. Will Jaime/7501/7515 select TGW multi-cluster or single-cluster VGW, and record
+   the VIF correction, isolation/ECMP and BCC ownership?
+3. Who owns the transport handoff, security/HA, CNV performance, CI profile/quotas,
+   deadlines, reaping, budgets and gates? Record [owner/date/evidence](kickoff-decisions.md).
+
+### Ranked evidence spikes
+
+These estimates authorize no spend; register resources and reserve independent cleanup.
+
+1. Review support, topology and CI permissions with owners/Test Platform: 30–60 minutes, $0 cloud.
+2. Prepare B in half–one day; run 30–60-minute routing, /32-filter, tunnel and churn tests; hosts extra.
+3. Canary Prow AWS/FRR for one hour (~$0.45 before extras); VGW network is $0.065/hour including CGW IP.
+4. Allow 1–2 funded OCP test hours for ENIs, isolation and replacement; two-cluster network is $0.265/hour plus extras.
+5. Cap capacity/failover runs at two hours: $0.43 standard/$1.53 large network with CGW IP; budget natural-rekey soaks separately.
+
+### Implementation order
+
+Agree contracts and owned lifecycle first. Promote B → AWS/FRR → OCP qualification,
+including second-cluster isolation and cleanup; document only qualified profiles,
+recovery/rotation, limits and candidate-bound release evidence.
