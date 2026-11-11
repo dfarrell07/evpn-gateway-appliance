@@ -15,13 +15,12 @@ cleanup before AWS tests. Start with the 30–60-minute owner/Test Platform revi
 Evidence was rechecked on 2026-11-11 against
 baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040).
 
-**First risk: OCP support.** [OCP 4.22 limits primary-CUDN EVPN to bare metal](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc);
+Support evidence: [OpenShift 4.22 limits Ethernet VPN (EVPN) on primary cluster user-defined networks (CUDNs) to bare metal](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc);
 [Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc).
 AWS `.metal` remains [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
 [7498](https://redhat.atlassian.net/browse/CORENET-7498) and
 [OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413) seek AWS enablement;
-checked criteria/comments grant no exception. AWS OCP tests remain experimental;
-release requires an accountable platform/version support decision or exception.
+checked criteria/comments grant no exception.
 
 ## Delivery and proof
 
@@ -62,7 +61,8 @@ tied to the tested candidate.
 
 7498 requires AWS VPN and Direct Connect (DX); WireGuard is for development and tests.
 
-VPC means virtual private cloud. Multipath routing (ECMP) uses equal-cost paths.
+VPC means virtual private cloud. Multipath routing (ECMP) uses equal-cost paths;
+MTU is the packet-size limit.
 Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
 network-interface IPv4 addresses as VXLAN tunnel endpoints (VTEPs), the [node-IP case OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
 
@@ -88,7 +88,9 @@ The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e
 expected live migration to fail at reduced inner MTU; 7514 owns the internet-mode
 acknowledgement. Validate that expectation with CNV.
 
-Approve cluster isolation and nonoverlapping VPC address ranges. Qualification must prove VTEP discovery, independent covering routes, route filtering, both tunnels and any claimed multipath behavior. See [routing checks](#vteps-and-gateway).
+Approve isolation and nonoverlapping VPC ranges. Verify VTEP discovery, independent
+covering routes, leak filters, both tunnels and claimed multipath behavior through
+the [routing checks](#vteps-and-gateway).
 
 Moving test-only WireGuard forwarding to another fixture changes #23/the prototype
 and needs 7515/7708 acceptance.
@@ -137,9 +139,8 @@ The team needs a funded account, identity, secrets, DNS, quotas and regional lea
 
 ### Requirements and scope
 
-The handoff identifies
-transport endpoints, EVPN peers and VXLAN tunnel endpoints (VTEPs) separately.
-It defines prefixes, routing policy, reachability, packet-size limits (MTU) and ownership.
+The handoff separates transport endpoints, EVPN peers and VTEPs.
+It defines prefixes, routing policy, reachability, MTU and ownership.
 7515 owns native OpenShift integration; 7709 implements MTU/MSS/DF;
 7514 qualifies OCP internet mode; 7511 covers security/FIPS;
 [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
@@ -162,7 +163,7 @@ from cloud topology and bound HA independently of clusters, matching
 
 Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
 Select attachment propagation by table; constrain advertised prefixes at their BGP
-source. Approve isolation and nonoverlapping VPC CIDRs. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
+source. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
 for on-premises VTEP/control prefixes and infra↔cluster control traffic through TGW;
 propagation does not populate VPC tables. Enable each required AZ.
 Remove owned WG-only TGW→infra/relay-ENI routes before VPN/DX; same-prefix static
@@ -288,7 +289,7 @@ via CLUSTER_PROFILE_DIR.
 Before the AWS canary, Test Platform must approve and demonstrate least-privilege
 permissions and tag-based containment for every created identity/key and passed role
 ([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)),
-through these paths. Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
+using these paths. Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
 or approved precreated roles. Choose the IPI Cloud Credential Operator (CCO) mode:
 [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc)
 ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
