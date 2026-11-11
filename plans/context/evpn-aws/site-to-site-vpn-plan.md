@@ -30,9 +30,9 @@ The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e
 uses an infra relay to avoid full-mesh BGP, centralize policy, decouple on-premises
 from cloud topology and bound HA independently of clusters, matching
 [HPSTRAT-714’s scope](context.md). [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
-creates TGW infrastructure, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
-is invalid. 7501 still requests that pairing; [Jaime’s transit-VIF interpretation](kickoff-decisions.md#already-settled)
-needs an owner-recorded correction before claiming the criterion satisfied.
+creates TGW, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
+is invalid; 7501’s owner must rewrite and record the criterion for the chosen
+profile before claiming satisfaction.
 
 ## Design
 
@@ -75,8 +75,8 @@ UDP 4789/TCP 179, return paths and source/destination checks.
 
 ### Direct Connect
 
-[AWS requires transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html).
-[Direct private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html)
+[AWS requires a transit VIF for TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html);
+private VIF is valid only for VGW. [Direct private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html)
 is same-Region; a [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html)
 can reach other-Region VGWs. [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
 originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not create
