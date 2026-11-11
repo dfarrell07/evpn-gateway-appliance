@@ -143,8 +143,7 @@ CNV owners set migration goodput, dirty rate, concurrency and recovery. Qualify 
 ### Cost model
 
 [Oregon rates](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json)
-and [VPN billing](https://aws.amazon.com/vpn/pricing/) below cover one VPN, two tunnel IPv4 addresses and the indicated attachments.
-Add compute, data, storage, logs, licensing and secrets.
+include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn/pricing/)).
 
 | Fixture | Hour | 24-hour leak |
 | --- | --- | --- |
@@ -153,14 +152,14 @@ Add compute, data, storage, logs, licensing and secrets.
 | TGW, infra + two clusters | $0.26 | $6.24 |
 | Large TGW, infra + one cluster | $0.76 | $18.24 |
 
-Each cluster/DX attachment adds $0.05/hour; [TGW processing](https://aws.amazon.com/transit-gateway/pricing/)
-is $0.02/GB entering TGW. DX port/partner charges are separate. Optional Route Server
-adds $0.75/endpoint-hour. A CI CGW public IPv4 adds $0.005/hour.
-At [Linux rates](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20West%20%28Oregon%29/Linux/index.json), a one-hour native-AMI fixture
-(m6i.xlarge CGW, two t3.small relay/peer) is ~$0.45/run or ~$1.79/day for four runs.
-Four-hour nightly OCP (six m6i.xlarge/cluster plus CGW/relay) is ~$6.32/day for one
-cluster or ~$11.13/day for two. Bootstrap, LB/NAT, storage, licensing, data and
-metal/CNV are extra; these are duration assumptions, not measurements.
+Additional cluster/DX attachments cost $0.05/hour; [TGW processing](https://aws.amazon.com/transit-gateway/pricing/)
+costs $0.02/GB entering TGW. Route Server adds $0.75/endpoint-hour; CGW IPv4 adds $0.005/hour.
+One-hour native-AMI FRR (m6i.xlarge CGW, two t3.small relay/peer) costs ~$0.23
+[compute](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20West%20%28Oregon%29/Linux/index.json)
+plus $0.215 TGW network: ~$0.45; VGW costs ~$0.30. Four TGW runs/day cost ~$1.79.
+Four-hour nightly OCP (six m6i.xlarge/cluster plus CGW/relay) costs ~$6.32 for one
+cluster or $11.13 for two. Exclude bootstrap, LB/NAT, storage, licensing,
+data, DX ports/partners and metal/CNV. Durations are assumptions.
 
 ### CI on Prow
 
@@ -229,13 +228,11 @@ steps; that prior art shares one VPC. Budget the second destroy inside grace.
 
 ### Ranked evidence spikes
 
-These estimates authorize no spend; register resources and reserve independent cleanup.
-
-1. Review support, topology and CI permissions with owners/Test Platform: 30–60 minutes, $0 cloud.
-2. Prepare B in half–one day; run 30–60-minute routing, /32-filter, tunnel and churn tests; hosts extra.
-3. Canary Prow AWS/FRR for one hour (~$0.45 before extras); VGW network is $0.065/hour including CGW IP.
-4. Allow 1–2 funded OCP test hours for ENIs, isolation and replacement; two-cluster network is $0.265/hour plus extras.
-5. Cap capacity/failover runs at two hours: $0.43 standard/$1.53 large network with CGW IP; budget natural-rekey soaks separately.
+1. Owner/Test Platform review: support/topology/IAM, 30–60 minutes, $0 cloud.
+2. B: half–one-day setup; 30–60-minute routing, /32, tunnel/churn tests; hosts extra.
+3. FRR canary: one hour, ~$0.45 TGW/~$0.30 VGW.
+4. OCP: 1–2 test hours for ENIs/isolation/replacement; two-cluster network $0.265/hour plus extras.
+5. Capacity/failover: two hours, $0.43 standard/$1.53 large network with CGW IP; soaks extra.
 
 ### Implementation order
 
