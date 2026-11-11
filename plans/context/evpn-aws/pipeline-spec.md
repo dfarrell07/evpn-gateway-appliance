@@ -224,31 +224,32 @@ are optional ([Snapshot GC](https://konflux-ci.dev/docs/testing/integration/snap
 
 ## 1. Source and collection CI
 
-Use the [source queue](ci-source.md#queue) and [bootstrap sequence](ci-bootstrap-spec.md#later-sequence)
-for independent Make checks, roles, native builds and updates. Those contracts own tools,
-pins and selected-runner proof; preserve coverage until parity. Roles need reviewed inputs/
-runners, not destination approval; local builds need no tenant. Konflux still needs Gate B
-provenance/SBOM, and publication needs supported Ansible/AAP checks.
-Start one Molecule scenario, extend to every shipped role (7667), reuse role validation/
-preflight and reject invalid network/transport inputs before mutation.
-Keep normal checks unprivileged and dedicate systemd/kernel/VM/cloud/physical capacity.
+Follow the [source queue](ci-source.md#queue) and [bootstrap sequence](ci-bootstrap-spec.md#later-sequence)
+for independent Make checks, role tests, native builds and updates. They define tools,
+pins and runner qualification; preserve coverage until parity. Role tests need reviewed inputs and
+runners, without destination approval; local builds need no tenant. Konflux still needs Gate B
+provenance and a software bill of materials (SBOM), and publication needs supported Ansible and AAP checks.
+Extend one Molecule scenario to every shipped role (CORENET-7667). Reuse role validation and
+preflight to reject invalid network or transport inputs before mutation.
+Run normal checks unprivileged; dedicate systemd, kernel, VM, cloud and physical test capacity.
 Fix [audit findings](source-audit.md) at their gates. Verify [source checks](ci-source.md#how-to-add-a-check);
-runner/context/trigger/status changes need failing-run Tide proof.
+runner, context, trigger or status changes need failing-run Tide proof.
 
 Keep collection CI independent. Choose [publisher/destination 15](kickoff-decisions.md),
 with optional owner-enabled SHA-pinned release_ah.yaml (PCO-1330), AAP Zuul or trusted native
 publishing ([precedents](prior-art.md#collection-publication-precedents)).
 Require tested manifest identity, restricted credentials and approval
 ([contract](ci-bootstrap-spec.md#collection-and-ee-artifacts)); Actions is optional.
-7499’s interim internal Hub (task breakdown §1.5.16) can use disposable 7509 AAP’s private
-Hub/trial destination, labeled unsupported. Use a carrier only for Snapshot inclusion; shipped
+Disposable CORENET-7509 AAP’s private Hub can serve CORENET-7499’s interim internal Hub
+(task breakdown §1.5.16) as an unsupported trial destination. Use a carrier only for Snapshot inclusion; a shipped
 EE remains optional.
-For 7667, agree approved Hub/Galaxy, class/support/namespace/importer/signing/approval with AAP.
+For CORENET-7667, agree with AAP on Hub or Galaxy approval, content class, support,
+namespace, importer, signing and approval.
 Role-only content is directed toward validated content without support requirements;
 certified content excludes community dependencies ([guidance](https://access.redhat.com/articles/4916901)).
-Prototype community.aws usage and reviewed actual/declared imports determine class.
-CDN/RPM needs separate scope; all publishers need trial/approval/signature proof.
-Native Konflux publishing remains unfinished (KONFLUX-5470).
+Prototype community.aws usage and reviewed actual and declared imports determine class.
+CDN and RPM delivery need separate scope; all publishers need trial, approval and signature proof.
+Native Konflux publication remains unfinished (KONFLUX-5470).
 
 ## 2. Bootc and disk builds
 
