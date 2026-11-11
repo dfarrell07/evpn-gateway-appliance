@@ -130,28 +130,7 @@ data, DX ports/partners and metal/CNV. Durations are assumptions.
 
 AWS+IPI looks closest; Jaime/CI/QE choose cadence/gates. [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
 trades ENI fidelity for OCP coverage.
-Deliver [pipeline requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
-
-- Funded account/IAM user, cluster-secrets bundle, IPI Route53 base domain.
-- TGW/VGW/VPN/CGW/EIP/IPI quotas; default [five TGWs per account per Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
-- Owned cluster-profiles-config entry; dedicated Boskos quota slice with regional headroom.
-
-[Profiles expose credentials to every step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
-including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
-via CLUSTER_PROFILE_DIR.
-Before the AWS canary, Test Platform must approve and demonstrate least-privilege
-permissions and tag-based containment for every created identity/key and passed role
-([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)),
-through these paths. Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
-or approved precreated roles. Choose the IPI Cloud Credential Operator (CCO) mode:
-[mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc)
-([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
-with proven user/role/key containment, or Manual/STS with user/key creation denied;
-retain [Prow trust/ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-Before running an AWS lane—FRR, single-cluster IPI or two-cluster IPI—obtain Test
-Platform approval for its termination grace period. It must cover interrupted-step
-termination, bounded fixture cleanup first, bounded gathering and the applicable
-destroys. Demonstrate cancellation cleanup before enabling the lane.
+The team needs a funded account, identity, secrets, DNS, quotas and regional lease capacity. Test Platform must approve identity/key and passed-role containment, the credential mode and cancellation budgets before any AWS lane. Demonstrate cancellation cleanup; the [full approval requirements](#aws-test-approvals) follow.
 
 ## Implementation detail
 
@@ -288,6 +267,31 @@ us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
 [defaults](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-ref.yaml),
 [cleanup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh),
 [job](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml)).
+
+### AWS test approvals
+
+Deliver [pipeline requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
+
+- Funded account/IAM user, cluster-secrets bundle, IPI Route53 base domain.
+- TGW/VGW/VPN/CGW/EIP/IPI quotas; default [five TGWs per account per Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
+- Owned cluster-profiles-config entry; dedicated Boskos quota slice with regional headroom.
+
+[Profiles expose credentials to every step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
+including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
+via CLUSTER_PROFILE_DIR.
+Before the AWS canary, Test Platform must approve and demonstrate least-privilege
+permissions and tag-based containment for every created identity/key and passed role
+([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)),
+through these paths. Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
+or approved precreated roles. Choose the IPI Cloud Credential Operator (CCO) mode:
+[mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc)
+([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
+with proven user/role/key containment, or Manual/STS with user/key creation denied;
+retain [Prow trust/ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
+Before running an AWS lane—FRR, single-cluster IPI or two-cluster IPI—obtain Test
+Platform approval for its termination grace period. It must cover interrupted-step
+termination, bounded fixture cleanup first, bounded gathering and the applicable
+destroys. Demonstrate cancellation cleanup before enabling the lane.
 
 ### Cancellation mechanics
 
