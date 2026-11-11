@@ -255,47 +255,46 @@ Native Konflux publication remains unfinished (KONFLUX-5470).
 
 ### Runtime payload (CORENET-7505)
 
-7505 requires approved upstream FRR/node-exporter images, the frr-k8s metrics binary,
+CORENET-7505 requires approved upstream FRR and node-exporter images, the frr-k8s metrics binary,
 Ansible health checks without another container, and pinned images. The
 [image history](source-evidence.md#payload-image-history) explains the OCP mismatch:
-community images lack Red Hat builds/security tracking and need PM/Product Security
-exceptions. Every supportable option changes Jira; PM owns that correction.
+community images lack Red Hat builds and security tracking and need PM and Product Security
+exceptions. Every supportable option needs PM to correct Jira.
 
 | Option | Payload and consequences |
 | --- | --- |
-| A — OCP images | Run digest-pinned openshift4/frr-rhel9, or openshift5 for published 5.x, with its frr-metrics. Only 4.22 currently works standalone. This follows the container design and reuses OCP distribution for 7522; approve support outside clusters. OpenShift’s CPE ties fixes to OCP z-streams. Qualify runtime pulls/logically bound images. |
-| B — RHEL package | Install frr10 on RHEL 9.8+ or frr on RHEL 10 under systemd; copy digest-pinned 4.22 metrics or build frr-k8s source with Red Hat Go FIPS settings. RHEL errata/support, hermetic builds and bootc rollback cover FRR without a container/pull. RHEL 9.7 lacks frr10; 9.6 EUS delivery is open. The RHEL 9 frr10 stream retires November 2030. |
+| A — OCP images | Digest-pinned openshift4/frr-rhel9, or openshift5 for published 5.x, with its frr-metrics; only 4.22 currently works standalone. Follows container design; reuses OCP distribution for CORENET-7522. Approve support outside clusters. OpenShift CPE binds fixes to OCP z-streams. Qualify runtime pulls/logically bound images. |
+| B — RHEL package | systemd-managed frr10 on RHEL 9.8+ or frr on RHEL 10; digest-pinned 4.22 metrics or frr-k8s source built with Red Hat Go FIPS settings. RHEL errata/support, hermetic builds and bootc rollback cover FRR without a container/pull. RHEL 9.7 lacks frr10; 9.6 EUS delivery is open. RHEL 9 frr10 retires November 2030. |
 | C — community | Use source images and quay.io/metallb/frr-k8s only with an exception. |
 
-The 2026-10-01 Networking review of PR #2 directs A with standalone/EVPN metrics changes;
-accountable ownership, PM/Product Security approval and 7505’s wording correction remain
-pending ([record](kickoff-decisions.md#already-settled)). The 5.1 target needs
-openshift5/frr-rhel9, absent from Pyxis on 2026-10-01; openshift4 was published.
+Networking’s 2026-10-01 review of PR #2 directs A with standalone operation and EVPN metrics changes;
+accountable ownership, PM and Product Security approval, and CORENET-7505’s wording correction remain
+pending ([record](kickoff-decisions.md#already-settled)). Targeting 5.1 needs
+`openshift5/frr-rhel9`, absent from Pyxis on 2026-10-01; openshift4 was published.
 Preserve FIPS compatibility. Node-exporter’s source, RHEL base and package access remain open.
 
 Qualify FIPS against the selected build ([compiler/scanner observations](source-evidence.md#payload-compiler-and-scanner-observations),
 [payload evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
 Node-exporter has no RHEL package; ose-prometheus-node-exporter-rhel9 is OCP’s Red Hat build.
-Pin consuming native inputs, retain resolved evidence and verify binary architecture per platform.
+Pin native inputs, retain resolved evidence and verify binary architecture per platform.
 
 Follow the [Containerfile contract](containerfile-refactor-spec.md) for approved inputs,
-RPM locks/prefetch, hermetic builds, filesystem lint, labels/policy, source publication and
-lifecycle. Source archives must cover shipped platforms/payloads/submodules with publishable
-inputs. Prove service management, reboot and retained-state upgrades; begin a non-releasing
+RPM locks and prefetch, hermetic builds, filesystem lint, labels and policy, source publication and
+lifecycle. Source archives must include publishable inputs for shipped platforms, payloads and submodules. Prove service management, reboot and retained-state upgrades; begin a non-releasing
 canary and justify policy exceptions.
 
-Follow [BIB](bib-configuration-spec.md) for wrapper/TOML/tasks, approved bundles,
-platform maps, substantive trusted software bills of materials (SBOMs) and source binding. Build disks with customer update
-origin; origin/customization rebuilds create new candidates. Qualify persistent registry
-auth/signature trust through install/switch/serial HA upgrade/rollback, retaining config/payload.
-Keep stage trust/credentials on disposable hosts.
+Follow [BIB](bib-configuration-spec.md) for wrappers, TOML and tasks, approved bundles,
+platform maps, substantive, trusted SBOMs and source binding. Build disks with the customer update
+origin; origin or customization rebuilds create new candidates. Qualify persistent registry
+authentication and signature trust through install, switch, serial HA upgrade and rollback,
+retaining configuration and payload. Keep stage trust and credentials on disposable hosts.
 
-Compare RHEL AI MAPT/cloud-importer and xKS Testing Farm/tmt against actual size, storage,
-network and identity needs; helper VMs/multi-region replication are optional.
-Extract explicit OCI platform/layer, reuse only ledger-matching imports and launch that AMI ID.
+Compare RHEL AI MAPT and cloud-importer, and xKS Testing Farm and tmt against size, storage,
+network and identity needs; helper VMs and multi-region replication are optional.
+Extract the OCI platform and layer, reuse only ledger-matching imports and launch that AMI ID.
 Prove access, booted identity, health, persistence and reboot, including after harness dependency
 installation ([backend](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)).
-Names/SHAs are insufficient. Frequent relay/interop runs may convert package-mode RHEL 9.6+/10
+Names and SHAs are insufficient. Frequent relay and interoperability runs may convert package-mode RHEL 9.6+ or 10
 AWS instances with system-reinstall-bootc, wrapping bootc install to-existing-root
 ([procedure](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_image_mode_for_rhel_to_build_deploy_and_manage_operating_systems/deploying-the-rhel-bootc-images));
 CI may call the wrapped command directly. Release qualification still boots the imported customer AMI.
