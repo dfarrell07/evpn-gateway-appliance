@@ -203,9 +203,10 @@ or approved precreated roles. Choose the IPI Cloud Credential Operator (CCO) mod
 ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
 with proven user/role/key containment, or Manual/STS with user/key creation denied;
 retain [Prow trust/ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-Gate every AWS lane (FRR, single-/two-cluster IPI) on
-Test Platform-approved termination grace for interrupted-step termination, bounded
-fixture cleanup first, bounded gathering and applicable destroys, plus demonstrated cancellation cleanup.
+Before running an AWS lane—FRR, single-cluster IPI or two-cluster IPI—obtain Test
+Platform approval for its termination grace period. It must cover interrupted-step
+termination, bounded fixture cleanup first, bounded gathering and the applicable
+destroys. Demonstrate cancellation cleanup before enabling the lane.
 
 ## Implementation detail
 
