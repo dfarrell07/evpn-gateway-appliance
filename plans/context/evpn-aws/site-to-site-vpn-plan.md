@@ -203,11 +203,14 @@ reading CLUSTER_PROFILE_DIR. Step separation does not isolate credentials.
 Request an owned profile with a least-privilege IAM user and permission boundary
 limiting mutations to the lane’s tagged resources; this relies on
 [Prow trust and /ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-Defaults are [2h/step](https://docs.ci.openshift.org/architecture/timeouts/#step-registry-test-process-timeouts),
-[8h decoration/24h global fallback](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml),
-all configurable. [Claimed clusters expire after four hours](https://github.com/openshift/ci-tools/blob/d5d01ecf301b98438187bae06654550f9d389a1a/pkg/steps/cluster_claim.go),
-not profile-provisioned IPI. Reserve cleanup time; journal resources, prove abort/partial-failure
-cleanup, confirm reapers, cap bytes and exclude PSKs from public artifacts.
+Default post grace is [1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml),
+while [IPI destroy allows 60m](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/deprovision/ipi-deprovision-deprovision-ref.yaml).
+Create CGW/VPN/TGW/attachments as CloudFormation stacks recorded for
+[aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh);
+run it before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml).
+Wait for attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
+Tag taggable resources and journal everything by job ID. Ask Test Platform whether
+reapers cover TGW/VPN/CGW/EIP; prove abort/partial cleanup, cap bytes and exclude PSKs from artifacts.
 
 ## Delivery and proof
 
