@@ -1,14 +1,16 @@
 # CI bootstrap specification
 
-Source CI has clean current-SHA Prow results; proof that Tide blocks a failing run
-is still missing. CORENET-7507 is Closed. CORENET-7667 still requires per-role
-Molecule tests, VNI/ASN/transport validation and approved publication. The simulated
+Source CI has clean Prow results for the current commit SHA; proof that Tide blocks
+a failing run is still missing. CORENET-7507 is Closed. CORENET-7667 still requires per-role
+Molecule tests, validation of virtual network identifiers (VNIs), autonomous system
+numbers (ASNs) and transport inputs, and approved publication. The simulated
 topology lane is wired into Prow. Next, test one real role entry point and prove a
-native image build once source, inputs and runner are approved. Open inputs cover
-Konflux onboarding (7–9), payload/base/access (10), AWS/lab testing (11) and collection
-publisher/destination (15). These choices block their respective lanes, not source CI
+native image build once source, inputs and runner are approved. Open decisions cover
+Konflux product home, cluster and canary setup for the first trial build (7–9), payload, RHEL base and package
+access (10), AWS and lab test infrastructure (11), and collection publisher and
+destination (15). These choices block their respective lanes, not source CI
 or controller-only tests. Keep AWS, lab and publishing credentials out of PR pipelines.
-Jira criteria and recorded owner/date/evidence decisions govern scope.
+Jira criteria and decisions recorded with an owner, date and evidence govern scope.
 
 ## Source CI completion
 
