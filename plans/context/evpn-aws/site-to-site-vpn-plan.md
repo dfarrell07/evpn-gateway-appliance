@@ -232,10 +232,11 @@ Verify primary-ENI annotations and [every node’s subnet coverage](https://gith
 [discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
 TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
 advertises VPC CIDRs over VPN; DX uses allowed prefixes, while VGW advertises its VPC CIDR.
-Deny [OCP-origin VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
-and VPC/control-prefix leaks at relay/appliance IPv4 ingress. Preserve EVPN next
-hops and independent covering routes. Test withdrawal, replacement, SGs/ACLs,
-UDP 4789/TCP 179, return paths and source/destination checks.
+At IPv4 ingress on the relay and appliance, reject
+[OCP-advertised VTEP /32 routes](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
+and leaked VPC/control prefixes. Preserve EVPN next hops and separate routes
+covering the VTEP addresses. Test withdrawal, replacement, security groups,
+network access lists, UDP 4789, TCP 179, return paths and source/destination checks.
 
 ### CI setup and fixtures
 
