@@ -3,8 +3,8 @@
 **TGW with a shared infra VPC looks the better fit for multiple clusters; VGW remains
 a single-cluster option. Jaime (7498) decides on 7500, consulting Vincenzo Palmieri
 (7515) on discovery/peering; 7501 needs an owner.**
-This is a proposal, not an approval. Evidence was rechecked on 2026-11-11 against
-appliance baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040).
+This proposal records no approval. Evidence was rechecked on 2026-11-11 against
+baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040).
 
 **First risk: OCP support.** [OCP 4.22 limits primary-CUDN EVPN to bare metal](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc);
 [Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc).
@@ -19,8 +19,8 @@ release requires an accountable platform/version support decision or exception.
 7498 requires AWS VPN and Direct Connect; WG is development/test only.
 Proposed handoff: [7708](https://redhat.atlassian.net/browse/CORENET-7708) implements
 IPsec/DX host behavior and transport validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500)
-integrates AWS lifecycle, configuration handoff and acceptance. The contract separates
-transport endpoints, EVPN peers and VTEPs, and defines prefixes, policy, reachability,
+integrates AWS lifecycle, configuration handoff and acceptance. The contract defines
+distinct transport endpoints, EVPN peers, VTEPs, prefixes, policy, reachability,
 MTU and ownership. 7515 owns native-OCP integration; 7709 implements MTU/MSS/DF;
 7514 qualifies OCP internet mode; 7511 covers security/FIPS;
 [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
@@ -82,9 +82,9 @@ is same-Region; a [DX gateway](https://docs.aws.amazon.com/directconnect/latest/
 can reach other-Region VGWs. [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
 originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not create
 missing forwarding routes. [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
-include six TGWs or twenty VGWs/DX gateway, 200 AWS→on-premises prefixes/TGW
+include 200 AWS→on-premises prefixes/TGW
 (IPv4+IPv6 combined), and default 100 on-premises prefixes per BGP session/family,
-configurable to 1,000. Both transports share the chosen gateway design; qualify
+configurable to 1,000. Both transports share the gateway; qualify
 [actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
 and the smallest VPN/DX failover budget, including existing flows.
 A [hosted connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
@@ -206,11 +206,14 @@ us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
 [Profiles expose credentials to every step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
 including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
 via CLUSTER_PROFILE_DIR.
-Request owned, least-privilege IAM with tag-scoped mutations. Test Platform must
-approve and prove containment across [created/passed roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2 roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)
-through enforced [role boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
-or approved precreated roles before the AWS canary. Retain
-[Prow trust/ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
+Before the AWS canary, Test Platform must approve and prove least-privilege,
+tag-scoped containment of all created identities/keys and passed roles
+([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)),
+using [enforced boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html) or approved precreated roles.
+Choose IPI CCO [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc)
+([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
+with proven user/role/key containment, or Manual/STS with user/key creation denied;
+retain [Prow trust/ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
 Default [grace is 1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml);
 [IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/ipi-deprovision-chain.yaml)
 permits [2h gather-extra](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/gather/extra/gather-extra-ref.yaml)
