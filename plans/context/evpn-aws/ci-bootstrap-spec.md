@@ -84,15 +84,10 @@ provenance, candidate qualification or release approval.
 
 ### Build-root update extraction
 
-Do not infer inline pip coverage from a bot's Dockerfile support. A 2026-10-06 offline
-Renovate 44.119.1 extract of the then-current build-root Dockerfile found only the base
-image and missed its inline `pip install` pins; a `requirements` file read with
-`pip install -r` is extracted. Dependabot's Python support likewise needs a supported
-manifest (Renovate's [Dockerfile](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/dockerfile/extract.ts)
-and [pip requirements](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/pip_requirements/index.ts)
-managers; Dependabot's [Python](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/file_fetcher.rb)
-and [shared](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/shared_file_fetcher.rb)
-fetchers; the Dependabot result is a source read, not an EGA run).
+On 2026-10-06, offline Renovate 44.119.1 extraction found the build-root base image
+and missed inline pip pins; it extracted a requirements file read with `pip install -r`.
+Dependabot also needs a supported Python manifest; that finding is a source read,
+not an EGA run ([implementation evidence](ci-source.md#build-root-updater-extraction-evidence)).
 
 If update automation is wanted, move the `Dockerfile.ci` pins into a native manifest first,
 verify it as [source CI](ci-source.md#how-to-add-a-check) describes, and assign one updater
@@ -114,19 +109,9 @@ the checkout so source roles cannot hide packaging failures. Static checks do no
 argument validation or prove runtime dependencies. Runtime negative scenarios must invoke
 the same argument specs and preflight assertions as deployment, proving rejection before change.
 
-Measured on the prototype (`1c8e88873af8`, exported clean, 2026-09-29). #7 changed this
-source, so treat the counts as what each tool can and cannot see, not as today's baseline:
-
-| Check | Result | What it shows |
-| --- | --- | --- |
-| `ansible-lint` 26.4.0 from `ansible/`, default profile or `--profile production roles playbooks` | Same 113 findings in 16 files: 83 `var-naming[no-role-prefix]`, 12 `risky-shell-pipe`, 8 `ignore-errors`, 7 `name`, 3 other, including a `load-failure` for the `playbook_dir` include | The largest bucket is a mechanical rename; the pipe and `ignore-errors` findings need source review |
-| `yamllint` 1.38.0, default config | 72 (58 are the 80-column `line-length`) | Default config is mostly line length; `ansible-lint`'s own YAML rules flagged one line |
-| `ansible-playbook --syntax-check`, all 5 playbooks | Passes, although `amazon.aws` is not installed | `include_tasks` files are not parsed (a static `import_tasks` of the same file fails with `couldn't resolve module/action`), so syntax checking says nothing about declared dependencies |
-| Collections used, none declared | `containers.podman`, `amazon.aws`, `ansible.posix`, and `community.aws` (teardown only) | Installed alone, the tarball failed on `ansible.posix.sysctl`; `community.aws` matters for certified content ([decision 5](kickoff-decisions.md#gate-a--source-ci)) |
-| `ansible-galaxy collection build` with a minimal `galaxy.yml` and no `build_ignore` | Succeeds and ships `inventory/hosts.yml` (public lab IPs), `ansible.cfg` and `.gitignore`; it ignores `.gitignore`, so a git-ignored `.wg-keys/` ships too | See [measured behavior](#measured-collection-build-and-import-behavior) |
-| `detect-secrets` 1.5.0 on the tree | 0 findings | It cannot see the baked `authorized_keys` line or public IPs |
-| `bootc container lint --fatal-warnings` (bootc 1.16.13) on the built image | Fails on 3 warnings: content in `/run` (`frr`, `pluto`, `rhsm`), `/var/log`, and `/var/cache/dnf`/`/var/lib/dnf` leftovers despite `dnf clean all` | The build itself needs no privileges ([lint coverage](containerfile-refactor-spec.md#required-outcomes)) |
-| ShellCheck | 16 × SC2086, all in `image/build-ami.sh` | `hadolint` and `gitleaks` were not measured then |
+The [prototype measurements](source-evidence.md#prototype-source-check-measurements)
+show why syntax checks cannot prove dependency closure, a build cannot prove packaging
+exclusions, and secret scanning cannot replace manual public-import review.
 
 Install selected tooling in the CI image rather than during test execution, and use clean and
 seeded-failure runs as execution proof. Source verification needs no AWS identity, tenant or
@@ -152,10 +137,9 @@ nor their suppressions.
 - Generated outputs need drift checks only where generation is actually used.
 - Standalone ShellCheck does not see shell embedded in Tekton Tasks; when EGA authors Tasks,
   reuse the catalog's native task checks (for example Checkton) and upstream task tests.
-- The old staged workflow in superseded #3 passed actionlint but had high-severity
-  unpinned-action findings under zizmor. Fix authorization, permissions, checkout persistence
-  and pins before any selected publication workflow holds credentials
-  ([publication contract](#collection-and-ee-artifacts)).
+Fix authorization, permissions, checkout persistence and pins before a selected
+publication workflow holds credentials ([contract](#collection-and-ee-artifacts);
+[superseded workflow finding](source-evidence.md#superseded-workflow-security-finding)).
 
 #### Custom-logic audit
 
@@ -255,20 +239,9 @@ prove the three-node topology. Use tmt only if the chosen backend benefits from 
 rewrite the product checks or ship a test harness merely to standardize their invocation.
 
 CORENET-7508's simulated topology needs kernel networking but no credentials.
-Peer CI demonstrates a hosted-VM option. Upstream OVN-K runs its `evpn`
-lane on GitHub-hosted Ubuntu with kind and an external FRR container
-([evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
-openperouter, the FRR EVPN router in CNV-91892 and TELCOSTRAT-324, runs containerlab
-fabrics there too. Its [CI
-matrix](https://github.com/openperouter/openperouter/blob/4d69e363/.github/workflows/ci.yaml)
-includes a Quadlet-based `systemdmode` host deployment and a `hostmode-boot` lane
-that starts the router from static configuration files without its controller;
-both are closer to the appliance and relay than a Kubernetes lane. CORENET-7502's all-active multihoming
-fits the same simulation: FRR's [`bgp_evpn_mh`
-topotest](https://github.com/FRRouting/frr/blob/7fca2819/tests/topotests/bgp_evpn_mh/test_evpn_mh.py)
-dual-attaches hosts to two VTEPs with Linux 802.3ad bonds sharing `ad_actor_system`
-and asserts Type-1 routes, ES readiness, MAC learning and DF election. Physical LACP
-qualification remains separate.
+The [hosted-runner precedents](prior-art.md#hosted-runners-and-multihoming)
+support runner selection. Simulated all-active multihoming (7502) must assert Type-1
+routes, ES readiness, MAC learning and DF election. Qualify physical LACP separately.
 
 CORENET-7508 adopted the containerlab approach: an emulated three-AS fabric (on-prem
 appliance, relay, emulated workload, plus a TGW transit node) built from the appliance image
@@ -282,9 +255,8 @@ them over SSH, builds on the target, then runs the lane). openshift/release
 `ci/prow/e2e` to `run_remote.sh` on an EC2 VM from the `openshift-image-based-infra-aws-ec2`
 chain ([step](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-commands.sh)).
 
-GitHub-hosted runners also expose KVM: RHEL System Roles tests its networking role in
-CentOS Stream 9/10 VMs and bootc containers across an ansible-core matrix
-([workflow](https://github.com/linux-system-roles/network/blob/9a4537d21b/.github/workflows/qemu-kvm-integration-tests.yml)).
+The [System Roles example](prior-art.md#system-roles-hosted-kvm) also demonstrates hosted KVM.
+
 The `openshift` org enables Actions only when the repository owner requests it
 (PCO-1330). The selected EGA lane must exercise its actual artifacts. Inside Konflux,
 the catalog's `kind-aws-spot` provisioner can host the same topology on an
@@ -331,8 +303,10 @@ is a 10-digit epoch or an ISO date-time. One maintained formatter is `make_resul
 [`konflux-test` `93d5bd8f`, `test/utils.sh`](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/test/utils.sh). Its
 [upstream tests](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/unittests_bash/test_utils.bats)
 cover formatting; their presence is source evidence, not an EVPN execution proof.
-On 2026-10-08 it rejected an unknown result but returned empty output with status 0 for a
-nonnumeric counter and serialized negative or fractional counters. Validate the single
+A [2026-10-08 formatter probe](source-evidence.md#test-result-formatter-probe)
+found success with empty output and invalid counters.
+
+Validate the single
 emitted JSON result and its nonnegative integer counters with jq against the
 [controller contract](https://github.com/konflux-ci/integration-service/blob/2508848c0ee92ee1896de755ea38b586070348de/helpers/integration.go)
 before publishing it, and fail the Task if validation fails.
@@ -404,36 +378,11 @@ no wrapper, docs/license suite or EE build is prerequisite to initial native smo
 
 ### Measured collection build and import behavior
 
-Probed on 2026-09-29 with a synthetic collection (ansible-core 2.21.4, ansible-lint
-26.8.0, galaxy-importer 0.4.43). On toolchain changes, requalify the selected consumer
-and relevant counterexamples as [source CI](ci-source.md#how-to-add-a-check) describes.
-
-- **Exclusions.** `build_ignore` is a deny list of globs. `!` negation is not supported:
-  `['*', '!roles', '!meta', ...]` builds a tarball holding only `MANIFEST.json` and
-  `FILES.json`. With a deny list, any new file (an untracked `inventory2.txt`, a scratch
-  directory) ships by default. This measured the deny-list path, not Ansible's `manifest`
-  inclusion feature. The later manifest migration ([notes](ci-source.md#tool-notes)) uses that
-  maintained builder feature plus required-path assertions, replacing `check-collection-tarball.sh`.
-- **Identity.** Two builds of one tree differ in tarball bytes but produce identical
-  `MANIFEST.json` and `FILES.json`, and on this fixture those files were identical across
-  ansible-core 2.16.14, 2.18.9, 2.19.4 and 2.21.4. Comparing the manifest digest therefore
-  survives `release_ah.yaml`'s unpinned `ansible-core>=2.16` in that case; still record the
-  tool version and repeat the comparison on the real collection.
-- **Importer verdict.** The importer fails on a `galaxy.yml` without `repository`, a
-  missing `meta/runtime.yml` `requires_ansible`, and any role without a README. It only
-  warns, and still reports success, for a missing changelog, a module from an undeclared
-  collection (`syntax-check[unknown-module]`) and `requires_ansible: ">=2.16"` (its lint
-  wants `>=2.16.0`). It did not object to a tarball that shipped an inventory and a private
-  key. A passing import therefore proves neither the dependency list nor the exclusions.
-- **Native install isolation, rechecked 2026-10-07.** An empty path/cwd alone did not qualify
-  role discovery: a wrong-namespace artifact borrowed every expected role from `PYTHONPATH`.
-  With an explicit install path, `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false` and a minimal
-  temporary `.cfg`, the clean artifact passed and the wrong one failed its required-role
-  assertion. `check-ansible-install` sets only `ANSIBLE_COLLECTIONS_PATH` today
-  ([queue](ci-source.md#queue)).
-- **Installed alone.** The tarball installs, but `ansible-playbook --syntax-check` on a role
-  that uses `ansible.posix.sysctl` fails until that collection is installed, so declare
-  every collection the roles use.
+The [collection probes](source-evidence.md#collection-build-and-import-probes)
+show that deny lists expose new files by default; imports miss undeclared dependencies
+and private payloads; and installation can borrow roles from the Python path.
+Manifest identity can survive changed archive bytes but needs content verification.
+Requalify the selected consumer and counterexamples when tools change.
 
 ### Collection content integrity
 
@@ -444,9 +393,8 @@ builds `MANIFEST.json` with the SHA-256 of `FILES.json`, which lists payload che
 checksum comparison. `verify_local_collection` checks that link too. Comparing only
 `MANIFEST.json` or relying on install success does not establish this chain.
 
-A 2026-10-07 host check confirmed it: a tarball whose role and `FILES.json` checksum were
-changed, with `MANIFEST.json` untouched, still installed, and
-`ansible-galaxy collection verify --offline` rejected it.
+The [checksum-chain probe](source-evidence.md#collection-checksum-chain-probe)
+confirmed that installation can accept content that offline verification rejects.
 
 In PR CI the tarball is built and installed in one job, so this matters once an artifact moves
 between systems. At publication/readback, run `collection verify` and require both
@@ -610,20 +558,14 @@ a Konflux context omitted from the effective required set does not block while a
 Verify the current SHA's expected build/ITS set, including the interval before Konflux checks appear, after
 a new commit and after a failed-then-successful retry.
 
-The repository's onboarding [PR #86165](https://github.com/openshift/release/pull/86165) merged
-2026-10-06 at `fa0885de` ([current state](ci-source.md#where-things-stand)), after the first skeleton of September 29. It originally built `Dockerfile.root`,
-defined `verify` and generated one `always_run` presubmit. The October 13
-[runner switch](ci-source.md#where-things-stand) uses PR-built `Dockerfile.ci`
-and adds required `ci/prow/images` alongside verify. Its
-`main` tide query requires `approved`, `lgtm`, `jira/valid-reference` and `verified`, and sets no
-`required-contexts`, `skip-unknown-contexts` or `trusted_apps`. The generated `verify` presubmit
-matches main, always runs, reports `ci/prow/verify` and sets neither `optional` nor `skip_report`;
-the native policy therefore requires it without another context-list change. Qualify that
-behavior with the repository PR runs ([current state](ci-source.md#where-things-stand)).
-BGP Cloud Connector's query requires
-only `approved` and `lgtm`. A Konflux nudge PR carries no Jira key in its title, so it would need a
-human to add the reference and `/verified`; decide whether to keep that query or to add the nudge
-author's exception described below.
+The current runner builds PR-owned `Dockerfile.ci`; required contexts are
+`ci/prow/images` and `ci/prow/verify`. The `main` Tide query requires `approved`,
+`lgtm`, `jira/valid-reference` and `verified`, and sets no `required-contexts`,
+`skip-unknown-contexts` or `trusted_apps`. Its reporting, unconditional main-branch
+verify presubmit is required by native policy; qualify it with repository PR runs.
+BGP Cloud Connector requires only `approved`/`lgtm`. EVPN nudge titles lack Jira keys,
+so retain human reference/`/verified` handling or choose the author exception below
+([onboarding record](ci-source.md#prow-onboarding-history)).
 
 ### Who may run pipelines
 
@@ -666,15 +608,9 @@ separate runner/namespace or proven admission controls where that boundary is
 needed. [Kubernetes permission
 model](https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation).
 
-OpenShift CI has a precedent for protecting the harness. `app-sre/infra`'s `validate` and
-`terraform-plan` tests mount credentials on pull-request runs. `validate` restores the Makefile
-and scripts from the trusted base (`git checkout "${PULL_BASE_SHA}" -- Makefile hack/`);
-`terraform-plan` runs its planner from `git show "${PULL_BASE_SHA}:…" | python3 -I -` (`-I` keeps
-a pull-request-added `json.py` from shadowing the standard library), and that planner refuses
-authors who are not organization members or collaborators
-([configuration](https://github.com/openshift/release/blob/988805e8e926/ci-operator/config/app-sre/infra/app-sre-infra-main.yaml)).
-That protects the tooling that drives privileged calls, not the code under test; code that must
-run with the credential still needs the approval above.
+A [protected-harness precedent](prior-art.md#protecting-credentialed-harnesses)
+protects tooling that drives privileged calls. It does not approve credentialed
+execution of the code under test; that code still needs the approval above.
 
 ### Parallel release lines
 
@@ -773,13 +709,10 @@ Investigate repeat-update or branch-lifecycle behavior when the chosen setup nee
 monitor actual runs, not just webhook delivery (KFLUXSPRT-7906/9022).
 
 Canary test-code resolution with a harmless PR-only Pipeline/Task marker and
-verify the resolved SHA, including nested references. At `11cc455b` the integration
-controller rewrote a git resolver to the PR's revision only when `url` matched the
-source repository and `revision` matched the PR target branch; `org`/`repo` API mode
-and explicitly pinned revisions got no rewrite. On `main` since September 27
-(KONFLUX-15531) it also rewrites `serverURL`/`org`/`repo` resolvers that match the
-component's repository and points fork PRs at the fork; pinned revisions still get none,
-and the deployed version is unchecked. Keep cloud
+verify the resolved SHA, including nested references. Resolver behavior depends on deployed controller version; pinned revisions receive
+no PR rewrite ([dated behavior](source-evidence.md#pr-test-resolver-history)).
+
+Keep cloud
 credentials out of unapproved PR execution. Release qualification uses approved
 immutable test revisions. [Tekton contract](https://tekton.dev/docs/pipelines/git-resolver/),
 [controller

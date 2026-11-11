@@ -649,3 +649,46 @@ Provision credentials at deployment; avoid examples that bake them into shared
 images.
 [KONFLUX-5894](https://redhat.atlassian.net/browse/KONFLUX-5894)/[CLOUDDST-25571](https://redhat.atlassian.net/browse/CLOUDDST-25571)
 document the separate stage trust path.
+
+## CI runner and trust precedents
+
+### Hosted runners and multihoming
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#test-placement).
+
+Peer CI demonstrates a hosted-VM option. Upstream OVN-K runs its `evpn`
+lane on GitHub-hosted Ubuntu with kind and an external FRR container
+([evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
+openperouter, the FRR EVPN router in CNV-91892 and TELCOSTRAT-324, runs containerlab
+fabrics there too. Its [CI
+matrix](https://github.com/openperouter/openperouter/blob/4d69e363/.github/workflows/ci.yaml)
+includes a Quadlet-based `systemdmode` host deployment and a `hostmode-boot` lane
+that starts the router from static configuration files without its controller;
+both are closer to the appliance and relay than a Kubernetes lane. CORENET-7502's all-active multihoming
+fits the same simulation: FRR's [`bgp_evpn_mh`
+topotest](https://github.com/FRRouting/frr/blob/7fca2819/tests/topotests/bgp_evpn_mh/test_evpn_mh.py)
+dual-attaches hosts to two VTEPs with Linux 802.3ad bonds sharing `ad_actor_system`
+and asserts Type-1 routes, ES readiness, MAC learning and DF election. Physical LACP
+qualification remains separate.
+
+### System Roles hosted KVM
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#test-placement).
+
+GitHub-hosted runners also expose KVM: RHEL System Roles tests its networking role in
+CentOS Stream 9/10 VMs and bootc containers across an ansible-core matrix
+([workflow](https://github.com/linux-system-roles/network/blob/9a4537d21b/.github/workflows/qemu-kvm-integration-tests.yml)).
+
+### Protecting credentialed harnesses
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#credential-boundary).
+
+OpenShift CI has a precedent for protecting the harness. `app-sre/infra`'s `validate` and
+`terraform-plan` tests mount credentials on pull-request runs. `validate` restores the Makefile
+and scripts from the trusted base (`git checkout "${PULL_BASE_SHA}" -- Makefile hack/`);
+`terraform-plan` runs its planner from `git show "${PULL_BASE_SHA}:…" | python3 -I -` (`-I` keeps
+a pull-request-added `json.py` from shadowing the standard library), and that planner refuses
+authors who are not organization members or collaborators
+([configuration](https://github.com/openshift/release/blob/988805e8e926/ci-operator/config/app-sre/infra/app-sre-infra-main.yaml)).
+That protects the tooling that drives privileged calls, not the code under test; code that must
+run with the credential still needs the approval above.

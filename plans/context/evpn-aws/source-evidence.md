@@ -1217,3 +1217,94 @@ Available), `-kvm`, `-azure` and `-gcp`. On September 29 neither registry.redhat
 nor the public container catalog served `-aws` or `-kvm`, and the catalog had none
 of the four, while `rhel10/rhel-bootc` resolved: the repositories are defined but
 have no published image yet.
+
+## CI bootstrap measurements
+
+### Prototype source-check measurements
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#required-source-checks).
+
+Measured on the prototype (`1c8e88873af8`, exported clean, 2026-09-29). #7 changed this
+source, so treat the counts as what each tool can and cannot see, not as today's baseline:
+
+| Check | Result | What it shows |
+| --- | --- | --- |
+| `ansible-lint` 26.4.0 from `ansible/`, default profile or `--profile production roles playbooks` | Same 113 findings in 16 files: 83 `var-naming[no-role-prefix]`, 12 `risky-shell-pipe`, 8 `ignore-errors`, 7 `name`, 3 other, including a `load-failure` for the `playbook_dir` include | The largest bucket is a mechanical rename; the pipe and `ignore-errors` findings need source review |
+| `yamllint` 1.38.0, default config | 72 (58 are the 80-column `line-length`) | Default config is mostly line length; `ansible-lint`'s own YAML rules flagged one line |
+| `ansible-playbook --syntax-check`, all 5 playbooks | Passes, although `amazon.aws` is not installed | `include_tasks` files are not parsed (a static `import_tasks` of the same file fails with `couldn't resolve module/action`), so syntax checking says nothing about declared dependencies |
+| Collections used, none declared | `containers.podman`, `amazon.aws`, `ansible.posix`, and `community.aws` (teardown only) | Installed alone, the tarball failed on `ansible.posix.sysctl`; `community.aws` matters for certified content ([decision 5](kickoff-decisions.md#gate-a--source-ci)) |
+| `ansible-galaxy collection build` with a minimal `galaxy.yml` and no `build_ignore` | Succeeds and ships `inventory/hosts.yml` (public lab IPs), `ansible.cfg` and `.gitignore`; it ignores `.gitignore`, so a git-ignored `.wg-keys/` ships too | See [measured behavior](ci-bootstrap-spec.md#measured-collection-build-and-import-behavior) |
+| `detect-secrets` 1.5.0 on the tree | 0 findings | It cannot see the baked `authorized_keys` line or public IPs |
+| `bootc container lint --fatal-warnings` (bootc 1.16.13) on the built image | Fails on 3 warnings: content in `/run` (`frr`, `pluto`, `rhsm`), `/var/log`, and `/var/cache/dnf`/`/var/lib/dnf` leftovers despite `dnf clean all` | The build itself needs no privileges ([lint coverage](containerfile-refactor-spec.md#required-outcomes)) |
+| ShellCheck | 16 × SC2086, all in `image/build-ami.sh` | `hadolint` and `gitleaks` were not measured then |
+
+### Collection build and import probes
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#measured-collection-build-and-import-behavior).
+
+Probed on 2026-09-29 with a synthetic collection (ansible-core 2.21.4, ansible-lint
+26.8.0, galaxy-importer 0.4.43). On toolchain changes, requalify the selected consumer
+and relevant counterexamples as [source CI](ci-source.md#how-to-add-a-check) describes.
+
+- **Exclusions.** `build_ignore` is a deny list of globs. `!` negation is not supported:
+  `['*', '!roles', '!meta', ...]` builds a tarball holding only `MANIFEST.json` and
+  `FILES.json`. With a deny list, any new file (an untracked `inventory2.txt`, a scratch
+  directory) ships by default. This measured the deny-list path, not Ansible's `manifest`
+  inclusion feature. The later manifest migration ([notes](ci-source.md#tool-notes)) uses that
+  maintained builder feature plus required-path assertions, replacing `check-collection-tarball.sh`.
+- **Identity.** Two builds of one tree differ in tarball bytes but produce identical
+  `MANIFEST.json` and `FILES.json`, and on this fixture those files were identical across
+  ansible-core 2.16.14, 2.18.9, 2.19.4 and 2.21.4. Comparing the manifest digest therefore
+  survives `release_ah.yaml`'s unpinned `ansible-core>=2.16` in that case; still record the
+  tool version and repeat the comparison on the real collection.
+- **Importer verdict.** The importer fails on a `galaxy.yml` without `repository`, a
+  missing `meta/runtime.yml` `requires_ansible`, and any role without a README. It only
+  warns, and still reports success, for a missing changelog, a module from an undeclared
+  collection (`syntax-check[unknown-module]`) and `requires_ansible: ">=2.16"` (its lint
+  wants `>=2.16.0`). It did not object to a tarball that shipped an inventory and a private
+  key. A passing import therefore proves neither the dependency list nor the exclusions.
+- **Native install isolation, rechecked 2026-10-07.** An empty path/cwd alone did not qualify
+  role discovery: a wrong-namespace artifact borrowed every expected role from `PYTHONPATH`.
+  With an explicit install path, `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false` and a minimal
+  temporary `.cfg`, the clean artifact passed and the wrong one failed its required-role
+  assertion. `check-ansible-install` sets only `ANSIBLE_COLLECTIONS_PATH` today
+  ([queue](ci-source.md#queue)).
+- **Installed alone.** The tarball installs, but `ansible-playbook --syntax-check` on a role
+  that uses `ansible.posix.sysctl` fails until that collection is installed, so declare
+  every collection the roles use.
+
+### Superseded workflow security finding
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#findings-that-change-the-design).
+
+- The old staged workflow in superseded #3 passed actionlint but had high-severity
+  unpinned-action findings under zizmor. Fix authorization, permissions, checkout persistence
+  and pins before any selected publication workflow holds credentials
+  ([publication contract](ci-bootstrap-spec.md#collection-and-ee-artifacts)).
+
+### Collection checksum-chain probe
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#collection-content-integrity).
+
+A 2026-10-07 host check confirmed it: a tarball whose role and `FILES.json` checksum were
+changed, with `MANIFEST.json` untouched, still installed, and
+`ansible-galaxy collection verify --offline` rejected it.
+
+### Test result formatter probe
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#test-placement).
+
+On 2026-10-08 it rejected an unknown result but returned empty output with status 0 for a
+nonnumeric counter and serialized negative or fractional counters.
+
+### PR test resolver history
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#generated-pipelineruns-and-resolvers).
+
+At `11cc455b` the integration
+controller rewrote a git resolver to the PR's revision only when `url` matched the
+source repository and `revision` matched the PR target branch; `org`/`repo` API mode
+and explicitly pinned revisions got no rewrite. On `main` since September 27
+(KONFLUX-15531) it also rewrites `serverURL`/`org`/`repo` resolvers that match the
+component's repository and points fork PRs at the fork; pinned revisions still get none,
+and the deployed version is unchecked.

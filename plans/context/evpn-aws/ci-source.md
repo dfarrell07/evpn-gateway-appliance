@@ -343,6 +343,39 @@ Examples, not a mandate: [`tmt` hooks](https://github.com/teemtee/tmt/blob/8241d
 [bootc peer hooks](https://github.com/ansible-automation-platform/automation-portal-bootc-container/blob/ee6c9d81265b96f475d29b79b63d6e92c9b81ea5/.pre-commit-config.yaml),
 [AAP pipelines Makefile](https://github.com/ansible-automation-platform/aap-konflux-pipelines/blob/b09356dbc675aa404bfcd7f732a23d8c2b0c40d1/Makefile).
 
+### Build-root updater extraction evidence
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#build-root-update-extraction).
+
+Do not infer inline pip coverage from a bot's Dockerfile support. A 2026-10-06 offline
+Renovate 44.119.1 extract of the then-current build-root Dockerfile found only the base
+image and missed its inline `pip install` pins; a `requirements` file read with
+`pip install -r` is extracted. Dependabot's Python support likewise needs a supported
+manifest (Renovate's [Dockerfile](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/dockerfile/extract.ts)
+and [pip requirements](https://github.com/renovatebot/renovate/blob/ee46402e73cc334edb5fbbb6d91230a9a1903af2/lib/modules/manager/pip_requirements/index.ts)
+managers; Dependabot's [Python](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/file_fetcher.rb)
+and [shared](https://github.com/dependabot/dependabot-core/blob/e29ea64fca53850c3c18799ef8c2aaadcfd5d23e/python/lib/dependabot/python/shared_file_fetcher.rb)
+fetchers; the Dependabot result is a source read, not an EGA run).
+
+### Prow onboarding history
+
+Evidence for [CI bootstrap](ci-bootstrap-spec.md#tide-and-konflux-contexts).
+
+The repository's onboarding [PR #86165](https://github.com/openshift/release/pull/86165) merged
+2026-10-06 at `fa0885de` ([current state](ci-source.md#where-things-stand)), after the first skeleton of September 29. It originally built `Dockerfile.root`,
+defined `verify` and generated one `always_run` presubmit. The October 13
+[runner switch](ci-source.md#where-things-stand) uses PR-built `Dockerfile.ci`
+and adds required `ci/prow/images` alongside verify. Its
+`main` tide query requires `approved`, `lgtm`, `jira/valid-reference` and `verified`, and sets no
+`required-contexts`, `skip-unknown-contexts` or `trusted_apps`. The generated `verify` presubmit
+matches main, always runs, reports `ci/prow/verify` and sets neither `optional` nor `skip_report`;
+the native policy therefore requires it without another context-list change. Qualify that
+behavior with the repository PR runs ([current state](ci-source.md#where-things-stand)).
+BGP Cloud Connector's query requires
+only `approved` and `lgtm`. A Konflux nudge PR carries no Jira key in its title, so it would need a
+human to add the reference and `/verified`; decide whether to keep that query or to add the nudge
+author's exception described below.
+
 ## Custom-code budget
 
 Custom CI code needs a requirement that no maintained tool covers. Current code:
