@@ -34,8 +34,6 @@ acceptance evidence gates production, without blocking unrelated source CI.
 
 [CORENET-7498](https://redhat.atlassian.net/browse/CORENET-7498) explicitly requires
 Direct Connect and Site-to-Site VPN, and limits WireGuard to development/test.
-Today's collection implements only WireGuard; the [VPN plan](site-to-site-vpn-plan.md)
-proposes IPsec for dev/test too, pending owner agreement.
 The legacy `evpn_cloud_workload` role must leave the production path; separate
 emulation and test harnesses from production collection content (CORENET-7515).
 Terraform remains lab scaffolding. Confirm which AWS provisioning roles ship;
