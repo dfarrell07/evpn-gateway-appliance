@@ -197,8 +197,12 @@ pool needs Test Platform approval of IAM and quota headroom on every member, sin
 assign any of them; AWS defaults to [five TGWs per account](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html). [Boskos slices](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/generate-boskos.py)
 are concurrency, not AWS quota/IAM proof. Test Platform/account owners must confirm
 permissions, multi-cluster capacity, lease/region alignment and cleanup policies.
-[Provisioning](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)
-reads credentials in step pods; [SSH transport](../../../test/e2e/run_remote.sh) does not forward them. Keep APIs in trusted steps.
+[Profiles mount credentials into every test step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
+including the [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
+reading CLUSTER_PROFILE_DIR. Step separation does not isolate credentials.
+Request an owned profile with a least-privilege IAM user and permission boundary
+limiting mutations to the lane’s tagged resources; this relies on
+[Prow trust and /ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
 Defaults are [2h/step](https://docs.ci.openshift.org/architecture/timeouts/#step-registry-test-process-timeouts),
 [8h decoration/24h global fallback](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml),
 all configurable. [Claimed clusters expire after four hours](https://github.com/openshift/ci-tools/blob/d5d01ecf301b98438187bae06654550f9d389a1a/pkg/steps/cluster_claim.go),
