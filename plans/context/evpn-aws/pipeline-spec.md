@@ -541,8 +541,10 @@ can be the ledger; this does not require a new database, service or account-wide
 tool. The [AWS lifecycle contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)
 defines retention, inventory, expiry and deletion proof; monitor remaining owned resources.
 
-The emulated EVPN lane (CORENET-7508) itself needs no AWS/lab credentials; its Prow host
-uses the `openshift-org-aws` cluster profile only to provision the VM. The lane stands up a
+The emulated EVPN lane (CORENET-7508) itself needs no AWS/lab credentials, but its Prow
+test sets the `openshift-org-aws` cluster profile to provision the VM, and ci-operator mounts
+that profile, including its AWS keys, into every step, including the step running the
+PR-built CI image. The lane stands up a
 containerlab fabric from the appliance image and runs the collection's `deploy.yml` in a
 test EE, behind runner-agnostic entry points so CI only sets env and collects artifacts —
 portable across Prow and a GitHub Actions VM. `test/e2e/run.sh` is the inner lane (clab
