@@ -619,7 +619,12 @@ pytest, testinfra, skopeo) is pinned in `Dockerfile.ci`; the test EE is built by
   `cluster-profiles-config.yaml` entry added through `openshift/release`, optionally
   restricted to the repository or a Konflux tenant
   ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)). See the
-  [OpenShift CI adapter contracts](prior-art.md#openshift-ci-adapters).
+  [OpenShift CI adapter contracts](prior-art.md#openshift-ci-adapters). AWS defaults to
+  [five transit gateways per account](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html)
+  and [five virtual private gateways per Region](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
+  (both adjustable), and Boskos can assign any member of a shared profile. Reusing
+  `openshift-org-aws` instead needs Test Platform approval of IAM and quota headroom on
+  every member.
 
 #### Transports and labs
 
