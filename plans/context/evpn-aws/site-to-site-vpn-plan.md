@@ -79,6 +79,8 @@ include six TGWs or twenty VGWs/DX gateway, 200 AWS→on-premises prefixes/TGW
 configurable to 1,000. Both transports share the chosen gateway design; qualify
 [actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
 and the smallest VPN/DX failover budget, including existing flows.
+The [VPN budget](networking-spec.md#required-handoff-to-ciqe) is at most 1446 bytes
+for the tunnel and 1396 for inner IPv4 VXLAN; cipher/NAT overhead can reduce it.
 
 ### BGP Cloud Connector
 
@@ -115,6 +117,9 @@ Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn
 [maintenance MED](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
 failover and coordinated [AWS/host PSK changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
 Pin appliance/kernel/IPsec/FRR/OCP payloads; test reboot, FIPS and MTU/MSS/DF.
+The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
+expected live migration to fail at reduced inner MTU; 7514 owns the internet-mode
+acknowledgement. Validate that expectation with CNV.
 Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
 and [OpenPERouter reflector cases](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go)
 against EGA artifacts. Standard [up-to-1.25-Gbps/140k-PPS tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
