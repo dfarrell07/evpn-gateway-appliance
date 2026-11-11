@@ -156,10 +156,6 @@ includes EVPN with a 14h timeout; [5.1 evpn](https://github.com/openshift/releas
 is 6h and omits the required setup step. [Setup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift-qe/bgp-setup/openshift-qe-bgp-setup-commands.sh)
 disables CVO/CNO management and replaces FRR; reuse plumbing, not undeclared payload
 changes. Neither configuration proves EGA parity or successful execution.
-[CI wiring TODOs](ci-bootstrap-spec.md#test-placement) conflict with the
-[pinned EGA job](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml).
-[Pipeline’s new-profile wording](pipeline-spec.md#clusters-and-accounts) also needs
-owner reconciliation with approved-pool reuse.
 
 | Lane | Gateway | VPN | Relay | OCP | Remaining gap |
 | --- | --- | --- | --- | --- | --- |
