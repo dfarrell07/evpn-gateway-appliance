@@ -166,7 +166,7 @@ Return routes must target the selected TGW or [VGW via VPC route propagation/exp
 Use Libreswan at both ends of local/CI emulation: [already installed](../../../image/rhel10/Containerfile),
 [RHEL-supported and FIPS-capable](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/configuring_and_managing_networking/index).
 Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
-and FRR BGP over a distinct, nonreserved `169.254.0.0/16` /30 per tunnel; emulate CGW-side NAT.
+and FRR BGP over a distinct, nonreserved link-local /30 per tunnel (AWS's inside-CIDR range); emulate CGW-side NAT.
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
 IKEv2 only; IKE AES256 (CBC), SHA2-256 integrity/PRF, DH14; ESP AES256 (CBC), SHA2-256, PFS14;
 PSK authentication with synthetic local secrets; AWS defaults of DPD 40 s/`Clear`,
