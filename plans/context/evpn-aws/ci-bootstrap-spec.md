@@ -261,7 +261,7 @@ them over SSH, builds on the target, then runs the lane). openshift/release
 `ci/prow/e2e` to `run_remote.sh` on an EC2 VM from the `openshift-image-based-infra-aws-ec2`
 chain ([step](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-commands.sh)).
 
-Those runners also expose KVM: RHEL System Roles tests its networking role in
+GitHub-hosted runners also expose KVM: RHEL System Roles tests its networking role in
 CentOS Stream 9/10 VMs and bootc containers across an ansible-core matrix
 ([workflow](https://github.com/linux-system-roles/network/blob/9a4537d21b/.github/workflows/qemu-kvm-integration-tests.yml)).
 The `openshift` org enables Actions only when the repository owner requests it
