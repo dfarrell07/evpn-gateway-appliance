@@ -13,11 +13,11 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 
 ### Questions for owner decision
 
-1. Who approves the AWS EVPN support scope or exception?
-2. Who takes 7501 and corrects and records its VIF criterion before acceptance?
-   Who owns cluster isolation, multipath routing and BGP Cloud Connector (BCC) coordination?
-3. Who coordinates relay high availability (7503), multihoming (7502), transport
-   (7708), security, virtual-machine performance and CI on budgets, gates and cleanup?
+1. Who approves AWS EVPN support or an exception?
+2. Who takes 7501 and records its corrected VIF criterion before acceptance?
+   Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
+3. Who coordinates [relay availability and multihoming](#evpn-peering), transport,
+   security, VM performance and CI on budgets, gates and cleanup?
 
 ### Ranked evidence spikes
 
@@ -30,12 +30,11 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 
 ### Implementation order
 
-Agree contracts and lifecycle ownership: we propose that [7708](https://redhat.atlassian.net/browse/CORENET-7708) implement
-IPsec/DX host behavior and transport validation, while [7500](https://redhat.atlassian.net/browse/CORENET-7500)
-integrates AWS lifecycle, configuration handoff and acceptance. Qualify local IPsec regression,
-then AWS/FRR routing and OpenShift, including second-cluster isolation and cleanup.
-Document qualified profiles, recovery, rotation and limits, with release evidence
-tied to the tested candidate.
+Agree contracts and lifecycle ownership: [7708](https://redhat.atlassian.net/browse/CORENET-7708) would implement IPsec/DX host behavior
+and validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500) would integrate AWS lifecycle, configuration handoff and acceptance.
+After the [spikes](#ranked-evidence-spikes), qualify OpenShift, including second-cluster
+isolation and cleanup. Document qualified profiles, recovery, rotation, limits
+and release evidence tied to the tested candidate.
 
 ## Gateway and CI choices
 
@@ -56,34 +55,22 @@ See the [routing checks](#vteps-and-gateway), [cost model](#cost-model) and
 
 ### Requirements and scope
 
-7498 requires AWS VPN and Direct Connect (DX); WireGuard is for development and tests.
+7498 requires AWS VPN and Direct Connect (DX); WireGuard is development/test only.
+Evidence reflects [baseline 0cd313a](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040), rechecked 2026-11-11.
+[OpenShift 4.22 Ethernet VPN (EVPN)](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc) supports primary cluster user-defined networks (CUDNs) only on bare metal;
+[Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc). AWS `.metal` uses [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
+[7498](https://redhat.atlassian.net/browse/CORENET-7498) and [OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413) seek AWS enablement; checked criteria/comments grant no exception.
 
-Evidence was rechecked on 2026-11-11 against
-baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040).
-
-Support evidence: [OpenShift 4.22 limits Ethernet VPN (EVPN) on primary cluster user-defined networks (CUDNs) to bare metal](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc);
-[Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc).
-AWS `.metal` remains [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
-[7498](https://redhat.atlassian.net/browse/CORENET-7498) and
-[OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413) seek AWS enablement;
-checked criteria/comments grant no exception.
-
-The handoff separates transport endpoints, EVPN peers and VTEPs.
-It defines prefixes, routing policy, reachability, MTU and ownership.
-7515 owns native OpenShift integration; 7709 implements MTU, TCP segment sizing
-(MSS) and do-not-fragment (DF) controls. 7514 qualifies OpenShift internet mode;
-7511 covers security and FIPS compliance;
-[CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
+The handoff separates transport endpoints, EVPN peers and VTEPs and defines prefixes,
+policy, reachability, MTU and owners. 7515 owns native OpenShift integration;
+7709 owns MTU, TCP segment sizing (MSS) and do-not-fragment (DF) controls.
+7514 qualifies internet mode, 7511 owns security/FIPS, and [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
 ### Current code
 
-The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
-is invalid.
-
-The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
-relay avoids full-mesh BGP, centralizes policy, decouples on-premises from cloud
-topology and keeps relay availability independent of clusters, matching
-[HPSTRAT-714’s scope](context.md).
+The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches) is invalid.
+The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) relay avoids full-mesh BGP, centralizes policy and decouples on-premises
+from cloud topology while keeping availability independent of clusters ([HPSTRAT-714](context.md)).
 
 ### Design
 
