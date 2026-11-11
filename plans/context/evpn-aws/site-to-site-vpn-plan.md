@@ -209,17 +209,18 @@ reading CLUSTER_PROFILE_DIR. Step separation does not isolate credentials.
 Request an owned profile with a least-privilege IAM user and permission boundary
 limiting mutations to the lane’s tagged resources; this relies on
 [Prow trust and /ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-Default post grace is [1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml),
-while [IPI destroy allows 60m](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/deprovision/ipi-deprovision-deprovision-ref.yaml).
-Create CGW/VPN/TGW/attachments as CloudFormation stacks recorded for
+Default [grace is 1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml);
+[IPI destroy allows 60m](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/deprovision/ipi-deprovision-deprovision-ref.yaml).
+Journal CGW/VPN/TGW/attachment CloudFormation stacks for
 [aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh);
-run it before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml).
+run before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml).
 Wait for attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
-Tag taggable resources and journal everything by job ID. Ask Test Platform whether
-reapers cover TGW/VPN/CGW/EIP; prove abort/partial cleanup, cap bytes and exclude PSKs from artifacts.
-Two clusters in one job need custom [provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh)
-and [deprovision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh)
-steps; that prior art shares one VPC. Budget the second destroy inside grace.
+Tag taggable resources; journal everything by job ID. Ask Test Platform about
+TGW/VPN/CGW/EIP reapers; test partial-failure cleanup, byte caps and PSK-free artifacts.
+Two-cluster CI needs custom [provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh)/[sequential destroy](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh)
+steps (prior art: one VPC). Require a Test Platform-approved termination grace
+budget covering bounded fixture cleanup, gathering and both destroys; demonstrate
+cancellation cleanup before enabling it.
 
 ## Delivery and proof
 
