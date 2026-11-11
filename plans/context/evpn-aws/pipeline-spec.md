@@ -68,28 +68,28 @@ requires L2 and feasible L3: qualify L2 first and decide whether to include or d
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Use existing Prow verify/tools and reviewed imports for product checks. | Run planning, public-safety, YAML, Markdown and collection checks. Add helper/Dockerfile lint, then image checks when source lands ([queue](ci-source.md#queue)). |
-| B — non-releasing Konflux builds | Obtain source access, tenant/cluster/RBAC, approved images/packages and multi-platform-controller (MPC) capacity for privileged-nested bootc and rootful disks. | Prove bootc/provenance, then disk canaries, digest nudge, boot tests and target policy. |
-| C-stage — trial publication | Approve stage destinations, credentials, product metadata/Engineering ID and applicable ECP/RP/RPA objects. | Prove stage container/download/AMI/collection installation and launch. |
-| C-prod — supported release | Approve matrix/AWS-OCP support, candidate, production destinations/listings and Security/QE/PM sign-off. | Publish that candidate; verify customer paths, rollback and operational handoff. |
+| A — source CI | Prow verify/tools, reviewed imports for product checks. | Planning, public-safety, YAML, Markdown, collection checks; add helper/Dockerfile lint, then image checks when source lands ([queue](ci-source.md#queue)). |
+| B — non-releasing Konflux builds | Source access, tenant/cluster/RBAC, approved images/packages, multi-platform-controller (MPC) capacity for privileged-nested bootc/rootful disks. | Prove bootc/provenance, then disk canaries, digest nudge, boot tests, target policy. |
+| C-stage — trial publication | Approved stage destinations, credentials, product metadata/Engineering ID, applicable ECP/RP/RPA objects. | Prove stage container/download/AMI/collection install/launch. |
+| C-prod — supported release | Approved matrix/AWS-OCP support, candidate, production destinations/listings, Security/QE/PM sign-off. | Publish candidate; verify customer paths, rollback, operational handoff. |
 
-Source CI needs no tenant, cloud credentials or channel. Before image import, remove baked
-access, private/generated material and unsafe inputs ([audit](source-audit.md#0-public-import)).
+Source CI needs no tenant, cloud credentials or channel. Before importing images, remove baked
+access, private or generated material and unsafe inputs ([audit](source-audit.md#0-public-import)).
 Feature completeness, HA qualification, final Marketplace IDs and parent deployment-matrix
 choices gate production, not a build canary. During onboarding choose
 [registry visibility](https://konflux-ci.dev/docs/building/imagerepository/), label development
 artifacts unsupported and apply Red Hat redistribution rules to entitled RHEL content.
 
-Before stage publication, approve inputs, then create the EnterpriseContractPolicy (ECP),
+Before stage publication, approve inputs and create the EnterpriseContractPolicy (ECP),
 ReleasePlanAdmission (RPA) and matching ReleasePlan (RP). Konflux release data (KRD) validates ECP references;
 submit related managed objects together and tenant changes separately. Validate stage before
-production. KRD derives the Common Platform Enumeration (CPE) and product stream from the tenant prodsec template; production RPAs
-are checked against ProdSec product-definitions, stage RPAs are not. Even stage rh-advisories
-requires release-note fields/Engineering ID. Start official-name approval first
+production. KRD derives Common Platform Enumeration (CPE) and product stream from the tenant prodsec template;
+ProdSec product-definitions checks apply to production RPAs, excluding stage. Even stage rh-advisories
+requires release-note fields and an Engineering ID. Start official-name approval first
 ([lead times](productization.md)). Delivery repositories originate in production Pyxis and
 sync daily to stage ([identity](source-evidence.md#10-production-identity-precedents)).
 Marketplace’s approved cloudMarketplacesPrePush can supply private stage AMIs for production
-listing IDs; do not wait for final IDs (RHELOPC-2351/2331/2327; merged xKS RPA).
+listing IDs; don’t await final IDs (RHELOPC-2351, RHELOPC-2331 and RHELOPC-2327; merged xKS RPA).
 Use [recorded inputs](kickoff-decisions.md); never guess names, CPEs, registry paths,
 entitlement secrets or policy exceptions.
 
