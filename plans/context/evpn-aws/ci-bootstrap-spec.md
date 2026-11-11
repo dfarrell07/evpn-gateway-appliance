@@ -180,7 +180,8 @@ product preflight assertions in runtime tests rather than writing another valida
 controller/preflight case needs no container driver. Run it in that path when the selected
 behavior works unprivileged. Put only tests requiring Podman privileges, systemd, kernel
 networking, AWS credentials, physical trunks, Direct Connect, or an OCP EVPN
-topology in a dedicated ITS, Testing Farm, or delegated-lab pipeline.
+topology in a dedicated ITS, Testing Farm, delegated-lab pipeline, or a Prow job that
+provisions its own VM, as `ci/prow/e2e` does.
 
 Run the Molecule `idempotence` step for each role that
 changes a host: 7499 requires idempotent deploy and teardown, and the AWS role's 46 `aws` calls
