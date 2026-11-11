@@ -255,8 +255,10 @@ check — not kind, which with real OVN-K belongs to the later OCP interop lanes
 behind runner-agnostic entry points (toolchain pinned in `Dockerfile.ci`, test EE built by
 `make ee-image`) so CI only sets env and collects artifacts: `test/e2e/run.sh` is the inner
 lane, and `test/e2e/run_remote.sh` wraps it for the VM model (exports the base images, ships
-them over SSH, builds on the target, then runs the lane). The openshift/release Prow job
-wiring that calls `run_remote.sh` is the remaining cross-repo TODO.
+them over SSH, builds on the target, then runs the lane). openshift/release
+[#87688](https://github.com/openshift/release/pull/87688) (merged 2026-10-29) wires
+`ci/prow/e2e` to `run_remote.sh` on an EC2 VM from the `openshift-image-based-infra-aws-ec2`
+chain ([step](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-commands.sh)).
 
 Those runners also expose KVM: RHEL System Roles tests its networking role in
 CentOS Stream 9/10 VMs and bootc containers across an ansible-core matrix
