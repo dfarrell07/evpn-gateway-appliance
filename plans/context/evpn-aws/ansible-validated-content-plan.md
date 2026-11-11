@@ -13,7 +13,7 @@ apply to the Hub destination.
 
 | Box | On main | Action |
 | --- | --- | --- |
-| Production-ready | README limits use to lab/dev/test; WireGuard is dev/test only; the workload VTEP still ships | Untick with an explanation; owner confirms production scope |
+| Production-ready | README limits use to lab/dev/test; only WireGuard is implemented; the workload VTEP still ships | Untick with an explanation; owner confirms production scope; [IPsec dev/test is proposed](site-to-site-vpn-plan.md), not implemented |
 | Moved into `redhat-cop` | Repository remains in `openshift` | Untick; confirm the existing repository home |
 | Lint in a GitHub workflow | Lint runs per PR in Prow; no `.github/` workflow | Link Prow results; add an Action if enabled, otherwise request reviewer acceptance |
 | Production lint passes | `var-naming[no-role-prefix]` remains skipped; pipefail and ignore-errors fixes merged in [#30](https://github.com/openshift/evpn-gateway-appliance/pull/30) | Remove the skip with #37, or leave the box unticked with a reason |
