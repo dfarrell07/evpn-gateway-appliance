@@ -327,32 +327,32 @@ candidate and approved test revision; scanner-attestation success proves none of
 
 ## Collection and EE artifacts
 
-Run reviewed role behavior before destination certification ([sequence](#later-sequence));
+Test reviewed role behavior before destination certification ([sequence](#later-sequence));
 packaging-sensitive tests use the installed tarball. Publication still requires the
 destination’s full checks. Build from the valid collection root and retain archive checksum,
 tested `MANIFEST.json` digest, source revision and provenance. Verify the
 [checksum chain](#collection-content-integrity), metadata, argument specs, compatibility,
 and exclusion of lab payload, inventory, secrets and output.
 
-Run pinned `galaxy-importer` on that tarball with verified destination/content-class
+Run pinned `galaxy-importer` on that tarball with verified destination and content-class
 configuration. Its default disables `ansible-test`; import success is not certification.
-Add the agreed AAP sanity/core-version matrix, avoiding stale example pins. For certified
+Add the agreed AAP sanity and core-version matrix, avoiding stale example pins. For certified
 content, the partner team’s SHA-pinned checker bundles importer, production lint and sanity.
 Use native commands; sanity downloads environments and belongs outside offline verify.
-Use antsibull-nox only for demonstrated matrix/setup needs. Its merged
+Use antsibull-nox only for demonstrated matrix or setup needs. Its merged
 [build/import session d611d9a8](https://github.com/ansible-community/antsibull-nox/blob/d611d9a87ee543eca2092a56650ce3a7b68ada0a/src/antsibull_nox/sessions/build_import_check.py)
-read on 2026-10-07 downloads Galaxy content and unconstrained core/importer by default.
-Pinning a wrapper proves no offline/toolchain reuse. If selected, configure needed sessions
-and qualify provisioning/artifact identity. Wrappers, docs/license suites and EE builds
-are not prerequisites for initial smoke/lint.
+was read on 2026-10-07; it downloads Galaxy content and unconstrained core and importer by default.
+Pinning a wrapper does not prove offline execution or toolchain reuse. If selected, configure needed sessions
+and qualify provisioning and artifact identity. Wrappers, documentation and license suites,
+and EE builds are not prerequisites for initial smoke tests or lint.
 
 **Publisher choice, publication and readback.**
 
-Keep CI canonical; choose destination/trusted publisher under [15](kickoff-decisions.md).
+Keep CI canonical; choose the destination and trusted publisher under decision [15](kickoff-decisions.md).
 Owner-enabled hosted-Hub Actions may use [release_ah.yaml](prior-art.md#collection-and-lifecycle-references);
 Actions is required for that workflow, not native publication. Review and SHA-pin its
-copy/wrapper; compare rebuilt/tested manifest digests and verify content before `ansible-galaxy collection publish`.
-Restrict credentials to an environment for approved release tags/owners. Prefer service-account
+copy or wrapper; compare rebuilt and tested manifest digests and verify content before `ansible-galaxy collection publish`.
+Restrict credentials to an environment for approved release tags and owners. Prefer service-account
 inputs; personal offline tokens expire without refresh (`refresh_ah_token.yaml`).
 Prove branches, forks and unapproved tags cannot access it, and rejected candidates cannot publish.
 
@@ -362,54 +362,54 @@ code in `pull_request_target`. Pin native actionlint; add zizmor only for identi
 security gaps ([GitHub](https://docs.github.com/en/actions/reference/security/secure-use),
 [zizmor](https://docs.zizmor.sh/audits/)).
 
-Alternatives are a Konflux tenant publisher using RHTAS’s carrier/standard
+Alternatives are a Konflux tenant publisher using RHTAS’s carrier and standard
 `ansible-galaxy` publisher, or AAP Zuul. Tenant publishers declare string inputs
 `release`, `releasePlan`, `snapshot`; the controller passes `namespace/name` references,
 unlike ITS SNAPSHOT JSON. Build-namespace service accounts do not isolate Hub secrets
-from workloads that can select/mount them. Production needs managed or otherwise isolated
+from workloads that can select or mount them. Production needs managed or otherwise isolated
 release execution ([trust model](https://konflux-ci.dev/docs/trust-model/)).
 
-Rehearse on an isolated trial server/repository with verified visibility/promotion.
+Rehearse on an isolated trial server or repository with verified visibility and promotion.
 Hub staging can auto-approve, and hosted Hub expects approval-ready uploads (AAP-47430).
-Wrap `release_ah.yaml`’s hard-coded production URL for trials. Disposable 7509 AAP can host
+Wrap `release_ah.yaml`’s hard-coded production URL for trials. Disposable CORENET-7509 AAP can host
 this: installer `samples/inventory-growth` includes `[automationhub]`.
-Serialize publication; record destination, fully qualified collection name (FQCN), version, manifest digest and import/approval
-status. Await import/approval and bounded customer visibility. Assign failed-service recovery
-ownership and rehearse retries (AAP-93498/93724). Resume a version only for verified tested
-content; otherwise use a new version. Never delete/re-upload to force success. Verify visibility through the
+Serialize publication; record destination, fully qualified collection name (FQCN), version, manifest digest, import status and approval
+status. Await import and approval; verify customer visibility within a bounded time. Assign failed-service recovery
+ownership and rehearse retries (AAP-93498 and AAP-93724). Resume a version only for verified tested
+content; otherwise use a new version. Never delete and re-upload to force success. Verify visibility through the
 actual endpoint customers use before installing; version equality is insufficient.
 
 **Dependencies and execution environments.**
 
-Keep supported dependency ranges plus resolved versions/checksums, including transitive
-collections/Python. Align built MANIFEST, runtime metadata and docs. Exercise minimum/current
+Keep supported dependency ranges plus resolved versions and checksums, including transitive
+collections and Python dependencies. Align built MANIFEST, runtime metadata and docs. Exercise minimum and current
 allowed resolutions in supported AAP EEs; schedule fresh resolutions with a new inventory,
-preserving qualified inputs. AAP-93724/94061 show dependency and docs/package failures.
-Hermeto Galaxy support is unimplemented (STONEBLD-3730); requirements.yml is no lockfile,
-and carrier RPM SBOMs are no collection inventory. Reuse RHTAS’s explicitly versioned,
+preserving qualified inputs. AAP-93724 and AAP-94061 show dependency, documentation and package failures.
+Hermeto Galaxy support is unimplemented (STONEBLD-3730); requirements.yml is not a lockfile,
+and carrier RPM SBOMs do not inventory the collection. Reuse RHTAS’s explicitly versioned,
 pinned prior-release-to-candidate Molecule sequence ([prior art](prior-art.md)).
 
-Package controller Python/system dependencies discoverable by Builder, separate from development
+Package controller Python and system dependencies so Builder can discover them, separate from development
 dependencies. `meta/execution-environment.yml` paths are collection-relative; declared
-files may live under `meta/`, without mandated root requirements/bindep files
+files may live under `meta/`, without mandated root requirements or bindep files
 ([metadata](https://docs.ansible.com/projects/builder/en/latest/collection_metadata/)).
-Install smoke already introspects; missing declared files fail
+The install smoke test already introspects; missing declared files fail
 ([Builder source](https://github.com/ansible/ansible-builder/blob/ea0df628f9d36b34d64b0d93f3491ecd17ef4426/src/ansible_builder/_target_scripts/introspect.py)).
 Require the expected installed-artifact dependency inventory, then exercise roles in supported
-AAP EEs, including localhost filters, SDKs/CLI tools and writable paths. Successful introspection does not prove that undeclared requirements are installed or that
+AAP EEs, including localhost filters, SDKs, CLI tools and writable paths. Successful introspection does not prove that undeclared requirements are installed or that
 roles work in the supported EE. A workstation installation cannot establish that compatibility. Use an approved existing or pinned test EE.
 
-An EVPN-owned shipped EE needs Product approval. If shipped, pin base/builder, generate with
+An EVPN-owned shipped EE needs Product approval. If shipped, pin the base and builder, generate with
 pinned Builder and validate its Containerfile against the target cluster’s pipeline.
 Do not assume stage names, raw-tarball OCI workarounds, Enterprise Contract (EC) exceptions or catalog tasks
-without reviewed cluster precedent. The non-shipped 7508 test EE (`test/e2e/ee/`,
+without reviewed cluster precedent. The non-shipped CORENET-7508 test EE (`test/e2e/ee/`,
 `make ee-image`) uses collection EE metadata and pinned Builder; qualify it likewise.
 
 ### Measured collection build and import behavior
 
 The [probes](source-evidence.md#collection-build-and-import-probes) show deny-list exposure
-to new files, importer blind spots for undeclared dependencies/private payloads, and role
-discovery borrowed from Python paths. Manifest identity can survive changed archive bytes;
+to new files, importer blind spots for undeclared dependencies and private payloads, and role
+discovery through Python paths. Manifest identity can survive changed archive bytes;
 installation still needs isolation and dependencies must be declared. Requalify consumers
 and counterexamples when tools change.
 
@@ -419,24 +419,24 @@ Merged core 2.21.4 [997ad6b3](https://github.com/ansible/ansible/blob/997ad6b349
 puts `FILES.json`’s SHA-256 in `MANIFEST.json`; FILES lists payload checksums.
 `install_artifact` checks payloads but omits manifest-to-FILES comparison;
 `verify_local_collection` checks both ([host probe](source-evidence.md#collection-checksum-chain-probe)).
-PR CI builds/installs in one job. Across systems, run collection verify and compare the
+PR CI builds and installs in one job. Across systems, run collection verify and compare the
 manifest with the independently retained tested digest. Offline verification trusts the
 local manifest; supported signatures authenticate that root. Keep archive checksums for
 exact-byte transfers; trusted rebuilds may change gzip bytes, so compare verified content.
-Verification misses unlisted archive members and cannot replace packaging/public-input
+Verification misses unlisted archive members and cannot replace packaging and public-input
 exclusions. Use [native verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_verifying.html),
 without a project checksum walker, new schema or second workspace.
 
-`check-collection-tarball.sh` reports unapproved root paths, requires README/runtime
+`check-collection-tarball.sh` reports unapproved root paths, requires a README and runtime
 metadata and prints the manifest digest; it cannot classify files inside approved
 directories. Install smoke requires every source role. Retain these checks until native
 manifest inclusions and required-path assertions replace them ([budget](ci-source.md#custom-code-budget)).
 
 Follow destination signing rules and the customer’s trusted keyring, independently of any
-Open Container Initiative (OCI) carrier. Ansible’s protocol requires `+1` or the approved stricter count:
-plain `1`/`all` accept empty sets; core 2.21.4 defaults to `1` in
+Open Container Initiative (OCI) carrier. Ansible’s signature protocol requires `+1` or the approved stricter count:
+plain `1` and `all` accept empty sets; core 2.21.4 defaults to `1` in
 `verify_file_signatures`. Reject unsigned, wrong-key and tampered content. Read back the
-exact FQCN/version from the server; extracted local tarballs do not exercise server signatures
+exact FQCN and version from the server; extracted local tarballs do not exercise server signatures
 ([consumer verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_installing.html#installing-collections-with-signature-verification)).
 
 ## Konflux implementation checks
