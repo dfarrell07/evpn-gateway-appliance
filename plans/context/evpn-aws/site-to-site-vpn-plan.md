@@ -101,13 +101,13 @@ for the tunnel and 1396 for inner IPv4 VXLAN; cipher/NAT overhead can reduce it.
 reconciles per-AZ Route Server peers and disables primary-ENI SourceDestCheck. Infrastructure
 owners provide Route Servers/endpoints and table associations/propagation.
 Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go)
-provide L3 reachability, not EVPN VTEP configuration. [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html)
-updates VPC tables, not TGW tables. Dummy VTEPs need per-node VPC routes plus
-TGW static/Connect routing; ENI VTEPs use existing VPC CIDRs. Keep on-premises return routes
-pointing to TGW, not workers.
+provide L3 reachability, not EVPN. [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html)
+updates VPC, not TGW, tables. Dummy VTEPs need per-node VPC routes plus
+TGW static/Connect; ENI VTEPs use VPC CIDRs. Return routes to on-premises must target
+the selected gateway—TGW for the hub or [VGW via propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw)—never workers.
 **Align without a 7500 dependency:** agree FRR/RouteAdvertisements and SourceDestCheck
-ownership. Optional coexistence must prove the [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
-cannot leak PodNetwork routes to EVPN peers; test deletion as well as startup.
+ownership. Coexistence must prove the [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
+cannot leak PodNetwork routes to EVPN peers; test startup and deletion.
 
 ### EVPN peering
 
