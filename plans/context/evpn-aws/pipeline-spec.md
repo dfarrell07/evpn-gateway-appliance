@@ -572,79 +572,77 @@ Use CORENET-6581, OCPSTRAT-3054 and OCPSTRAT-3770 telemetry contracts and select
 ### Release entry gates
 
 Set production `release.appstudio.openshift.io/auto-release: "false"`; choose
-stage automation deliberately. Before creating Release CRs, verify the exact candidate’s
-tests/approvals and record candidate, channels and approver. Control Release creation and
-gate/publisher changes: disabled auto-release or author labels enforce no approval.
-Manual release proves no gates; keep one-shot Releases outside reconciled GitOps.
+stage automation deliberately. Before creating Releases, verify the exact candidate’s
+tests and approvals; record candidate, channels and approver. Control Release creation and
+gate and publisher changes: disabled auto-release and author labels don’t enforce approval.
+Manual release doesn’t prove gate success; keep one-shot Releases outside reconciled GitOps.
 
 Check applicable shipping freezes and approved exceptions at entry and delayed retries. Conforma’s configured
-calendar is no live check; agree release-owner enforcement until platform support exists
+calendar isn’t a live check; agree release-owner enforcement until platform support exists
 ([evidence](source-evidence.md#5-release-configuration-and-publication-need-their-own-gates)).
-Validate resolved RP → RPA → ECP/destination against the approved application/line.
-Canary policy on complete and channel-mapped Snapshots; mapping can remove base matches
+Validate resolved RP → RPA → ECP and destination against the approved application and line.
+Trial the policy on complete and channel-mapped Snapshots; mapping can remove base matches
 ([policy](bib-configuration-spec.md#enterprise-contract-and-package-access)).
 Label-based RPA lookup checks origin, not application allowlists (RELEASE-2372).
 
-Recheck named suites/approved test revisions at release entry, including collection
-publishing; reject missing/skipped/failed/infrastructure evidence despite green aggregates.
-A tenant pre-release pipeline may precede managed release. Manual validation/Conforma do
+Recheck named suites and approved test revisions at release entry, including collection
+publishing. Reject missing, skipped or failed evidence and infrastructure failures despite green aggregate statuses.
+A tenant pre-release pipeline may precede managed release. Manual validation and Conforma do
 not enforce arbitrary EVPN tests; tenant-only publishers also need artifact policy because
 omitting managed targets omits managed verification.
-Preflight, publisher and finalPipeline must fail the Tekton run on failure/missing evidence.
+Preflight, publisher and finalPipeline must fail the Tekton run on failure or missing evidence.
 The controller checks Succeeded, not TEST_OUTPUT; successful exits with failure reports
-do not block release. Test both reported failure and missing required evidence.
+don’t block release. Test both reported failure and missing required evidence.
 
 ### Source and vulnerability assessment
 
-Verify every attested repository/commit, including nudges, against approved source/line.
-Snapshot fields/push labels alone are insufficient; branch-tip equality would reject valid
+Verify every attested repository and commit, including nudges, against approved source and line.
+Snapshot fields and push labels alone are insufficient; branch-tip equality would reject valid
 old candidates.
 
 Reassess exact-candidate vulnerabilities within Security’s freshness window, including
-embedded/runtime and non-RPM payloads. Retain scan time, scanner/database/policy and
-exceptions. Read complete reports for expected components/platforms: Clair SCAN_OUTPUT
+embedded, runtime and non-RPM payloads. Retain scan time, scanner, database, policy and exceptions. Read complete reports for expected components and platforms: Clair SCAN_OUTPUT
 can omit fixable findings without RHSA links
 ([reporting](prior-art.md#security-inventory-handoff)).
 KRD roots exclude cve.cve_blockers (KONFLUX-7113); verify EVPN’s deployed policy.
-KONFLUX-15693 was approved September 28, estimated October 30, to block missing Critical
-errata over 30 days/Important over 90, warning on younger gaps. Its September 7 thread
-proposed warnings first; verify blocking activation. Merge pinned-base/lockfile updates
+KONFLUX-15693 (approved September 28, estimated October 30) would block missing Critical
+errata after 30 days and Important errata after 90 days, warning on younger gaps. Its September 7 thread
+proposed warnings first; verify blocking activation. Merge pinned-base and lockfile updates
 within those windows; [scheduled same-commit rebuilds](https://konflux-ci.dev/docs/building/scheduled-builds/)
 cannot refresh hermetic inputs. Keep Security preflight until deployed coverage is equivalent.
 
-Confirm embargo clearance per public channel and map fixed CVEs to every affected delivered
-component. Managed checks inspect populated release-note CVEs, discovering no omissions.
-Disk CDN lacks that check; retain preflight clearance until equivalent enforcement
+Confirm embargo clearance per public channel; map fixed CVEs to all affected delivered components. Managed checks inspect listed release-note CVEs without discovering omissions.
+Disk CDN lacks that check; retain preflight clearance until equivalently enforced
 ([delivery](bib-configuration-spec.md#customer-delivery-channels)).
 
 ### Publication
 
 Publish approved artifacts via authenticated registry.redhat.io for bootc updates, disk CDN,
-approved AMI channel and Hub/Galaxy. Put dashboards/alerts in the collection, such as
-monitoring-role files; 7522 needs no extra channel.
+approved AMI channel and Hub or Galaxy. Put dashboards and alerts in the collection, such as
+monitoring-role files; CORENET-7522 needs no extra channel.
 
-Reuse retained Release status, managed/internal results and published identities as the
-completion/retry ledger; add missing readback, not a new database/service. Before replacing
-Releases, reconcile side effects/unfinished work with the owner. Marketplace needs vetting
-evidence, version/artifact reconciliation and approved retirement/rollback settings
+Use retained Release status, managed and internal results and published identities as the
+completion and retry ledger. Add missing readback without a new database or service. Before replacing
+Releases, reconcile side effects and unfinished work with the owner. Marketplace needs vetting
+evidence, version and artifact reconciliation and approved retirement and rollback settings
 ([channels](bib-configuration-spec.md#customer-delivery-channels)).
-Assert exact mapped names/digests and bill-of-materials coverage: unmatched names disappear;
+Assert exact mapped names, digests and bill-of-materials coverage: unmatched names disappear;
 singleComponentMode can reject manual Snapshots. Check disk files, unique destinations
 and per-component checksums.
 
 Define partial-publication recovery and customer-tag advancement. rh-advisories can skip
-historically released Snapshots; retry success proves no restored tag. Stage-test approved
+historically released Snapshots; retry success doesn’t prove tag restoration. Stage-test approved
 skipFilter:true republication or tag restoration and verify live digests. Separately test
-correct-digest retries with missing SBOM/attestation attachments: push-snapshot skips matching
-digests without checking metadata; skipFilter does not override that. Prove owner repair
+correct-digest retries with missing SBOM or attestation attachments: push-snapshot skips matching
+digests without checking metadata; skipFilter doesn’t override that. Prove owner repair
 and reject incomplete readback ([implementation](source-evidence.md#5-release-configuration-and-publication-need-their-own-gates)).
 Serialize mutable channels and recheck current versions before retry. Old candidates need
-rollback authorization; auto-release supersession does not order manual promotions.
+rollback authorization; auto-release supersession doesn’t order manual promotions.
 Test two approved candidates completing out of order, then retrying the older.
 
-Registry releases have no self-service rollback. The cached draft releng
-[SOP f4f0e13](https://gitlab.cee.redhat.com/konflux/docs/sop/-/blob/f4f0e13/releng/container-release-rollback.md),
-including bootc, uses Pub to remove/repoint tags, edits Pyxis and retracts advisories.
+Registry releases have no self-service rollback. The cached releng draft
+[SOP f4f0e13](https://gitlab.cee.redhat.com/konflux/docs/sop/-/blob/f4f0e13/releng/container-release-rollback.md)
+covers bootc. It uses Pub to remove or repoint tags, edits Pyxis and retracts advisories.
 Repointing requires an existing tag on the correct digest; give releases immutable tags.
 Cached BGP CC adds `{{ git_sha }}` and `{{ labels.version }}-{{ timestamp }}` beside moving
 `{{ labels.version }}`. Agree releng recovery before appliances follow update tags; bad tags
@@ -652,25 +650,25 @@ reach every appliance upgrading before repair.
 
 ### Customer readback
 
-Use RP finalPipeline or equivalent publisher readback with representative consumer permissions,
-subscriptions and launch access. Verify downloads/checksums; registry pulls, required
-signatures/SBOMs/attestations/source; collection install; and published AMI launch.
-Match launched ID/booted identity to the ledger. Adapt RHEL AI’s latest-in-version-stream
+Use RP finalPipeline or equivalent publisher readback with representative customer permissions,
+subscriptions and launch access. Verify downloads and checksums; registry pulls and required
+signatures, SBOMs, attestations and source; collection install; and published AMI launch.
+Match the launched ID and booted identity to the ledger. Adapt RHEL AI’s latest-in-version-stream
 Marketplace smoke for exact release identity ([example](prior-art.md#runnable-test-patterns)).
-Private AMIs/Pulp uploads alone are insufficient (RHELDST-25997).
+Private AMIs and Pulp uploads don’t suffice (RHELDST-25997).
 Failed readback must fail publication and Konflux Release while retaining the partial ledger.
-This detects failures without undoing publication: Pub tag removal leaves cosign/PQC signatures
+This detects failures without undoing publication: Pub tag removal leaves cosign and post-quantum (PQC) signatures
 with no removal path (SOP). Follow [phase handling/AAP precedent](bib-configuration-spec.md#customer-delivery-channels).
 
 ### Security inventory and maintenance
 
-Agree/canary ProdSec’s product/update-stream, SBOM-location and disk/collection inventory
-contract before production. Verify post-publication ingestion; carriers, CI-only SBOMs and
-CPEs prove no ongoing CVE monitoring. Internal ImageRepository templates register build-push
+Before production, agree and trial ProdSec’s contract for product, update stream,
+SBOM location, and disk and collection inventory. Verify post-publication ingestion; carriers, CI-only SBOMs and
+CPEs don’t prove ongoing CVE monitoring. Internal ImageRepository templates register build-push
 SBOM webhooks to Bombino, including Portal disks; ask ProdSec whether that or release-time
-ingestion applies. Reuse approved inventory/services
+ingestion applies. Reuse approved inventories and services
 ([examples](prior-art.md#security-inventory-handoff)).
-Apply the same gates to vulnerability/maintenance releases. Record release, Networking/QE,
+Apply the same gates to vulnerability and maintenance releases. Record release, Networking, QE,
 AWS-cleanup, Security, AAP and support owners, rollback authority, evidence retention and
 incident routing.
 
