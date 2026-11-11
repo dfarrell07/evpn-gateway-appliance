@@ -90,7 +90,7 @@ for real YAML.
 
 ## KRD mechanics
 
-KRD `8c18efee29` was checked against its `AGENTS.md`, tests and tenant scripts.
+Konflux release data (KRD) `8c18efee29` was checked against its `AGENTS.md`, tests and tenant scripts.
 Submit tenant infrastructure and managed release configuration as separate changes.
 Releng must approve constraint changes; teams can self-approve RPAs within those
 constraints. Never guess team, cluster, registry or pipeline values, or copy another
