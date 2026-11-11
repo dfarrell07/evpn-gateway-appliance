@@ -42,7 +42,7 @@ under the rule above. Reviewer identity alone does not supply that owner.
 
 | Requirement, fact or review direction | Evidence |
 | --- | --- |
-| Direct Connect and Site-to-Site VPN are the production transports; WireGuard is development/test only | CORENET-7498 acceptance criteria |
+| Direct Connect and Site-to-Site VPN are the production transports; WireGuard is limited to development/test, not required there | CORENET-7498 description; the [proposal to use IPsec for dev/test](site-to-site-vpn-plan.md#requirements-and-scope) awaits owner agreement |
 | Canonical source is public `github.com/openshift/evpn-gateway-appliance`, Apache-2.0, owned by OpenShift Core Networking | DPP-22292 (approved and created 2026-09-28; license, `OWNERS` and these documents, no product source) |
 | Azure and GCP implementations are out of scope for this epic | CORENET-7498 scope |
 | FRR and `frr-metrics` come from the Red Hat–built `frr-rhel9` image ([option A](pipeline-spec.md#runtime-payload-corenet-7505); the review wrote "openshift/frr image", read here as the image built from `openshift/frr`), and `frr-metrics` must be changed to need no Kubernetes cluster and to export EVPN metrics (decision 10, in part) | Review of pull request #2 by the Networking maintainers, 2026-10-01 (comment by `jcaamano`) |
@@ -185,9 +185,10 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   VMware/NSX segments, which adds vmdk/ova if vSphere is supported; it does not replace qcow2 unless
   the Jira changes. The task breakdown (§7.3.3) also names bare metal, which would add an installer
   artifact (`build-vm-image` 0.3.2 accepts `anaconda-iso`, `bootc-installer`, `iso` and
-  `pxe-tar-xz`). RHEL kernels refuse WireGuard and TCP-MD5 in FIPS mode. Options include
-  WireGuard tests in non-FIPS development environments, IPsec-only labs or a separate FIPS
-  variant; a separately shipped variant needs approval.
+  `pxe-tar-xz`). RHEL kernels refuse WireGuard and TCP-MD5 in FIPS mode. The
+  [VPN plan](site-to-site-vpn-plan.md#implementation-order) proposes IPsec for dev/test;
+  temporary WireGuard comparison runs need non-FIPS hosts. A separately shipped FIPS
+  variant still needs approval.
   Settle supported FIPS-mode BGP authentication ([contract](containerfile-refactor-spec.md#required-outcomes)). *Owner: PM /
   Architecture.*
 - **AMI channel.** *Owner: PM / cloud publishing / releng.*
