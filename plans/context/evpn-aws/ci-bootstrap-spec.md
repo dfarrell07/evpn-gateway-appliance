@@ -122,17 +122,17 @@ Bot activation remains the repository owner’s choice and blocks no other check
 
 ## Required source checks
 
-The read-only 2026-10-16 criteria refresh closed CORENET-7507’s YAML/Ansible lint;
+The read-only 2026-10-16 criteria refresh closed CORENET-7507’s YAML and Ansible lint;
 [CORENET-7667](https://redhat.atlassian.net/browse/CORENET-7667) retains per-role
-Molecule, VNI/ASN/transport validation and approved Hub/Galaxy build/publication.
-Merged `check-ansible` lint/build/install checks are the baseline. Nox, a second schema,
+Molecule tests, validation of VNI, ASN and transport inputs, and approved builds and
+publication to Hub or Galaxy. Merged `check-ansible` lint, build and install checks are the baseline. Nox, a second schema,
 documentation style lint and a new execution environment are not acceptance criteria.
 
-Use `make verify OFFLINE=1`, one native target/prerequisite per selected check, and
+Use `make verify OFFLINE=1`, one native target or prerequisite per selected check, and
 the [source queue](ci-source.md#queue). Install tools in the CI image; prove clean and
 seeded-failure execution. Test tarballs outside the checkout. Static checks do not
 execute argument validation or establish runtime dependencies; runtime negative cases
-must invoke deployment’s argument specs/preflight and reject input before change.
+must invoke deployment’s argument specifications and preflight checks and reject input before change.
 Source verification needs no AWS identity, tenant or workstation; grant role-test
 privileges only for demonstrated behavior.
 
@@ -142,8 +142,7 @@ explain syntax-check dependency gaps, build exclusion gaps and scanner blind spo
 ### Use maintained tools; keep custom checks small
 
 Prefer maintained, pinned tools. The [custom-code budget](ci-source.md#custom-code-budget)
-owns helpers and retirement conditions; [deferred](ci-source.md#deferred) explains scanner/link
-replacement limits. Reuse [peer configurations](prior-art.md#choose-the-example-by-delivery-problem)
+owns helpers and retirement conditions; [deferred](ci-source.md#deferred) explains limits on replacing scanners and link checkers. Reuse [peer configurations](prior-art.md#choose-the-example-by-delivery-problem)
 selectively; copy neither whole hook suites nor suppressions.
 
 #### Findings that change the design
@@ -167,7 +166,7 @@ Use native mechanisms first; add only the missing product assertions.
 | Work | Native mechanism and residual contract |
 | --- | --- |
 | Collection | Use build/install/verify, approved publishing and `manifest` inclusions. Assert required content, tested identity and [readback](#collection-and-ee-artifacts). |
-| Roles/topology | Reuse role preflight and reviewed health checks in the containerlab EE lane (7508); add appliance scenarios and expected-case pytest/testinfra assertions ([placement](#test-placement)). |
+| Roles/topology | Reuse role preflight and reviewed health checks in the containerlab EE lane (CORENET-7508); add appliance scenarios and expected-case pytest/testinfra assertions ([placement](#test-placement)). |
 | Candidate/results | Use jq, maintained result formatting and effective Conforma policy; verify exact set, nonzero cases and trusted subject/revision ([candidate](pipeline-spec.md#candidate-snapshot), [results](#test-placement)). |
 | AWS | Reuse backend provisioning, cleanup and durable records; use Boskos only for shared Prow labs. Cover partial creation/cancellation and owned-resource cleanup ([contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)). |
 | Evidence | Reuse release/backend/archive records; prove missing binding/retrieval and channel [readback](pipeline-spec.md#customer-readback) ([visibility](#evidence-visibility)). |
@@ -175,15 +174,15 @@ Use native mechanisms first; add only the missing product assertions.
 
 These selected-lane requirements do not mandate six programs. Exercise one real backend
 scenario before writing an adapter. A few PipelineRuns need no task-repository scaffold.
-Carriers, EEs, formatters, policy engines and ledger services each need a product or
-demonstrated implementation need ([sources](prior-art.md#choose-the-example-by-delivery-problem)).
+Add carriers, EEs, formatters, policy engines and ledger services only for a product
+requirement or demonstrated implementation need ([sources](prior-art.md#choose-the-example-by-delivery-problem)).
 
 ### What may block a pull request
 
 Tie source merge checks to maintained source and pinned tools. Schedule changing
 advisories, scanner databases, link liveness, latest versions and
 [fresh-resolution compatibility](#collection-and-ee-artifacts); gate release only where
-approved product/security policy requires it. Runtime lanes retain their requirements.
+approved product or security policy requires it. Runtime lanes retain their requirements.
 Vulnerability acceptance has a separate release gate ([Policy row](agent-guide.md#verified-facts-that-are-easy-to-get-wrong)).
 Verify’s link check is offline. Schedule a later qualified native online target;
 local `make check` retains authenticated helpers until replacement proofs pass.
