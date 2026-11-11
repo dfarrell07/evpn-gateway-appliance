@@ -83,6 +83,13 @@ terminates separate BGP sessions. This avoids transitive peering but adds one
 appliance VPN per VPC and more peerings and routes.
 [One DX gateway can reach 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
+The [VPN budget](networking-spec.md#required-handoff-to-ciqe) is at most 1446 bytes
+for the tunnel and 1396 for inner IPv4 VXLAN; cipher/NAT overhead can reduce it.
+
+The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
+expected live migration to fail at reduced inner MTU; 7514 owns the internet-mode
+acknowledgement. Validate that expectation with CNV.
+
 Approve cluster isolation and nonoverlapping VPC address ranges. Qualification must prove VTEP discovery, independent covering routes, route filtering, both tunnels and any claimed multipath behavior. See [routing checks](#routing-and-vtep-checks).
 
 Moving test-only WireGuard forwarding to another fixture changes #23/the prototype
@@ -101,8 +108,6 @@ and the smallest VPN/DX failover budget, including existing flows.
 A [hosted connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
 allows one VIF, non-adjustable; a DX gateway already associated with a VGW/private
 VIF cannot attach to TGW. Order the DX lab after gateway selection, or budget two hosted connections.
-The [VPN budget](networking-spec.md#required-handoff-to-ciqe) is at most 1446 bytes
-for the tunnel and 1396 for inner IPv4 VXLAN; cipher/NAT overhead can reduce it.
 
 ### BGP Cloud Connector
 
@@ -110,27 +115,6 @@ Coordinate with BCC without making it a dependency of 7500. Agree who owns FRR,
 RouteAdvertisements and the primary network interface’s source/destination-check
 setting. Test startup and deletion to prove BCC’s [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
 cannot advertise PodNetwork routes to EVPN peers.
-
-### Test obligations
-
-For local IPsec regression, adapt [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html)
-to Linux IPsec/FRR with synthetic keys. In real AWS tests, check the
-[configuration supplied for that VPN connection](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
-Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html),
-[DPD/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
-[maintenance MED](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
-failover and coordinated [AWS/host PSK changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
-Pin appliance/kernel/IPsec/FRR/OCP payloads; test reboot, FIPS and MTU/MSS/DF.
-Relay loss withdraws learned EVPN routes and flushes MACs despite data-path bypass.
-Measure flush time and forwarding outage over VPN; 7503/7515 must qualify
-[graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
-The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
-expected live migration to fail at reduced inner MTU; 7514 owns the internet-mode
-acknowledgement. Validate that expectation with CNV.
-Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
-and [OpenPERouter reflector cases](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go)
-against EGA artifacts. Standard tunnels cap at [140k PPS](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html);
-CNV owners set migration goodput, dirty rate, concurrency and recovery. Qualify large tunnels separately.
 
 ### Cost model
 
@@ -242,6 +226,24 @@ At IPv4 ingress on the relay and appliance, reject
 and leaked VPC/control prefixes. Preserve EVPN next hops and separate routes
 covering the VTEP addresses. Test withdrawal, replacement, security groups,
 network access lists, UDP 4789, TCP 179, return paths and source/destination checks.
+
+### Test obligations
+
+For local IPsec regression, adapt [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html)
+to Linux IPsec/FRR with synthetic keys. In real AWS tests, check the
+[configuration supplied for that VPN connection](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
+Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html),
+[DPD/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
+[maintenance MED](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
+failover and coordinated [AWS/host PSK changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
+Pin appliance/kernel/IPsec/FRR/OCP payloads; test reboot, FIPS and MTU/MSS/DF.
+Relay loss withdraws learned EVPN routes and flushes MACs despite data-path bypass.
+Measure flush time and forwarding outage over VPN; 7503/7515 must qualify
+[graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
+Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
+and [OpenPERouter reflector cases](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go)
+against EGA artifacts. Standard tunnels cap at [140k PPS](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html);
+CNV owners set migration goodput, dirty rate, concurrency and recovery. Qualify large tunnels separately.
 
 ### CI setup and fixtures
 
