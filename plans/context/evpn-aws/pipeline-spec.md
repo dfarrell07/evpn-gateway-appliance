@@ -23,44 +23,46 @@ sources, revisions, Jira findings and verification limits.
 
 ## Outcome and ownership
 
-Deliver the bootc (bootable container) image as the registry update source, on-prem disks
-(qcow2 for 7506/7522; vmdk/ova if vSphere is supported), an Amazon Machine Image (AMI),
-and the collection. Jira 7499 names `redhat.evpn_migration`; the 2026-10-02 review directs
-`network.evpn_gateway`, with owner/publication approval pending. Include versioned
-dashboards, alerts, deployment/lifecycle docs and support boundaries.
+Deliver the bootc image as the registry update source, on-prem disks
+(qcow2 for CORENET-7506 and CORENET-7522; vmdk or ova if vSphere is supported), an AMI,
+and the collection. Jira CORENET-7499 names `redhat.evpn_migration`; the 2026-10-02 review directs
+`network.evpn_gateway`, with ownership and publication approval pending. Include versioned
+dashboards, alerts, deployment and lifecycle docs and support boundaries.
 
-7506/7522 require an AMI through an approved AWS workflow, using bootc-image-builder’s (BIB) raw disk.
+CORENET-7506 and CORENET-7522 require an AMI from bootc-image-builder’s (BIB) raw disk
+through an approved AWS workflow.
 Its customer channel and RHEL entitlement remain open ([decision](kickoff-decisions.md)).
-Converting customer RHEL with `bootc install to-existing-root` is test convenience,
+Converting customer RHEL with `bootc install to-existing-root` is a test convenience,
 not that deliverable unless Jira changes.
 
-The public [repository](https://github.com/openshift/evpn-gateway-appliance) was created
-2026-09-28 (DPP-22292), owned by OpenShift Core Networking. It establishes GitHub,
-Prow/Tide merges, optional owner-requested Actions and a public Konflux cluster for a team tenant.
-Proposed responsibilities: Releng owns 7505/7506/7667/7522 delivery mechanisms;
-Networking owns behavior/topology; QE owns qualification. Their evidence gates production,
-without blocking unrelated source CI.
+The public [repository](https://github.com/openshift/evpn-gateway-appliance), created 2026-09-28 (DPP-22292),
+belongs to OpenShift Core Networking. It establishes GitHub,
+merges through Prow and Tide, optional owner-requested Actions and a public Konflux cluster for a team tenant.
+Proposed owners are releng for delivery mechanisms in CORENET-7505, CORENET-7506,
+CORENET-7667 and CORENET-7522; Networking for behavior and topology; and QE for qualification.
+Their evidence gates production,
+while unrelated source CI proceeds.
 
 The [decision index](kickoff-decisions.md#decisions-at-a-glance) records these open inputs.
-All owners below are proposed; review directions still need accountable approval.
+These owners are proposed; review directions need accountable approval.
 
 | Input and deadline | Proposed owners |
 | --- | --- |
-| 7–9: product home, cluster and canary setup before Gate B | PM / Engineering / ART (7); Engineering / Konflux platform / releng (8); Engineering / Konflux platform (9) |
-| 10: payload/base/package inputs for Gate B; 16: standalone exporter and EVPN-series work before metrics qualification | Networking / PM / Product Security (10); Networking / 7504 owner (16) |
-| 2: name/architecture approvals from the start; 17: Engineering ID before stage, remaining product identity before production | PM / Product Security / releng |
-| 5: collection-name/publication approval and remaining shape/class/scope/layout | Architecture / AAP content |
-| 13: AMI channel/entitlement before stage | PM / cloud publishing / releng |
-| 14: stage objects and released-AMI lookup before stage | Releng / channel owners / Architecture |
-| 15: collection publisher/destination before stage | PM / AAP content / releng |
+| 7–9: product home, cluster, canary; Gate B | PM / Engineering / ART (7); Engineering / Konflux platform / releng (8); Engineering / Konflux platform (9) |
+| 10: payload/base/package inputs; Gate B. 16: standalone exporter/EVPN series; before metrics qualification | Networking / PM / Product Security (10); Networking / CORENET-7504 owner (16) |
+| 2: name/architecture approvals; start now. 17: Engineering ID before stage; remaining identity before production | PM / Product Security / releng |
+| 5: collection-name/publication approval; remaining shape/class/scope/layout | Architecture / AAP content |
+| 13: AMI channel/entitlement; before stage | PM / cloud publishing / releng |
+| 14: stage objects/released-AMI lookup; before stage | Releng / channel owners / Architecture |
+| 15: collection publisher/destination; before stage | PM / AAP content / releng |
 
 [CORENET-7498](https://redhat.atlassian.net/browse/CORENET-7498) requires Direct Connect
-(DX) and Site-to-Site VPN; WireGuard is development/test only. Remove legacy
-`evpn_cloud_workload` from production; separate emulation/harnesses from collection
-content (7515). Terraform remains lab scaffolding. Confirm shipped AWS provisioning roles;
+(DX) and Site-to-Site VPN; WireGuard is for development and testing only. Remove legacy
+`evpn_cloud_workload` from production; separate emulation and harnesses from collection
+content (CORENET-7515). Terraform remains lab scaffolding. Confirm shipped AWS provisioning roles;
 the source intends Ansible. A shipped execution environment (EE) is optional and cannot
 replace the collection. Parent [OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413)
-requires L2 and feasible L3: qualify L2 first and explicitly decide whether to include/defer L3.
+requires L2 and feasible L3: qualify L2 first and decide whether to include or defer L3.
 
 ## Sequence: only block work on inputs it needs
 
