@@ -23,6 +23,30 @@ AWS `.metal` remains [platform AWS](https://github.com/openshift/installer/blob/
 checked criteria/comments grant no exception. AWS OCP tests remain experimental;
 release requires an accountable platform/version support decision or exception.
 
+## Delivery and proof
+
+### Questions for owner decision
+
+1. Who approves AWS EVPN support scope or an exception?
+2. Which gateway will Jaime select after consulting Vincenzo (7515)? Assign 7501
+   and record its VIF correction, isolation/ECMP and BCC ownership.
+3. How will 7503 relay HA, 7502 multihoming, 7708, security, CNV and CI owners agree
+   budgets, gates and cleanup? Record [owner/date/evidence](kickoff-decisions.md).
+
+### Ranked evidence spikes
+
+1. Owner/Test Platform review: support/topology/IAM, 30–60 minutes, $0 cloud.
+2. B: half–one-day setup; 30–60-minute routing, /32, tunnel/churn tests; hosts extra.
+3. FRR canary: one hour, ~$0.45 TGW/~$0.30 VGW.
+4. OCP: 1–2 test hours for ENIs/isolation/replacement; two-cluster network $0.265/hour plus extras.
+5. Capacity/failover: two hours, $0.43 standard/$1.53 large network with CGW IP; soaks extra.
+
+### Implementation order
+
+Agree contracts and owned lifecycle first. Promote B → AWS/FRR → OCP qualification,
+including second-cluster isolation and cleanup; document only qualified profiles,
+recovery/rotation, limits and candidate-bound release evidence.
+
 ## Requirements and scope
 
 7498 requires AWS VPN and Direct Connect; WG is development/test only.
@@ -63,27 +87,7 @@ requiring no transitive peering.
 One appliance VPN per VPC and more peerings/routes add complexity;
 [one DX gateway reaches 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
-Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
-Select attachment propagation by table; constrain advertised prefixes at their BGP
-source. Approve isolation and nonoverlapping VPC CIDRs. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
-for on-premises VTEP/control prefixes and infra↔cluster control traffic through TGW;
-propagation does not populate VPC tables. Enable each required AZ.
-Remove owned WG-only TGW→infra/relay-ENI routes before VPN/DX; same-prefix static
-routes override propagated routes. Assert routing and capture relay traffic.
-[VGW preference and asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
-do not imply both directions use one tunnel. Test both tunnels and compatible
-TGW ECMP paths; aggregation does not guarantee one-flow throughput.
-
-Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
-ENI IPv4 VTEPs, the [node-IP case OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
-Verify primary-ENI annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
-[discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
-TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
-advertises VPC CIDRs over VPN; DX uses allowed prefixes, while VGW advertises its VPC CIDR.
-Deny [OCP-origin VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
-and VPC/control-prefix leaks at relay/appliance IPv4 ingress. Preserve EVPN next
-hops and independent covering routes. Test withdrawal, replacement, SGs/ACLs,
-UDP 4789/TCP 179, return paths and source/destination checks.
+Approve cluster isolation and nonoverlapping VPC address ranges. Qualification must prove VTEP discovery, independent covering routes, route filtering, both tunnels and any claimed multipath behavior. See [routing checks](#routing-and-vtep-checks).
 
 ### Direct Connect
 
@@ -240,26 +244,28 @@ Two-cluster CI requires [custom provision](https://github.com/openshift/release/
 Test Platform-approved termination grace for interrupted-step termination, bounded
 fixture cleanup first, bounded gathering and applicable destroys, plus demonstrated cancellation cleanup.
 
-## Delivery and proof
+## Implementation detail
 
-### Questions for owner decision
+### Routing and VTEP checks
 
-1. Who approves AWS EVPN support scope or an exception?
-2. Which gateway will Jaime select after consulting Vincenzo (7515)? Assign 7501
-   and record its VIF correction, isolation/ECMP and BCC ownership.
-3. How will 7503 relay HA, 7502 multihoming, 7708, security, CNV and CI owners agree
-   budgets, gates and cleanup? Record [owner/date/evidence](kickoff-decisions.md).
+Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
+Select attachment propagation by table; constrain advertised prefixes at their BGP
+source. Approve isolation and nonoverlapping VPC CIDRs. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
+for on-premises VTEP/control prefixes and infra↔cluster control traffic through TGW;
+propagation does not populate VPC tables. Enable each required AZ.
+Remove owned WG-only TGW→infra/relay-ENI routes before VPN/DX; same-prefix static
+routes override propagated routes. Assert routing and capture relay traffic.
+[VGW preference and asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
+do not imply both directions use one tunnel. Test both tunnels and compatible
+TGW ECMP paths; aggregation does not guarantee one-flow throughput.
 
-### Ranked evidence spikes
-
-1. Owner/Test Platform review: support/topology/IAM, 30–60 minutes, $0 cloud.
-2. B: half–one-day setup; 30–60-minute routing, /32, tunnel/churn tests; hosts extra.
-3. FRR canary: one hour, ~$0.45 TGW/~$0.30 VGW.
-4. OCP: 1–2 test hours for ENIs/isolation/replacement; two-cluster network $0.265/hour plus extras.
-5. Capacity/failover: two hours, $0.43 standard/$1.53 large network with CGW IP; soaks extra.
-
-### Implementation order
-
-Agree contracts and owned lifecycle first. Promote B → AWS/FRR → OCP qualification,
-including second-cluster isolation and cleanup; document only qualified profiles,
-recovery/rotation, limits and candidate-bound release evidence.
+Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
+ENI IPv4 VTEPs, the [node-IP case OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
+Verify primary-ENI annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
+[discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
+TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
+advertises VPC CIDRs over VPN; DX uses allowed prefixes, while VGW advertises its VPC CIDR.
+Deny [OCP-origin VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
+and VPC/control-prefix leaks at relay/appliance IPv4 ingress. Preserve EVPN next
+hops and independent covering routes. Test withdrawal, replacement, SGs/ACLs,
+UDP 4789/TCP 179, return paths and source/destination checks.
