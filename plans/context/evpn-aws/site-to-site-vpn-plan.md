@@ -86,6 +86,9 @@ include six TGWs or twenty VGWs/DX gateway, 200 AWS→on-premises prefixes/TGW
 configurable to 1,000. Both transports share the chosen gateway design; qualify
 [actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
 and the smallest VPN/DX failover budget, including existing flows.
+A [hosted connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
+allows one VIF, non-adjustable; a DX gateway already associated with a VGW/private
+VIF cannot attach to TGW. Order the DX lab after gateway selection, or budget two hosted connections.
 The [VPN budget](networking-spec.md#required-handoff-to-ciqe) is at most 1446 bytes
 for the tunnel and 1396 for inner IPv4 VXLAN; cipher/NAT overhead can reduce it.
 
