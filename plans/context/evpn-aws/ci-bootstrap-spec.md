@@ -293,9 +293,9 @@ collect case results and prove bounded cleanup after Tekton cancellation or loss
 
 Choose evidence access independently of source-repository visibility. Use synthetic
 traffic and inventories for qualification. Public results should preserve candidate
-digests, run/test identities, assertion counts and useful failure diagnostics.
-Keep customer/support captures and private inventories in approved restricted
-storage, with the same candidate/run binding and release-gate read access.
+digests, run and test identities, assertion counts and useful failure diagnostics.
+Keep customer and support captures and private inventories in approved restricted
+storage. Bind them to the same candidate and run, and preserve release-gate read access.
 
 Prevent credentials from entering stdout, JUnit, `TEST_OUTPUT.note`, console logs
 or packet captures; disable shell tracing around secret handling and use Ansible
@@ -312,17 +312,17 @@ records where sufficient; the stock [export task](prior-art.md#log-export-and-pu
 can report success despite missing pods or failed reads.
 
 Exercise release-preflight retrieval after live test runs are pruned, using release identity
-and the cluster’s KubeArchive/export path. Retain run UIDs, digests, test revisions and retry
-identities; match the accepted attempt to Snapshot status and retrieved identity/digests to
+and the cluster’s KubeArchive or export path. Retain run UIDs, digests, test revisions and retry
+identities; match the accepted attempt to Snapshot status and retrieved identity and digests to
 the release record. Prove cancellation cannot clean another active run. Historical UI
-visibility is no release-gate access proof.
-With publisher owners, prove required-evidence/diagnostic retention/retrieval; reuse sufficient
-Release/backend records. Test missing reports/failed copies ([example](prior-art.md#security-inventory-handoff)).
-Tenant archives establish no internal-service coverage (KONFLUX-15431).
-Rejected preflight/readback must fail Tasks/PipelineRuns, beyond TEST_OUTPUT:
+visibility does not prove access at the release gate.
+With publisher owners, prove retention and retrieval of required evidence and diagnostics;
+reuse sufficient Release or backend records. Test missing reports and failed copies ([example](prior-art.md#security-inventory-handoff)).
+Tenant archives do not establish coverage of internal services (KONFLUX-15431).
+Rejected preflight or readback must fail Tasks and PipelineRuns, beyond TEST_OUTPUT:
 preflight must prevent publication; readback must fail the Release and retain the ledger.
 Before Conforma enforces the gate, test required identities, effective dates, trusted tasks,
-absent/wrong-subject rejection, retries and index/child coverage. Bind evidence to the complete
+rejection of absent or wrong subjects, retries and coverage of indexes and children. Bind evidence to the complete
 candidate and approved test revision; scanner-attestation success proves none of these checks.
 
 ## Collection and EE artifacts
