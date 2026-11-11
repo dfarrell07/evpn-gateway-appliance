@@ -173,7 +173,7 @@ Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com
 IKEv2 only; IKE AES256 (CBC), SHA2-256 integrity/PRF, DH14; ESP AES256 (CBC), SHA2-256, PFS14;
 random per-run 64-character pre-shared keys (FIPS-strength); AWS defaults of DPD 40 s/`Clear`,
 startup `Add` (CGW initiates), IKE/ESP lifetimes 28,800/3,600 s, rekey margin 270 s/fuzz 100%.
-[Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`), and its fuzz
+[Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs [`uniqueids=no`](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) and a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`), and its fuzz
 only extends the margin; compare observed DPD/rekey timing in the AWS canary.
 With NAT-T, [AWS's CBC/SHA2-256 table](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1422/1382;
 subtract IPv4 VXLAN's 50 bytes for workload MTU 1372, inner TCP MSS 1332 (IPv4)/1312 (IPv6).
