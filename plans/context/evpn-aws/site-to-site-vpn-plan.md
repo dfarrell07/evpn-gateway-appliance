@@ -49,12 +49,13 @@ recovery/rotation, limits and candidate-bound release evidence.
 
 ## Requirements and scope
 
-7498 requires AWS VPN and Direct Connect; WG is development/test only.
-Proposed handoff: [7708](https://redhat.atlassian.net/browse/CORENET-7708) implements
-IPsec/DX host behavior and transport validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500)
-integrates AWS lifecycle, configuration handoff and acceptance. The contract defines
-distinct transport endpoints, EVPN peers, VTEPs, prefixes, policy, reachability,
-MTU and ownership. 7515 owns native-OCP integration; 7709 implements MTU/MSS/DF;
+7498 requires AWS VPN and Direct Connect (DX); WireGuard is for development and tests.
+We propose that [7708](https://redhat.atlassian.net/browse/CORENET-7708) implement
+IPsec/DX host behavior and transport validation, while [7500](https://redhat.atlassian.net/browse/CORENET-7500)
+integrates AWS lifecycle, configuration handoff and acceptance. The handoff identifies
+transport endpoints, EVPN peers and VXLAN tunnel endpoints (VTEPs) separately.
+It defines prefixes, routing policy, reachability, packet-size limits (MTU) and ownership.
+7515 owns native OpenShift integration; 7709 implements MTU/MSS/DF;
 7514 qualifies OCP internet mode; 7511 covers security/FIPS;
 [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
