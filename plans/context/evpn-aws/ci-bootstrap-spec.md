@@ -18,7 +18,7 @@ Make-status repair, YAML, Markdown and the collection checks merged with clean c
 results. A failing run that Tide refuses to merge is still unrecorded
 ([current state](ci-source.md#where-things-stand)).
 
-[Source CI](ci-source.md#queue) owns the next linters. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
+[Source CI](ci-source.md#queue) owns the next linters. Scanner and link-checker migrations remain deferred. [Required source checks](#required-source-checks) and
 [later lanes](#later-sequence) retain the role, publication and release obligations; current
 source CI does not complete those Jira criteria.
 
