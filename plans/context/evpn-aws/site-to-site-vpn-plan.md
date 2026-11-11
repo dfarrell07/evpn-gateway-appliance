@@ -173,8 +173,11 @@ and a [Libreswan/VXLAN lab](https://github.com/aws-samples/sample-eks-hybrid-nod
 provide fixture plumbing. Replace the strongSwan template’s
 [IKEv1/Quagga defaults](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/vpn-gateway-strongswan.yml); the Libreswan template uses
 [static routes](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/infrastructure/cloudformation/eks-hybrid-datacenter.yaml), so neither establishes OCP/ECMP qualification.
-Place the native-AMI CGW in an unattached customer VPC with a [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html)
-and UDP 500/4500, without a bypass route. Nested fixtures need a
+The [prototype appliance](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
+is the CGW: Libreswan terminates IPsec there; underlay BGP uses AWS inside addresses.
+In CI, place it in an unattached customer VPC with a [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html)
+and UDP 500/4500, without a bypass route. Also test CGW-initiated NAT-T behind NAT,
+registering the NAT public IP and measuring MTU. Nested fixtures need a
 [supported KVM host](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html)
 and separate budget; AWS hosting omits physical WAN conditions.
 
