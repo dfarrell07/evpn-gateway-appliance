@@ -72,6 +72,7 @@ profile before claiming satisfaction.
 
 ### VTEPs and gateway
 
+VPC means virtual private cloud. Multipath routing (ECMP) uses equal-cost paths.
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
 uses an infra relay to avoid full-mesh BGP, centralize policy, decouple on-premises
 from cloud topology and bound HA independently of clusters, matching
@@ -82,24 +83,21 @@ from cloud topology and bound HA independently of clusters, matching
 | Topology | Shared infra relay, independent of clusters | Minimal: cluster-local relay; optional independent infra relay |
 | [VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) | ECMP; up to 1.25 Gbps/tunnel, or 5 Gbps with Large Bandwidth Tunnels at $0.60/hour/connection | Up to 1.25 Gbps/tunnel; no ECMP or Large Bandwidth Tunnels |
 | [Routing](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) | Static VPC subnet routes; up to 1,000 dynamic routes from CGW | VPC route propagation; up to 100 dynamic routes from CGW |
-| DX | Transit VIF → DX gateway → TGW; maximum MTU 8500 | Private VIF → VGW, directly in one Region or via DX gateway; maximum MTU 9001 |
+| DX virtual interface (VIF) | [Transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html); maximum MTU 8500 | [Private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html) directly in the same Region; a [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html) can reach other Regions; maximum MTU 9001 |
 | Trade-off | Shared hub, attachment/data fees and isolation policy | Lower single-VPC cost; no transit hub |
 
-Independent placement gives the relay VPC its own [VGW/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)
-and [direct cluster peerings](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html):
-each cluster’s own VGW/VPN carries VXLAN directly, while the relay terminates separate BGP sessions,
-requiring no transitive peering.
-One appliance VPN per VPC and more peerings/routes add complexity;
-[one DX gateway reaches 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
+For an independent relay, give its VPC a [VGW/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)
+and [peer it directly](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html)
+with each cluster VPC. Each cluster’s VGW/VPN carries VXLAN directly; the relay
+terminates separate BGP sessions. This avoids transitive peering but adds one
+appliance VPN per VPC and more peerings and routes.
+[One DX gateway can reach 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
 Approve cluster isolation and nonoverlapping VPC address ranges. Qualification must prove VTEP discovery, independent covering routes, route filtering, both tunnels and any claimed multipath behavior. See [routing checks](#routing-and-vtep-checks).
 
 ### Direct Connect
 
-[AWS requires a transit VIF for TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html);
-private VIF is valid only for VGW. [Direct private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html)
-is same-Region; a [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html)
-can reach other-Region VGWs. [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
+[Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
 originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not create
 missing forwarding routes. [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
 include 200 AWS→on-premises prefixes/TGW
