@@ -22,29 +22,23 @@ sources, revisions, Jira findings and verification limits.
 
 ## Outcome and ownership
 
-Deliver a traceable release set: the bootc appliance image (the registry update
-source), on-prem disk images (qcow2 per 7506/7522, plus vmdk/ova if vSphere is
-supported), an AMI, and the Ansible collection (`redhat.evpn_migration` in 7499;
-`network.evpn_gateway` directed in review 2026-10-02, owner/publication approval pending),
-with versioned dashboards, alerts, deployment/lifecycle documentation and support
-boundaries.
+Deliver the bootc (bootable container) image as the registry update source, on-prem disks
+(qcow2 for 7506/7522; vmdk/ova if vSphere is supported), an Amazon Machine Image (AMI),
+and the collection. Jira 7499 names `redhat.evpn_migration`; the 2026-10-02 review directs
+`network.evpn_gateway`, with owner/publication approval pending. Include versioned
+dashboards, alerts, deployment/lifecycle docs and support boundaries.
 
-CORENET-7506 and 7522 require building and publishing an AMI "through an approved
-AWS workflow". The raw disk from BIB is its input. Which customer channel carries
-that AMI, and how its RHEL entitlement is paid for, is an open decision
-([AMI channel](kickoff-decisions.md)). Converting a customer's RHEL instance with
-`bootc install to-existing-root` is not the Jira's deliverable; use it for test
-convenience only unless the Jira changes.
+7506/7522 require an AMI through an approved AWS workflow, using BIB’s raw disk.
+Its customer channel and RHEL entitlement remain open ([decision](kickoff-decisions.md)).
+Converting customer RHEL with `bootc install to-existing-root` is test convenience,
+not that deliverable unless Jira changes.
 
-Source lives in the public
-[`openshift/evpn-gateway-appliance`](https://github.com/openshift/evpn-gateway-appliance)
-repository (DPP-22292, created 2026-09-28), owned by OpenShift Core Networking.
-That settles the forge (GitHub, Prow/tide merges, optional GitHub Actions by
-request) and, for a team tenant, a public Konflux cluster.
-
-Proposed responsibilities: Releng owns CORENET-7505/7506/7667/7522's delivery
-mechanisms, Networking owns product behavior/topology, and QE owns qualification. Their
-acceptance evidence gates production, without blocking unrelated source CI.
+The public [repository](https://github.com/openshift/evpn-gateway-appliance) was created
+2026-09-28 (DPP-22292), owned by OpenShift Core Networking. It establishes GitHub,
+Prow/Tide merges, optional owner-requested Actions and a public Konflux cluster for a team tenant.
+Proposed responsibilities: Releng owns 7505/7506/7667/7522 delivery mechanisms;
+Networking owns behavior/topology; QE owns qualification. Their evidence gates production,
+without blocking unrelated source CI.
 
 The [decision index](kickoff-decisions.md#decisions-at-a-glance) records these open inputs.
 All owners below are proposed; review directions still need accountable approval.
@@ -59,54 +53,42 @@ All owners below are proposed; review directions still need accountable approval
 | 14: stage objects and released-AMI lookup before stage | Releng / channel owners / Architecture |
 | 15: collection publisher/destination before stage | PM / AAP content / releng |
 
-[CORENET-7498](https://redhat.atlassian.net/browse/CORENET-7498) explicitly requires
-Direct Connect and Site-to-Site VPN, and limits WireGuard to development/test.
-The legacy `evpn_cloud_workload` role must leave the production path; separate
-emulation and test harnesses from production collection content (CORENET-7515).
-Terraform remains lab scaffolding. Confirm which AWS provisioning roles ship;
-the source intends Ansible provisioning. Shipping an EVPN EE is optional and does
-not replace the collection. The parent [OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413)
-includes L2 and feasible L3 support: qualify L2 first, and obtain an explicit
-scope decision before including or deferring the parent's L3 requirement.
+[CORENET-7498](https://redhat.atlassian.net/browse/CORENET-7498) requires Direct Connect
+(DX) and Site-to-Site VPN; WireGuard is development/test only. Remove legacy
+`evpn_cloud_workload` from production; separate emulation/harnesses from collection
+content (7515). Terraform remains lab scaffolding. Confirm shipped AWS provisioning roles;
+the source intends Ansible. A shipped execution environment (EE) is optional and cannot
+replace the collection. Parent [OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413)
+requires L2 and feasible L3: qualify L2 first and explicitly decide whether to include/defer L3.
 
 ## Sequence: only block work on inputs it needs
 
 | Gate | Inputs needed | Exit evidence |
 | --- | --- | --- |
-| A — source CI | Existing Prow verify and tools; reviewed product import for product checks | Planning, public-safety, YAML, Markdown and collection checks run in `verify`. Add standard lint for helpers and Dockerfiles, then image-source checks once the image sources land. [Queue](ci-source.md#queue) |
-| B — non-releasing Konflux builds | source access, tenant/cluster/RBAC, approved image/package inputs; MPC capacity for privileged-nested bootc builds and rootful disk builds | bootc build + provenance, then on-prem disk canaries, digest nudge, disk boot and target-policy results |
-| C-stage — trial publication | channel-specific stage destination, credentials, product metadata including the Engineering ID, applicable ECP/RP/RPA | stage container/download/AMI/collection install and launch evidence |
-| C-prod — supported release | approved configuration matrix and AWS/OCP support decision, qualified candidate, production destinations/listings, security/QE/PM sign-off | same candidate published, customer paths verified, rollback and operational handoff recorded |
+| A — source CI | Use existing Prow verify/tools and reviewed imports for product checks. | Run planning, public-safety, YAML, Markdown and collection checks. Add helper/Dockerfile lint, then image checks when source lands ([queue](ci-source.md#queue)). |
+| B — non-releasing Konflux builds | Obtain source access, tenant/cluster/RBAC, approved images/packages and multi-platform-controller (MPC) capacity for privileged-nested bootc and rootful disks. | Prove bootc/provenance, then disk canaries, digest nudge, boot tests and target policy. |
+| C-stage — trial publication | Approve stage destinations, credentials, product metadata/Engineering ID and applicable ECP/RP/RPA objects. | Prove stage container/download/AMI/collection installation and launch. |
+| C-prod — supported release | Approve matrix/AWS-OCP support, candidate, production destinations/listings and Security/QE/PM sign-off. | Publish that candidate; verify customer paths, rollback and operational handoff. |
 
-Source CI needs no Konflux tenant, cloud credentials or publication channel
-([queue](ci-source.md#queue)). Before importing the image source for A's image checks, remove baked access, tracked
-private/generated material and unsafe build inputs ([public import](source-audit.md#0-public-import)).
-Feature completeness, HA qualification, final Marketplace IDs, and all parent
-deployment-matrix decisions are production requirements; they are not
-prerequisites for a non-releasing build canary. Source is public; choose build
-registry visibility during onboarding and mark development artifacts as
-unsupported. Konflux supports [public or private image
-repositories](https://konflux-ci.dev/docs/building/imagerepository/);
-build images contain entitled RHEL content, so apply Red Hat's redistribution
-rules before making a build repository public.
+Source CI needs no tenant, cloud credentials or channel. Before image import, remove baked
+access, private/generated material and unsafe inputs ([audit](source-audit.md#0-public-import)).
+Feature completeness, HA qualification, final Marketplace IDs and parent deployment-matrix
+choices gate production, not a build canary. During onboarding choose
+[registry visibility](https://konflux-ci.dev/docs/building/imagerepository/), label development
+artifacts unsupported and apply Red Hat redistribution rules to entitled RHEL content.
 
-Stage release objects are needed **before testing stage publication**. Create
-stage ECP/RPA and matching RP once stage inputs are approved; KRD validates ECP
-references, so submit related managed objects together. Keep tenant and managed
-configuration changes separate. Production follows successful stage validation.
-KRD derives CPE and product stream from a per-tenant `prodsec` template and checks
-production RPAs against ProdSec product-definitions; stage RPAs skip that check.
-`rh-advisories` still requires release-note product fields, including an
-Engineering ID, even for stage. Konflux's guide expects an approved official product
-name first, so start naming approval before stage work ([lead times](productization.md)). Delivery
-repositories are created in production Pyxis and reach
-stage on a daily sync ([identity evidence](source-evidence.md#10-production-identity-precedents)).
-For Marketplace, the approved `cloudMarketplacesPrePush` stage path can supply
-private AMIs needed to obtain production listing IDs; do not wait for those IDs
-before starting stage. See RHELOPC-2351/2331/2327 and the merged xKS stage RPA.
-
-[`kickoff-decisions.md`](kickoff-decisions.md) lists the remaining inputs.
-Do not guess names, CPEs, registry paths, entitlement secrets, or policy exceptions.
+Before stage publication, approve inputs, then create the EnterpriseContractPolicy (ECP),
+ReleasePlanAdmission (RPA) and matching ReleasePlan (RP). KRD validates ECP references;
+submit related managed objects together and tenant changes separately. Validate stage before
+production. KRD derives CPE/product stream from the tenant prodsec template; production RPAs
+are checked against ProdSec product-definitions, stage RPAs are not. Even stage rh-advisories
+requires release-note fields/Engineering ID. Start official-name approval first
+([lead times](productization.md)). Delivery repositories originate in production Pyxis and
+sync daily to stage ([identity](source-evidence.md#10-production-identity-precedents)).
+Marketplace’s approved cloudMarketplacesPrePush can supply private stage AMIs for production
+listing IDs; do not wait for final IDs (RHELOPC-2351/2331/2327; merged xKS RPA).
+Use [recorded inputs](kickoff-decisions.md); never guess names, CPEs, registry paths,
+entitlement secrets or policy exceptions.
 
 ## Artifact graph and candidate integrity
 
@@ -118,321 +100,248 @@ reviewed source ──► bootc digest ──► digest-update commit ──► 
            exact compatible set ─────┴──► required candidate tests ──► channel releases
 ```
 
-Start with one bootc Component and add disk derivatives (qcow2, raw for the AMI,
-then any approved vSphere format) as their packaging canaries pass.
-The collection need not be a Konflux Component: bind it to the set by its
-`MANIFEST.json` digest with its verified content chain
-(see [collection integrity](ci-bootstrap-spec.md#collection-content-integrity)).
-Do not create eight Components, overlay images, an exporter image, or an EE by
-default. FRR, node-exporter and the frr-k8s metrics binary are payload
-dependencies, not automatically EVPN-owned builds (CORENET-7505).
-CORENET-7522 also requires component-container publication: record each remaining
-runtime container's approved customer pullspec/digest and distribution/maintenance
-owner. Reuse an approved existing distribution and include it in customer readback.
+Start one bootc Component; add qcow2, raw/AMI and approved vSphere derivatives after packaging
+canaries. Bind the collection by its MANIFEST digest and verified
+[content chain](ci-bootstrap-spec.md#collection-content-integrity); it need not be a Component.
+Eight Components, overlays, exporter images and EEs are not defaults. FRR/node-exporter/
+frr-k8s metrics are payload dependencies, not automatically EVPN builds (7505).
+For 7522’s runtime-container publication, record approved customer pullspecs/digests and
+distribution/maintenance owners; reuse approved distribution and verify customer readback.
 
 ### Runtime payload (CORENET-7505)
 
-7505 asks for "approved upstream FRR and node-exporter images", extraction of the
-frr-k8s metrics binary, Ansible health checks without an extra container, and
-pinned images. The [payload history](source-evidence.md#payload-image-history) explains the upstream/OCP mismatch.
+7505 requires approved upstream FRR/node-exporter images, the frr-k8s metrics binary,
+Ansible health checks without another container, and pinned images. The
+[image history](source-evidence.md#payload-image-history) explains the OCP mismatch:
+community images lack Red Hat builds/security tracking and need PM/Product Security
+exceptions. Every supportable option changes Jira; PM owns that correction.
 
-Red Hat does not build or security-track the
-community images, so they cannot be supported product content without a PM and
-Product Security exception. Every supportable choice therefore changes 7505's
-text, and PM owns that update:
+| Option | Payload and consequences |
+| --- | --- |
+| A — OCP images | Run digest-pinned openshift4/frr-rhel9, or openshift5 for published 5.x, with its frr-metrics. Only 4.22 currently works standalone. This follows the container design and reuses OCP distribution for 7522; approve support outside clusters. OpenShift’s CPE ties fixes to OCP z-streams. Qualify runtime pulls/logically bound images. |
+| B — RHEL package | Install frr10 on RHEL 9.8+ or frr on RHEL 10 under systemd; copy digest-pinned 4.22 metrics or build frr-k8s source with Red Hat Go FIPS settings. RHEL errata/support, hermetic builds and bootc rollback cover FRR without a container/pull. RHEL 9.7 lacks frr10; 9.6 EUS delivery is open. The RHEL 9 frr10 stream retires November 2030. |
+| C — community | Use source images and quay.io/metallb/frr-k8s only with an exception. |
 
-| Option | FRR | `frr-metrics` | Consequences |
-| --- | --- | --- | --- |
-| A. OCP images | `openshift4/frr-rhel9` (`openshift5/` for 5.x once published) as a digest-pinned runtime container | Same image (runs standalone only on 4.22; [see below](#metrics-corenet-74997504)) | Closest to the design's container model and 7505's wording; 7522's "component containers" reuse OCP's distribution. Needs support terms for OCP content outside a cluster; the image carries OpenShift's CPE, so FRR fixes arrive with OCP z-stream images; runtime pulls or logically bound images must be qualified |
-| B. RHEL package | `frr10` (RHEL 9.8+) or `frr` (RHEL 10) installed in the bootc image as a systemd service | `COPY --from` the OCP image by digest (4.22 only, as above), or build from frr-k8s source with Red Hat Go FIPS settings | RHEL errata and support; hermetic build and bootc rollback cover FRR; removes the FRR container and its pull. Selects a RHEL 9.8+ or RHEL 10 base (9.7 lacks `frr10`; 9.6 EUS delivery is open); RHEL 9's `frr10` stream retires in November 2030 |
-| C. Community images | As in the source | `quay.io/metallb/frr-k8s` | Unsupportable without an exception |
+The 2026-10-01 Networking review of PR #2 directs A with standalone/EVPN metrics changes;
+accountable ownership, PM/Product Security approval and 7505’s wording correction remain
+pending ([record](kickoff-decisions.md#already-settled)). The 5.1 target needs
+openshift5/frr-rhel9, absent from Pyxis on 2026-10-01; openshift4 was published.
+Preserve FIPS compatibility. Node-exporter’s source, RHEL base and package access remain open.
 
-**Review direction (2026-10-01; decision owner pending).** The Networking maintainers' review of pull request #2 chose option A
-for FRR and `frr-metrics` and required `frr-metrics` to be fixed so that it needs no Kubernetes
-cluster and exports EVPN metrics ([decision record](kickoff-decisions.md#already-settled)). The
-review named no decision owner, PM and Product Security have not confirmed it, and 7505's
-"approved upstream" wording is still to be edited in Jira. Consequences: the 5.1 target needs
-`openshift5/frr-rhel9`, which Pyxis did not list on 2026-10-01 (`openshift4/frr-rhel9` is
-published); proposed option A needs standalone and EVPN changes in that build while
-preserving FIPS compatibility (below); and node-exporter's source, the RHEL base and
-package access are still open.
-
-The [compiler/scanner observations](source-evidence.md#payload-compiler-and-scanner-observations)
-explain the FIPS qualification requirement.
-
-Qualify the selected build against its FIPS policy. node-exporter has no RHEL package; OCP's
-`ose-prometheus-node-exporter-rhel9` is the Red Hat build. Whatever
-is chosen, pin images in their consuming native inputs, retain resolved build/payload
-evidence, and verify each binary's architecture per platform
-([payload evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
+Qualify FIPS against the selected build ([compiler/scanner observations](source-evidence.md#payload-compiler-and-scanner-observations),
+[payload evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
+Node-exporter has no RHEL package; ose-prometheus-node-exporter-rhel9 is OCP’s Red Hat build.
+Pin consuming native inputs, retain resolved evidence and verify binary architecture per platform.
 
 ### Metrics (CORENET-7499/7504)
 
-7499 replaces the legacy `frr_exporter` with `frr-metrics`. Upstream `frr-k8s`
-(`20c36775`) gives that binary two collectors, BGP and BFD, so 7504's criteria
-split as follows:
+7499 replaces frr_exporter with frr-metrics. Upstream frr-k8s 20c36775 has BGP/BFD collectors:
 
-| 7504 criterion | Source | Coverage |
-| --- | --- | --- |
-| Appliance, VLAN and tunnel status views | node-exporter (v1.12.1): default [`netclass`](https://github.com/prometheus/node_exporter/blob/6044da783597cc3b57aef7580ddcdcff58a4ee99/collector/netclass_linux.go) (`node_network_up`, carrier and carrier-change counters for every device, so VLAN, bridge, VXLAN and WireGuard interfaces) and `netdev` counters; `systemd`, off by default, for service state | Interface/service state is available; `node_network_up=0` includes `unknown`, which can still carry traffic ([kernel semantics](https://docs.kernel.org/networking/operstates.html)). IPsec has no per-tunnel series on the appliance: `xfrm`, also off by default, gives aggregate error counters only; use CloudWatch `TunnelState` for AWS VPN tunnels; appliance-side per-tunnel views need a selected source, for example a textfile from `ipsec status` |
-| BGP sessions, route churn | `frr-metrics`: per-peer, per-VRF session state and message counters (updates, keepalives, notifications) | Sessions covered; update-message counts are a churn proxy, not counts of individual route additions/withdrawals. Qualify the dashboard's stated meaning |
-| Prefix counts | `frr-metrics`: sent and accepted counters **summed across every address family** of a neighbor ([`parse.go`](https://github.com/metallb/frr-k8s/blob/20c36775/internal/frr/parse.go)) | Partial: EVPN routes cannot be separated from IPv4/IPv6 on a session that carries both; OpenShift's `release-4.22` and `release-5.1` builds parse it the same way and label series only by peer and VRF |
-| BFD | `frr-metrics` BFD collector: control/echo packets, session up/down events | Covered |
-| VNI and MAC learning, VTEP and DF alerts | None | Gap. The legacy exporter's L2VPN collector provided them |
-| DX, VPN, latency, bandwidth | CloudWatch ([`AWS/DX`](https://docs.aws.amazon.com/directconnect/latest/UserGuide/monitoring-cloudwatch.html), [`AWS/VPN`](https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-cloudwatch-vpn.html) including `TunnelState`) | State and traffic/rates; latency needs a selected measurement source |
-| Cluster-side EVPN status | OVN-K's `ovnkube_clustermanager_cluster_user_defined_networks` gains a `transport` label, and CUDN and RouteAdvertisements condition metrics are planned ([CORENET-6581](https://redhat.atlassian.net/browse/CORENET-6581), Code Review) | Complements the appliance series from the OCP side; confirm names in the selected OCP release |
+- **Interfaces/services.** Node-exporter 1.12.1’s default
+  [netclass](https://github.com/prometheus/node_exporter/blob/6044da783597cc3b57aef7580ddcdcff58a4ee99/collector/netclass_linux.go)
+  reports node_network_up, carrier and carrier changes for all devices, including VLAN/bridge/VXLAN/WireGuard;
+  netdev supplies traffic counters. Enable systemd, disabled by default, for service state.
+  node_network_up=0 includes “unknown,” which can carry traffic
+  ([kernel](https://docs.kernel.org/networking/operstates.html)). Optional xfrm, also disabled by default, reports
+  aggregate IPsec errors, not per-tunnel state. Use AWS CloudWatch TunnelState for VPN;
+  choose an appliance source such as an ipsec-status textfile.
+- **BGP/BFD.** Metrics provide per-peer/per-VRF session state and update/keepalive/notification
+  counters. Updates approximate churn, not route additions/withdrawals; qualify dashboard
+  meaning. BFD supplies control/echo packets and up/down events.
+- **Prefixes.** Sent/accepted counts sum all neighbor address families
+  ([parser](https://github.com/metallb/frr-k8s/blob/20c36775/internal/frr/parse.go)).
+  OCP 4.22/5.1 behave likewise, labeling peer/VRF only; mixed IPv4/IPv6/EVPN sessions
+  cannot yield separate EVPN counts.
+- **EVPN.** VNI/MAC learning and VTEP/DF alerts lack sources; the legacy L2VPN collector had them.
+- **DX/VPN.** CloudWatch [AWS/DX](https://docs.aws.amazon.com/directconnect/latest/UserGuide/monitoring-cloudwatch.html)
+  and [AWS/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-cloudwatch-vpn.html)
+  provide state/traffic/rates, including TunnelState. Choose a latency measurement source.
+- **OCP.** ovnkube_clustermanager_cluster_user_defined_networks gains transport; CUDN/
+  RouteAdvertisements condition metrics are planned ([CORENET-6581](https://redhat.atlassian.net/browse/CORENET-6581),
+  Code Review). Confirm selected-release names and OpenShift/upstream collector parity.
 
-**Standalone operation.** `frr-metrics` does not run outside Kubernetes on every build.
-The [checked startup behavior](source-evidence.md#exporter-standalone-startup-behavior)
-differs by release: 4.22 works standalone, while the later checked builds require Kubernetes.
+Checked 4.22 works standalone; later checked builds require Kubernetes and cannot serve
+the 5.1 appliance unchanged ([startup evidence](source-evidence.md#exporter-standalone-startup-behavior)).
+The 2026-10-01 standalone direction lacks an owner/approvals; upstream versus maintained
+OCP patch remains open. Interim options are 4.22, optional authentication via upstream/patch,
+or node-exporter textfiles. Obtain owner approval, qualify standalone behavior and explicitly
+configure bind/TLS/authentication; flags/defaults vary.
 
-The 5.x builds, which are the 5.1 target, therefore cannot serve an
-appliance as they stand. The 2026-10-01 review directs `frr-metrics` to be fixed to need
-no cluster; its decision owner and approvals remain pending. Whether that is an upstream
-change or a maintained patch of the OCP build is open.
-Interim options checked so far are the 4.22 binary, a build with authentication made optional
-(upstream or a maintained patch), and node-exporter textfile series (below). Any interim
-exporter needs owner approval and standalone qualification. Configure the selected
-build's bind options and the deployment's TLS/authentication path explicitly; available
-flags and defaults differ by release.
+Before targeting new EVPN series, confirm source, series and implementation owner (16).
+Textfiles can expose vtysh JSON/bridge-fdb counts or ipsec-status tunnel state without a
+container; upstream collectors are another option. A producer needs ownership, a metric
+contract and maintenance; choose with the 7504 owner. Use FRR/bridge diagnostics during early
+role/build work; metrics choices do not block source CI.
 
-The 2026-10-01 review proposes adding EVPN metrics to `frr-metrics`; confirm the metric
-source, series and implementation owner before targeting those new series in dashboards.
-The VNI/MAC gap is a coverage choice, not an impossibility: node-exporter's textfile collector
-can publish EVPN counts gathered from `vtysh ... json` and `bridge fdb` (or per-tunnel IPsec
-state from `ipsec status`) without a new container, or frr-k8s can gain EVPN collectors
-upstream. A textfile producer is custom code with its own owner, metric contract and
-maintenance cost; choose it with the 7504 owner, and use existing FRR and bridge diagnostics
-during early role/build work. None of this is a prerequisite for source CI. Confirm the OpenShift build's collectors match upstream.
-
-When the rules arrive, use pinned `promtool check rules --lint-fatal` and
-[`promtool test rules`](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
-for syntax and declared healthy, firing, recovery and missing-series cases. Native fixtures
-support empty expected alerts; a healthy filter returning no series is not automatically a
-failure. On the candidate, verify the required source series/labels for enabled features and
-expected dashboard results under controlled states. This checks the real metric contract;
-static rule tests alone do not prove live scraping or notification delivery.
-No custom PromQL parser or dashboard framework is needed. Tool/runtime and consumer proof
-belong to the rule check's later PRs, not the current source-CI queue.
+When rules exist, pin `promtool check rules --lint-fatal` and
+[promtool test rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
+for healthy/firing/recovery/missing-series cases. Empty healthy alerts are valid.
+On the candidate, verify enabled-feature series/labels and controlled dashboard states.
+Static tests prove neither live scraping nor notifications. No custom PromQL parser/framework
+is needed; tool/runtime/consumer proof belongs to later rule PRs.
 
 ### Disk formats and the collection
 
-The disk set follows CORENET-7523's supported on-prem environments. The product
-design places the on-prem appliance on VMware/NSX segments, but 7506/7522 name
-only qcow2 and AMI. `build-vm-image` 0.3 also emits `vmdk` and `ova`, and Portal
-already builds vmdk. Add a derivative Component for each approved format; do not
-treat qcow2 as the vSphere deliverable. Keep AWS roles, tests and publication separable. Azure/GCP are out of scope for
-CORENET-7498; a unified cross-cloud design must not block AWS delivery
+7523’s environments determine formats. Design places appliances on VMware/NSX, while
+7506/7522 name qcow2/AMI. build-vm-image 0.3 emits vmdk/ova; Portal builds vmdk.
+Add approved derivatives; qcow2 is no vSphere deliverable. Keep AWS delivery separable;
+Azure/GCP are out of scope (7498) and cannot delay it
 ([precedents](prior-art.md#cross-cloud-delivery-precedents)).
 
-The collection deploys the appliance, so each collection release must name the
-appliance release it was qualified with. The source's AWS role launches the newest
-CentOS Stream 9 AMI when `router_ami` is empty ([source audit](source-audit.md#2-floating-image-references)).
-Resolve the relay AMI from release identity (published per-region IDs or the
-Marketplace product/version) and pin the bootc update reference. Production AMI IDs
-exist only after publication: either publish the collection last with that map,
-or resolve at run time. Stage readback must cover whichever path is chosen.
+Each collection release names its qualified appliance release. The AWS role currently
+chooses newest CentOS Stream 9 when router_ami is empty
+([audit](source-audit.md#2-floating-image-references)). Resolve released per-region IDs or
+Marketplace product/version and pin bootc updates. Production IDs exist after publication:
+publish the collection last with the map, or resolve at runtime. Stage-test either path.
 
 ### Konflux resource model
 
-Use the checked Portal/KRD Application model as the baseline, but confirm the
-target cluster's resource model before onboarding. ComponentGroups and NudgeConfig
-are undergoing migration (STONEINTG-1381/1787); current upstream API examples do
-not establish customer rollout. STONEINTG-1789/1793 explicitly gate new-model
-Snapshot creation on UI/release readiness; prove build → Snapshot → test → release
-on the deployed model, beyond checking that its CRDs exist.
-When adding a maintained release line, qualify its own Component/test/release
-configuration through a branch build, nudge and stage publication. Validate the
-prepared source against the approved product-version mapping, not only its internal
-consistency. See the [branch configuration checks](ci-bootstrap-spec.md#konflux-implementation-checks).
+Use checked Portal/KRD Applications, confirming the deployed model. ComponentGroups/
+NudgeConfig migration (STONEINTG-1381/1787) and new-model Snapshot UI/release gates
+(STONEINTG-1789/1793) require deployed build → Snapshot → test → release proof; CRDs alone
+prove no rollout. Each maintained line needs its own branch-build/nudge/stage qualification
+and approved source-to-product-version mapping
+([branch checks](ci-bootstrap-spec.md#konflux-implementation-checks)).
 
 ### Inputs and updates
 
-Use native declarations in the consuming Containerfile, BIB wrapper and release reference;
-retain one resolved dependency record with the build evidence. A new shared inventory
-format or converter is not required. Resolve build/runtime inputs by digest and
-track human-readable versions as well; 7505 allows approved tags or digests, but
-only a digest fixes an image input. Use maintained RPM lockfiles and verified
-prefetch for added packages, synchronized with the pinned base;
-land base and necessary lockfile updates together, including on native nudge PRs.
-Record installed versions too. `FROM` alone does not fix changing repositories.
-Prove hermetic bootc builds in PR and push pipelines. The current BIB disk task
-still uses networked pulls/tool installation; qualify its inputs, egress and
-policy separately ([disk contract](bib-configuration-spec.md#enterprise-contract-and-package-access)).
-Assign update ownership for bases, BIB, task/tool images, payloads,
-and collection dependencies, and exercise a dependency/CVE rebuild through the
-whole graph. Prove update discovery for custom resolver/script/BIB references too;
-disabling Mintmaker on disk Components must not strand BIB updates.
+Declare inputs natively in Containerfiles, BIB wrappers and release references; retain one
+resolved build record, without another inventory/converter. Track versions plus digests;
+7505 permits tags/digests, but only digests fix images. Synchronize RPM locks/prefetch with
+base updates, including native nudges, and record installed versions; FROM does not freeze
+repositories. Prove hermetic PR/push bootc builds. Qualify BIB’s networked pulls/tool
+installation, inputs, egress and [policy](bib-configuration-spec.md#enterprise-contract-and-package-access)
+separately. Assign base/BIB/task/tool/payload/collection update owners and exercise a
+dependency/CVE rebuild across the graph. Prove discovery of custom resolver/script/BIB
+references; disabled disk MintMaker must not strand updates.
 
 ### Nudging
 
-Native nudging opens dependency PRs after successful push builds; it is **not proof that
-the bootc ITS passed**. Keep it for candidate construction, then gate promotion on both
-source-image and derivative evidence.
-
-- **Controller.** With build-service, configure `build-nudges-ref` on bootc; approved
-  integration-service nudging uses `NudgeConfig` with `immediate` edges. Start with build-service and qualify the deployed controller; its migration is separate
-  from ComponentGroup adoption ([chronology](source-evidence.md#nudge-controller-migration-history)).
-  Verify ownership
-  before changing either: the checked API accepts `validated`, but the implementation skips
-  those edges and does not enforce `gatingGroup`
-  ([migration evidence](source-evidence.md#1-candidate-construction-and-qualification-are-separate)).
-- **Triggers.** Use the common-branch annotation to coalesce same-repository derivative
-  PRs. `build-nudge-files` selects files to rewrite; PaC CEL selects which builds run.
-  Scope bootc triggers so a disk-only nudge does not rebuild bootc and perpetuate the
-  loop, as BGP Cloud Connector's operator push PipelineRun does: its `build-nudge-files`
-  names the digest script its nudges rewrite, and its CEL skips pushes that change only
-  that script, `bundle/` or `catalog/`
-  ([`.tekton`](https://github.com/openshift/bgp-cloud-connector/blob/4e507d5d49/.tekton/bgp-cloud-connector-operator-push.yaml)).
-- **Proof.** Show that the nudge updates both wrappers, triggers their builds, and
-  records the actual consumed digest. Detect stranded update branches/PRs and assign
-  recovery ownership. Test repeat updates where the selected controller or merge policy
-  reuses branches or has a similar lifecycle risk: KONFLUX-15909 records a GitLab
-  auto-merge leaving its branch behind, preventing later nudges.
+Successful push builds nudge dependencies; this proves no bootc ITS success. Use nudges
+to construct candidates, then require source and derivative evidence.
+Start build-service with build-nudges-ref; approved integration-service uses NudgeConfig/
+immediate. Qualify controller deployment separately from ComponentGroup migration
+([history](source-evidence.md#nudge-controller-migration-history)). Verify ownership before
+changes: the API accepts validated edges, but implementation skips them and ignores
+gatingGroup ([evidence](source-evidence.md#1-candidate-construction-and-qualification-are-separate)).
+Coalesce derivative PRs with the common-branch annotation; build-nudge-files controls
+rewrites and PaC CEL controls builds. Prevent disk-only updates rebuilding bootc in a loop,
+as [BGP CC](https://github.com/openshift/bgp-cloud-connector/blob/4e507d5d49/.tekton/bgp-cloud-connector-operator-push.yaml)
+does by skipping digest-script-only, bundle/ and catalog/ pushes.
+Prove both wrapper updates, builds and consumed digests. Detect stranded branches/PRs,
+assign recovery owners and test reused-branch repeat updates; GitLab auto-merge left
+branches that blocked nudges in KONFLUX-15909.
 
 ### Candidate Snapshot
 
-An automatic Snapshot combines the just-built Component with other Components from the
-Global Candidate List. It can therefore contain new bootc plus old disks, or only one
-updated derivative ([Snapshot behavior](https://konflux-ci.dev/docs/testing/integration/snapshots/)).
+Automatic Snapshots combine the new Component with Global Candidate List entries;
+they can pair new bootc with old disks or one derivative
+([behavior](https://konflux-ci.dev/docs/testing/integration/snapshots/)).
+Assemble verified runs/attestations through run-to-Snapshot associations. Use UID and
+pipelinesascode.tekton.dev/sha, never newest timestamps (KONFLUX-16041).
+Bound signing/Snapshot waits; quota/admission can leave green builds without Snapshots
+(KONFLUX-13079). Recover verified outputs or rebuild, then qualify.
 
-- **Assemble from evidence.** Build the candidate from recorded successful build runs and
-  verified attestations, following each run's Snapshot association. Identify a build by
-  its run UID and `pipelinesascode.tekton.dev/sha`, never by newest timestamp: Konflux's
-  own load-test probe picked the wrong duplicate run that way (KONFLUX-16041). Monitor
-  signing/Snapshot creation through a bounded deadline: quota/admission failures can
-  leave a green build without a Snapshot (KONFLUX-13079). Recover from retained verified
-  outputs or rebuild, then run qualification.
-- **Reject inconsistent sets.** Select or construct a final candidate Snapshot and reject
-  missing components or incompatible inputs. Snapshot construction omits, rather than fails
-  on, a Component with no promoted image yet (a first build, or builds finishing together),
-  no git source or an invalid digest, and only records that in
-  `test.appstudio.openshift.io/create-snapshot-status`, so check the expected component
-  set itself. Compare both disks' recorded source digests
-  to the selected bootc image (including index-to-platform-child resolution), using the
-  [input-binding and runtime checks](bib-configuration-spec.md#verified-task-baseline);
-  stock disk-task provenance does not supply a dedicated bootc-input result. Do not
-  require identical source SHAs: digest nudges legitimately introduce later commits.
-- **The collection.** Test the selected collection with those disks. The Snapshot does
-  not name the collection: pass its commit and built `MANIFEST.json` digest to candidate
-  tests as an explicit, recorded input. A Snapshot's source revision identifies it only
-  while the collection shares the image repository; a separate collection repository
-  needs that input or an RHTAS-style carrier Component.
+Reject missing/incompatible Components. Construction can omit first/unpromoted,
+git-source-less or invalid-digest Components, including racing builds, recording only
+test.appstudio.openshift.io/create-snapshot-status. Check the actual expected set.
+Bind both disk inputs to the bootc digest, resolving index/platform children
+([checks](bib-configuration-spec.md#verified-task-baseline)); stock provenance has no
+dedicated bootc-input result. Nudge commits can legitimately differ, so require no identical SHAs.
+Test the selected collection with the disks, recording its commit/MANIFEST digest explicitly.
+Snapshot source identifies it only in a shared repository; separate repos need that input
+or a carrier Component.
 
-Use native jq ([stream/exit semantics](https://jqlang.org/manual/#invoking-jq)), without a new
-Snapshot parser/schema service. The [local illustration](source-evidence.md#candidate-component-set-jq-probe)
-checks the exact set and digest suffix, not registry-reference validity, trusted evidence
-or disk-input binding. Local synthetic success is not deployed gate proof.
+Use native [jq](https://jqlang.org/manual/#invoking-jq) and the
+[local illustration](source-evidence.md#candidate-component-set-jq-probe), without a new
+parser/schema service. Its exact-set/digest-suffix checks do not prove registry-reference
+validity, trusted evidence, disk binding or deployed enforcement.
 
 ### Evidence and retention
 
-- **Bill of materials.** Retain source and nudge commits, bootc/disk index and child
-  digests, companion source-container digest, collection version, tarball checksum and
-  verified `MANIFEST.json` digest, payload inventory, BIB/config hashes, task bundles, resolved policy/data
-  identities, Snapshot namespace/name/UID, test revisions/results, publication records,
-  and AMI IDs per account/region with backing disk checksum. Preserve artifacts and
-  evidence beyond PR registry expiry and cluster garbage collection.
-- **Snapshot protection.** Protect the selected candidate Snapshot during qualification
-  and approval using `test.appstudio.openshift.io/keep-snapshot: "true"` or an approved
-  Go duration (for example, `720h`, measured from creation). Assign removal/expiry
-  ownership. Snapshot garbage collection counts rather than ages: about 640 push and 70
-  pull-request Snapshots per tenant namespace (quota 1024), plus the latest five
-  unreleased push Snapshots per Component, so a busy nudge loop can delete an unprotected
-  candidate within a day or two. A duration that cannot be parsed leaves the Snapshot unprotected,
-  and protected Snapshots still count toward the limits. This protects the CR, not image
-  blobs, signatures or run evidence.
-- **After release.** The Release protects its Snapshot only until KubeArchive deletes the
-  Release: 5 days by default, `releaseGracePeriodDays` up to 30. Set that deliberately,
-  read older Release/Snapshot/PipelineRun records through KubeArchive, and recreate a
-  Snapshot from the bill of materials to re-release an older candidate
-  ([release retention](https://konflux-ci.dev/docs/releasing/create-release-plan/)).
-  Verify those independent retention paths and retrieve required build/test and
-  selected-publisher evidence after pruning with the execution-site owners.
-  Reuse retained records; export logs only where qualification or recovery needs them.
-- **Access.** Define reader access and sanitization for each evidence destination.
-  Preserve publicly useful candidate identities, test counts and diagnostics; keep
-  customer data and private lab material in access-controlled evidence storage. Prove required evidence
-  completeness and safe forge reporting through the
-  [CI evidence contract](ci-bootstrap-spec.md#evidence-visibility).
-- **Durability.** Build releasable images without `quay.expires-after`; even `never`
-  violates the release policy. Also preserve the release and upgrade baselines through
-  Component/tenant retirement: deleting an ImageRepository can delete its Quay repository
-  even without expiry labels. Use approved durable artifact storage or an owned
-  repository-preservation path, and prove retrieval/verification after build credentials
-  are removed. Include raw disks needed to recreate test AMIs, released collection
-  tarballs, source containers and signed metadata; customer raw downloads remain
-  optional. See [Snapshot
-  retention](https://konflux-ci.dev/docs/testing/integration/snapshots/#quotas-and-garbage-collection)
-  and [repository deletion](https://konflux-ci.dev/docs/building/deleting/).
+Retain source/nudge commits; bootc/disk index/child and companion source-container digests;
+collection version/archive checksum/verified manifest; payload inventory; BIB/config hashes;
+task bundles; resolved policy/data; Snapshot namespace/name/UID; test revisions/results;
+publication records; and AMI account/region IDs with backing-disk checksum. Preserve them
+beyond PR registry expiry and garbage collection.
+
+Protect candidates during qualification/approval with
+test.appstudio.openshift.io/keep-snapshot set to true or an approved Go duration
+(for example 720h from creation). Assign expiry/removal ownership. GC counts, rather than
+ages, roughly 640 push/70 PR Snapshots per tenant (quota 1024), plus five latest unreleased
+push Snapshots per Component. Busy nudges can delete unprotected candidates in 1–2 days.
+Invalid durations leave them unprotected; protected CRs count against limits and protect
+no blobs, signatures or run evidence.
+
+Release protection lasts until KubeArchive removes the Release: default five days,
+releaseGracePeriodDays at most 30. Set it deliberately, retrieve older records through
+KubeArchive and recreate old candidates from the bill of materials
+([retention](https://konflux-ci.dev/docs/releasing/create-release-plan/)).
+With execution-site owners, prove independent post-pruning retrieval of build/test/publisher
+evidence; reuse records and export only needed qualification/recovery logs.
+Define readers/sanitization per destination. Preserve useful public identities/counts/
+diagnostics; restrict customer/lab material and prove completeness/safe forge reporting
+([CI contract](ci-bootstrap-spec.md#evidence-visibility)).
+
+Releasable images must omit quay.expires-after, including never. Preserve release/upgrade
+baselines through Component/tenant retirement: ImageRepository deletion can remove Quay
+repositories without expiry labels. Approve durable storage or owned preservation and prove
+retrieval/verification after build credentials disappear. Include AMI-recreation raw disks,
+released collection tarballs, source containers and signed metadata; customer raw downloads
+are optional ([Snapshot GC](https://konflux-ci.dev/docs/testing/integration/snapshots/#quotas-and-garbage-collection),
+[deletion](https://konflux-ci.dev/docs/building/deleting/)).
 
 ## 1. Source and collection CI
 
-Follow the [source-CI queue](ci-source.md#queue) for small,
-independent Make targets and the [CI bootstrap sequence](ci-bootstrap-spec.md#later-sequence)
-for role tests, native builds and dependency updates. Those contracts own tool selection,
-pin/consumer proof on the selected CI runner; keep existing coverage until parity
-is proven. Role tests need their own reviewed inputs/runner, not destination approval;
-local builds need no tenant. The Konflux extension still meets Gate B's provenance/SBOM
-requirements, and publication retains the destination's supported Ansible/AAP checks.
-Provide Molecule scenarios for every shipped role (7667), starting with one real scenario
-and extending coverage, reusing native role validation and product preflight assertions.
-Keep ordinary checks unprivileged; use dedicated capacity for systemd, kernel,
-VM/cloud and physical-topology behavior. Fix the [source findings](source-audit.md)
-at their stated gates; reject invalid network/transport inputs before host mutation.
+Use the [source queue](ci-source.md#queue) and [bootstrap sequence](ci-bootstrap-spec.md#later-sequence)
+for independent Make checks, roles, native builds and updates. Those contracts own tools,
+pins and selected-runner proof; preserve coverage until parity. Roles need reviewed inputs/
+runners, not destination approval; local builds need no tenant. Konflux still needs Gate B
+provenance/SBOM, and publication needs supported Ansible/AAP checks.
+Start one Molecule scenario, extend to every shipped role (7667), reuse role validation/
+preflight and reject invalid network/transport inputs before mutation.
+Keep normal checks unprivileged and dedicate systemd/kernel/VM/cloud/physical capacity.
+Fix [audit findings](source-audit.md) at their gates. Verify [source checks](ci-source.md#how-to-add-a-check);
+runner/context/trigger/status changes need failing-run Tide proof.
 
-Verify source checks as [source CI](ci-source.md#how-to-add-a-check) describes. Runner,
-context, trigger or status changes also need a failing run that Tide refuses to merge.
-
-Keep collection CI independent of image orchestration. Choose the publisher/destination
-under [15](kickoff-decisions.md); [precedents](prior-art.md#collection-publication-precedents)
-include owner-enabled, SHA-pinned release_ah.yaml (PCO-1330), AAP Zuul and trusted native
-publishers. Actions is optional. Require tested manifest identity, restricted credentials
-and candidate approval ([contract](ci-bootstrap-spec.md#collection-and-ee-artifacts)).
-For 7499’s interim internal Automation Hub (task breakdown §1.5.16), use private Hub
-in disposable 7509 AAP as an isolated trial destination and label content unsupported.
-Use a carrier only if collection inclusion in the Snapshot is needed; a shipped EE is optional.
-
-7667 requires approved Hub/Galaxy. Agree class, support, namespace, importer, signing and
-approval with AAP. Role-only content is directed toward unsupported validated content;
-certified collections cannot depend on community collections
-([guidance](https://access.redhat.com/articles/4916901)). The prototype uses community.aws;
-review actual and declared import dependencies before choosing class/publisher.
-CDN/RPM delivery needs a separate scope decision. Trial, approval and signature checks
-apply to every publisher. Native Konflux collection publication remains unfinished (KONFLUX-5470).
+Keep collection CI independent. Choose [publisher/destination 15](kickoff-decisions.md),
+with optional owner-enabled SHA-pinned release_ah.yaml (PCO-1330), AAP Zuul or trusted native
+publishing ([precedents](prior-art.md#collection-publication-precedents)).
+Require tested manifest identity, restricted credentials and approval
+([contract](ci-bootstrap-spec.md#collection-and-ee-artifacts)); Actions is optional.
+7499’s interim internal Hub (task breakdown §1.5.16) can use disposable 7509 AAP’s private
+Hub/trial destination, labeled unsupported. Use a carrier only for Snapshot inclusion; shipped
+EE remains optional.
+For 7667, agree approved Hub/Galaxy, class/support/namespace/importer/signing/approval with AAP.
+Role-only content is directed toward validated content without support requirements;
+certified content excludes community dependencies ([guidance](https://access.redhat.com/articles/4916901)).
+Prototype community.aws usage and reviewed actual/declared imports determine class.
+CDN/RPM needs separate scope; all publishers need trial/approval/signature proof.
+Native Konflux publishing remains unfinished (KONFLUX-5470).
 
 ## 2. Bootc and disk builds
 
-Use the [Containerfile contract](containerfile-refactor-spec.md) for approved inputs,
-RPM locks/prefetch, hermetic bootc builds, filesystem lint, effective labels/policy,
-source-container publication and runtime lifecycle. Verify source archives cover
-all shipped platforms/payloads and contain only publishable inputs, including
-submodules. Prove the actual service manager, reboot and retained-state upgrade.
-Start with a non-releasing canary and justify each target-policy exception.
+Follow the [Containerfile contract](containerfile-refactor-spec.md) for approved inputs,
+RPM locks/prefetch, hermetic builds, filesystem lint, labels/policy, source publication and
+lifecycle. Source archives must cover shipped platforms/payloads/submodules with publishable
+inputs. Prove service management, reboot and retained-state upgrades; begin a non-releasing
+canary and justify policy exceptions.
 
-Implement the [BIB contract](bib-configuration-spec.md) for the disk Components:
-explicit wrapper/TOML/task wiring, approved bundles, platform-map propagation,
-trusted substantive SBOMs and digest-bound source inputs. Build releasable disks
-with the intended customer bootc update origin; changing origin/customization by
-rebuilding creates a new candidate. Qualify persistent customer registry auth and
-signature trust across install/switch/upgrade, serial HA updates and rollback,
-including retained configuration and runtime payload. Keep stage credentials/trust
-on disposable test hosts.
+Follow [BIB](bib-configuration-spec.md) for wrapper/TOML/tasks, approved bundles,
+platform maps, substantive trusted software bills of materials (SBOMs) and source binding. Build disks with customer update
+origin; origin/customization rebuilds create new candidates. Qualify persistent registry
+auth/signature trust through install/switch/serial HA upgrade/rollback, retaining config/payload.
+Keep stage trust/credentials on disposable hosts.
 
-Compare the RHEL AI MAPT/cloud-importer and xKS Testing Farm/tmt backends against
-actual image size, storage, network and credential needs. Neither a helper VM nor
-multi-region test replication is inherently required. Extract the explicit OCI
-platform/layer, reuse only an AMI whose ledger matches the disk/import identity,
-and launch that exact ID. Prove launch access, booted identity, health, persistence
-and reboot; a Git SHA or image name is insufficient. Verify identity again after
-harness preparation: dependency installation must not silently replace the image
-being qualified ([backend contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)).
-Frequent functional runs, such as relay-role and OpenShift CI interop lanes, need
-not import disks: RHEL documents converting a package-mode RHEL 9.6+/10 instance
-on AWS with `system-reinstall-bootc <image>`, which wraps `bootc install
-to-existing-root`
-([procedure](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_image_mode_for_rhel_to_build_deploy_and_manage_operating_systems/deploying-the-rhel-bootc-images)),
-and CI can call the wrapped command directly. Release qualification still boots the
-imported AMI, because that is the artifact customers receive.
+Compare RHEL AI MAPT/cloud-importer and xKS Testing Farm/tmt against actual size, storage,
+network and identity needs; helper VMs/multi-region replication are optional.
+Extract explicit OCI platform/layer, reuse only ledger-matching imports and launch that AMI ID.
+Prove access, booted identity, health, persistence and reboot, including after harness dependency
+installation ([backend](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)).
+Names/SHAs are insufficient. Frequent relay/interop runs may convert package-mode RHEL 9.6+/10
+AWS instances with system-reinstall-bootc, wrapping bootc install to-existing-root
+([procedure](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html/using_image_mode_for_rhel_to_build_deploy_and_manage_operating_systems/deploying-the-rhel-bootc-images));
+CI may call the wrapped command directly. Release qualification still boots the imported customer AMI.
 
 ## 3. Integration gates and test infrastructure
 
