@@ -124,6 +124,8 @@ TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/
 VGW advertises its VPC CIDR.
 At relay/appliance IPv4 ingress, reject [OCP VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go) and VPC/control leaks;
 preserve EVPN next hops and independent VTEP covering routes.
+OVN-Kubernetes RouteAdvertisements accepts only /32 routes within cluster VTEP CIDRs;
+7515 must allow the on-premises VTEP prefix, and tests must assert its installation on workers.
 Test withdrawal/replacement, security groups/ACLs, UDP 4789, TCP 179,
 return paths and source/destination checks.
 
