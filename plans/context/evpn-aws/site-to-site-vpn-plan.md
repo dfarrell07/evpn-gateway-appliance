@@ -178,15 +178,6 @@ data, DX ports/partners and metal/CNV. Durations are assumptions.
 
 ### CI on Prow
 
-[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml)
-provides AWS OCP. PerfScale’s [5.0 network-workloads (14h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.0-nightly-x86.yaml)
-includes EVPN setup; [5.1 evpn (6h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.1-nightly-x86.yaml)
-omits it. [Setup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift-qe/bgp-setup/openshift-qe-bgp-setup-commands.sh)
-unmanages CVO/CNO and replaces FRR; neither proves EGA parity.
-Apply [route advertisements/FRR provider](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-route-advertisements-enable.adoc)
-and [local gateway/global IP forwarding](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
-with CNO still managed.
-
 | Lane | Gateway | VPN | Relay | OCP | Remaining gap |
 | --- | --- | --- | --- | --- | --- |
 | Current emulation | Emulated | WG | Container | No | Fast regression only |
@@ -194,29 +185,12 @@ with CNO still managed.
 | AWS + IPI | TGW/VGW | Real, two | #23 EC2 | Yes | New TGW/VPN steps/IAM; quotas/support; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
 
 AWS+IPI looks closest; Jaime/CI/QE choose cadence/gates. [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
-trades ENI fidelity for OCP coverage. [AWS strongSwan](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/README.md)/[Libreswan-VXLAN](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/README.md)
-fixtures provide plumbing; replace [IKEv1/Quagga](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/vpn-gateway-strongswan.yml)
-and [static routing](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/infrastructure/cloudformation/eks-hybrid-datacenter.yaml) before ECMP qualification.
-The [prototype appliance](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
-is the CGW: Libreswan terminates IPsec there; underlay BGP uses AWS inside addresses.
-In CI, place it in an unattached customer VPC with a [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html)
-and UDP 500/4500, without a bypass route. Also test CGW-initiated NAT-T behind NAT,
-registering the NAT public IP and measuring MTU. Nested fixtures need a
-[supported KVM host](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html)
-and separate budget; AWS hosting omits physical WAN conditions.
-
+trades ENI fidelity for OCP coverage.
 Deliver [pipeline requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
 
 - Funded account/IAM user, cluster-secrets bundle, IPI Route53 base domain.
 - TGW/VGW/VPN/CGW/EIP/IPI quotas; default [five TGWs per account per Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
 - Owned cluster-profiles-config entry; dedicated Boskos quota slice with regional headroom.
-
-Align EC2_REGION, REGION and AMIs with LEASED_RESOURCE; otherwise lease only
-us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
-([provisioner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh),
-[defaults](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-ref.yaml),
-[cleanup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh),
-[job](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml)).
 
 [Profiles expose credentials to every step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
 including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
@@ -229,18 +203,7 @@ Choose IPI CCO [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d6
 ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
 with proven user/role/key containment, or Manual/STS with user/key creation denied;
 retain [Prow trust/ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-Default [grace is 1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml);
-[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/ipi-deprovision-chain.yaml)
-permits [2h gather-extra](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/gather/extra/gather-extra-ref.yaml)
-before [60m destroy](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/deprovision/ipi-deprovision-deprovision-ref.yaml).
-Journal CGW/VPN/TGW/attachment CloudFormation stacks; run
-[aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh)
-before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml).
-Await attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
-Tag taggable resources; journal everything by job ID. Test Platform must confirm
-TGW/VPN/CGW/EIP reapers; test partial-failure cleanup, byte caps and PSK-free artifacts.
-Two-cluster CI requires [custom provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh)/[sequential destroy](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh)
-(prior art: one VPC). Gate every AWS lane (FRR, single-/two-cluster IPI) on
+Gate every AWS lane (FRR, single-/two-cluster IPI) on
 Test Platform-approved termination grace for interrupted-step termination, bounded
 fixture cleanup first, bounded gathering and applicable destroys, plus demonstrated cancellation cleanup.
 
@@ -269,3 +232,48 @@ Deny [OCP-origin VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b31
 and VPC/control-prefix leaks at relay/appliance IPv4 ingress. Preserve EVPN next
 hops and independent covering routes. Test withdrawal, replacement, SGs/ACLs,
 UDP 4789/TCP 179, return paths and source/destination checks.
+
+### CI setup and fixtures
+
+[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml)
+provides AWS OCP. PerfScale’s [5.0 network-workloads (14h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.0-nightly-x86.yaml)
+includes EVPN setup; [5.1 evpn (6h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.1-nightly-x86.yaml)
+omits it. [Setup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift-qe/bgp-setup/openshift-qe-bgp-setup-commands.sh)
+unmanages CVO/CNO and replaces FRR; neither proves EGA parity.
+Apply [route advertisements/FRR provider](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-route-advertisements-enable.adoc)
+and [local gateway/global IP forwarding](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
+with CNO still managed.
+
+[AWS strongSwan](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/README.md)/[Libreswan-VXLAN](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/README.md)
+fixtures provide plumbing; replace [IKEv1/Quagga](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/vpn-gateway-strongswan.yml)
+and [static routing](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/infrastructure/cloudformation/eks-hybrid-datacenter.yaml) before ECMP qualification.
+The [prototype appliance](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
+is the CGW: Libreswan terminates IPsec there; underlay BGP uses AWS inside addresses.
+In CI, place it in an unattached customer VPC with a [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html)
+and UDP 500/4500, without a bypass route. Also test CGW-initiated NAT-T behind NAT,
+registering the NAT public IP and measuring MTU. Nested fixtures need a
+[supported KVM host](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html)
+and separate budget; AWS hosting omits physical WAN conditions.
+
+### Regional leases
+
+Align EC2_REGION, REGION and AMIs with LEASED_RESOURCE; otherwise lease only
+us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
+([provisioner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh),
+[defaults](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-ref.yaml),
+[cleanup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh),
+[job](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml)).
+
+### Cancellation mechanics
+
+Default [grace is 1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml);
+[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/ipi-deprovision-chain.yaml)
+permits [2h gather-extra](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/gather/extra/gather-extra-ref.yaml)
+before [60m destroy](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/deprovision/ipi-deprovision-deprovision-ref.yaml).
+Journal CGW/VPN/TGW/attachment CloudFormation stacks; run
+[aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh)
+before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml).
+Await attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
+Tag taggable resources; journal everything by job ID. Test Platform must confirm
+TGW/VPN/CGW/EIP reapers; test partial-failure cleanup, byte caps and PSK-free artifacts.
+Two-cluster CI requires [custom provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh)/[sequential destroy](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh) (prior art: one VPC).
