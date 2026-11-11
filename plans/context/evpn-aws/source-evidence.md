@@ -620,6 +620,73 @@ explicit cancellation and remote-work termination instead of deleting the run.
 deployed retry code from planned
 configuration enablement; inspect the actual RPA status rather than ticket closure.
 
+### Delivery object inventory
+
+This proposed inventory supports the [delivery plan](delivery-plan.md#deliverables).
+
+In the product repository: one generic bootc Containerfile, one BIB wrapper per
+disk format (qcow2 and raw first) plus explicit TOML customization, pinned PR/push
+pipelines and source CI, collection packaging and QE test interfaces. Add dependency
+update configuration when selected. An EE, platform overlays and separate exporter images need
+a specific product requirement before becoming Components.
+
+In `konflux-release-data`: tenant/RBAC, Application or approved migrated model,
+one Component/ImageRepository pair each for bootc, qcow2, raw and any approved
+vSphere format (a collection carrier only if the collection must be in the
+Snapshot); nudges, required ITSs, and channel ReleasePlans. Managed configuration
+is a separate change: approved product data, the ProdSec template, justified ECPs,
+stage/prod RPAs and their releng-approved constraint file. A tenant-only collection
+release pipeline need not have an RPA. Follow the [KRD mechanics](delivery-plan.md#krd-mechanics).
+
+In `openshift/release`: the repository's Prow configuration and CI jobs.
+
+### KRD configuration procedures
+
+These checked procedures support the [delivery plan](delivery-plan.md#krd-mechanics).
+Recheck the recorded revision before implementation.
+
+Checked against KRD `8c18efee29` (its `AGENTS.md`, `tests/` and `tenants-config/` scripts).
+`konflux-release-data` holds two workflows that must not share a merge request:
+
+| Workflow | Paths | Rules |
+| --- | --- | --- |
+| Managed release configuration | `config/<cluster>/product/{ReleasePlanAdmission,EnterpriseContractPolicy}/`, `constraints/product/<team>.yaml`, `prodsec/<tenant>.yaml`, `exceptions/` | Applied to the releng-owned managed namespace when merged; validate with `tox` (`tox -e test`) |
+| Tenant infrastructure | `tenants-config/cluster/<cluster>/tenants/<tenant>/` (Applications, Components, ImageRepositories, ITSs, ReleasePlans) | Kustomize: edit `cluster/`, never `auto-generated/`; add new files to `kustomization.yaml`, run `tenants-config/build-manifests.sh`, commit both source and generated output; validate with `tox -e tenants-config-test`; ArgoCD reconciles after merge. `tenants-config/add-namespace.sh` creates a tenant |
+
+Easy to miss:
+
+- **Every RPA needs a constraint file.** `constraints/product/<directory>.yaml` is a JSON
+  schema bounding what that team's RPAs may say: `origin`, allowed policies, registry URL
+  patterns, product name and version, the release pipeline's URL, revision and path, service
+  accounts and signing configuration. The tests fail an RPA whose directory has no constraint.
+  Releng owns constraints (a team cannot approve changes to its own), while a team can
+  self-approve RPAs inside them through a CODEOWNERS entry. Anything outside the schema, such as
+  the disk-CDN or Marketplace pipeline path or a feature-branch revision (xKS's constraint
+  allows `release2758`), is therefore a releng-approved constraint change; ask for it early.
+- **CODEOWNERS.** Add an entry for the team's RPA directory
+  (`/config/<cluster>/product/ReleasePlanAdmission/<team>/`) so it can update RPAs without
+  releng, and entries for both the source and `auto-generated/` tenant paths.
+  `tox -e codeowners-lint-fix` repairs ordering.
+- **Cluster.** New tenants are refused on `stone-prd-rh01` and `kflux-prd-rh03`;
+  `tenants-config/verify-onboarding-allowed.sh` names `kflux-prd-rh02` as the alternative,
+  which agrees with the [cluster decision](kickoff-decisions.md).
+- **Workflow.** Push branches to the GitLab project; do not fork, because CI needs secrets a
+  fork cannot read.
+- **Operations runbooks.** Konflux releng's SOPs
+  ([`releng/`](https://gitlab.cee.redhat.com/konflux/docs/sop/-/tree/f4f0e13/releng), `f4f0e13`)
+  cover what release owners will need: rollback and tag removal (cited in the
+  [pipeline plan](pipeline-spec.md#publication)), invalid-signature repair (a Pyxis admin deletes the
+  bad signatures and a re-release re-signs them; the list must include architecture-specific,
+  index and source-container digests), Engineering ID creation, and holding stage releases
+  during a signing-service overload by setting `release.appstudio.openshift.io/block-releases: "true"`
+  on stage RPAs. A stalled stage release may therefore be a platform hold, not an EVPN
+  configuration fault.
+- **KRD's own agent guidance.** Follow its `AGENTS.md`, `.claude/commands/create-rpa.md`
+  (RPAs that use the `rh-advisories` pipeline, which fits the bootc image),
+  `.claude/commands/recommend-cluster.md` and `.cursor/rules/onboarding.mdc` (other pipeline
+  types), including its rule to never guess team, cluster, registry or pipeline values. Take
+  them from [decisions](kickoff-decisions.md) or merged files.
+
 ## 6. Customer channels have independent identity and trust contracts
 
 The [Marketplace
