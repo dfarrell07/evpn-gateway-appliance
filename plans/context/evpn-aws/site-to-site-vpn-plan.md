@@ -99,13 +99,15 @@ Approve cluster isolation and nonoverlapping VPC address ranges. Qualification m
 
 Open dependency [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
 and its [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
-are not baseline. Like the prototype, the relay terminates WG; its single on-prem
-peer uses the WG inner address without multihop, unlike workload peers.
-VPN/DX need an advertised on-prem EVPN address, update-source and ebgp-multihop,
-separate from the IPsec endpoint. VPN/DX VXLAN bypasses the relay.
-Moving test-only WG forwarding to another fixture changes #23/prototype and needs
-7515/7708 acceptance. Consult Vincenzo Palmieri (7515) on per-cluster discovery/ASN/RT
-and peering. [7503 owns relay HA; 7502 owns multihoming](delivery-plan.md).
+are not baseline. Like the prototype, the relay terminates WireGuard; its single
+appliance peer uses the WireGuard inner address with single-hop BGP, while workload
+peers use multihop. For VPN/DX, advertise an on-premises EVPN peering address and
+configure update-source and ebgp-multihop. This address must be separate from the
+IPsec endpoint. VXLAN traffic bypasses the relay.
+Moving test-only WireGuard forwarding to another fixture changes #23/the prototype
+and needs 7515/7708 acceptance. Consult Vincenzo Palmieri (7515) on per-cluster
+discovery, autonomous system numbers, route targets and peering.
+[7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
 Qualify authentication and limits.
 
 ### Direct Connect
