@@ -165,24 +165,24 @@ metal/CNV are extra; these are duration assumptions, not measurements.
 ### CI on Prow
 
 [IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml)
-provides real AWS OCP. PerfScale’s [5.0 network-workloads](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.0-nightly-x86.yaml)
-includes EVPN with a 14h timeout; [5.1 evpn](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.1-nightly-x86.yaml)
-is 6h and omits the required setup step. [Setup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift-qe/bgp-setup/openshift-qe-bgp-setup-commands.sh)
-disables CVO/CNO management and replaces FRR; reuse plumbing, not undeclared payload
-changes. Neither configuration proves EGA parity or successful execution.
+provides real AWS OCP. PerfScale’s [5.0 network-workloads (14h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.0-nightly-x86.yaml)
+includes EVPN setup; [5.1 evpn (6h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.1-nightly-x86.yaml)
+omits it. [Setup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift-qe/bgp-setup/openshift-qe-bgp-setup-commands.sh)
+unmanages CVO/CNO and replaces FRR; neither configuration proves EGA parity or a successful run.
+Apply [route advertisements/FRR provider](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-route-advertisements-enable.adoc)
+and [local gateway/global IP forwarding](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
+with CNO still managed.
 
 | Lane | Gateway | VPN | Relay | OCP | Remaining gap |
 | --- | --- | --- | --- | --- | --- |
 | Current emulation | Emulated | WG | Container | No | Fast regression only |
 | AWS + FRR | TGW/VGW | Real, two | #23 EC2 | No | New steps/IAM; cheaper cloud proof |
-| AWS + IPI | TGW/VGW | Real, two | #23 EC2 | Yes | Account/quotas, payload and AWS support qualification |
+| AWS + IPI | TGW/VGW | Real, two | #23 EC2 | Yes | New TGW/VPN steps/IAM; quotas/support; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
 
-AWS+IPI looks closest; Jaime/CI/QE choose cadence/gating. The [baremetalds EVPN verification](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
-is an OCP-side fallback, with different ENI fidelity. [AWS EC2-CGW scaffolding](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/README.md)
-and a [Libreswan/VXLAN lab](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/README.md)
-provide fixture plumbing. Replace the strongSwan template’s
-[IKEv1/Quagga defaults](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/vpn-gateway-strongswan.yml); the Libreswan template uses
-[static routes](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/infrastructure/cloudformation/eks-hybrid-datacenter.yaml), so neither establishes OCP/ECMP qualification.
+AWS+IPI looks closest; Jaime/CI/QE choose cadence/gates. [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
+trades ENI fidelity for OCP coverage. [AWS strongSwan](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/README.md)/[Libreswan-VXLAN](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/README.md)
+fixtures provide plumbing; replace [IKEv1/Quagga](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/vpn-gateway-strongswan.yml)
+and [static routing](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/infrastructure/cloudformation/eks-hybrid-datacenter.yaml) before ECMP qualification.
 The [prototype appliance](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
 is the CGW: Libreswan terminates IPsec there; underlay BGP uses AWS inside addresses.
 In CI, place it in an unattached customer VPC with a [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html)
