@@ -17,6 +17,36 @@ The [canonical pipeline plan](pipeline-spec.md) and its
 [completion checklist](pipeline-spec.md#completion) propose implementation and evidence;
 this document proposes the work breakdown.
 
+Proposed responsibilities: Networking owns behavior and topology; QE owns
+qualification; Product owns scope and support. Confirm owners and dependencies.
+Run production qualification alongside CI/CD implementation.
+
+## Next mergeable work
+
+Stable row IDs and gates follow the [pipeline sequence](pipeline-spec.md#sequence-only-block-work-on-inputs-it-needs).
+Source checks on merged inputs can land before product import.
+Each row waits only for the specific [decision input](kickoff-decisions.md#decisions-at-a-glance) it needs.
+Proposed owners for 7–9 are PM/Engineering/ART (home), Engineering/Konflux platform/releng
+(cluster), and Engineering/Konflux platform (canary). For 10, they are
+Networking/PM/Product Security; for 11, QE/AWS/releng/management.
+
+| # | Change and where | Done when | Needs decisions | Gate |
+| --- | --- | --- | --- | --- |
+| 2 | **Source CI.** Add standard lint, then native product checks as reviewed inputs arrive; follow the [queue](ci-source.md#queue). | Meet the [verification contract](ci-source.md#how-to-add-a-check) and preserve useful coverage. | 4: CI; 5: product scope. | A |
+| 1 | **Public import.** Import a reviewed prototype snapshot into `openshift/evpn-gateway-appliance`. Assign unsafe-input/packaging fixes; retain collection layout unless source ownership justifies splitting. | Pass the [import scan](source-audit.md#0-public-import) and manual RFC 1918 lab-address review. Record the source commit and fixers/tracked exceptions; do not wait for a [scanner replacement](ci-source.md#deferred). | 3: import; 5: scope/layout. | A |
+| 6 | **Productization, in parallel.** Start name/Engineering ID approvals, ProdSec registration and export compliance ([path](productization.md)). Settle AMI channel, stage data/disk-CDN repository requests and matching stage objects. | Prove ordered stage publication, customer consumption and retry recovery. | 2, 13, 14, 17: identity/channel/stage. | C-stage |
+| 3 | **Tenant/bootc canary.** Obtain the public-cluster tenant, Konflux GitHub App (DPP ticket), package access and multi-platform-controller (MPC) capacity. Onboard one non-releasing bootc Component. | Build reviewed source with provenance and an SBOM. | 7–10: home, cluster, canary, payload. | B |
+| 4 | **Disk Components.** Add qcow2/raw after the source digest and BIB files exist. | Prove index/SBOM wiring, digest nudge, disk boots and target policy. | 9–10: canary/payload; 12: additional formats. | B |
+| 5 | **Candidate tests.** Add required candidate-consistency and boot/lifecycle tests, including raw-to-AMI boot, as push-context Konflux IntegrationTestScenarios (ITSs). Use owned AWS identity: Konflux OIDC federation or an owned OpenShift CI cluster profile for Prow. Adapt the backend to complete push/manual Snapshots. | Gate the complete candidate; prove cleanup and retained evidence. | 11: backend/identity. | B, then C-stage |
+
+Prioritize role validation/behavior (L5) and native image-build proof (L6) before
+destination certification and scheduled link checks ([later priorities](ci-bootstrap-spec.md#later-sequence)).
+These need reviewed source, approved inputs and qualified runners. Maintain tool-pin
+extraction (L2) alongside tool updates; bot activation needs owner authorization.
+A local build may precede tenant onboarding; it does not replace row 3’s canary.
+
+## Story inventory
+
 The 2026-10-01 review directed FRR and `frr-metrics` from Red Hat’s
 `frr-rhel9` ([option A](pipeline-spec.md#runtime-payload-corenet-7505)), with
 standalone operation and [EVPN metrics](pipeline-spec.md#metrics-corenet-74997504).
@@ -43,33 +73,6 @@ Confirm these directions and correct Jira, including 7505’s “approved upstre
 | [CORENET-7522](https://redhat.atlassian.net/browse/CORENET-7522) — publication | Publish the exact tested set: collection pinned to its qualified appliance release, qcow2, AMI, component containers through existing Red Hat distribution, dashboards, alerts and docs. Prove stage, customer readback and a partial-publication ledger. |
 | [CORENET-7523](https://redhat.atlassian.net/browse/CORENET-7523) — support | Record supported OCP/AWS-region/FRR/transport combinations, on-prem environments, WireGuard/reduced-MTU limits, and per-transport bandwidth/operational limits. |
 | [CORENET-7524](https://redhat.atlassian.net/browse/CORENET-7524) — reviews | Complete appliance/Ansible security review, throughput/latency/convergence baselines, and release notes with support boundaries and limitations. |
-
-Proposed responsibilities: Networking owns behavior and topology; QE owns
-qualification; Product owns scope and support. Confirm owners and dependencies.
-Run production qualification alongside CI/CD implementation.
-
-## Next mergeable work
-
-Stable row IDs and gates follow the [pipeline sequence](pipeline-spec.md#sequence-only-block-work-on-inputs-it-needs).
-Each row waits only for the specific [decision input](kickoff-decisions.md#decisions-at-a-glance) it needs.
-Proposed owners for 7–9 are PM/Engineering/ART (home), Engineering/Konflux platform/releng
-(cluster), and Engineering/Konflux platform (canary). For 10, they are
-Networking/PM/Product Security; for 11, QE/AWS/releng/management.
-
-| # | Change and where | Done when | Needs decisions | Gate |
-| --- | --- | --- | --- | --- |
-| 2 | **Source CI.** Add standard lint, then native product checks as reviewed inputs arrive; follow the [queue](ci-source.md#queue). | Meet the [verification contract](ci-source.md#how-to-add-a-check) and preserve useful coverage. | 4: CI; 5: product scope. | A |
-| 1 | **Public import.** Import a reviewed prototype snapshot into `openshift/evpn-gateway-appliance`. Assign unsafe-input/packaging fixes; retain collection layout unless source ownership justifies splitting. | Pass the [import scan](source-audit.md#0-public-import) and manual RFC 1918 lab-address review. Record the source commit and fixers/tracked exceptions; do not wait for a [scanner replacement](ci-source.md#deferred). | 3: import; 5: scope/layout. | A |
-| 3 | **Tenant/bootc canary.** Obtain the public-cluster tenant, Konflux GitHub App (DPP ticket), package access and multi-platform-controller (MPC) capacity. Onboard one non-releasing bootc Component. | Build reviewed source with provenance and an SBOM. | 7–10: home, cluster, canary, payload. | B |
-| 4 | **Disk Components.** Add qcow2/raw after the source digest and BIB files exist. | Prove index/SBOM wiring, digest nudge, disk boots and target policy. | 9–10: canary/payload; 12: additional formats. | B |
-| 5 | **Candidate tests.** Add required candidate-consistency and boot/lifecycle tests, including raw-to-AMI boot, as push-context Konflux IntegrationTestScenarios (ITSs). Use owned AWS identity: Konflux OIDC federation or an owned OpenShift CI cluster profile for Prow. Adapt the backend to complete push/manual Snapshots. | Gate the complete candidate; prove cleanup and retained evidence. | 11: backend/identity. | B, then C-stage |
-| 6 | **Productization, in parallel.** Start name/Engineering ID approvals, ProdSec registration and export compliance ([path](productization.md)). Settle AMI channel, stage data/disk-CDN repository requests and matching stage objects. | Prove ordered stage publication, customer consumption and retry recovery. | 2, 13, 14, 17: identity/channel/stage. | C-stage |
-
-Prioritize role validation/behavior (L5) and native image-build proof (L6) before
-destination certification and scheduled link checks ([later priorities](ci-bootstrap-spec.md#later-sequence)).
-These need reviewed source, approved inputs and qualified runners. Maintain tool-pin
-extraction (L2) alongside tool updates; bot activation needs owner authorization.
-A local build may precede tenant onboarding; it does not replace row 3’s canary.
 
 ## Deliverables
 
