@@ -148,8 +148,8 @@ each [connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/lim
 cannot attach to TGW.
 [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html) originate TGW advertisements or filter VGW VPC CIDRs;
 they do not install forwarding routes.
-[Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) are 200 AWS→on-premises prefixes/TGW (IPv4+IPv6 combined)
-and 100 on-premises prefixes/BGP-session/family by default, configurable to 1,000.
+[Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) are 200 AWS-to-on-premises prefixes per TGW (IPv4 and IPv6 together)
+and, by default, 100 on-premises prefixes per address family per BGP session, configurable to 1,000.
 Qualify [VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html) and the smallest VPN/DX failover budget, including existing flows.
 
 #### BGP Cloud Connector
