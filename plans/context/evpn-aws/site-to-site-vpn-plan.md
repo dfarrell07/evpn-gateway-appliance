@@ -201,8 +201,8 @@ including CGW IP. Budget soaks separately.
 ### Cost model
 
 Estimate: 5–8 engineering days (collection 3–5, fixture 1–2, comparison/cleanup 1), excluding
-owner review and AWS approval. Local IPsec adds $0 cloud cost on existing runners; estimate
-2–5 minutes extra CI setup/failover time per run, to measure during comparison (soaks extra).
+owner review and AWS approval. Local IPsec has no VPN charges but needs a rootful runner with
+XFRM/ESP support, qualified before switching CI; ~2–5 extra minutes per run is provisional.
 
 [Oregon fixtures](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json) include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn/pricing/)).
 
@@ -220,10 +220,10 @@ Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 
 ### CI on Prow
 
-| Lane | Fixture | Gap |
+| Lane | Fixture | Coverage and limits |
 | --- | --- | --- |
-| Current emulation | WireGuard today → proposed two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Emulated endpoint, no managed VPN, TGW/VGW route tables, AWS ECMP or route limits; FIPS crypto provider follows runner host, so non-FIPS runs do not qualify production |
-| AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Catches managed-peer interoperability, route tables/ECMP/limits, public-IP CGW/NAT-T, and production RHEL FIPS provider; inject replacement and use a soak for AWS maintenance/MED timing (not controllable locally) |
+| Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Emulated endpoint, no managed VPN, TGW/VGW route tables, AWS ECMP or route limits; FIPS crypto provider follows runner host, so non-FIPS runs do not qualify production |
+| AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Catches managed-peer interoperability, route tables/ECMP/limits, public-IP CGW/NAT-T, and production RHEL FIPS provider; inject tunnel replacement and record MED/failover; count maintenance coverage only when it occurs |
 | AWS + IPI | Same AWS canary profile, real OpenShift | Catches native OCP routing/MTU gaps; Test Platform approval, quotas/support; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
 
 Installer-provisioned infrastructure ([IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml)) looks closest; Jaime and CI/quality-engineering owners
@@ -266,7 +266,7 @@ us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
 Deliver [pipeline profile requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
 
 - Supply a funded account, IAM user, cluster-secrets bundle and IPI Route53 base domain.
-- Obtain TGW/VGW/VPN/CGW/EIP/IPI quotas; default TGW quota is [five/account/Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
+- Obtain quotas for the selected gateway, VPN connections, customer gateways, Elastic IPs and OpenShift clusters; default TGW quota is [five/account/Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
 - Register an owned cluster-profiles-config entry and dedicated Boskos quota slice with regional headroom.
 
 [Profiles expose credentials to all steps](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/), including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
