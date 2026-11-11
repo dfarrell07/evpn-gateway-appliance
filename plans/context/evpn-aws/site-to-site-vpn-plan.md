@@ -95,19 +95,7 @@ Approve cluster isolation and nonoverlapping VPC address ranges. Qualification m
 Moving test-only WireGuard forwarding to another fixture changes #23/the prototype
 and needs 7515/7708 acceptance.
 
-### Direct Connect
-
-[Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
-originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not create
-missing forwarding routes. [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
-include 200 AWS→on-premises prefixes/TGW
-(IPv4+IPv6 combined), and default 100 on-premises prefixes per BGP session/family,
-configurable to 1,000. Both transports share the gateway; qualify
-[actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
-and the smallest VPN/DX failover budget, including existing flows.
-A [hosted connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
-allows one VIF, non-adjustable; a DX gateway already associated with a VGW/private
-VIF cannot attach to TGW. Order the DX lab after gateway selection, or budget two hosted connections.
+Order the DX lab after gateway selection, or budget two hosted connections.
 
 ### BGP Cloud Connector
 
@@ -226,6 +214,20 @@ At IPv4 ingress on the relay and appliance, reject
 and leaked VPC/control prefixes. Preserve EVPN next hops and separate routes
 covering the VTEP addresses. Test withdrawal, replacement, security groups,
 network access lists, UDP 4789, TCP 179, return paths and source/destination checks.
+
+### Direct Connect
+
+[Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
+originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not create
+missing forwarding routes. [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
+include 200 AWS→on-premises prefixes/TGW
+(IPv4+IPv6 combined), and default 100 on-premises prefixes per BGP session/family,
+configurable to 1,000. Both transports share the gateway; qualify
+[actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
+and the smallest VPN/DX failover budget, including existing flows.
+A [hosted connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
+allows one VIF, non-adjustable; a DX gateway already associated with a VGW/private
+VIF cannot attach to TGW.
 
 ### Test obligations
 
