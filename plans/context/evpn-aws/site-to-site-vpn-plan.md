@@ -106,7 +106,7 @@ VPN/DX need an advertised on-prem EVPN address, update-source and ebgp-multihop,
 separate from the IPsec endpoint. VPN/DX VXLAN bypasses the relay.
 Moving test-only WG forwarding to another fixture changes #23/prototype and needs
 7515/7708 acceptance. 7515 must scope discovery/ASN/RT policy per cluster.
-Leave direct peering/HA changes to 7515; qualify authentication, limits and recovery.
+Leave direct peering to 7515; qualify authentication and limits.
 
 ### Test obligations
 
@@ -117,6 +117,9 @@ Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn
 [maintenance MED](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
 failover and coordinated [AWS/host PSK changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
 Pin appliance/kernel/IPsec/FRR/OCP payloads; test reboot, FIPS and MTU/MSS/DF.
+Relay loss withdraws learned EVPN routes and flushes MACs despite data-path bypass.
+Measure flush time and forwarding outage over VPN; 7503/7515 must qualify
+[graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
 expected live migration to fail at reduced inner MTU; 7514 owns the internet-mode
 acknowledgement. Validate that expectation with CNV.
