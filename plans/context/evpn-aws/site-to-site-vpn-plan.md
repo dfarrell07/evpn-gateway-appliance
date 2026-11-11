@@ -17,7 +17,8 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 2. Who takes 7501 and records its corrected virtual-interface (VIF) criterion before acceptance?
    Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
 3. Who coordinates [relay availability and multihoming](#evpn-peering), transport,
-   security, VM performance and CI on budgets, gates and cleanup?
+   security, VM performance and CI on budgets, gates and cleanup? Does Networking approve
+   IPsec for dev/test, and retain the WireGuard code path after migration or remove it?
 
 ### Ranked evidence spikes
 
@@ -35,6 +36,17 @@ and validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500) would i
 After the [spikes](#ranked-evidence-spikes), qualify OpenShift, including second-cluster
 isolation and cleanup. Document qualified profiles, recovery, rotation, limits
 and release evidence for the tested candidate.
+
+Proposed dev/test migration, pending Networking/CI owner agreement:
+
+1. Implement `tunnel.type: ipsec` in the collection (currently accepted but unimplemented),
+   including two tunnels, routing, health checks and teardown; agree the 7708/7515 handoff.
+2. Switch the emulation lane to the Libreswan profile below, with a separate AWS-endpoint
+   fixture; move VXLAN forwarding off the EVPN relay with 7708/7515 acceptance.
+3. Run both transports for a short comparison window (proposed: one week): compare L2/BGP,
+   MTU/MSS, failover and runtime; retain WireGuard only as the temporary comparison lane.
+4. After equivalent coverage passes, drop WireGuard from CI, then from image packages and
+   defaults; owners decide whether to retain its optional code path outside CI.
 
 ## Gateway and CI choices
 
@@ -55,7 +67,9 @@ See the [routing checks](#vteps-and-gateway), [cost model](#cost-model) and
 
 ### Requirements and scope
 
-7498 requires AWS VPN and Direct Connect (DX); WireGuard is development/test only.
+7498 requires AWS VPN and Direct Connect (DX) and limits WireGuard to development/test;
+it does not require WireGuard there. Daniel Farrell proposes IPsec for dev/test too,
+to align with production; this is not a recorded transport decision.
 Evidence reflects [baseline 0cd313a](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040), rechecked 2026-11-11.
 [OpenShift 4.22 Ethernet VPN (EVPN)](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc) supports primary cluster user-defined networks (CUDNs) only on bare metal;
 [Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc). AWS `.metal` uses [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
@@ -68,6 +82,9 @@ policy, reachability, MTU and owners. 7515 owns native OpenShift integration;
 
 ### Current code
 
+The collection implements only WireGuard today; accepting `tunnel.type: ipsec` does not
+configure IPsec. Dave Tucker's 2026-08-21 prototype chose WireGuard for NAT convenience
+and zero cloud cost, not through a recorded EGA decision.
 The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches) is invalid.
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) relay avoids full-mesh BGP and centralizes policy, decoupling cloud topology
 from on-premises ([HPSTRAT-714](context.md)).
@@ -96,8 +113,8 @@ Require isolated, nonoverlapping VPC ranges. Associate each TGW attachment
 [with one lookup table; propagate into selected tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
 Add static [VPC subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html) through TGW for on-premises VTEP/control and infrastructure/cluster
 control traffic; propagation does not update VPC tables. Enable required availability zones.
-Filter advertised prefixes at their BGP source. Remove owned WireGuard-only routes
-through the infrastructure attachment and relay interface before VPN/DX;
+Filter advertised prefixes at their BGP source. During migration remove owned lab routes
+through the infrastructure attachment and relay interface that would bypass IPsec/DX;
 same-prefix statics override propagation. Assert routes and capture relay traffic.
 Test both tunnels, [VGW asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html) and compatible TGW ECMP without assuming single-flow aggregation.
 
@@ -112,13 +129,14 @@ return paths and source/destination checks.
 
 #### EVPN peering
 
-Like the prototype, [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) preserves next hops and terminates WireGuard.
-Appliance BGP is single-hop on the WireGuard inner address; workload sessions are multihop.
-For VPN/DX, peer from an advertised on-premises EVPN address
+Like the prototype, [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) currently preserves next hops and terminates WireGuard.
+Current appliance BGP is single-hop on the WireGuard inner address; workload sessions are multihop.
+For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-premises EVPN address
 (update-source, ebgp-multihop) distinct from the IPsec endpoint; VXLAN bypasses the relay.
 Consult 7515 on per-cluster discovery, autonomous system numbers, route targets and peering.
-Qualify authentication and limits. Moving WireGuard forwarding to another fixture
-changes both and needs 7515/7708 acceptance.
+Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
+Qualify authentication and limits; replacing WireGuard and moving forwarding to the
+emulated AWS endpoint changes both and needs 7515/7708 acceptance.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
 
 #### Direct Connect
@@ -145,6 +163,23 @@ Return routes must target the selected TGW or [VGW via VPC route propagation/exp
 
 #### Test obligations
 
+Use Libreswan at both ends of local/CI emulation: [already installed](../../../image/rhel10/Containerfile),
+[RHEL-supported and FIPS-capable](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/configuring_and_managing_networking/index).
+Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
+and FRR BGP over a distinct, nonreserved `169.254.0.0/16` /30 per tunnel; emulate CGW-side NAT.
+Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
+IKEv2 only; IKE AES256 (CBC), SHA2-256 integrity/PRF, DH14; ESP AES256 (CBC), SHA2-256, PFS14;
+PSK authentication with synthetic local secrets; AWS defaults of DPD 40 s/`Clear`,
+startup `Add` (CGW initiates), IKE/ESP lifetimes 28,800/3,600 s, rekey margin 270 s/fuzz 100%.
+Map behavior rather than option names: [Libreswan](https://libreswan.org/man/ipsec.conf.5.html) IKEv2 uses `retransmit-timeout`, not `dpdtimeout`,
+and its rekey fuzz increases the margin; reproduce AWS's within-margin window in the
+endpoint fixture and compare observed DPD/rekey timing in the AWS canary.
+With NAT-T, [AWS's CBC/SHA2-256 table](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1422/1382;
+subtract IPv4 VXLAN's 50 bytes for workload MTU 1372, inner TCP MSS 1332 (IPv4)/1312 (IPv6).
+Apply that same budget and bidirectional inner MSS clamp locally and in AWS; test oversized UDP/DF
+without relying on [PMTUD (unsupported by AWS VPN)](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html).
+Short CI forces rekey/failure; a separately budgeted ≥8-hour soak checks natural IKE/ESP rekeys.
+
 Adapt [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html) to local Linux IPsec/FRR with synthetic keys;
 check each real connection’s [generated configuration](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html), [dead-peer detection/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
@@ -167,6 +202,10 @@ including CGW IP. Budget soaks separately.
 
 ### Cost model
 
+Estimate: 5–8 engineering days (collection 3–5, fixture 1–2, comparison/cleanup 1), excluding
+owner review and AWS approval. Local IPsec adds $0 cloud cost on existing runners; estimate
+2–5 minutes extra CI setup/failover time per run, to measure during comparison (soaks extra).
+
 [Oregon fixtures](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json) include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn/pricing/)).
 
 | Fixture | Hour | 24-hour leak |
@@ -185,9 +224,9 @@ Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 
 | Lane | Fixture | Gap |
 | --- | --- | --- |
-| Current emulation | Emulated gateway, WireGuard, container relay; no OpenShift | Fast regression only |
-| AWS + FRR | TGW/VGW, two real VPN tunnels, #23 EC2 relay; no OpenShift | New steps/permissions; cheaper cloud proof |
-| AWS + IPI | Same AWS fixture, real OpenShift | New TGW/VPN steps/permissions; quotas/support; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
+| Current emulation | WireGuard today → proposed two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Emulated endpoint, no managed VPN, TGW/VGW route tables, AWS ECMP or route limits; FIPS crypto provider follows runner host, so non-FIPS runs do not qualify production |
+| AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Catches managed-peer interoperability, route tables/ECMP/limits, public-IP CGW/NAT-T, and production RHEL FIPS provider; inject replacement and use a soak for AWS maintenance/MED timing (not controllable locally) |
+| AWS + IPI | Same AWS canary profile, real OpenShift | Catches native OCP routing/MTU gaps; Test Platform approval, quotas/support; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
 
 Installer-provisioned infrastructure ([IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml)) looks closest; Jaime and CI/quality-engineering owners
 choose cadence and gates. [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh) covers OpenShift with different interface fidelity.
