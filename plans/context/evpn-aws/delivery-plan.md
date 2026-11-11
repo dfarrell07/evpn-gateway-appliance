@@ -1,8 +1,21 @@
 # EVPN Gateway Appliance (EGA) — release engineering delivery plan
 
-Requirements baseline rechecked: 2026-10-13; collection-CI scope refreshed 2026-10-16.
-[`pipeline-spec.md`](pipeline-spec.md) is the canonical plan; this is the proposed work
-breakdown. See [context](context.md#stories) for current story statuses. Ownership below is proposed.
+Requirements checked 13 October 2026; collection CI refreshed 16 October.
+CORENET-7507 is Closed; 7667 retains role tests, validation and publication work.
+Source CI can proceed on reviewed inputs. Confirm responsibilities and resolve
+product-home, cluster, tenant and payload inputs for the bootc canary (decisions 7–10);
+AWS tests separately need decision 11. Payload, metrics and collection-name review
+directions still need accountable approval and Jira corrections. Start productization
+in parallel: name/Engineering ID approvals, AMI channel and stage setup (2, 13, 14, 17).
+Publish the tested artifact set; released tags and signatures cannot be fully withdrawn.
+Responsibilities remain proposed. See the [decision index](kickoff-decisions.md#decisions-at-a-glance)
+and [dated story statuses](context.md#stories).
+
+Jira acceptance criteria remain requirements. Decisions need an accountable owner,
+date and evidence in [kickoff-decisions.md](kickoff-decisions.md).
+The [canonical pipeline plan](pipeline-spec.md) and its
+[completion checklist](pipeline-spec.md#completion) propose implementation and evidence;
+this document proposes the work breakdown.
 
 | Story | Next proof |
 | --- | --- |
