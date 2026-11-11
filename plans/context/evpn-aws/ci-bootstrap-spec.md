@@ -32,298 +32,249 @@ listing a tool does not require installing it.
 
 ## Later CI
 
-The later rows are a backlog, not prerequisites for the [source-CI queue](ci-source.md#queue).
+Later work does not block the [source-CI queue](ci-source.md#queue).
 
 ### Key CI infrastructure
 
-Repository/runner state rechecked on 2026-10-15; older measurements retain their own dates.
+Repository/runner state was rechecked on 2026-10-15; measurements retain their dates.
 
-| Piece | State | Blocks |
-| --- | --- | --- |
-| Prow onboarding ([#86165](https://github.com/openshift/release/pull/86165): tide, plugins, `ci-operator` config) | Merged 2026-10-06; the runner now builds the PR's `Dockerfile.ci` ([current state](ci-source.md#where-things-stand)) | A failing run that Tide refuses to merge is not yet recorded |
-| Repository settings: secret scanning and push protection | Not checked; needs an organization or repository owner ([deferred](ci-source.md#deferred)) | Provider-token detection at push time |
-| Update bot | None configured here. Dependabot version updates already run in the `openshift` organization (`check-payload`'s update runs); Renovate (`mintmaker`) serves Konflux components. Native Renovate extraction finds this build root's base image but misses its inline pip pins; qualify the chosen bot against the actual inputs ([proof and native alternative](#build-root-update-extraction)) | Automatic pip updates are not yet qualified |
-| GitHub Actions | No owned EGA workflow is configured; request owner enablement only for a selected hosted lane | Optional rows |
-| Konflux tenant and GitHub App (CORENET-7409) | No approved EGA setup is recorded here | Konflux lane in L6; Konflux candidate gates in L7 |
-| AWS test identity and an OCP test cluster | No qualified EGA identity/cluster is recorded here | AWS and OCP qualification in L7; not unprivileged Molecule or a local simulated topology |
+| Piece | State and remaining input |
+| --- | --- |
+| Prow | [Onboarding #86165](https://github.com/openshift/release/pull/86165) merged 2026-10-06. The runner builds PR-owned `Dockerfile.ci` ([current state](ci-source.md#where-things-stand)); failing-run merge proof remains missing. |
+| Secret scanning/push protection | Settings are unchecked; an organization/repository owner must establish provider-token detection at push time ([deferred](ci-source.md#deferred)). |
+| Update bot | None is configured here. Dependabot runs in `openshift` (`check-payload` update runs); Renovate/`mintmaker` serves Konflux. Qualify inline pip extraction [below](#build-root-update-extraction). |
+| Actions | No owned EGA workflow exists. Request owner enablement for a selected optional hosted lane. |
+| Konflux | No approved tenant/GitHub App setup is recorded (CORENET-7409); L6’s Konflux extension and L7’s Konflux gates wait. |
+| AWS/OCP | No qualified EGA identity/cluster is recorded. AWS/OCP qualification waits; unprivileged Molecule and local simulation proceed. |
 
 ### Later sequence
 
-Rows are ordered by useful follow-on work; stable IDs are not a serial dependency chain.
-The [source-CI queue](ci-source.md#queue) does not wait for them. Dependency extraction accompanies tool
-maintenance when useful; it does not precede product tests as a separate prerequisite.
-Prefer role behavior and native builds before destination certification and scheduled link work.
-Include required tool pins and checks in the same feature PR; verify the source it guards.
-Gate proof (L1) accompanies each new required context rather than becoming a separate
-project that holds the other work back.
+Stable IDs describe useful follow-on work, not serial dependencies. Prefer role behavior
+and native builds before destination certification and scheduled links. Include tool pins,
+checks and guarded-source verification in the feature PR. Prove each new required context
+as it arrives; gate proof and dependency extraction do not hold product tests back.
 
-| # | Add | Inputs needed | Tools | Done when |
-| --- | --- | --- | --- | --- |
-| L1 | Extend the gate proof to multiple build/test contexts as they arrive, including bot changes, delayed contexts and retries | The existing `verify` context and the additional contexts being made required; prove each merge boundary as it arrives | Prow, `tide` | Each expected current-commit context blocks merge when missing or failed |
-| L5 | Bounded role validation/behavior, then per-role Molecule coverage | One reviewed role entry point first; scenario tools/dependencies and an appropriate runner for the selected behavior; no destination approval, manifest migration or tenant prerequisite ([test placement](#test-placement)) | Pinned Molecule with native Ansible inventory/playbooks for the first scenario; direct Ansible proof only when it avoids a demonstrated setup blocker | Invalid input fails before mutation; Molecule coverage for every shipped role, with idempotence for mutating roles and relevant validation/behavior failure cases; privileged/cloud behavior uses its required lane |
-| L6 | Native Containerfile build first; Konflux pipeline extension later | Reviewed image source, approved base/package inputs and a qualified build runner; tenant/GitHub App/MPC capacity only for the Konflux extension | Podman/Buildah, `bootc container lint`, native systemd unit verification for authored units; reuse Konflux build tasks when onboarded | Native clean build passes and broken COPY fails; the later Konflux build adds provenance/SBOM and a qualified merge context |
-| L2 | Native tool-pin extraction as maintenance warrants; update automation later | Existing pins and [qualified extraction](#build-root-update-extraction); owner authorization only for bot activation; any pin-layout change has its own image proof | Dependabot or Renovate | The bot extracts every intended package and image pin; a bump PR has independent candidate-image proof and passes the current-SHA gate. A base-image-only PR does not prove pip coverage |
-| L4 | Destination-required collection import/sanity/docs checks | Approved destination/content class and supported matrix; reviewed tarball and pinned tools | Native importer/sanity commands; optional nox wrapper only for a demonstrated orchestration need | The required destination checks pass on the built artifact; reviewed exceptions are explicit |
-| L3 | Scheduled checks, never merge-blocking: link liveness, pinned-link resolution, fresh-resolution collection compatibility | The corresponding source target and a scheduled runner; no unrelated lint prerequisite ([what may block](#what-may-block-a-pull-request)) | Existing link/pin targets; lychee after coverage parity; scheduled Prow or owner-enabled Actions | A broken link fails the scheduled job with a retained report and blocks no unrelated pull request; automatic issue creation is separate work |
-| L7 | The simulated EVPN topology lane (CORENET-7508), then candidate gates: disk boot, AWS lifecycle, OCP lanes, release policy | Topology: reviewed roles/image and a runner with kernel networking; candidate gates: the artifacts and infrastructure each gate exercises | containerlab (as openperouter runs it) from the appliance image, behind runner-agnostic `test/e2e/run_remote.sh` -> `run.sh` (Prow or a VM), not kind; the [pipeline plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure) | The lane reports a required, nonzero set of EVPN checks |
+- **L1 — Gate proof.** Extend the existing `verify` proof with Prow/Tide as build/test
+  contexts arrive. Include bot changes, delayed contexts and retries. Every expected
+  current-commit context must block merge when missing or failed.
+- **L5 — Role scenarios.** Start one reviewed role entry point with pinned Molecule and
+  native Ansible inventory/playbooks. Choose dependencies and runner for that behavior.
+  Destination approval, manifest migration, a tenant, another schema/parser, nox and
+  destination checkers are not prerequisites. Use direct Ansible only for a demonstrated
+  setup blocker. Extend to every shipped role; reject invalid inputs before mutation,
+  test idempotence for mutating roles and put privileged/cloud behavior in its required
+  lane ([test placement](#test-placement)).
+- **L6 — Image builds.** First prove a native Containerfile build using reviewed source,
+  approved base/package inputs and a qualified runner. Use [Podman](https://docs.podman.io/en/latest/markdown/podman-build.1.html)/Buildah,
+  `bootc container lint` and native verification of authored systemd units. A clean build
+  must pass; a broken COPY must fail. Keep resource-intensive/privileged builds separate
+  from offline verify. The later Konflux extension needs tenant, GitHub App and
+  multi-platform-controller (MPC) capacity. Reuse build tasks; add provenance, a software
+  bill of materials (SBOM) and a qualified merge context. Local proof does not complete
+  Gate B provenance, candidate qualification or release approval.
+- **L2 — Update extraction.** Maintain [native extraction](#build-root-update-extraction)
+  alongside tools. Dependabot or Renovate must find every intended package/image pin.
+  Layout changes need image proof; bump PRs need independent candidate-image proof and
+  current-SHA gate results. A base-only bump proves no pip coverage. Owner authorization
+  is required to activate the bot.
+- **L4 — Destination checks.** With destination/content class and supported matrix
+  approved, run pinned native importer/sanity/docs checks on the reviewed tarball.
+  Required checks must pass; record reviewed exceptions. Add nox only for demonstrated
+  orchestration needs.
+- **L3 — Scheduled checks.** Use the corresponding source targets and a scheduled runner
+  for link liveness, pin resolution and fresh-resolution collection compatibility.
+  Use lychee after coverage parity, scheduled Prow or owner-enabled Actions.
+  A broken link must fail with a retained report, without blocking unrelated PRs or
+  requiring unrelated lint. Automatic issue creation is separate work.
+- **L7 — Integration.** The simulated CORENET-7508 lane needs reviewed roles/image and
+  kernel networking. Run containerlab from the appliance image, as openperouter does,
+  through runner-independent `test/e2e/run_remote.sh` → `run.sh` on Prow or a VM.
+  Later disk-boot, AWS-lifecycle, OCP and release-policy gates need their respective
+  artifacts/infrastructure. Require a nonzero set of EVPN checks
+  ([pipeline contract](pipeline-spec.md#3-integration-gates-and-test-infrastructure)).
 
-Additional security/workflow engines need a demonstrated coverage gap worth their setup
-and maintenance. Basic native lint and product scenarios proceed without a speculative
-scanner suite or an additional workflow platform.
-
-Start L5 with one real scenario, then extend the same suite as roles are ready. Reuse native
-argument specs and role preflight rules; an extra schema/parser, nox suite or destination
-checker is not a prerequisite. This does not claim current roles already reject all invalid
-VNI/ASN/transport settings; the [local mechanism proof](#test-placement) is narrower.
-
-L6 can use a native [Podman build](https://docs.podman.io/en/latest/markdown/podman-build.1.html)
-once source, inputs and runner are approved. Keep resource/privileged builds in their
-qualified lane, separate from offline source verify. Konflux tenant absence blocks the
-Konflux extension, not this native build proof. A local build does not complete Gate B
-provenance, candidate qualification or release approval.
+Add security/workflow engines only for demonstrated coverage gaps worth maintaining;
+native lint and product scenarios need no speculative scanner suite or workflow platform.
 
 ### Build-root update extraction
 
-On 2026-10-06, offline Renovate 44.119.1 extraction found the build-root base image
-and missed inline pip pins; it extracted a requirements file read with `pip install -r`.
-Dependabot also needs a supported Python manifest; that finding is a source read,
-not an EGA run ([implementation evidence](ci-source.md#build-root-updater-extraction-evidence)).
-
-If update automation is wanted, move the `Dockerfile.ci` pins into a native manifest first,
-verify it as [source CI](ci-source.md#how-to-add-a-check) describes, and assign one updater
-per pin. Bot activation is the repository owner's choice and blocks no other check.
+On 2026-10-06, offline Renovate 44.119.1 found only the build-root base image and missed
+inline pip pins; it extracted a requirements file read with `pip install -r`.
+Dependabot also needs a supported Python manifest; this is a source read, not an EGA run
+([evidence](ci-source.md#build-root-updater-extraction-evidence)).
+For automation, first move `Dockerfile.ci` pins into a native manifest, verify the
+[source change](ci-source.md#how-to-add-a-check) and assign one updater per pin.
+Bot activation remains the repository owner’s choice and blocks no other check.
 
 ## Required source checks
 
-The collection-CI criteria were split, rechecked read-only on 2026-10-16: CORENET-7507 is
-Closed with YAML/Ansible lint complete; [CORENET-7667](https://redhat.atlassian.net/browse/CORENET-7667)
-requires Molecule scenarios for every role, VNI/ASN/transport validation, and build/publication
-to an approved Hub or Galaxy destination. The merged `check-ansible` lint/build/install
-checks are the baseline; Molecule scenarios, input validation and publication remain under
-7667. Neither nox, a second input schema, documentation style lint nor a new execution
-environment is an acceptance criterion.
+The read-only 2026-10-16 criteria refresh closed CORENET-7507’s YAML/Ansible lint;
+[CORENET-7667](https://redhat.atlassian.net/browse/CORENET-7667) retains per-role
+Molecule, VNI/ASN/transport validation and approved Hub/Galaxy build/publication.
+Merged `check-ansible` lint/build/install checks are the baseline. Nox, a second schema,
+documentation style lint and a new execution environment are not acceptance criteria.
 
-Use existing `make verify OFFLINE=1`, with one native target/prerequisite per selected check.
-The [source-CI queue](ci-source.md#queue) owns priorities. Keep testing the tarball outside
-the checkout so source roles cannot hide packaging failures. Static checks do not execute
-argument validation or prove runtime dependencies. Runtime negative scenarios must invoke
-the same argument specs and preflight assertions as deployment, proving rejection before change.
+Use `make verify OFFLINE=1`, one native target/prerequisite per selected check, and
+the [source queue](ci-source.md#queue). Install tools in the CI image; prove clean and
+seeded-failure execution. Test tarballs outside the checkout. Static checks do not
+execute argument validation or establish runtime dependencies; runtime negative cases
+must invoke deployment’s argument specs/preflight and reject input before change.
+Source verification needs no AWS identity, tenant or workstation; grant role-test
+privileges only for demonstrated behavior.
 
 The [prototype measurements](source-evidence.md#prototype-source-check-measurements)
-show why syntax checks cannot prove dependency closure, a build cannot prove packaging
-exclusions, and secret scanning cannot replace manual public-import review.
-
-Install selected tooling in the CI image rather than during test execution, and use clean and
-seeded-failure runs as execution proof. Source verification needs no AWS identity, tenant or
-developer workstation; role tests acquire privileges only for demonstrated behavior.
+explain syntax-check dependency gaps, build exclusion gaps and scanner blind spots.
 
 ### Use maintained tools; keep custom checks small
 
-Prefer a maintained tool, pinned in the CI image, to a program this project must keep alive.
-The [custom-code budget](ci-source.md#custom-code-budget) lists the remaining helpers and when
-each can go; [deferred](ci-source.md#deferred) records why the scanner and link-checker
-replacements wait. Peer configurations ([prior art](prior-art.md#choose-the-example-by-delivery-problem))
-are examples to reuse selectively, not a tool mandate; copy neither their whole hook suites
-nor their suppressions.
+Prefer maintained, pinned tools. The [custom-code budget](ci-source.md#custom-code-budget)
+owns helpers and retirement conditions; [deferred](ci-source.md#deferred) explains scanner/link
+replacement limits. Reuse [peer configurations](prior-art.md#choose-the-example-by-delivery-problem)
+selectively; copy neither whole hook suites nor suppressions.
 
 #### Findings that change the design
 
-- Prow is the required gate. `openshift` peers' workflow files had no relevant Actions runs
-  (checked 2026-10-01), and enabling Actions needs owner authorization.
-- pre-commit installs hook environments from the network at run time, which the offline
-  `verify` job cannot do; this repository pins tools in `Dockerfile.ci` and calls them from Make.
-- Required checks must report a current-SHA result; a skip cannot replace execution. The
-  existing `verify` job has no path filters.
-- Generated outputs need drift checks only where generation is actually used.
-- Standalone ShellCheck does not see shell embedded in Tekton Tasks; when EGA authors Tasks,
-  reuse the catalog's native task checks (for example Checkton) and upstream task tests.
-Fix authorization, permissions, checkout persistence and pins before a selected
-publication workflow holds credentials ([contract](#collection-and-ee-artifacts);
-[superseded workflow finding](source-evidence.md#superseded-workflow-security-finding)).
+- Prow is required. Relevant Actions runs were absent in `openshift` peers on 2026-10-01;
+  enabling Actions needs owner authorization.
+- Pre-commit downloads hook environments at runtime; offline verify instead uses
+  `Dockerfile.ci` pins and Make.
+- Require current-SHA execution; skips cannot substitute. Existing verify has no path filters.
+- Check generated-output drift only where generation exists.
+- ShellCheck misses shell inside Tekton Tasks. When authoring Tasks, reuse native catalog
+  checks such as Checkton and upstream tests.
+- Fix publication authorization, permissions, checkout persistence and pins before
+  granting credentials ([contract](#collection-and-ee-artifacts);
+  [superseded finding](source-evidence.md#superseded-workflow-security-finding)).
 
 #### Custom-logic audit
 
-The [source budget](ci-source.md#custom-code-budget) owns existing and proposed source
-CI glue. Do not maintain a second inventory here. Later custom work has these boundaries:
+Use native mechanisms first; add only the missing product assertions.
 
-| Work | Reuse first | Residual work justified by the requirement |
-| --- | --- | --- |
-| Collection artifacts/publication | Native Ansible build, install, verify and approved publisher; native `manifest` inclusions | Required-content assertions, tested-content identity and customer readback; [artifact contract](#collection-and-ee-artifacts) |
-| Role, health and topology tests | Native role argument/preflight validation and reviewed product health assertions; the containerlab EE lane (CORENET-7508) for health/topology, with pytest/testinfra assertions still to add | Appliance scenarios and expected-case assertions; [test placement](#test-placement) |
-| Candidate/results/policy | Native jq, maintained Konflux formatter and effective Conforma policy | Exact candidate set, nonzero required cases and trusted subject/test revision; [candidate contract](pipeline-spec.md#candidate-snapshot) and [result contract](#test-placement) |
-| AWS lifecycle/leases | Selected backend provisioning, cleanup and durable run records; Boskos only for shared Prow labs | Uncovered appliance assertions and owned-resource cleanup after partial creation/cancellation; [AWS contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle) |
-| Publication evidence/retention | Release status, managed pipeline results and existing archive services | Binding/retrieval and channel readback that those services do not supply; [evidence](#evidence-visibility) and [readback](pipeline-spec.md#customer-readback) |
-| Metrics/FIPS | Native promtool checks once rules exist, check-payload and built-image bootc lint | Product series/state and boot/runtime assertions; [metrics](pipeline-spec.md#metrics-corenet-74997504) and [image](containerfile-refactor-spec.md#required-outcomes) contracts |
+| Work | Native mechanism and residual contract |
+| --- | --- |
+| Collection | Use build/install/verify, approved publishing and `manifest` inclusions. Assert required content, tested identity and [readback](#collection-and-ee-artifacts). |
+| Roles/topology | Reuse role preflight and reviewed health checks in the containerlab EE lane (7508); add appliance scenarios and expected-case pytest/testinfra assertions ([placement](#test-placement)). |
+| Candidate/results | Use jq, maintained result formatting and effective Conforma policy; verify exact set, nonzero cases and trusted subject/revision ([candidate](pipeline-spec.md#candidate-snapshot), [results](#test-placement)). |
+| AWS | Reuse backend provisioning, cleanup and durable records; use Boskos only for shared Prow labs. Cover partial creation/cancellation and owned-resource cleanup ([contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)). |
+| Evidence | Reuse release/backend/archive records; prove missing binding/retrieval and channel [readback](pipeline-spec.md#customer-readback) ([visibility](#evidence-visibility)). |
+| Metrics/FIPS | Use promtool when rules exist, check-payload and built-image bootc lint; add product series/state and boot/runtime assertions ([metrics](pipeline-spec.md#metrics-corenet-74997504), [image](containerfile-refactor-spec.md#required-outcomes)). |
 
-These are requirements for selected later lanes, not six new programs. Before writing an
-adapter, run the selected backend against one real scenario and identify the missing
-behavior. Reuse upstream task lint/tests only when authoring Tasks; a few PipelineRuns do
-not need a task-repository scaffold. A new artifact carrier, EE, result formatter, policy
-engine or ledger service needs its own product or demonstrated implementation need.
-[Prior art](prior-art.md#choose-the-example-by-delivery-problem) retains the concrete sources.
+These selected-lane requirements do not mandate six programs. Exercise one real backend
+scenario before writing an adapter. A few PipelineRuns need no task-repository scaffold.
+Carriers, EEs, formatters, policy engines and ledger services each need a product or
+demonstrated implementation need ([sources](prior-art.md#choose-the-example-by-delivery-problem)).
 
 ### What may block a pull request
 
-Keep the source merge gate tied to maintained source and pinned tool inputs. Changing
-external lookups (advisories, scanner databases, link liveness and latest versions) belong
-on a schedule rather than failing unrelated PRs. Release-gate them only where the approved
-product/security policy requires it. Selected runtime/integration tests retain their own
-lane requirements. Automatic issue creation is separate work.
-
-Vulnerability acceptance has its own release gate ([agent
-guide](agent-guide.md#verified-facts-that-are-easy-to-get-wrong), Policy row).
-Fresh-resolution compatibility runs on a schedule ([collection
-contract](#collection-and-ee-artifacts)). `make verify` follows the split: its link check is
-offline. A later qualified native online target belongs in a scheduled job; full local
-`make check` keeps the current authenticated helpers until their replacement proofs pass.
+Tie source merge checks to maintained source and pinned tools. Schedule changing
+advisories, scanner databases, link liveness, latest versions and
+[fresh-resolution compatibility](#collection-and-ee-artifacts); gate release only where
+approved product/security policy requires it. Runtime lanes retain their requirements.
+Vulnerability acceptance has a separate release gate ([Policy row](agent-guide.md#verified-facts-that-are-easy-to-get-wrong)).
+Verify’s link check is offline. Schedule a later qualified native online target;
+local `make check` retains authenticated helpers until replacement proofs pass.
 
 ## Test placement
 
-Run the selected native lint, collection build/install and source scanning checks in the
-normal PR and push CI path. Add schema validation only for a demonstrated invariant; reuse
-product preflight assertions in runtime tests rather than writing another validator. Use Molecule's native Ansible inventory/playbooks for the smallest scenario; a localhost
-controller/preflight case needs no container driver. Run it in that path when the selected
-behavior works unprivileged. Put only tests requiring Podman privileges, systemd, kernel
-networking, AWS credentials, physical trunks, Direct Connect, or an OCP EVPN
-topology in a dedicated ITS, Testing Farm, delegated-lab pipeline, or a Prow job that
-provisions its own VM, as `ci/prow/e2e` does.
+Run native lint, collection build/install and scanning on PRs and pushes.
+Add schemas only for demonstrated invariants. Use native Ansible inventories/playbooks
+in Molecule; localhost controller/preflight cases need no container driver or cloud identity.
+Run unprivileged cases in normal CI. Tests needing Podman privileges, systemd, kernel
+networking, AWS, physical trunks, Direct Connect or OCP EVPN need an appropriate ITS
+(IntegrationTestScenario), Testing Farm, delegated lab or VM-provisioning Prow lane
+such as `ci/prow/e2e`.
 
-Run the Molecule `idempotence` step for each role that
-changes a host: 7499 requires idempotent deploy and teardown, and the AWS role's 46 `aws` calls
-through `command` make its idempotency hand-built ([source
-audit](source-audit.md#aws-role-and-certified-content)). Where a driver cannot support the step,
-record the reason and the lane covering the property. Document mock/container overrides and
-which lane covers the hidden behavior (kernel networking, FIPS, SELinux or AWS APIs); a green
-container scenario alone does not qualify it. Give validation its own negative
-scenarios: an invalid VNI, ASN or transport input must fail before any host change, with the
-host left unchanged and the failure report asserted (7499, 7501, 7667).
+Test each mutating role’s Molecule `idempotence`: 7499 requires idempotent deployment
+and teardown; the AWS role hand-builds idempotency around 46 `aws` command calls
+([audit](source-audit.md#aws-role-and-certified-content)). Record unsupported driver
+steps and their covering lane. Document mock/container overrides and which lane proves
+hidden kernel, FIPS, SELinux or AWS behavior. Invalid VNI, ASN and transport cases must
+assert failure before mutation, an unchanged host and the failure report (7499, 7501, 7667).
 
-Use the role's `meta/argument_specs.yml` for types, required values and choices, and its own
-preflight assertions for domain bounds and cross-field rules. Exercise those same entry points
-from CI; a parallel Python validator or JSON schema would repeat the role's rules without
-proving that deployment uses them. Keeping the first negative cases in the Molecule suite,
-with native Ansible inventory and a short sequence, avoids a preflight runner whose cases
-would later move. A direct Ansible target is still useful if a
-specific tooling blocker delays the scenario; reuse the same playbooks and remove duplicate
-execution once Molecule owns them. Neither path needs cloud identity for controller-only
-validation.
-Test the installed collection for packaging-sensitive cases. An isolated metadata-validator
-call alone does not prove the real deployment path rejects input before making a change.
+Use `meta/argument_specs.yml` for types/required values/choices and role preflight for
+bounds and cross-field rules. Exercise deployment entry points, using installed artifacts
+for packaging-sensitive cases. Keep negatives in Molecule; if a setup blocker requires
+direct Ansible, reuse its playbooks and remove duplicate execution once Molecule owns them.
+An isolated metadata validator cannot prove deployment rejects input. On 2026-10-12,
+core’s `validate_argument_spec` accepted negative VLAN/ASN and unimplemented `ipsec`
+in the [on-prem specs](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_onprem_appliance/meta/argument_specs.yml);
+only unknown transport failed. Add assertions before the first mutating task.
 
-Argument specs alone are not enough. On 2026-10-12, native `validate_argument_spec`
-against the on-prem role's [argument specs](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_onprem_appliance/meta/argument_specs.yml)
-accepted negative VLAN/ASN values and `ipsec`, which has no setup path; only an unknown
-transport failed. Add role preflight assertions before the first mutating task and prove
-the real entry point rejects those cases.
-
-Molecule's [Ansible-native configuration](https://docs.ansible.com/projects/molecule/ansible-native/)
-([source](https://github.com/ansible/molecule/blob/da31a19eb0c2aa50faa7255a42ee9792bafa4361/docs/ansible-native.md)) runs a localhost `converge`/`verify` sequence on existing inventories and playbooks without
-a container driver, VM or cloud credentials (checked locally with Molecule 26.10.0 on
-2026-10-12). Start with one real role scenario; do not copy example host-key bypasses or
-pick a platform matrix up front.
-
-Merged
-[role validation](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/playbook/role/__init__.py)
+Molecule’s [Ansible-native configuration](https://docs.ansible.com/projects/molecule/ansible-native/)
+([source](https://github.com/ansible/molecule/blob/da31a19eb0c2aa50faa7255a42ee9792bafa4361/docs/ansible-native.md))
+ran localhost converge/verify without a driver, VM or credentials in local 26.10.0 proof
+on 2026-10-12. Start one real role, without example host-key bypasses or an upfront matrix.
+Merged [role validation](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/playbook/role/__init__.py)
 and [validation action](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/plugins/action/validate_argument_spec.py)
-explain the native entry point. Keep fixtures with the selected scenario and any residual
-glue in the [source budget](ci-source.md#custom-code-budget).
+define the entry point. Keep fixtures with the scenario and residual glue in the
+[source budget](ci-source.md#custom-code-budget).
 
-Reuse reviewed product health assertions across role, topology, boot and upgrade tests.
-The merged
-[`evpn_health_check` role](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_health_check/tasks/main.yml)
-and [health playbook](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/playbooks/health-check.yml)
-already define Ansible assertions, conditional on inventory groups; they are not yet
-qualified product behavior. Each lane must prove its expected assertions ran; an omitted
-host group or skipped topology branch is not health evidence. A single-host boot lane cannot
-prove the three-node topology. Use tmt only if the chosen backend benefits from it; do not
-rewrite the product checks or ship a test harness merely to standardize their invocation.
+Reuse reviewed health assertions across role/topology/boot/upgrade tests.
+Merged [health role](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_health_check/tasks/main.yml)
+and [playbook](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/playbooks/health-check.yml)
+assert conditionally on inventory groups; they remain unqualified. Prove expected
+assertions ran: missing groups/skipped branches prove nothing, and single-host boot
+cannot prove three-node behavior. Use tmt only when the backend benefits; do not rewrite
+product checks or ship a harness merely for invocation.
 
-CORENET-7508's simulated topology needs kernel networking but no credentials.
-The [hosted-runner precedents](prior-art.md#hosted-runners-and-multihoming)
-support runner selection. Simulated all-active multihoming (7502) must assert Type-1
-routes, ES readiness, MAC learning and DF election. Qualify physical LACP separately.
+CORENET-7508 needs kernel networking, without credentials. [Peer runners](prior-art.md#hosted-runners-and-multihoming)
+support simulation; 7502 must assert Type-1 routes, ES readiness, MAC learning and DF
+election, with physical LACP qualified separately. Containerlab emulates three autonomous
+systems—the on-prem appliance, relay and workload—and a TGW transit node. It uses the
+appliance image, collection `deploy.yml` in a test execution environment (EE), and its
+health check. Reserve kind/real OVN-K for later OCP interoperability.
+`Dockerfile.ci` pins tools; `make ee-image` builds the EE. Runner-independent
+`test/e2e/run.sh` runs the lane; `run_remote.sh` exports base images, transfers them
+over SSH, builds on the target and invokes it. [release#87688](https://github.com/openshift/release/pull/87688),
+merged 2026-10-29, wires `ci/prow/e2e` to an EC2 VM through
+`openshift-image-based-infra-aws-ec2` ([step](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-commands.sh)).
 
-CORENET-7508 adopted the containerlab approach: an emulated three-AS fabric (on-prem
-appliance, relay, emulated workload, plus a TGW transit node) built from the appliance image
-and configured by the collection's own `deploy.yml` run in a test EE, validated by its health
-check — not kind, which with real OVN-K belongs to the later OCP interop lanes. The lane runs
-behind runner-agnostic entry points (toolchain pinned in `Dockerfile.ci`, test EE built by
-`make ee-image`) so CI only sets env and collects artifacts: `test/e2e/run.sh` is the inner
-lane, and `test/e2e/run_remote.sh` wraps it for the VM model (exports the base images, ships
-them over SSH, builds on the target, then runs the lane). openshift/release
-[#87688](https://github.com/openshift/release/pull/87688) (merged 2026-10-29) wires
-`ci/prow/e2e` to `run_remote.sh` on an EC2 VM from the `openshift-image-based-infra-aws-ec2`
-chain ([step](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-commands.sh)).
+[System Roles](prior-art.md#system-roles-hosted-kvm) demonstrates hosted KVM; Actions needs
+repository-owner enablement (PCO-1330). Exercise actual EGA artifacts. Konflux’s
+`kind-aws-spot` provides SSH VMs with run-owned Secrets and timeout/`deprovision`
+cleanup ([BIB](bib-configuration-spec.md#verified-task-baseline)).
+Ordinary Prow pods are unprivileged. Rootless `nested_podman` uses user namespaces and
+SETUID/SETGID ([SCC](https://github.com/openshift/release/blob/f348a67312/clusters/build-clusters/build-shared/nested-podman/rbac.yaml));
+it may support veth/bridge/VXLAN in its network namespace but cannot load modules.
+Canary it before selecting it over hosted runners, Konflux VMs or privileged claimed-cluster pods.
 
-The [System Roles example](prior-art.md#system-roles-hosted-kvm) also demonstrates hosted KVM.
+CORENET-7509 needs running AAP for templates, surveys, webhooks, RBAC and approvals.
+Keep configuration as code in the collection using certified `ansible.controller`/
+`ansible.platform`; use validated `infra.aap_configuration` only if content class allows.
+Apply it to disposable AAP: the [containerized installer](https://gitlab.cee.redhat.com/ansible/aap-containerized-installer/-/tree/6277f6bb)
+single-host growth VM or the OCP operator. EE execution alone cannot test this.
+AAP’s ephemeral configuration-as-code testing remains in progress
+([ANSTRAT-2281](https://redhat.atlassian.net/browse/ANSTRAT-2281)).
 
-The `openshift` org enables Actions only when the repository owner requests it
-(PCO-1330). The selected EGA lane must exercise its actual artifacts. Inside Konflux,
-the catalog's `kind-aws-spot` provisioner can host the same topology on an
-AWS VM with SSH access (run-owned Secrets; the VM is destroyed by timeout or `deprovision`) ([BIB
-contract](bib-configuration-spec.md#verified-task-baseline)).
-OpenShift CI's ordinary test pods are unprivileged. Its `nested_podman` step option
-runs rootless Podman in a user-namespaced pod with only SETUID/SETGID
-([SCC](https://github.com/openshift/release/blob/f348a67312/clusters/build-clusters/build-shared/nested-podman/rbac.yaml)).
-That may allow veth, bridge and VXLAN devices inside the pod's own network
-namespace, but it cannot load kernel modules; canary it before choosing it over
-hosted runners, a Konflux VM or privileged pods on a claimed test cluster.
+Version dashboards/rules. Use pinned `promtool check rules --lint-fatal` and
+`promtool test rules` when rules exist. Verify series, labels and query states,
+including valid empty healthy results ([metrics](pipeline-spec.md#metrics-corenet-74997504)).
+Add dashboard lint only for demonstrated invariants.
 
-CORENET-7509's job templates, surveys, webhook trigger, RBAC and approvals need a
-running Automation Platform; an EE run cannot test them. Keep them as code in the
-collection (certified `ansible.controller`/`ansible.platform` modules; a validated
-`infra.aap_configuration` dependency only if the content class allows it) and apply
-them to a disposable AAP, either the [containerized
-installer](https://gitlab.cee.redhat.com/ansible/aap-containerized-installer/-/tree/6277f6bb)'s
-single-host growth topology on a VM or the AAP operator on the OCP test cluster.
-AAP's own ephemeral-instance configuration-as-code testing is in progress under
-[ANSTRAT-2281](https://redhat.atlassian.net/browse/ANSTRAT-2281).
+Use component-context tests for PR feedback and required push-context tests on complete
+post-nudge candidates ([pipeline](pipeline-spec.md#3-integration-gates-and-test-infrastructure)).
+Optional ITSs cannot be sole proof of qcow2/raw-to-AMI boot, upgrade/rollback or EVPN interoperability.
+Prove adapter failures for failed assertions, zero cases, missing/malformed `TEST_OUTPUT`,
+skips, timeout and credentials. Konflux reads TaskRun results, accepts SKIPPED/WARNING and
+can pass without results. Require task/assertion coverage, truthful counters, detailed logs
+and infrastructure failures that fail the gate; emit results from the test Task.
 
-Ship dashboards and alert rules as versioned source. When rules arrive, use pinned
-`promtool check rules --lint-fatal` and `promtool test rules`; candidate tests verify
-expected source series, labels and query states, including valid empty healthy results.
-Follow the [metrics contract](pipeline-spec.md#metrics-corenet-74997504).
-Add dashboard lint only for a demonstrated invariant; no extra framework is prescribed.
+`TEST_OUTPUT` requires case-sensitive `result` and a 10-digit epoch or ISO date-time
+`timestamp`. Reuse `make_result_json` ([konflux-test 93d5bd8f](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/test/utils.sh));
+its [tests](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/unittests_bash/test_utils.bats)
+are source evidence, not EGA proof. The [2026-10-08 probe](source-evidence.md#test-result-formatter-probe)
+found empty output and invalid counters with success. Validate one emitted JSON result
+and nonnegative integer counters with jq against the [controller contract](https://github.com/konflux-ci/integration-service/blob/2508848c0ee92ee1896de755ea38b586070348de/helpers/integration.go);
+fail invalid output. Map failures/errors to FAILURE/ERROR; SUCCESS requires all expected,
+nonzero cases and verified candidate evidence. Formatting proves neither cases nor subject.
+For external backends, verify deployed image/digest and installed collection from runtime
+evidence; reject unverifiable subjects. Parameters/echoed commands are insufficient.
 
-Place Konflux tests as the [pipeline
-plan](pipeline-spec.md#3-integration-gates-and-test-infrastructure) describes: component-context
-checks for PR feedback, and a required `push`-context suite on the complete post-nudge candidate.
-Optional ITSs may give slow PR feedback but cannot be the only proof of qcow2 boot, raw-to-AMI boot,
-upgrade/rollback or EVPN interoperability.
-
-Make each qualification adapter prove its failure path: failed assertion, zero
-tests, missing/malformed `TEST_OUTPUT`, skipped task, timeout and credential error.
-Konflux reads TaskRun results, accepts `SKIPPED`/`WARNING`, and can pass a successful
-pipeline with no test results. Check required task/assertion coverage and truthful
-result counters; an aggregate green status is insufficient. Emit results from the
-test Task, with infrastructure errors failing the gate, and retain detailed logs.
-
-The controller's `TEST_OUTPUT` schema is strict: `result` is case-sensitive and `timestamp`
-is a 10-digit epoch or an ISO date-time. One maintained formatter is `make_result_json` in
-[`konflux-test` `93d5bd8f`, `test/utils.sh`](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/test/utils.sh). Its
-[upstream tests](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33cd37c07d7398d05270aa/unittests_bash/test_utils.bats)
-cover formatting; their presence is source evidence, not an EVPN execution proof.
-A [2026-10-08 formatter probe](source-evidence.md#test-result-formatter-probe)
-found success with empty output and invalid counters.
-
-Validate the single
-emitted JSON result and its nonnegative integer counters with jq against the
-[controller contract](https://github.com/konflux-ci/integration-service/blob/2508848c0ee92ee1896de755ea38b586070348de/helpers/integration.go)
-before publishing it, and fail the Task if validation fails.
-Map actual backend failures/errors to `FAILURE` or `ERROR`; use `SUCCESS` only when every
-required case passed, the expected count is nonzero and candidate evidence is verified. A helper
-that formats JSON does not prove which cases ran or which subject they tested.
-For external test backends, verify the actual deployed image/digest and installed collection from
-runtime evidence. An override parameter or echoed install command does not prove the selected
-candidate ran; reject unverifiable subjects.
-
-For Prow-backed qualification, use an adapter for the selected EVPN job and full
-candidate. The stock `run-prowjob` task builds a public GitHub archive URL from PaC
-labels, which suits EVPN's public repository, but it selects one triggering
-Component, emits no `TEST_OUTPUT`, and leaves the remote job running on interrupt.
-Adapt candidate selection and case-level result collection; retain the remote job
-ID early and prove bounded cleanup after Tekton cancellation or loss.
-Compare the [OpenShift CI examples](prior-art.md#openshift-ci-adapters) before reuse.
+Adapt stock `run-prowjob` for the full candidate and selected EVPN job. Its public GitHub
+archive URL from PaC labels suits this repository, but it selects one triggering Component,
+emits no `TEST_OUTPUT` and leaves remote jobs running on interrupt. Retain remote IDs early,
+collect case results and prove bounded cleanup after Tekton cancellation/loss
+([examples](prior-art.md#openshift-ci-adapters)).
 
 ## Evidence visibility
 
