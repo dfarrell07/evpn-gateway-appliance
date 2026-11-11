@@ -56,13 +56,6 @@ then AWS/FRR routing and OpenShift, including second-cluster isolation and clean
 Document qualified profiles, recovery, rotation and limits, with release evidence
 tied to the tested candidate.
 
-## Current code
-
-[Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
-creates TGW, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
-is invalid; 7501’s owner must rewrite and record the criterion for the chosen
-profile before claiming satisfaction.
-
 ## Design
 
 ### VTEPs and gateway
@@ -215,6 +208,13 @@ It defines prefixes, routing policy, reachability, packet-size limits (MTU) and 
 7515 owns native OpenShift integration; 7709 implements MTU/MSS/DF;
 7514 qualifies OCP internet mode; 7511 covers security/FIPS;
 [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
+
+### Current code
+
+[Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
+creates TGW, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
+is invalid; 7501’s owner must rewrite and record the criterion for the chosen
+profile before claiming satisfaction.
 
 ### Routing and VTEP checks
 
