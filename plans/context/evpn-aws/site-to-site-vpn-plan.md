@@ -1,7 +1,7 @@
 # AWS Site-to-Site VPN transport
 
 CORENET-7500 is an unapproved proposal. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
-creates Transit Gateway (TGW), but no VPN; [#23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
+creates Transit Gateway (TGW), but no VPN; [Pending #23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
 and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
 are not baseline. AWS OpenShift tests remain experimental; release needs an
 accountable platform/version support decision or exception.
@@ -89,126 +89,96 @@ topology and keeps relay availability independent of clusters, matching
 
 #### VTEPs and gateway
 
-Multipath routing (ECMP) uses equal-cost paths;
-MTU is the packet-size limit.
-Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
-network-interface IPv4 addresses as VXLAN tunnel endpoints (VTEPs), the [node-IP case OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
+Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc) elastic network-interface (ENI) IPv4 VXLAN endpoints (VTEPs),
+as [OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
+ECMP provides equal-cost multipath routing; MTU limits packet size.
 
 | Choice | TGW hub | VGW profile |
 | --- | --- | --- |
-| [VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) | ECMP; up to 1.25 Gbps/tunnel, or 5 Gbps with Large Bandwidth Tunnels at $0.60/hour/connection | Up to 1.25 Gbps/tunnel; no ECMP or Large Bandwidth Tunnels |
-| [Routing](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) | Static VPC subnet routes; up to 1,000 dynamic routes from CGW | VPC route propagation; up to 100 dynamic routes from CGW |
-| DX virtual interface (VIF) | [Transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html); maximum MTU 8500 | [Private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html) directly in the same Region; a [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html) can reach other Regions; maximum MTU 9001 |
+| [VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) | ECMP; up to 1.25 Gbps/tunnel, or 5 Gbps Large Bandwidth Tunnels at $0.60/hour/connection | Up to 1.25 Gbps/tunnel; no ECMP or Large Bandwidth Tunnels |
+| [Routing](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) | Static VPC subnet routes; up to 1,000 dynamic CGW routes | VPC propagation; up to 100 dynamic CGW routes |
+| DX virtual interface (VIF) | [Transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html); MTU 8500 maximum | [Private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html) in the same Region, or [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html) across Regions; MTU 9001 maximum |
 
-For an independent relay, give its VPC a [VGW/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)
-and [peer it directly](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html)
-with each cluster VPC. Each cluster’s VGW/VPN carries VXLAN directly; the relay
-terminates separate BGP sessions. This avoids transitive peering but adds one
-appliance VPN per VPC and more peerings and routes.
-[One DX gateway can reach 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
+An independent VGW relay VPC needs its own [VGW/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html) and
+[direct peering](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html) with each cluster. Cluster VPNs carry VXLAN;
+separate relay BGP sessions avoid transitive peering. This adds one appliance VPN
+per VPC and more peerings/routes. [One DX gateway supports up to 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
-Require isolated, nonoverlapping VPC ranges.
-
-Associate each TGW attachment [with one lookup table; propagation can target several selected tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
-Filter advertised prefixes at their BGP source. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
-through TGW for on-premises VTEP/control prefixes and infrastructure/cluster control
-traffic; propagation does not populate VPC tables. Enable each required availability zone.
+Require isolated, nonoverlapping VPC ranges. Associate each TGW attachment
+[with one lookup table; propagate into selected tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
+Add [VPC subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html) through TGW for on-premises VTEP/control
+and infrastructure/cluster control traffic; propagation does not update VPC tables.
+Enable required availability zones. Filter advertised prefixes at their BGP source.
 Remove owned WireGuard-only routes through the infrastructure attachment and relay
-interface before VPN/DX; same-prefix static routes override propagated routes.
-Assert routing and capture relay traffic. A [preferred VGW tunnel](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
-need not match the return path. Test both tunnels and compatible TGW ECMP paths
-without assuming single-flow aggregation.
+interface before VPN/DX; same-prefix static routes override propagated routes. Assert routes and
+capture relay traffic. Test both tunnels, [VGW asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html) and compatible
+TGW ECMP paths without assuming single-flow aggregation.
 
-Verify primary network-interface (ENI) annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
+Verify primary-ENI annotations and [all node subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
 [discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
-TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
-advertises VPC CIDRs over VPN; DX uses allowed prefixes, while VGW advertises its VPC CIDR.
-At IPv4 ingress on the relay and appliance, reject
-[OCP-advertised VTEP /32 routes](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
-and leaked VPC/control prefixes. Preserve EVPN next hops and separate routes
-covering the VTEP addresses. Test withdrawal, replacement, security groups,
-network access lists, UDP 4789, TCP 179, return paths and source/destination checks.
+TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) advertises VPC CIDRs over VPN; DX uses allowed prefixes;
+VGW advertises its VPC CIDR. Reject [OCP VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go) and VPC/control
+leaks at relay/appliance IPv4 ingress, preserving EVPN next hops and independent
+covering routes. Test withdrawal/replacement, security groups/ACLs, UDP 4789,
+TCP 179, return paths and source/destination checks.
 
 #### EVPN peering
 
-Moving test-only WireGuard forwarding to another fixture changes #23/the prototype
-and needs 7515/7708 acceptance.
-
-In pending [#23](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml),
-the [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
-terminates WireGuard, as in the prototype; its single appliance peer uses single-hop
-BGP on the WireGuard inner address, while workload peers use multihop.
-For VPN/DX, advertise an on-premises EVPN peering address and
-configure update-source and ebgp-multihop. This address must be separate from the
-IPsec endpoint. VXLAN traffic bypasses the relay.
-Consult 7515 on per-cluster
-discovery, autonomous system numbers, route targets and peering.
-[7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
-Qualify authentication and limits.
+[#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) preserves next hops and terminates WireGuard,
+matching the prototype. Its appliance session uses single-hop BGP on the WireGuard
+inner address; workload sessions use multihop.
+For VPN/DX, use update-source and ebgp-multihop on an advertised on-premises EVPN address
+separate from the IPsec endpoint; VXLAN bypasses the relay.
+Consult 7515 on per-cluster discovery, autonomous system numbers, route targets and peering.
+Qualify authentication and limits. Moving WireGuard forwarding to another fixture
+changes both and needs 7515/7708 acceptance. [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
 
 #### Direct Connect
 
-Order the DX lab after gateway selection, or budget two hosted connections.
-
-[Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
-originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not create
-missing forwarding routes. [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
-include 200 AWS→on-premises prefixes/TGW
-(IPv4+IPv6 combined), and default 100 on-premises prefixes per BGP session/family,
-configurable to 1,000. Qualify
-[actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
-and the smallest VPN/DX failover budget, including existing flows.
-A [hosted connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
-allows one VIF, non-adjustable; a DX gateway already associated with a VGW/private
-VIF cannot attach to TGW.
+Order the DX lab after gateway selection or budget two hosted connections:
+each [connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) permits one VIF, non-adjustable, and a DX gateway associated with
+a VGW/private VIF cannot attach to TGW.
+[Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html) originate TGW advertisements or filter VGW VPC CIDRs;
+they do not install forwarding routes.
+[Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) are 200 AWS→on-premises prefixes/TGW (IPv4+IPv6 combined)
+and, by default, 100 on-premises prefixes/session/family, configurable to 1,000.
+Qualify [actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html) and the smallest VPN/DX failover budget, including existing flows.
 
 #### BGP Cloud Connector
 
-Coordinate with BCC; 7500 does not depend on it.
-
-Agree who owns FRR,
-RouteAdvertisements and the primary network interface’s source/destination-check
-setting. Test startup and deletion to prove BCC’s [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
-cannot advertise PodNetwork routes to EVPN peers.
-
-[BCC `59f8b4b1`](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md)
-reconciles per-AZ Route Server peers and disables primary-ENI SourceDestCheck. Infrastructure
-owners provide Route Servers/endpoints and table associations/propagation.
-Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go)
-provide L3 reachability, not EVPN. [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html)
-updates VPC, not TGW, tables. Dummy VTEPs need per-node VPC routes plus
-TGW static/Connect; ENI VTEPs use VPC CIDRs. Return routes to on-premises must target
-the selected gateway—TGW for the hub or [VGW via propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw)—never workers.
+Coordinate with BCC without a 7500 dependency. Agree FRR, RouteAdvertisements and
+primary-ENI SourceDestCheck ownership. Test startup/deletion to prove its
+[broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go) cannot advertise PodNetwork routes to EVPN peers.
+[BCC 59f8b4b1](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md) reconciles per-AZ Route Server peers and disables primary-ENI
+source/destination checks. Infrastructure owners supply servers/endpoints and
+table associations/propagation. Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go) provide L3 reachability, not EVPN;
+[Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html) updates VPC tables, not TGW.
+Dummy VTEPs require per-node VPC routes plus TGW static/Connect; ENI VTEPs use VPC CIDRs.
+On-premises return routes must target the selected TGW or [VGW via propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw), never workers.
 
 #### Test obligations
 
-Test network interfaces, isolation and replacement in OpenShift for 1–2 hours;
+For local regression, adapt [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html) to Linux IPsec/FRR with synthetic keys;
+check each real connection’s [generated configuration](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
+Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html), [dead-peer detection/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
+[maintenance routing preferences (MED)](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html), failover and coordinated
+[AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
+Pin appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot, FIPS and MTU/MSS/DF.
+Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go) and [OpenPERouter reflector](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go) cases against EGA artifacts.
+
+The [VPN ceiling](networking-spec.md#required-handoff-to-ciqe) is 1446 bytes, or 1396 for inner IPv4 VXLAN;
+cipher/NAT overhead can lower it. The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected live-migration failure
+at reduced MTU; 7514 owns internet-mode acknowledgement and CNV must validate it.
+CNV owners set migration goodput, dirty rate, concurrency and recovery.
+Standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html); qualify large tunnels separately.
+Relay loss withdraws learned EVPN routes and flushes MAC forwarding entries despite VXLAN bypass.
+Measure flush time and VPN forwarding outage; 7503/7515 must qualify
+[graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
+
+Test OpenShift interfaces, isolation and replacement for 1–2 hours:
 the two-cluster network costs $0.265/hour plus extras.
 Cap capacity/failover tests at two hours: $0.43 standard or $1.53 large-network
 cost, including the customer gateway (CGW) IP. Budget soaks separately.
-
-The [VPN budget](networking-spec.md#required-handoff-to-ciqe) is at most 1446 bytes
-for the tunnel and 1396 for inner IPv4 VXLAN; cipher/NAT overhead can reduce it.
-
-The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
-expected live migration to fail at reduced inner MTU; 7514 owns the internet-mode
-acknowledgement. Validate that expectation with CNV.
-
-For local IPsec regression, adapt [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html)
-to Linux IPsec/FRR with synthetic keys. In real AWS tests, check the
-[configuration supplied for that VPN connection](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
-Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html),
-[dead-peer detection and rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
-[maintenance routing preferences (MED)](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
-failover and coordinated [AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
-Pin the appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot, FIPS and MTU/MSS/DF.
-Relay loss withdraws learned EVPN routes and flushes MAC forwarding entries despite data-path bypass.
-Measure flush time and forwarding outage over VPN; 7503/7515 must qualify
-[graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
-Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
-and [OpenPERouter reflector cases](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go)
-against EGA artifacts. Standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html);
-CNV owners set migration goodput, dirty rate, concurrency and recovery. Qualify large tunnels separately.
 
 ### Cost model
 
