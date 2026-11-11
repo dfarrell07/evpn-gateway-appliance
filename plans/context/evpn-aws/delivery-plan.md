@@ -82,8 +82,8 @@ Confirm these directions and correct Jira, including CORENET-7505’s “approve
 The [proposed object inventory](source-evidence.md#delivery-object-inventory) allocates
 source, collection and test interfaces to the product repository, tenant and managed
 release objects to `konflux-release-data`, and Prow jobs to `openshift/release`.
-Optional Components need a product requirement. A collection carrier is conditional;
-a tenant-only collection release pipeline need not have a ReleasePlanAdmission (RPA).
+Add optional Components only for a product requirement. Use a collection carrier only
+if needed; a tenant-only collection release pipeline need not have a ReleasePlanAdmission (RPA).
 
 Use [prior art](prior-art.md) for concrete files and [examples](examples/README.md)
 for real YAML.
