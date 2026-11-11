@@ -87,27 +87,7 @@ requiring no transitive peering.
 One appliance VPN per VPC and more peerings/routes add complexity;
 [one DX gateway reaches 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
-Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
-Select attachment propagation by table; constrain advertised prefixes at their BGP
-source. Approve isolation and nonoverlapping VPC CIDRs. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
-for on-premises VTEP/control prefixes and infra↔cluster control traffic through TGW;
-propagation does not populate VPC tables. Enable each required AZ.
-Remove owned WG-only TGW→infra/relay-ENI routes before VPN/DX; same-prefix static
-routes override propagated routes. Assert routing and capture relay traffic.
-[VGW preference and asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
-do not imply both directions use one tunnel. Test both tunnels and compatible
-TGW ECMP paths; aggregation does not guarantee one-flow throughput.
-
-Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
-ENI IPv4 VTEPs, the [node-IP case OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
-Verify primary-ENI annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
-[discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
-TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
-advertises VPC CIDRs over VPN; DX uses allowed prefixes, while VGW advertises its VPC CIDR.
-Deny [OCP-origin VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
-and VPC/control-prefix leaks at relay/appliance IPv4 ingress. Preserve EVPN next
-hops and independent covering routes. Test withdrawal, replacement, SGs/ACLs,
-UDP 4789/TCP 179, return paths and source/destination checks.
+Approve cluster isolation and nonoverlapping VPC address ranges. Qualification must prove VTEP discovery, independent covering routes, route filtering, both tunnels and any claimed multipath behavior. See [routing checks](#routing-and-vtep-checks).
 
 ### Direct Connect
 
@@ -263,3 +243,29 @@ Two-cluster CI requires [custom provision](https://github.com/openshift/release/
 (prior art: one VPC). Gate every AWS lane (FRR, single-/two-cluster IPI) on
 Test Platform-approved termination grace for interrupted-step termination, bounded
 fixture cleanup first, bounded gathering and applicable destroys, plus demonstrated cancellation cleanup.
+
+## Implementation detail
+
+### Routing and VTEP checks
+
+Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
+Select attachment propagation by table; constrain advertised prefixes at their BGP
+source. Approve isolation and nonoverlapping VPC CIDRs. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
+for on-premises VTEP/control prefixes and infra↔cluster control traffic through TGW;
+propagation does not populate VPC tables. Enable each required AZ.
+Remove owned WG-only TGW→infra/relay-ENI routes before VPN/DX; same-prefix static
+routes override propagated routes. Assert routing and capture relay traffic.
+[VGW preference and asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
+do not imply both directions use one tunnel. Test both tunnels and compatible
+TGW ECMP paths; aggregation does not guarantee one-flow throughput.
+
+Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
+ENI IPv4 VTEPs, the [node-IP case OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
+Verify primary-ENI annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
+[discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
+TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
+advertises VPC CIDRs over VPN; DX uses allowed prefixes, while VGW advertises its VPC CIDR.
+Deny [OCP-origin VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go)
+and VPC/control-prefix leaks at relay/appliance IPv4 ingress. Preserve EVPN next
+hops and independent covering routes. Test withdrawal, replacement, SGs/ACLs,
+UDP 4789/TCP 179, return paths and source/destination checks.
