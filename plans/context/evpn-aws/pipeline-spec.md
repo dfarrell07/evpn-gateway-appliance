@@ -1,12 +1,14 @@
 # EVPN Gateway Appliance (EGA) — CI/CD implementation and release plan
 
-Deliver a tested, traceable bootc image, on-prem disks, AMI and collection. Source CI
-can proceed independently; the emulated EVPN lane is shipped, with explicit assertions
-still to add. Next, settle Konflux home/cluster/canary inputs (7–9; canary means the first trial build), approve payloads and
-assign standalone/EVPN metrics work (10, 16), and start publication-channel and
-product-name/Engineering ID approvals (2, 13–17). Production requires explicit AWS/OCP
-support authorization (18; proposed owners: PM / Architecture / QE), exact-candidate
-evidence and Security/QE/PM sign-off. Successful AWS testing does not establish support.
+Deliver a tested, traceable bootable container (bootc) image, on-premises disks, an
+Amazon Machine Image (AMI) and the collection. Source CI
+can proceed independently. The emulated EVPN lane is shipped; explicit assertions remain to add. Settle Konflux product home, cluster and canary inputs (decisions 7–9;
+the canary is the first trial build). Approve payloads (10) and assign standalone and
+EVPN metrics work (16). Start approvals for the product name (2), AMI channel (13),
+stage setup (14), collection publisher and destination (15), and product identity,
+including the Engineering ID (17). Production requires AWS and OCP support authorization
+(18; proposed owners: PM, Architecture and QE), evidence for the exact candidate, and
+Security, QE and PM sign-off. Successful AWS testing doesn’t establish support.
 Jira criteria remain requirements; decisions need an accountable owner, date and evidence
 in [kickoff-decisions.md](kickoff-decisions.md).
 
@@ -15,9 +17,8 @@ and verify [customer access](#customer-readback). The credential-free emulated t
 currently runs through a Prow step that receives AWS keys
 ([execution risk](#test-infrastructure-and-credentials)).
 
-Source-CI boundaries and delivery contracts reviewed 2026-10-15; Jira coverage baseline
-2026-10-08. Linked contracts propose implementation and evidence; this document records the proposed
-implementation and release design. [Source evidence](source-evidence.md) records
+Source-CI boundaries and delivery contracts were reviewed on 2026-10-15; Jira coverage
+dates to 2026-10-08. This plan and linked contracts propose implementation, release design and evidence. [Source evidence](source-evidence.md) records
 sources, revisions, Jira findings and verification limits.
 
 ## Outcome and ownership
