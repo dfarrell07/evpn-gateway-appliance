@@ -10,6 +10,18 @@ publisher/destination (15). These choices block their respective lanes, not sour
 or controller-only tests. Keep AWS, lab and publishing credentials out of PR pipelines.
 Jira criteria and recorded owner/date/evidence decisions govern scope.
 
+## Source CI completion
+
+Make-status repair, YAML, Markdown and the collection checks merged with clean current-SHA Prow
+results. A failing run that Tide refuses to merge is still unrecorded
+([current state](ci-source.md#where-things-stand)).
+
+[Source CI](ci-source.md#queue) owns the next linters. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
+[later lanes](#later-sequence) retain the role, publication and release obligations; current
+source CI does not complete those Jira criteria.
+
+## Owner inputs
+
 Owners below are proposed, as recorded in the [decision index](kickoff-decisions.md#decisions-at-a-glance).
 Review directions remain proposals until an accountable owner, date and evidence are recorded.
 
@@ -298,6 +310,20 @@ and fail required evidence collection on missing or unreadable logs. Reuse the b
 records where sufficient; the stock [export task](prior-art.md#log-export-and-public-results)
 can report success despite missing pods or failed reads.
 
+Exercise release-preflight retrieval after live test runs are pruned, using release identity
+and the cluster’s KubeArchive/export path. Retain run UIDs, digests, test revisions and retry
+identities; match the accepted attempt to Snapshot status and retrieved identity/digests to
+the release record. Prove cancellation cannot clean another active run. Historical UI
+visibility is no release-gate access proof.
+With publisher owners, prove required-evidence/diagnostic retention/retrieval; reuse sufficient
+Release/backend records. Test missing reports/failed copies ([example](prior-art.md#security-inventory-handoff)).
+Tenant archives establish no internal-service coverage (KONFLUX-15431).
+Rejected preflight/readback must fail Tasks/PipelineRuns, beyond TEST_OUTPUT:
+preflight must prevent publication; readback must fail the Release and retain the ledger.
+Before Conforma enforces the gate, test required identities, effective dates, trusted tasks,
+absent/wrong-subject rejection, retries and index/child coverage. Bind evidence to the complete
+candidate and approved test revision; scanner-attestation success proves none of these checks.
+
 ## Collection and EE artifacts
 
 Run reviewed role behavior before destination certification ([sequence](#later-sequence));
@@ -319,32 +345,7 @@ Pinning a wrapper proves no offline/toolchain reuse. If selected, configure need
 and qualify provisioning/artifact identity. Wrappers, docs/license suites and EE builds
 are not prerequisites for initial smoke/lint.
 
-### Measured collection build and import behavior
-
-The [probes](source-evidence.md#collection-build-and-import-probes) show deny-list exposure
-to new files, importer blind spots for undeclared dependencies/private payloads, and role
-discovery borrowed from Python paths. Manifest identity can survive changed archive bytes;
-installation still needs isolation and dependencies must be declared. Requalify consumers
-and counterexamples when tools change.
-
-### Collection content integrity
-
-Merged core 2.21.4 [997ad6b3](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/galaxy/collection/__init__.py)
-puts `FILES.json`’s SHA-256 in `MANIFEST.json`; FILES lists payload checksums.
-`install_artifact` checks payloads but omits manifest-to-FILES comparison;
-`verify_local_collection` checks both ([host probe](source-evidence.md#collection-checksum-chain-probe)).
-PR CI builds/installs in one job. Across systems, run collection verify and compare the
-manifest with the independently retained tested digest. Offline verification trusts the
-local manifest; supported signatures authenticate that root. Keep archive checksums for
-exact-byte transfers; trusted rebuilds may change gzip bytes, so compare verified content.
-Verification misses unlisted archive members and cannot replace packaging/public-input
-exclusions. Use [native verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_verifying.html),
-without a project checksum walker, new schema or second workspace.
-
-`check-collection-tarball.sh` reports unapproved root paths, requires README/runtime
-metadata and prints the manifest digest; it cannot classify files inside approved
-directories. Install smoke requires every source role. Retain these checks until native
-manifest inclusions and required-path assertions replace them ([budget](ci-source.md#custom-code-budget)).
+**Publisher choice, publication and readback.**
 
 Keep CI canonical; choose destination/trusted publisher under [15](kickoff-decisions.md).
 Owner-enabled hosted-Hub Actions may use [release_ah.yaml](prior-art.md#collection-and-lifecycle-references);
@@ -377,12 +378,7 @@ ownership and rehearse retries (AAP-93498/93724). Resume a version only for veri
 content; otherwise use a new version. Never delete/re-upload to force success. Verify visibility through the
 actual endpoint customers use before installing; version equality is insufficient.
 
-Follow destination signing rules and the customer’s trusted keyring, independently of any
-Open Container Initiative (OCI) carrier. Ansible’s protocol requires `+1` or the approved stricter count:
-plain `1`/`all` accept empty sets; core 2.21.4 defaults to `1` in
-`verify_file_signatures`. Reject unsigned, wrong-key and tampered content. Read back the
-exact FQCN/version from the server; extracted local tarballs do not exercise server signatures
-([consumer verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_installing.html#installing-collections-with-signature-verification)).
+**Dependencies and execution environments.**
 
 Keep supported dependency ranges plus resolved versions/checksums, including transitive
 collections/Python. Align built MANIFEST, runtime metadata and docs. Exercise minimum/current
@@ -407,6 +403,40 @@ pinned Builder and validate its Containerfile against the target cluster’s pip
 Do not assume stage names, raw-tarball OCI workarounds, Enterprise Contract (EC) exceptions or catalog tasks
 without reviewed cluster precedent. The non-shipped 7508 test EE (`test/e2e/ee/`,
 `make ee-image`) uses collection EE metadata and pinned Builder; qualify it likewise.
+
+### Measured collection build and import behavior
+
+The [probes](source-evidence.md#collection-build-and-import-probes) show deny-list exposure
+to new files, importer blind spots for undeclared dependencies/private payloads, and role
+discovery borrowed from Python paths. Manifest identity can survive changed archive bytes;
+installation still needs isolation and dependencies must be declared. Requalify consumers
+and counterexamples when tools change.
+
+### Collection content integrity
+
+Merged core 2.21.4 [997ad6b3](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/galaxy/collection/__init__.py)
+puts `FILES.json`’s SHA-256 in `MANIFEST.json`; FILES lists payload checksums.
+`install_artifact` checks payloads but omits manifest-to-FILES comparison;
+`verify_local_collection` checks both ([host probe](source-evidence.md#collection-checksum-chain-probe)).
+PR CI builds/installs in one job. Across systems, run collection verify and compare the
+manifest with the independently retained tested digest. Offline verification trusts the
+local manifest; supported signatures authenticate that root. Keep archive checksums for
+exact-byte transfers; trusted rebuilds may change gzip bytes, so compare verified content.
+Verification misses unlisted archive members and cannot replace packaging/public-input
+exclusions. Use [native verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_verifying.html),
+without a project checksum walker, new schema or second workspace.
+
+`check-collection-tarball.sh` reports unapproved root paths, requires README/runtime
+metadata and prints the manifest digest; it cannot classify files inside approved
+directories. Install smoke requires every source role. Retain these checks until native
+manifest inclusions and required-path assertions replace them ([budget](ci-source.md#custom-code-budget)).
+
+Follow destination signing rules and the customer’s trusted keyring, independently of any
+Open Container Initiative (OCI) carrier. Ansible’s protocol requires `+1` or the approved stricter count:
+plain `1`/`all` accept empty sets; core 2.21.4 defaults to `1` in
+`verify_file_signatures`. Reject unsigned, wrong-key and tampered content. Read back the
+exact FQCN/version from the server; extracted local tarballs do not exercise server signatures
+([consumer verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_installing.html#installing-collections-with-signature-verification)).
 
 ## Konflux implementation checks
 
@@ -547,26 +577,4 @@ Keep unapproved PRs credential-free; release tests use approved immutable revisi
 ([resolver](https://tekton.dev/docs/pipelines/git-resolver/),
 [implementation](https://github.com/konflux-ci/integration-service/blob/11cc455b/tekton/integration_pipeline.go)).
 
-Exercise release-preflight retrieval after live test runs are pruned, using release identity
-and the cluster’s KubeArchive/export path. Retain run UIDs, digests, test revisions and retry
-identities; match the accepted attempt to Snapshot status and retrieved identity/digests to
-the release record. Prove cancellation cannot clean another active run. Historical UI
-visibility is no release-gate access proof.
-With publisher owners, prove required-evidence/diagnostic retention/retrieval; reuse sufficient
-Release/backend records. Test missing reports/failed copies ([example](prior-art.md#security-inventory-handoff)).
-Tenant archives establish no internal-service coverage (KONFLUX-15431).
-Rejected preflight/readback must fail Tasks/PipelineRuns, beyond TEST_OUTPUT:
-preflight must prevent publication; readback must fail the Release and retain the ledger.
-Before Conforma enforces the gate, test required identities, effective dates, trusted tasks,
-absent/wrong-subject rejection, retries and index/child coverage. Bind evidence to the complete
-candidate and approved test revision; scanner-attestation success proves none of these checks.
-
-## Source CI completion
-
-Make-status repair, YAML, Markdown and the collection checks merged with clean current-SHA Prow
-results. A failing run that Tide refuses to merge is still unrecorded
-([current state](ci-source.md#where-things-stand)).
-
-[Source CI](ci-source.md#queue) owns the next linters. Scanner/link migrations remain deferred. [Required source checks](#required-source-checks) and
-[later lanes](#later-sequence) retain the role, publication and release obligations; current
-source CI does not complete those Jira criteria.
+See [evidence visibility](#evidence-visibility) for release-preflight retrieval and policy proof.
