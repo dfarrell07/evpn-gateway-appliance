@@ -182,7 +182,8 @@ Apply that same budget and bidirectional inner MSS clamp locally and in AWS; tes
 without relying on [PMTUD (unsupported by AWS VPN)](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html).
 Short CI forces rekey/failure; a separately budgeted ≥8-hour soak checks natural IKE/ESP rekeys.
 
-Check each real connection’s [generated configuration](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html) against the pinned profile.
+Read back both tunnels’ [TunnelOptionSet via DescribeVpnConnections](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnConnectionOptions.html)
+and negotiated algorithms via [GetActiveVpnTunnelStatus](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetActiveVpnTunnelStatus.html); assert the pinned profile.
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html), [dead-peer detection/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
 [maintenance routing preferences (MED)](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html), failover and coordinated
 [AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
