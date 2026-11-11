@@ -448,8 +448,8 @@ without that revision. Apply this proof to other filters.
 Prow `run_if_changed` matches any changed path; `skip_if_only_changed` skips only when
 all match ([semantics](https://docs.prow.k8s.io/docs/jobs/#triggering-jobs-based-on-changes)).
 Prefer a short docs-only skip list so new directories run by default. Keep the first
-source gate always_run; add later filters only for justified runtime costs. Use native
-filters and seeded input/config/new-path/excluded-doc changes; no classification program is needed.
+source gate `always_run`; add later filters only for justified runtime costs. Use native
+filters and seeded changes to inputs, configuration, new paths and excluded documentation; no classification program is needed.
 
 ### Tide and Konflux contexts
 
@@ -462,59 +462,59 @@ A reporting, unconditional required Prow presubmit blocks even before reporting;
 it needs no duplicate explicit entry. Unregistered Konflux contexts block while absent
 only if included in that effective set. The upstream
 [`no policy - use prow jobs` test](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/config/tide_test.go)
-documents Prow behavior; inspected code/tests establish neither execution nor deployed EVPN version.
+documents Prow behavior; inspected code and tests establish neither execution nor deployed EVPN version.
 
 BGP Cloud Connector has neither optional regex nor skip-unknown-contexts and requires two Prow
-contexts. Its unlisted Konflux check blocks once pending/failing but not while absent.
+contexts. Its unlisted Konflux check blocks once pending or failing but not while absent.
 The cluster App reports `Konflux kflux-prd-rh02 / <component>-on-pull-request` and
 `Red Hat Konflux / <scenario> / <application>`; optional ITSs report neutral.
-List EVPN blocking Konflux contexts in required-contexts. Review renamed ITSs/Components/Prow
+List EVPN blocking Konflux contexts in required-contexts. Review renamed ITSs, Components and Prow
 contexts; test the expected current-SHA set before checks appear, after commits and after retries.
 
-EVPN builds PR-owned Dockerfile.ci and requires ci/prow/images plus ci/prow/verify.
-Its main query needs approved, lgtm, jira/valid-reference and verified, with no
+EVPN builds PR-owned `Dockerfile.ci` and requires `ci/prow/images` plus `ci/prow/verify`.
+Its main query needs approved, lgtm, `jira/valid-reference` and verified, with no
 required-contexts, skip-unknown-contexts or trusted_apps. The reporting, unconditional main
-verify presubmit is natively required; qualify repository runs. BGP CC requires only
-approved/lgtm. Nudge titles lack Jira keys; retain human reference plus /verified or choose
+verify presubmit is natively required; qualify it with repository runs. BGP CC requires only
+approved and lgtm. Nudge titles lack Jira keys; retain human reference plus `/verified` or choose
 the author exception ([history/current-state sources](ci-source.md#prow-onboarding-history)).
 
 ### Who may run pipelines
 
-Canary a fork/external change, approval and subsequent commit; verify execution authorization
-and current-SHA status. Labels/old /ok-to-test are insufficient.
+Trial a fork or external change, its approval and a subsequent commit; verify execution authorization
+and current-SHA status. Labels and old `/ok-to-test` approvals are insufficient.
 PaC (Pipelines-as-Code) allows organization members, collaborators, branch-push authors
 and default-branch OWNERS without approval. Bots alone may receive no Pending status
 ([rules](https://pipelinesascode.com/docs/guides/running-pipelines/),
 [ACL](https://github.com/openshift-pipelines/pipelines-as-code/blob/78992f09a5fe82f0d214db8333c061b08ae6eb86/pkg/provider/github/acl.go)).
-In openshift this covers thousands; Prow and PaC read the same /ok-to-test.
-Keep PR pipelines credential-free. SHA-qualified /ok-to-test remains GitHub-App-only
+In `openshift`, this covers thousands of people; Prow and PaC read the same `/ok-to-test`.
+Keep PR pipelines credential-free. SHA-qualified `/ok-to-test` remains GitHub-App-only
 Technology Preview ([evidence](source-evidence.md#7-test-backends-require-adaptation-and-lifecycle-ownership)).
 
 ### Nudge PR merging
 
-Konflux bots are not organization members. They need human /ok-to-test unless trigger configuration trusts the cluster App;
-Tide also waits for lgtm/approved. BGP CC trusts neither: nudges #116/128/142 waited 2–8 days.
+Konflux bots are not organization members. They need human `/ok-to-test` unless trigger configuration trusts the cluster App;
+Tide also waits for lgtm and approved. BGP CC trusts neither: nudges #116, #128 and #142 waited 2–8 days.
 `openshift-hyperfleet/hyperfleet-operator` on the same cluster trusts `red-hat-konflux-kflux-prd-rh02` and merges that author’s
 konflux-nudge PRs after required tests; five of its last six merged within 25 minutes
-(openshift/release 74128203). Every bootc change needs a nudge before a complete candidate.
+(`openshift/release` 74128203). Every bootc change needs a nudge before a complete candidate.
 Choose automation or owned review with a response target; prove merge policy before auto-merge.
 
 ### Credential boundary
 
-Approve source/pipeline revisions before AWS/lab execution, enforced outside contributor code.
+Approve source and pipeline revisions before AWS or lab execution, enforced outside contributor code.
 Prove unapproved changes cannot mount protected Secrets or select credentialed accounts.
 Workload-creation permission can allow both; service-account IAM binding alone approves no
 Git revision ([Kubernetes](https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation)).
-Use separate runners/namespaces or proven admission controls. A
+Use separate runners or namespaces, or proven admission controls. A
 [protected harness](prior-art.md#protecting-credentialed-harnesses) does not approve
 credentialed execution of code under test.
 
 ### Parallel release lines
 
-Use separate Component sets/Applications in the Application model. Shared versions/groups
-first need two-line nudge proof (STONEINTG-1835). Align branches, PaC CEL/labels, nudges,
-images/pull secrets, test revisions, RP/RPA mappings and customer channels. Shared registries
-do not replace explicit resource/publication authority. Check source product version against
+Use separate Component sets and Applications in the Application model. Before sharing
+versions or groups, prove nudging across two release lines (STONEINTG-1835). Align branches, PaC CEL and labels, nudges,
+images and pull secrets, test revisions, RP and RPA mappings and customer channels. Shared registries
+do not replace explicit authority over resources and publication. Check source product version against
 the intended line; internally matching strings are insufficient (AIPCC-31752).
 For generation, change authoritative inputs and review outputs, including task revisions and
 upgrade baselines. Rehearse build → nudge → candidate → stage without cross-line updates.
@@ -524,16 +524,16 @@ as OpenPERouter’s KRD tenant `telco-5g-tenant/openperouter-operator` does.
 Check ReleasePlan (RP) and ReleasePlanAdmission (RPA) application membership, policy and
 destination in configuration CI and release preflight. Test wrong-RPA labels within
 one origin: forward resolution skips application allowlists but rejects other origins
-(RELEASE-2372). Set an accountable standing-attribution RP author; KRD’s helper can fill it,
-but CI checks presence only. Review source/generated values; attribution is not approval.
+(RELEASE-2372). Set an accountable RP author for standing attribution; KRD’s helper can fill it,
+but CI checks presence only. Review source and generated values; attribution is not approval.
 
 ### Build-to-Snapshot handoff
 
-Test concurrent builds, delayed signing and Snapshot quota/admission failure after build
-completion, which Chains/Snapshot creation requires. Record namespace/name/UID, revision
+Test concurrent builds, delayed signing and Snapshot quota or admission failure after build
+completion, which Chains and Snapshot creation require. Record the namespace, name, UID, revision
 and digest; follow the model’s `appstudio.openshift.io/snapshot` or `snapshots` annotation and verify content.
-Use the same producing run for completion/signatures; re-listing may pick older success.
-Cover equal timestamps/deleted pre-start runs if using similar lookup to Konflux’s probe
+Use the same producing run for completion and signatures; re-listing may pick older success.
+Cover equal timestamps and deleted pre-start runs if using a lookup like Konflux’s probe
 (KONFLUX-16041). Monitor `test.appstudio.openshift.io/create-snapshot-status` before pruning.
 After missing-Snapshot failure, restore capacity and explicitly reconstruct from retained
 verified outputs or rebuild; pruning implies no automatic recovery. Requalify the recovered
@@ -542,37 +542,37 @@ candidate ([controller](https://github.com/konflux-ci/integration-service/blob/1
 ### Generated PipelineRuns and resolvers
 
 Tekton [substitutes without escaping](https://tekton.dev/docs/pipelines/variables/).
-Pass external values through env/arguments, quote use, validate constrained inputs and avoid
-eval/script-source insertion. Test quotes, newlines and metacharacters. Managed catalog tasks
+Pass external values through environment variables or arguments, quote them when used, validate constrained inputs and avoid
+eval or insertion into script source. Test quotes, newlines and metacharacters. Managed catalog tasks
 are moving to versioned, unit-tested scripts (RELEASE-2455).
 
-`build.appstudio.openshift.io/request: configure-pac` opens a pull request with generated default `.tekton/`
-`<component>-pull-request.yaml`/`<component>-push.yaml` PRs; configure-pac-no-mr
+`build.appstudio.openshift.io/request: configure-pac` opens a pull request with generated default
+`.tekton/<component>-pull-request.yaml` and `.tekton/<component>-push.yaml` files; `configure-pac-no-mr`
 requires hand-written files ([creation](https://konflux-ci.dev/docs/building/creating-github/)).
 Customize those files for hermetic, privileged-nested bootc builds, RPM prefetch, paths,
 nudges and BIB wiring. These generated files run only for authorized submitters or after authorized `/ok-to-test`
 ([authorization](#who-may-run-pipelines)).
-Inspect cluster-generated PR/push files and exact bundles. Validate against KRD schema
+Inspect cluster-generated PR and push files and exact bundles. Validate against KRD schema
 and deployed CRDs independently (KONFLUX-15811, RELEASE-2827).
-For an EE generation step like `run-script-oci-ta`, first prove trusted-artifact/prefetch handoff and
+For an EE generation step like `run-script-oci-ta`, first prove trusted-artifact and prefetch handoff and
 base attribution in a throwaway Component. Pin bundles through the approved mechanism;
 build-definitions external-task YAML contains reference stubs, not Task definitions.
 
 Prove updater discovery for BIB wrappers, Git tests, nested bundles and script images.
-MintMaker defaults to .tekton/; qualify native managers/file patterns first.
+MintMaker defaults to `.tekton/`; qualify native managers and file patterns first.
 Use a [custom manager](https://docs.renovatebot.com/modules/manager/regex/) only for a
 reproduced, budgeted gap with seeded proof; approved manual ownership is an alternative.
-Use one updater per pin. Enabled ansible-galaxy/github-actions managers can update collection
-dependencies and SHA-pinned workflows, including release_ah.yaml. Prove proposal/rebuild
-or assign manual cadence. Regenerate compiled locks; input-only changes leave CI on old
-versions. RHAI AIPCC-31900/30134 show automation can miss references
+Use one updater per pin. Enabled ansible-galaxy and github-actions managers can update collection
+dependencies and SHA-pinned workflows, including `release_ah.yaml`. Prove update proposals and rebuilds
+or assign a manual cadence. Regenerate compiled locks; input-only changes leave CI on old
+versions. RHAI AIPCC-31900 and AIPCC-30134 show automation can miss references
 ([scope](https://konflux-ci.dev/docs/mintmaker/default-config/),
 [references](https://docs.renovatebot.com/modules/manager/tekton/)).
-Monitor actual updates/rebuilds, not webhooks; investigate repeat updates/branch lifecycle
-when needed (KFLUXSPRT-7906/9022).
+Monitor actual updates and rebuilds, not webhooks; investigate repeat updates and branch lifecycle
+when needed (KFLUXSPRT-7906 and KFLUXSPRT-9022).
 
-Canary PR-only Pipeline/Task markers and resolved SHAs, including nested references.
-Pinned revisions receive no rewrite; other behavior depends on unchecked deployed version
+Canary PR-only Pipeline and Task markers and resolved SHAs, including nested references.
+Pinned revisions receive no rewrite; other behavior depends on the unchecked deployed version
 ([history](source-evidence.md#pr-test-resolver-history)).
 Keep unapproved PRs credential-free; release tests use approved immutable revisions
 ([resolver](https://tekton.dev/docs/pipelines/git-resolver/),
