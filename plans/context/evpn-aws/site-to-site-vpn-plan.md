@@ -113,12 +113,15 @@ include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn
 
 Additional cluster/DX attachments cost $0.05/hour; [TGW processing](https://aws.amazon.com/transit-gateway/pricing/)
 costs $0.02/GB entering TGW. Route Server adds $0.75/endpoint-hour; CGW IPv4 adds $0.005/hour.
-One-hour native-AMI FRR (m6i.xlarge CGW, two t3.small relay/peer) costs ~$0.23
+The one-hour native-AMI FRR fixture uses an m6i.xlarge customer gateway and two
+t3.small relay/peer instances. It costs ~$0.23 for
 [compute](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20West%20%28Oregon%29/Linux/index.json)
-plus $0.215 TGW network: ~$0.45; VGW costs ~$0.30. Four TGW runs/day cost ~$1.79.
-Four-hour nightly OCP (six m6i.xlarge/cluster plus CGW/relay) costs ~$6.32 for one
-cluster or $11.13 for two. Exclude bootstrap, LB/NAT, storage, licensing,
-data, DX ports/partners and metal/CNV. Durations are assumptions.
+and $0.215 for the TGW network, or ~$0.45 total; VGW costs ~$0.30.
+Four TGW runs per day cost ~$1.79. A four-hour nightly OpenShift run uses six
+m6i.xlarge instances per cluster plus the customer gateway and relay. It costs
+~$6.32 for one cluster or $11.13 for two. These estimates exclude bootstrap,
+LB/NAT, storage, licensing, data, DX ports/partners and metal/CNV.
+The durations are assumptions.
 
 ### CI on Prow
 
