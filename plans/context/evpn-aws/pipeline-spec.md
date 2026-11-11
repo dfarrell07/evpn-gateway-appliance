@@ -108,78 +108,6 @@ frr-k8s metrics are payload dependencies, not automatically EVPN builds (7505).
 For 7522’s runtime-container publication, record approved customer pullspecs/digests and
 distribution/maintenance owners; reuse approved distribution and verify customer readback.
 
-### Runtime payload (CORENET-7505)
-
-7505 requires approved upstream FRR/node-exporter images, the frr-k8s metrics binary,
-Ansible health checks without another container, and pinned images. The
-[image history](source-evidence.md#payload-image-history) explains the OCP mismatch:
-community images lack Red Hat builds/security tracking and need PM/Product Security
-exceptions. Every supportable option changes Jira; PM owns that correction.
-
-| Option | Payload and consequences |
-| --- | --- |
-| A — OCP images | Run digest-pinned openshift4/frr-rhel9, or openshift5 for published 5.x, with its frr-metrics. Only 4.22 currently works standalone. This follows the container design and reuses OCP distribution for 7522; approve support outside clusters. OpenShift’s CPE ties fixes to OCP z-streams. Qualify runtime pulls/logically bound images. |
-| B — RHEL package | Install frr10 on RHEL 9.8+ or frr on RHEL 10 under systemd; copy digest-pinned 4.22 metrics or build frr-k8s source with Red Hat Go FIPS settings. RHEL errata/support, hermetic builds and bootc rollback cover FRR without a container/pull. RHEL 9.7 lacks frr10; 9.6 EUS delivery is open. The RHEL 9 frr10 stream retires November 2030. |
-| C — community | Use source images and quay.io/metallb/frr-k8s only with an exception. |
-
-The 2026-10-01 Networking review of PR #2 directs A with standalone/EVPN metrics changes;
-accountable ownership, PM/Product Security approval and 7505’s wording correction remain
-pending ([record](kickoff-decisions.md#already-settled)). The 5.1 target needs
-openshift5/frr-rhel9, absent from Pyxis on 2026-10-01; openshift4 was published.
-Preserve FIPS compatibility. Node-exporter’s source, RHEL base and package access remain open.
-
-Qualify FIPS against the selected build ([compiler/scanner observations](source-evidence.md#payload-compiler-and-scanner-observations),
-[payload evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
-Node-exporter has no RHEL package; ose-prometheus-node-exporter-rhel9 is OCP’s Red Hat build.
-Pin consuming native inputs, retain resolved evidence and verify binary architecture per platform.
-
-### Metrics (CORENET-7499/7504)
-
-7499 replaces frr_exporter with frr-metrics. Upstream frr-k8s 20c36775 has BGP/BFD collectors:
-
-- **Interfaces/services.** Node-exporter 1.12.1’s default
-  [netclass](https://github.com/prometheus/node_exporter/blob/6044da783597cc3b57aef7580ddcdcff58a4ee99/collector/netclass_linux.go)
-  reports node_network_up, carrier and carrier changes for all devices, including VLAN/bridge/VXLAN/WireGuard;
-  netdev supplies traffic counters. Enable systemd, disabled by default, for service state.
-  node_network_up=0 includes “unknown,” which can carry traffic
-  ([kernel](https://docs.kernel.org/networking/operstates.html)). Optional xfrm, also disabled by default, reports
-  aggregate IPsec errors, not per-tunnel state. Use AWS CloudWatch TunnelState for VPN;
-  choose an appliance source such as an ipsec-status textfile.
-- **BGP/BFD.** Metrics provide per-peer/per-VRF session state and update/keepalive/notification
-  counters. Updates approximate churn, not route additions/withdrawals; qualify dashboard
-  meaning. BFD supplies control/echo packets and up/down events.
-- **Prefixes.** Sent/accepted counts sum all neighbor address families
-  ([parser](https://github.com/metallb/frr-k8s/blob/20c36775/internal/frr/parse.go)).
-  OCP 4.22/5.1 behave likewise, labeling peer/VRF only; mixed IPv4/IPv6/EVPN sessions
-  cannot yield separate EVPN counts.
-- **EVPN.** VNI/MAC learning and VTEP/DF alerts lack sources; the legacy L2VPN collector had them.
-- **DX/VPN.** CloudWatch [AWS/DX](https://docs.aws.amazon.com/directconnect/latest/UserGuide/monitoring-cloudwatch.html)
-  and [AWS/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-cloudwatch-vpn.html)
-  provide state/traffic/rates, including TunnelState. Choose a latency measurement source.
-- **OCP.** ovnkube_clustermanager_cluster_user_defined_networks gains transport; CUDN/
-  RouteAdvertisements condition metrics are planned ([CORENET-6581](https://redhat.atlassian.net/browse/CORENET-6581),
-  Code Review). Confirm selected-release names and OpenShift/upstream collector parity.
-
-Checked 4.22 works standalone; later checked builds require Kubernetes and cannot serve
-the 5.1 appliance unchanged ([startup evidence](source-evidence.md#exporter-standalone-startup-behavior)).
-The 2026-10-01 standalone direction lacks an owner/approvals; upstream versus maintained
-OCP patch remains open. Interim options are 4.22, optional authentication via upstream/patch,
-or node-exporter textfiles. Obtain owner approval, qualify standalone behavior and explicitly
-configure bind/TLS/authentication; flags/defaults vary.
-
-Before targeting new EVPN series, confirm source, series and implementation owner (16).
-Textfiles can expose vtysh JSON/bridge-fdb counts or ipsec-status tunnel state without a
-container; upstream collectors are another option. A producer needs ownership, a metric
-contract and maintenance; choose with the 7504 owner. Use FRR/bridge diagnostics during early
-role/build work; metrics choices do not block source CI.
-
-When rules exist, pin `promtool check rules --lint-fatal` and
-[promtool test rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
-for healthy/firing/recovery/missing-series cases. Empty healthy alerts are valid.
-On the candidate, verify enabled-feature series/labels and controlled dashboard states.
-Static tests prove neither live scraping nor notifications. No custom PromQL parser/framework
-is needed; tool/runtime/consumer proof belongs to later rule PRs.
-
 ### Disk formats and the collection
 
 7523’s environments determine formats. Design places appliances on VMware/NSX, while
@@ -321,6 +249,31 @@ Native Konflux publishing remains unfinished (KONFLUX-5470).
 
 ## 2. Bootc and disk builds
 
+### Runtime payload (CORENET-7505)
+
+7505 requires approved upstream FRR/node-exporter images, the frr-k8s metrics binary,
+Ansible health checks without another container, and pinned images. The
+[image history](source-evidence.md#payload-image-history) explains the OCP mismatch:
+community images lack Red Hat builds/security tracking and need PM/Product Security
+exceptions. Every supportable option changes Jira; PM owns that correction.
+
+| Option | Payload and consequences |
+| --- | --- |
+| A — OCP images | Run digest-pinned openshift4/frr-rhel9, or openshift5 for published 5.x, with its frr-metrics. Only 4.22 currently works standalone. This follows the container design and reuses OCP distribution for 7522; approve support outside clusters. OpenShift’s CPE ties fixes to OCP z-streams. Qualify runtime pulls/logically bound images. |
+| B — RHEL package | Install frr10 on RHEL 9.8+ or frr on RHEL 10 under systemd; copy digest-pinned 4.22 metrics or build frr-k8s source with Red Hat Go FIPS settings. RHEL errata/support, hermetic builds and bootc rollback cover FRR without a container/pull. RHEL 9.7 lacks frr10; 9.6 EUS delivery is open. The RHEL 9 frr10 stream retires November 2030. |
+| C — community | Use source images and quay.io/metallb/frr-k8s only with an exception. |
+
+The 2026-10-01 Networking review of PR #2 directs A with standalone/EVPN metrics changes;
+accountable ownership, PM/Product Security approval and 7505’s wording correction remain
+pending ([record](kickoff-decisions.md#already-settled)). The 5.1 target needs
+openshift5/frr-rhel9, absent from Pyxis on 2026-10-01; openshift4 was published.
+Preserve FIPS compatibility. Node-exporter’s source, RHEL base and package access remain open.
+
+Qualify FIPS against the selected build ([compiler/scanner observations](source-evidence.md#payload-compiler-and-scanner-observations),
+[payload evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
+Node-exporter has no RHEL package; ose-prometheus-node-exporter-rhel9 is OCP’s Red Hat build.
+Pin consuming native inputs, retain resolved evidence and verify binary architecture per platform.
+
 Follow the [Containerfile contract](containerfile-refactor-spec.md) for approved inputs,
 RPM locks/prefetch, hermetic builds, filesystem lint, labels/policy, source publication and
 lifecycle. Source archives must cover shipped platforms/payloads/submodules with publishable
@@ -344,6 +297,53 @@ AWS instances with system-reinstall-bootc, wrapping bootc install to-existing-ro
 CI may call the wrapped command directly. Release qualification still boots the imported customer AMI.
 
 ## 3. Integration gates and test infrastructure
+
+### Metrics (CORENET-7499/7504)
+
+7499 replaces frr_exporter with frr-metrics. Upstream frr-k8s 20c36775 has BGP/BFD collectors:
+
+- **Interfaces/services.** Node-exporter 1.12.1’s default
+  [netclass](https://github.com/prometheus/node_exporter/blob/6044da783597cc3b57aef7580ddcdcff58a4ee99/collector/netclass_linux.go)
+  reports node_network_up, carrier and carrier changes for all devices, including VLAN/bridge/VXLAN/WireGuard;
+  netdev supplies traffic counters. Enable systemd, disabled by default, for service state.
+  node_network_up=0 includes “unknown,” which can carry traffic
+  ([kernel](https://docs.kernel.org/networking/operstates.html)). Optional xfrm, also disabled by default, reports
+  aggregate IPsec errors, not per-tunnel state. Use AWS CloudWatch TunnelState for VPN;
+  choose an appliance source such as an ipsec-status textfile.
+- **BGP/BFD.** Metrics provide per-peer/per-VRF session state and update/keepalive/notification
+  counters. Updates approximate churn, not route additions/withdrawals; qualify dashboard
+  meaning. BFD supplies control/echo packets and up/down events.
+- **Prefixes.** Sent/accepted counts sum all neighbor address families
+  ([parser](https://github.com/metallb/frr-k8s/blob/20c36775/internal/frr/parse.go)).
+  OCP 4.22/5.1 behave likewise, labeling peer/VRF only; mixed IPv4/IPv6/EVPN sessions
+  cannot yield separate EVPN counts.
+- **EVPN.** VNI/MAC learning and VTEP/DF alerts lack sources; the legacy L2VPN collector had them.
+- **DX/VPN.** CloudWatch [AWS/DX](https://docs.aws.amazon.com/directconnect/latest/UserGuide/monitoring-cloudwatch.html)
+  and [AWS/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/monitoring-cloudwatch-vpn.html)
+  provide state/traffic/rates, including TunnelState. Choose a latency measurement source.
+- **OCP.** ovnkube_clustermanager_cluster_user_defined_networks gains transport; CUDN/
+  RouteAdvertisements condition metrics are planned ([CORENET-6581](https://redhat.atlassian.net/browse/CORENET-6581),
+  Code Review). Confirm selected-release names and OpenShift/upstream collector parity.
+
+Checked 4.22 works standalone; later checked builds require Kubernetes and cannot serve
+the 5.1 appliance unchanged ([startup evidence](source-evidence.md#exporter-standalone-startup-behavior)).
+The 2026-10-01 standalone direction lacks an owner/approvals; upstream versus maintained
+OCP patch remains open. Interim options are 4.22, optional authentication via upstream/patch,
+or node-exporter textfiles. Obtain owner approval, qualify standalone behavior and explicitly
+configure bind/TLS/authentication; flags/defaults vary.
+
+Before targeting new EVPN series, confirm source, series and implementation owner (16).
+Textfiles can expose vtysh JSON/bridge-fdb counts or ipsec-status tunnel state without a
+container; upstream collectors are another option. A producer needs ownership, a metric
+contract and maintenance; choose with the 7504 owner. Use FRR/bridge diagnostics during early
+role/build work; metrics choices do not block source CI.
+
+When rules exist, pin `promtool check rules --lint-fatal` and
+[promtool test rules](https://prometheus.io/docs/prometheus/latest/configuration/unit_testing_rules/)
+for healthy/firing/recovery/missing-series cases. Empty healthy alerts are valid.
+On the candidate, verify enabled-feature series/labels and controlled dashboard states.
+Static tests prove neither live scraping nor notifications. No custom PromQL parser/framework
+is needed; tool/runtime/consumer proof belongs to later rule PRs.
 
 ### Required tests and contexts
 
