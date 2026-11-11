@@ -1,7 +1,7 @@
 # AWS Site-to-Site VPN transport
 
-CORENET-7500 is an unapproved proposal. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
-creates Transit Gateway (TGW), but no VPN; [Pending #23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
+CORENET-7500 is unapproved. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
+creates Transit Gateway (TGW), but no VPN; [pending #23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
 and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
 are not baseline. AWS OpenShift tests remain experimental; release needs an
 accountable platform/version support decision or exception.
@@ -14,7 +14,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 ### Questions for owner decision
 
 1. Who approves AWS EVPN support or an exception?
-2. Who takes 7501 and records its corrected VIF criterion before acceptance?
+2. Who takes 7501 and records its corrected virtual-interface (VIF) criterion before acceptance?
    Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
 3. Who coordinates [relay availability and multihoming](#evpn-peering), transport,
    security, VM performance and CI on budgets, gates and cleanup?
@@ -34,7 +34,7 @@ Agree contracts and lifecycle ownership: [7708](https://redhat.atlassian.net/bro
 and validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500) would integrate AWS lifecycle, configuration handoff and acceptance.
 After the [spikes](#ranked-evidence-spikes), qualify OpenShift, including second-cluster
 isolation and cleanup. Document qualified profiles, recovery, rotation, limits
-and release evidence tied to the tested candidate.
+and release evidence for the tested candidate.
 
 ## Gateway and CI choices
 
@@ -42,12 +42,12 @@ and release evidence tied to the tested candidate.
 
 VPC means virtual private cloud.
 
-| Choice | TGW hub | VGW profile |
-| --- | --- | --- |
-| Topology | Shared infra relay, independent of clusters | Minimal: cluster-local relay; optional independent infra relay |
-| Trade-off | Shared hub, attachment/data fees and isolation policy | Lower single-VPC cost; no transit hub |
+| Gateway | Fit and trade-off |
+| --- | --- |
+| TGW hub | [Shared infra relay with availability independent of clusters](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md); attachment/data fees and isolation policy |
+| VGW | Minimal cluster-local relay; optional independent infra relay; lower single-VPC cost; no transit hub |
 
-TGW looks better for multiple clusters; VGW remains a single-cluster option.
+TGW looks better for multiple clusters.
 See the [routing checks](#vteps-and-gateway), [cost model](#cost-model) and
 [CI comparison](#ci-on-prow).
 
@@ -69,8 +69,8 @@ policy, reachability, MTU and owners. 7515 owns native OpenShift integration;
 ### Current code
 
 The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches) is invalid.
-The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) relay avoids full-mesh BGP, centralizes policy and decouples on-premises
-from cloud topology while keeping availability independent of clusters ([HPSTRAT-714](context.md)).
+The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) relay avoids full-mesh BGP and centralizes policy, decoupling cloud topology
+from on-premises ([HPSTRAT-714](context.md)).
 
 ### Design
 
@@ -81,9 +81,8 @@ as [OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449
 ECMP provides equal-cost multipath routing; MTU limits packet size.
 
 [TGW VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) supports ECMP and up to 1.25 Gbps/tunnel, or 5 Gbps Large Bandwidth Tunnels
-at $0.60/hour/connection. VGW supports 1.25 Gbps/tunnel without ECMP or large tunnels.
-[Dynamic customer gateway (CGW) route quotas](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) are 1,000 for TGW, 100 for VGW;
-TGW requires static VPC subnet routes, while VGW provides VPC route propagation.
+at $0.60/hour/connection. VGW caps at 1.25 Gbps/tunnel without ECMP/large tunnels.
+[Customer gateway (CGW) dynamic advertisement limits](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) are 1,000 (TGW) or 100 (VGW).
 DX requires [transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html) (maximum MTU 8500),
 or [private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html) in the same Region and [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html) across Regions
 (maximum MTU 9001).
@@ -95,7 +94,7 @@ This adds one appliance VPN per VPC and more peerings/routes.
 
 Require isolated, nonoverlapping VPC ranges. Associate each TGW attachment
 [with one lookup table; propagate into selected tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
-Add [VPC subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html) through TGW for on-premises VTEP/control and infrastructure/cluster
+Add static [VPC subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html) through TGW for on-premises VTEP/control and infrastructure/cluster
 control traffic; propagation does not update VPC tables. Enable required availability zones.
 Filter advertised prefixes at their BGP source. Remove owned WireGuard-only routes
 through the infrastructure attachment and relay interface before VPN/DX;
@@ -105,7 +104,7 @@ Test both tunnels, [VGW asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn
 Verify primary-ENI annotations and [all node subnets](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
 [discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not automatically identify primary ENIs.
 TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) advertises VPC CIDRs over VPN;
-DX uses allowed prefixes; VGW advertises its VPC CIDR.
+VGW advertises its VPC CIDR.
 At relay/appliance IPv4 ingress, reject [OCP VTEP /32s](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/routeadvertisements/controller.go) and VPC/control leaks;
 preserve EVPN next hops and independent VTEP covering routes.
 Test withdrawal/replacement, security groups/ACLs, UDP 4789, TCP 179,
@@ -130,7 +129,7 @@ cannot attach to TGW.
 [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html) originate TGW advertisements or filter VGW VPC CIDRs;
 they do not install forwarding routes.
 [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) are 200 AWS→on-premises prefixes/TGW (IPv4+IPv6 combined)
-and 100 on-premises prefixes/session/family by default, configurable to 1,000.
+and 100 on-premises prefixes/BGP-session/family by default, configurable to 1,000.
 Qualify [VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html) and the smallest VPN/DX failover budget, including existing flows.
 
 #### BGP Cloud Connector
@@ -142,7 +141,7 @@ source/destination checks. Infrastructure owners supply servers/endpoints,
 table associations and propagation. Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go) provide L3, not EVPN;
 [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html) updates VPC tables, not TGW.
 Dummy VTEPs need per-node VPC routes plus TGW static/Connect; ENI VTEPs use VPC CIDRs.
-Return routes must target the selected TGW or [VGW via propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw), never workers.
+Return routes must target the selected TGW or [VGW via VPC route propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw), never workers.
 
 #### Test obligations
 
@@ -155,15 +154,14 @@ Pin appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot, FIPS and 
 Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go) and [OpenPERouter reflector](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go) cases against EGA artifacts.
 
 [VPN ceilings](networking-spec.md#required-handoff-to-ciqe) are 1446 tunnel bytes and 1396 inner IPv4 VXLAN bytes;
-cipher/NAT can reduce both. The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected reduced MTU to prevent live migration;
-7514 owns internet-mode acknowledgement. CNV must validate that failure expectation.
+cipher/NAT can reduce both. CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU;
+7514 owns internet-mode acknowledgement.
 CNV owners set migration goodput, dirty rate, concurrency and recovery;
 standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html). Qualify large tunnels separately.
-Relay loss withdraws EVPN routes and flushes MAC forwarding entries despite VXLAN bypass;
-measure flush time and VPN outage. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
+Measure flush time and VPN outage as relay loss withdraws EVPN routes and flushes
+MAC forwarding entries despite VXLAN bypass. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 
-Allow 1–2 hours for OpenShift interface, isolation and replacement checks
-($0.265/hour for the two-cluster network, plus extras).
+Allow 1–2 hours for OpenShift [routing checks](#vteps-and-gateway); the two-cluster network costs $0.265/hour plus extras.
 Cap capacity/failover at two hours: $0.43 standard or $1.53 large-network cost,
 including CGW IP. Budget soaks separately.
 
@@ -174,9 +172,9 @@ including CGW IP. Budget soaks separately.
 | Fixture | Hour | 24-hour leak |
 | --- | --- | --- |
 | VGW, one cluster VPC | $0.06 | $1.44 |
-| TGW, infra + one cluster | $0.21 | $5.04 |
-| TGW, infra + two clusters | $0.26 | $6.24 |
-| Large TGW, infra + one cluster | $0.76 | $18.24 |
+| TGW: infra, one cluster | $0.21 | $5.04 |
+| TGW: infra, two clusters | $0.26 | $6.24 |
+| Large TGW: infra, one cluster | $0.76 | $18.24 |
 
 Added cluster/DX attachments cost $0.05/hour; [TGW ingress](https://aws.amazon.com/transit-gateway/pricing/) costs $0.02/GB.
 Route Server costs $0.75/endpoint-hour; CGW IPv4 costs $0.005/hour.
