@@ -290,7 +290,8 @@ and all destroys. Prove cancellation cleanup before enabling each AWS lane.
 default [grace is 1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml).
 Journal CGW/VPN/TGW/attachment CloudFormation stacks and other resources by job ID;
 tag taggable resources.
-Run [aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh) before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml);
+Run [aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh) before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml) or, for STS,
+[ipi-aws-post-manual-oidc-sts](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/manual-oidc-sts/ipi-aws-post-manual-oidc-sts-chain.yaml) (adds OIDC/credentials deprovision);
 await attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
 Confirm TGW/VPN/CGW/EIP reapers with Test Platform; test partial-failure cleanup,
 byte caps and PSK-free artifacts.
