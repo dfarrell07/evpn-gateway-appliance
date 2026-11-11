@@ -41,16 +41,18 @@ profile before claiming satisfaction.
 
 | Choice | TGW hub | VGW profile |
 | --- | --- | --- |
-| Topology | Shared infra relay, independent of clusters | Cluster-local relay keeps the first three benefits above; loses independent relay lifecycle and inter-VPC transit |
+| Topology | Shared infra relay, independent of clusters | Minimal: cluster-local relay; optional independent infra relay |
 | [VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) | ECMP; up to 1.25 Gbps/tunnel, or 5 Gbps with Large Bandwidth Tunnels at $0.60/hour/connection | Up to 1.25 Gbps/tunnel; no ECMP or Large Bandwidth Tunnels |
 | [Routing](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) | Static VPC subnet routes; up to 1,000 dynamic routes from CGW | VPC route propagation; up to 100 dynamic routes from CGW |
 | DX | Transit VIF → DX gateway → TGW; maximum MTU 8500 | Private VIF → VGW, directly in one Region or via DX gateway; maximum MTU 9001 |
-| Trade-off | Shared hub, attachment/data fees and isolation policy | Cheaper, fewer resources, no inter-VPC transit hub |
+| Trade-off | Shared hub, attachment/data fees and isolation policy | Lower single-VPC cost; no transit hub |
 
-Multi-cluster VGW could use one VGW/VPN per cluster, a cluster-local relay and
-peering for relay control; [one DX gateway reaches 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html),
-but N appliance VPN connections, [non-transitive peering](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html),
-no ECMP or large tunnels make it less simple than TGW.
+Independent placement gives the relay VPC its own [VGW/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html)
+and [direct cluster peerings](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html):
+each cluster’s own VGW/VPN carries VXLAN directly, while the relay terminates separate BGP sessions,
+requiring no transitive peering.
+One appliance VPN per VPC and more peerings/routes add complexity;
+[one DX gateway reaches 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
 Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
 Select attachment propagation by table; constrain advertised prefixes at their BGP
