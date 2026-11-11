@@ -95,6 +95,19 @@ appliance VPN per VPC and more peerings and routes.
 
 Approve cluster isolation and nonoverlapping VPC address ranges. Qualification must prove VTEP discovery, independent covering routes, route filtering, both tunnels and any claimed multipath behavior. See [routing checks](#routing-and-vtep-checks).
 
+### EVPN peering
+
+Open dependency [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
+and its [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
+are not baseline. Like the prototype, the relay terminates WG; its single on-prem
+peer uses the WG inner address without multihop, unlike workload peers.
+VPN/DX need an advertised on-prem EVPN address, update-source and ebgp-multihop,
+separate from the IPsec endpoint. VPN/DX VXLAN bypasses the relay.
+Moving test-only WG forwarding to another fixture changes #23/prototype and needs
+7515/7708 acceptance. Consult Vincenzo Palmieri (7515) on per-cluster discovery/ASN/RT
+and peering. [7503 owns relay HA; 7502 owns multihoming](delivery-plan.md).
+Qualify authentication and limits.
+
 ### Direct Connect
 
 [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html)
@@ -124,19 +137,6 @@ the selected gateway—TGW for the hub or [VGW via propagation/explicit routes](
 **Align without a 7500 dependency:** agree FRR/RouteAdvertisements and SourceDestCheck
 ownership. Coexistence must prove the [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
 cannot leak PodNetwork routes to EVPN peers; test startup and deletion.
-
-### EVPN peering
-
-Open dependency [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
-and its [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
-are not baseline. Like the prototype, the relay terminates WG; its single on-prem
-peer uses the WG inner address without multihop, unlike workload peers.
-VPN/DX need an advertised on-prem EVPN address, update-source and ebgp-multihop,
-separate from the IPsec endpoint. VPN/DX VXLAN bypasses the relay.
-Moving test-only WG forwarding to another fixture changes #23/prototype and needs
-7515/7708 acceptance. Consult Vincenzo Palmieri (7515) on per-cluster discovery/ASN/RT
-and peering. [7503 owns relay HA; 7502 owns multihoming](delivery-plan.md).
-Qualify authentication and limits.
 
 ### Test obligations
 
