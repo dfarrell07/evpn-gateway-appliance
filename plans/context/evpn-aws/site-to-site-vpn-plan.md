@@ -1,8 +1,9 @@
 # AWS Site-to-Site VPN transport
 
 **TGW with a shared infra VPC looks the better fit for multiple clusters; VGW remains
-a single-cluster option. Jaime (7498) and the 7501/7515 owners decide.**
-This is a proposal, not an approval. Evidence was rechecked on 2026-11-10 against
+a single-cluster option. Jaime (7498) decides on 7500, consulting Vincenzo Palmieri
+(7515) on discovery/peering; 7501 needs an owner.**
+This is a proposal, not an approval. Evidence was rechecked on 2026-11-11 against
 appliance baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040).
 
 **First risk: OCP support.** [OCP 4.22 limits primary-CUDN EVPN to bare metal](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc);
@@ -10,8 +11,8 @@ appliance baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-applian
 AWS `.metal` remains [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
 [7498](https://redhat.atlassian.net/browse/CORENET-7498) and
 [OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413) seek AWS enablement;
-checked criteria/comments grant no support exception. AWS OCP tests remain experimental.
-Release needs an accountable platform/version decision or exception, beyond passing tests.
+checked criteria/comments grant no exception. AWS OCP tests remain experimental;
+release requires an accountable platform/version support decision or exception.
 
 ## Requirements and scope
 
@@ -115,8 +116,9 @@ peer uses the WG inner address without multihop, unlike workload peers.
 VPN/DX need an advertised on-prem EVPN address, update-source and ebgp-multihop,
 separate from the IPsec endpoint. VPN/DX VXLAN bypasses the relay.
 Moving test-only WG forwarding to another fixture changes #23/prototype and needs
-7515/7708 acceptance. 7515 must scope discovery/ASN/RT policy per cluster.
-Leave direct peering to 7515; qualify authentication and limits.
+7515/7708 acceptance. Consult Vincenzo Palmieri (7515) on per-cluster discovery/ASN/RT
+and peering. [7503 owns relay HA; 7502 owns multihoming](delivery-plan.md).
+Qualify authentication and limits.
 
 ### Test obligations
 
@@ -208,10 +210,10 @@ cleanup, confirm reapers, cap bytes and exclude PSKs from public artifacts.
 ### Questions for owner decision
 
 1. Who approves AWS EVPN support scope or an exception?
-2. Will Jaime/7501/7515 select TGW multi-cluster or single-cluster VGW, and record
-   the VIF correction, isolation/ECMP and BCC ownership?
-3. Who owns the transport handoff, security/HA, CNV performance, CI profile/quotas,
-   deadlines, reaping, budgets and gates? Record [owner/date/evidence](kickoff-decisions.md).
+2. Which gateway will Jaime select after consulting Vincenzo (7515)? Assign 7501
+   and record its VIF correction, isolation/ECMP and BCC ownership.
+3. How will 7503 relay HA, 7502 multihoming, 7708, security, CNV and CI owners agree
+   budgets, gates and cleanup? Record [owner/date/evidence](kickoff-decisions.md).
 
 ### Ranked evidence spikes
 
