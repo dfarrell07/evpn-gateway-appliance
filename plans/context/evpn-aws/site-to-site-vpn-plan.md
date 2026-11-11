@@ -213,6 +213,9 @@ run it before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d
 Wait for attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
 Tag taggable resources and journal everything by job ID. Ask Test Platform whether
 reapers cover TGW/VPN/CGW/EIP; prove abort/partial cleanup, cap bytes and exclude PSKs from artifacts.
+Two clusters in one job need custom [provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh)
+and [deprovision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh)
+steps; that prior art shares one VPC. Budget the second destroy inside grace.
 
 ## Delivery and proof
 
