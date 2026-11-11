@@ -64,7 +64,7 @@ GitHub access supplied the Portal and RHTAS
 examples; private xKS MRs and the `rhel-image-tests` implementation were not
 available. Jira closure was checked against comments and linked implementation.
 
-This was a read-only source and Jira audit. No Jira issue, comment, assignment,
+This was a read-only source and Jira review. No Jira issue, comment, assignment,
 link or status was changed, and no live Konflux build, policy evaluation, cloud
 import, publication or qualification ran. Small isolated fixtures checked source
 functions and shell decisions; they are not deployment evidence and were not retained in this
