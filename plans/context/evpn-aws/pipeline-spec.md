@@ -134,13 +134,9 @@ owner. Reuse an approved existing distribution and include it in customer readba
 
 7505 asks for "approved upstream FRR and node-exporter images", extraction of the
 frr-k8s metrics binary, Ansible health checks without an extra container, and
-pinned images. The wording comes from task breakdown §3.1, which chose the
-community `quay.io/frrouting/frr`, `quay.io/prometheus/node-exporter` and
-`quay.io/metallb/frr-k8s` images. The design justifies the FRR container as "the
-same upstream image used by OVN-Kubernetes and FRR-K8s in OpenShift", but
-OpenShift ships the Red Hat–built `frr-rhel9` (`ose-frr`) instead. That image
-installs RHEL's `frr10` package and also contains `/frr-metrics` and `/frr-status`;
-OCP has no separate frr-k8s image. Red Hat does not build or security-track the
+pinned images. The [payload history](source-evidence.md#payload-image-history) explains the upstream/OCP mismatch.
+
+Red Hat does not build or security-track the
 community images, so they cannot be supported product content without a PM and
 Product Security exception. Every supportable choice therefore changes 7505's
 text, and PM owns that update:
@@ -161,12 +157,9 @@ published); proposed option A needs standalone and EVPN changes in that build wh
 preserving FIPS compatibility (below); and node-exporter's source, the RHEL base and
 package access are still open.
 
-A and B carried the same FRR 10.4.3 package in the checked baseline. OCP's `frr-metrics`
-queries FRR through `/usr/bin/vtysh`. ART builds it with Red Hat Go in strict FIPS
-mode (`CGO_ENABLED=1`, `strictfipsruntime`, dynamically linked against RHEL 9
-glibc) even though the Containerfile asks for `CGO_ENABLED=0`. The inspected upstream
-v0.0.26 binary failed `check-payload`'s CGO check; certified native Go FIPS modules
-are another supported scanner path ([evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
+The [compiler/scanner observations](source-evidence.md#payload-compiler-and-scanner-observations)
+explain the FIPS qualification requirement.
+
 Qualify the selected build against its FIPS policy. node-exporter has no RHEL package; OCP's
 `ose-prometheus-node-exporter-rhel9` is the Red Hat build. Whatever
 is chosen, pin images in their consuming native inputs, retain resolved build/payload
@@ -190,14 +183,10 @@ split as follows:
 | Cluster-side EVPN status | OVN-K's `ovnkube_clustermanager_cluster_user_defined_networks` gains a `transport` label, and CUDN and RouteAdvertisements condition metrics are planned ([CORENET-6581](https://redhat.atlassian.net/browse/CORENET-6581), Code Review) | Complements the appliance series from the OCP side; confirm names in the selected OCP release |
 
 **Standalone operation.** `frr-metrics` does not run outside Kubernetes on every build.
-OpenShift's `release-4.22` serves plain HTTP on `127.0.0.1:7573` and needs no cluster (a
-kube-rbac-proxy sidecar fronts it there). From 4.23, 5.0 to 5.2 and upstream main, since
-upstream's 2026-03-24 change "Replace kube-rbac-proxy with native TLS and RBAC", it serves
-HTTPS on `0.0.0.0:9141` with a self-signed certificate unless given one, authenticates and
-authorizes every scrape through the Kubernetes API, and builds that handler with
-`rest.InClusterConfig()` only. Upstream v0.0.26 run without a cluster exits at start-up with
-`unable to load in-cluster configuration, KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT
-must be defined`. The 5.x builds, which are the 5.1 target, therefore cannot serve an
+The [checked startup behavior](source-evidence.md#exporter-standalone-startup-behavior)
+differs by release: 4.22 works standalone, while the later checked builds require Kubernetes.
+
+The 5.x builds, which are the 5.1 target, therefore cannot serve an
 appliance as they stand. The 2026-10-01 review directs `frr-metrics` to be fixed to need
 no cluster; its decision owner and approvals remain pending. Whether that is an upstream
 change or a maintained patch of the OCP build is open.
@@ -232,12 +221,9 @@ The disk set follows CORENET-7523's supported on-prem environments. The product
 design places the on-prem appliance on VMware/NSX segments, but 7506/7522 name
 only qcow2 and AMI. `build-vm-image` 0.3 also emits `vmdk` and `ova`, and Portal
 already builds vmdk. Add a derivative Component for each approved format; do not
-treat qcow2 as the vSphere deliverable. Keep AWS-specific roles, tests and
-publication separable: Azure/GCP siblings OCPSTRAT-3414/3415 also target 5.1, the
-same task emits vhd/gce, and the Marketplace publisher also handles Azure VHD.
-CNV's GCP spike (CNV-95804) built the same on-prem role as an OpenPERouter VNF on
-ESXi and names Ansible-templated FRR as the alternative. CORENET-7498 scopes Azure
-and GCP out, so a unified cross-cloud design must not block AWS delivery.
+treat qcow2 as the vSphere deliverable. Keep AWS roles, tests and publication separable. Azure/GCP are out of scope for
+CORENET-7498; a unified cross-cloud design must not block AWS delivery
+([precedents](prior-art.md#cross-cloud-delivery-precedents)).
 
 The collection deploys the appliance, so each collection release must name the
 appliance release it was qualified with. The source's AWS role launches the newest
@@ -285,15 +271,9 @@ the bootc ITS passed**. Keep it for candidate construction, then gate promotion 
 source-image and derivative evidence.
 
 - **Controller.** With build-service, configure `build-nudges-ref` on bootc; approved
-  integration-service nudging uses `NudgeConfig` with `immediate` edges. Start with
-  build-service: integration-service nudging is still onboarding early adopters
-  (STONEINTG-1744), and its GitHub App credential support, which a GitHub-hosted EVPN
-  needs, was fixed on September 8 and STONEINTG-1764 is Closed as of October 8;
-  that status does not qualify the deployed controller. This controller migration is separate
-  from ComponentGroup adoption.
-  On September 25 `NudgeConfig` also gained status types for batches that accumulate
-  several builds before firing one nudge (KFLUXSE-479; no batching field in the spec yet),
-  so re-read the nudge model before relying on one nudge per build. Verify ownership
+  integration-service nudging uses `NudgeConfig` with `immediate` edges. Start with build-service and qualify the deployed controller; its migration is separate
+  from ComponentGroup adoption ([chronology](source-evidence.md#nudge-controller-migration-history)).
+  Verify ownership
   before changing either: the checked API accepts `validated`, but the implementation skips
   those edges and does not enforce `gatingGroup`
   ([migration evidence](source-evidence.md#1-candidate-construction-and-qualification-are-separate)).
@@ -339,31 +319,10 @@ updated derivative ([Snapshot behavior](https://konflux-ci.dev/docs/testing/inte
   while the collection shares the image repository; a separate collection repository
   needs that input or an RHTAS-style carrier Component.
 
-A minimal illustration for the component-set part of "Reject inconsistent sets". The
-dated local proof exercised this block with six synthetic cases:
-complete, missing, extra, tag-pinned, recorded omission and empty components. Those tests
-pass locally (2026-10-07); deployed gate proof remains open. This block does not bind a
-disk's input digest to the bootc image, which the disk-input checks above still require:
-
-```bash
-# want="bootc,qcow2,raw"  (the Component names the candidate must hold)
-jq -e --slurp --arg want "$want" '
-  length == 1 and (.[0] |
-    ($want | split(",") | sort) as $w
-    | ([.spec.components[].name] | sort) == $w
-    and all(.spec.components[]; .containerImage | test("@sha256:[0-9a-f]{64}\\z"))
-    and ((.metadata.annotations["test.appstudio.openshift.io/create-snapshot-status"] // "") == "")
-  )
-' snapshot.json
-```
-
-The single-document guard and absolute regex end are deliberate: host jq 1.8.1
-controls on 2026-10-07 showed the earlier streaming check passed a trailing-newline
-digest and an invalid Snapshot followed by a valid one. The revised block rejects
-those, empty input, duplicates and malformed JSON; the six existing cases still pass.
-Use native jq ([stream/exit semantics](https://jqlang.org/manual/#invoking-jq)), not
-a new Snapshot parser or schema service. This checks the set/digest suffix only;
-actual registry-reference parsing, trusted evidence and disk-input binding remain required.
+Use native jq ([stream/exit semantics](https://jqlang.org/manual/#invoking-jq)), without a new
+Snapshot parser/schema service. The [local illustration](source-evidence.md#candidate-component-set-jq-probe)
+checks the exact set and digest suffix, not registry-reference validity, trusted evidence
+or disk-input binding. Local synthetic success is not deployed gate proof.
 
 ### Evidence and retention
 
@@ -424,37 +383,22 @@ at their stated gates; reject invalid network/transport inputs before host mutat
 Verify source checks as [source CI](ci-source.md#how-to-add-a-check) describes. Runner,
 context, trigger or status changes also need a failing run that Tide refuses to merge.
 
-Keep collection CI independent of image orchestration, as the networking org's
-`network.offline_migration_sdn_to_ovnk` does: lint, sanity and import scripts plus
-migration/rollback integration on AWS clusters, all in OpenShift CI. Destination and
-publisher remain [decision 15](kickoff-decisions.md) inputs. For hosted Hub, a GitHub release
-through SHA-pinned ansible-content-actions' `release_ah.yaml` is an option when the owner
-enables Actions (PCO-1330), as `hashicorp.vault` and validated `redhat-cop/network.*`
-collections do ([examples](prior-art.md#collection-and-lifecycle-references)). AAP's Zuul
-or another approved trusted native publisher can satisfy the same [publication
-contract](ci-bootstrap-spec.md#collection-and-ee-artifacts): tested manifest identity,
-restricted credentials and candidate approval. Publication itself does not require Actions;
-the SDN-migration collection never ran its configured workflows (no workflow runs,
-checked 2026-10-01) and reached Automation Hub another way (DPP-17276). CORENET-7499's interim "internal publishing workflow" is task breakdown
-§1.5.16's "internal Automation Hub": the private Automation Hub in the disposable AAP that 7509
-needs can serve it and doubles as the isolated trial destination. Label its contents unsupported.
-Use RHTAS's Konflux carrier only if the collection must travel in the Snapshot; shipping an EVPN EE
-remains optional.
+Keep collection CI independent of image orchestration. Choose the publisher/destination
+under [15](kickoff-decisions.md); [precedents](prior-art.md#collection-publication-precedents)
+include owner-enabled, SHA-pinned release_ah.yaml (PCO-1330), AAP Zuul and trusted native
+publishers. Actions is optional. Require tested manifest identity, restricted credentials
+and candidate approval ([contract](ci-bootstrap-spec.md#collection-and-ee-artifacts)).
+For 7499’s interim internal Automation Hub (task breakdown §1.5.16), use private Hub
+in disposable 7509 AAP as an isolated trial destination and label content unsupported.
+Use a carrier only if collection inclusion in the Snapshot is needed; a shipped EE is optional.
 
-CORENET-7667 requires an approved Hub or Galaxy destination. Agree the content
-class, support contract, namespace and importer/signing/approval with AAP early.
-Role-only content is directed toward validated content, which carries no support
-requirements, and certified collections cannot depend on community collections
-([content guidance](https://access.redhat.com/articles/4916901)). The EVPN
-prototype is role-only and uses `community.aws`; the reviewed import's declared and
-actual dependencies must determine its content class. `redhat.rhel_system_roles`
-is a role-only Red Hat collection supported both from Automation Hub and as an
-RPM ([delivery](https://access.redhat.com/articles/3050101)); agree which model
-applies before choosing the publisher.
-CDN/RPM delivery would require a separate scope decision.
-AAP's Zuul publisher and a Konflux tenant publisher are alternatives; the contract holds the
-trial-destination, approval and signature checks. Native Konflux collection publishing remains
-unfinished (KONFLUX-5470).
+7667 requires approved Hub/Galaxy. Agree class, support, namespace, importer, signing and
+approval with AAP. Role-only content is directed toward unsupported validated content;
+certified collections cannot depend on community collections
+([guidance](https://access.redhat.com/articles/4916901)). The prototype uses community.aws;
+review actual and declared import dependencies before choosing class/publisher.
+CDN/RPM delivery needs a separate scope decision. Trial, approval and signature checks
+apply to every publisher. Native Konflux collection publication remains unfinished (KONFLUX-5470).
 
 ## 2. Bootc and disk builds
 
@@ -571,15 +515,11 @@ defines retention, inventory, expiry and deletion proof; monitor remaining owned
 The emulated EVPN lane (CORENET-7508) itself needs no AWS/lab credentials, but its Prow
 test sets the `openshift-org-aws` cluster profile to provision the VM, and ci-operator mounts
 that profile, including its AWS keys, into every step, including the step running the
-PR-built CI image. The lane stands up a
-containerlab fabric from the appliance image and runs the collection's `deploy.yml` in a
-test EE, behind runner-agnostic entry points so CI only sets env and collects artifacts —
-portable across Prow and a GitHub Actions VM. `test/e2e/run.sh` is the inner lane (clab
-deploy -> `deploy.yml` -> validate) on a host with a kernel; `test/e2e/run_remote.sh` wraps
-it for the VM model — it exports the injected base images, ships them to the target over SSH,
-builds the EE and appliance images there, then runs the lane. Its toolchain (containerlab,
-pytest, testinfra, skopeo) is pinned in `Dockerfile.ci`; the test EE is built by
-`make ee-image`. openshift/release [#87688](https://github.com/openshift/release/pull/87688)
+PR-built CI image. The [runner procedures](source-evidence.md#emulated-evpn-runner-procedures) retain the
+inner/remote entry points and image/EE preparation. The lane remains portable across Prow
+and hosted VMs.
+
+openshift/release [#87688](https://github.com/openshift/release/pull/87688)
 (merged 2026-10-29) wires `ci/prow/e2e` to `run_remote.sh` on an EC2 VM from the
 `openshift-image-based-infra-aws-ec2` chain.
 
@@ -606,22 +546,15 @@ pytest, testinfra, skopeo) is pinned in `Dockerfile.ci`; the test EE is built by
   external FRR container, which only the bare-metal local-gateway BGP lanes provide.
   Require a nonzero EVPN case count; suite success alone is insufficient
   ([lane-by-lane evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
-- The specs sit in `openshift/conformance/*` on 4.22 and 5.0 but only in
-  `ovn-kubernetes/conformance/*` from 5.1 (CORENET-7467). The serial lane
-  (`e2e-metal-ipi-ovn-dualstack-bgp-local-gw-serial`) therefore runs no EVPN serial
-  cases on 5.1 and 5.2, and disruptive EVPN coverage there needs an OTE serial suite.
-- Since September 24 ([#85832](https://github.com/openshift/release/pull/85832)) the
-  `e2e-metal-ipi-core-networking-dualstack-bgp-lgw-ote` lane is a required presubmit on
-  main, 5.1 and 5.2, and on 4.22 and 5.0 the required
-  `e2e-metal-ipi-ovn-dualstack-bgp-local-gw` lane runs the specs. "Required" here means
-  required if present: these jobs have `always_run: false` and no `run_if_changed`, so a PR
-  runs them only after someone comments `/test <name>`, and Tide blocks on them only once
-  they have run (OpenShift's Prow config does not set `require_manually_triggered_jobs`).
-  Those lanes gate OVN-K changes, not EVPN candidates: for qualification, invoke the lane or an EVPN-specific
-  one against the selected OCP payload and collect its result explicitly. CORENET-7564's CNO lanes merged on 2026-10-06
-  ([`release` `83e107c9`, CNO config](https://github.com/openshift/release/blob/83e107c90ccaf987752096257c7489e4bc022a22/ci-operator/config/openshift/cluster-network-operator/openshift-cluster-network-operator-main.yaml));
-  the added OTE jobs also use `always_run: false`. This is merged configuration, not an
-  EVPN candidate run or proof the expected cases executed.
+- On 5.1/5.2, the serial lane misses EVPN cases; add OTE serial coverage (CORENET-7467).
+  Required BGP/OTE jobs run manually: always_run is false, no run_if_changed is set, and
+  require_manually_triggered_jobs is unset. Tide blocks them only once run. They gate
+  OVN-K changes, not EVPN candidates; explicitly invoke a lane against the selected
+  payload and retain results. [#85832](https://github.com/openshift/release/pull/85832) and
+  [CNO 83e107c9](https://github.com/openshift/release/blob/83e107c90ccaf987752096257c7489e4bc022a22/ci-operator/config/openshift/cluster-network-operator/openshift-cluster-network-operator-main.yaml)
+  are merged configuration, not candidate/case proof
+  ([paths and chronology](source-evidence.md#ocp-evpn-suite-and-job-history)).
+
 - Run the interoperability suite against each new y-stream's nightly/EC payloads before
   extending the support matrix; OpenShift CI's periodic layered-product `lp-interop`
   jobs are an existing mechanism.

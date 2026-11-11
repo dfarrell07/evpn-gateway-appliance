@@ -692,3 +692,52 @@ authors who are not organization members or collaborators
 ([configuration](https://github.com/openshift/release/blob/988805e8e926/ci-operator/config/app-sre/infra/app-sre-infra-main.yaml)).
 That protects the tooling that drives privileged calls, not the code under test; code that must
 run with the credential still needs the approval above.
+
+## Pipeline delivery precedents
+
+### Cross-cloud delivery precedents
+
+Evidence for the [pipeline plan](pipeline-spec.md#disk-formats-and-the-collection).
+
+Keep AWS-specific roles, tests and
+publication separable: Azure/GCP siblings OCPSTRAT-3414/3415 also target 5.1, the
+same task emits vhd/gce, and the Marketplace publisher also handles Azure VHD.
+CNV's GCP spike (CNV-95804) built the same on-prem role as an OpenPERouter VNF on
+ESXi and names Ansible-templated FRR as the alternative. CORENET-7498 scopes Azure
+and GCP out, so a unified cross-cloud design must not block AWS delivery.
+
+### Collection publication precedents
+
+Evidence for the [pipeline plan](pipeline-spec.md#1-source-and-collection-ci).
+
+Keep collection CI independent of image orchestration, as the networking org's
+`network.offline_migration_sdn_to_ovnk` does: lint, sanity and import scripts plus
+migration/rollback integration on AWS clusters, all in OpenShift CI. Destination and
+publisher remain [decision 15](kickoff-decisions.md) inputs. For hosted Hub, a GitHub release
+through SHA-pinned ansible-content-actions' `release_ah.yaml` is an option when the owner
+enables Actions (PCO-1330), as `hashicorp.vault` and validated `redhat-cop/network.*`
+collections do ([examples](prior-art.md#collection-and-lifecycle-references)). AAP's Zuul
+or another approved trusted native publisher can satisfy the same [publication
+contract](ci-bootstrap-spec.md#collection-and-ee-artifacts): tested manifest identity,
+restricted credentials and candidate approval. Publication itself does not require Actions;
+the SDN-migration collection never ran its configured workflows (no workflow runs,
+checked 2026-10-01) and reached Automation Hub another way (DPP-17276). CORENET-7499's interim "internal publishing workflow" is task breakdown
+§1.5.16's "internal Automation Hub": the private Automation Hub in the disposable AAP that 7509
+needs can serve it and doubles as the isolated trial destination. Label its contents unsupported.
+Use RHTAS's Konflux carrier only if the collection must travel in the Snapshot; shipping an EVPN EE
+remains optional.
+
+CORENET-7667 requires an approved Hub or Galaxy destination. Agree the content
+class, support contract, namespace and importer/signing/approval with AAP early.
+Role-only content is directed toward validated content, which carries no support
+requirements, and certified collections cannot depend on community collections
+([content guidance](https://access.redhat.com/articles/4916901)). The EVPN
+prototype is role-only and uses `community.aws`; the reviewed import's declared and
+actual dependencies must determine its content class. `redhat.rhel_system_roles`
+is a role-only Red Hat collection supported both from Automation Hub and as an
+RPM ([delivery](https://access.redhat.com/articles/3050101)); agree which model
+applies before choosing the publisher.
+CDN/RPM delivery would require a separate scope decision.
+AAP's Zuul publisher and a Konflux tenant publisher are alternatives; the contract holds the
+trial-destination, approval and signature checks. Native Konflux collection publishing remains
+unfinished (KONFLUX-5470).

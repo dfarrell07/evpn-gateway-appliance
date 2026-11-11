@@ -1308,3 +1308,120 @@ and explicitly pinned revisions got no rewrite. On `main` since September 27
 (KONFLUX-15531) it also rewrites `serverURL`/`org`/`repo` resolvers that match the
 component's repository and points fork PRs at the fork; pinned revisions still get none,
 and the deployed version is unchecked.
+
+## Pipeline research and local probes
+
+### Candidate component-set jq probe
+
+Evidence for the [pipeline plan](pipeline-spec.md#candidate-snapshot).
+
+A minimal illustration for the component-set part of "Reject inconsistent sets". The
+dated local proof exercised this block with six synthetic cases:
+complete, missing, extra, tag-pinned, recorded omission and empty components. Those tests
+pass locally (2026-10-07); deployed gate proof remains open. This block does not bind a
+disk's input digest to the bootc image, which the disk-input checks above still require:
+
+```bash
+# want="bootc,qcow2,raw"  (the Component names the candidate must hold)
+jq -e --slurp --arg want "$want" '
+  length == 1 and (.[0] |
+    ($want | split(",") | sort) as $w
+    | ([.spec.components[].name] | sort) == $w
+    and all(.spec.components[]; .containerImage | test("@sha256:[0-9a-f]{64}\\z"))
+    and ((.metadata.annotations["test.appstudio.openshift.io/create-snapshot-status"] // "") == "")
+  )
+' snapshot.json
+```
+
+The single-document guard and absolute regex end are deliberate: host jq 1.8.1
+controls on 2026-10-07 showed the earlier streaming check passed a trailing-newline
+digest and an invalid Snapshot followed by a valid one. The revised block rejects
+those, empty input, duplicates and malformed JSON; the six existing cases still pass.
+Use native jq ([stream/exit semantics](https://jqlang.org/manual/#invoking-jq)), not
+a new Snapshot parser or schema service. This checks the set/digest suffix only;
+actual registry-reference parsing, trusted evidence and disk-input binding remain required.
+
+### Payload image history
+
+Evidence for the [pipeline plan](pipeline-spec.md#runtime-payload-corenet-7505).
+
+The wording comes from task breakdown §3.1, which chose the
+community `quay.io/frrouting/frr`, `quay.io/prometheus/node-exporter` and
+`quay.io/metallb/frr-k8s` images. The design justifies the FRR container as "the
+same upstream image used by OVN-Kubernetes and FRR-K8s in OpenShift", but
+OpenShift ships the Red Hat–built `frr-rhel9` (`ose-frr`) instead. That image
+installs RHEL's `frr10` package and also contains `/frr-metrics` and `/frr-status`;
+OCP has no separate frr-k8s image.
+
+### Payload compiler and scanner observations
+
+Evidence for the [pipeline plan](pipeline-spec.md#runtime-payload-corenet-7505).
+
+A and B carried the same FRR 10.4.3 package in the checked baseline. OCP's `frr-metrics`
+queries FRR through `/usr/bin/vtysh`. ART builds it with Red Hat Go in strict FIPS
+mode (`CGO_ENABLED=1`, `strictfipsruntime`, dynamically linked against RHEL 9
+glibc) even though the Containerfile asks for `CGO_ENABLED=0`. The inspected upstream
+v0.0.26 binary failed `check-payload`'s CGO check; certified native Go FIPS modules
+are another supported scanner path ([evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
+
+### Exporter standalone startup behavior
+
+Evidence for the [pipeline plan](pipeline-spec.md#metrics-corenet-74997504).
+
+OpenShift's `release-4.22` serves plain HTTP on `127.0.0.1:7573` and needs no cluster (a
+kube-rbac-proxy sidecar fronts it there). From 4.23, 5.0 to 5.2 and upstream main, since
+upstream's 2026-03-24 change "Replace kube-rbac-proxy with native TLS and RBAC", it serves
+HTTPS on `0.0.0.0:9141` with a self-signed certificate unless given one, authenticates and
+authorizes every scrape through the Kubernetes API, and builds that handler with
+`rest.InClusterConfig()` only. Upstream v0.0.26 run without a cluster exits at start-up with
+`unable to load in-cluster configuration, KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT
+must be defined`.
+
+### Nudge controller migration history
+
+Evidence for the [pipeline plan](pipeline-spec.md#nudging).
+
+Start with
+  build-service: integration-service nudging is still onboarding early adopters
+  (STONEINTG-1744), and its GitHub App credential support, which a GitHub-hosted EVPN
+  needs, was fixed on September 8 and STONEINTG-1764 is Closed as of October 8;
+  that status does not qualify the deployed controller. This controller migration is separate
+  from ComponentGroup adoption.
+  On September 25 `NudgeConfig` also gained status types for batches that accumulate
+  several builds before firing one nudge (KFLUXSE-479; no batching field in the spec yet),
+  so re-read the nudge model before relying on one nudge per build.
+
+### OCP EVPN suite and job history
+
+Evidence for the [pipeline plan](pipeline-spec.md#cases-and-evidence).
+
+- The specs sit in `openshift/conformance/*` on 4.22 and 5.0 but only in
+  `ovn-kubernetes/conformance/*` from 5.1 (CORENET-7467). The serial lane
+  (`e2e-metal-ipi-ovn-dualstack-bgp-local-gw-serial`) therefore runs no EVPN serial
+  cases on 5.1 and 5.2, and disruptive EVPN coverage there needs an OTE serial suite.
+- Since September 24 ([#85832](https://github.com/openshift/release/pull/85832)) the
+  `e2e-metal-ipi-core-networking-dualstack-bgp-lgw-ote` lane is a required presubmit on
+  main, 5.1 and 5.2, and on 4.22 and 5.0 the required
+  `e2e-metal-ipi-ovn-dualstack-bgp-local-gw` lane runs the specs. "Required" here means
+  required if present: these jobs have `always_run: false` and no `run_if_changed`, so a PR
+  runs them only after someone comments `/test <name>`, and Tide blocks on them only once
+  they have run (OpenShift's Prow config does not set `require_manually_triggered_jobs`).
+  Those lanes gate OVN-K changes, not EVPN candidates: for qualification, invoke the lane or an EVPN-specific
+  one against the selected OCP payload and collect its result explicitly. CORENET-7564's CNO lanes merged on 2026-10-06
+  ([`release` `83e107c9`, CNO config](https://github.com/openshift/release/blob/83e107c90ccaf987752096257c7489e4bc022a22/ci-operator/config/openshift/cluster-network-operator/openshift-cluster-network-operator-main.yaml));
+  the added OTE jobs also use `always_run: false`. This is merged configuration, not an
+  EVPN candidate run or proof the expected cases executed.
+
+### Emulated EVPN runner procedures
+
+Evidence for the [pipeline plan](pipeline-spec.md#test-infrastructure-and-credentials).
+
+The lane stands up a
+containerlab fabric from the appliance image and runs the collection's `deploy.yml` in a
+test EE, behind runner-agnostic entry points so CI only sets env and collects artifacts —
+portable across Prow and a GitHub Actions VM. `test/e2e/run.sh` is the inner lane (clab
+deploy -> `deploy.yml` -> validate) on a host with a kernel; `test/e2e/run_remote.sh` wraps
+it for the VM model — it exports the injected base images, ships them to the target over SSH,
+builds the EE and appliance images there, then runs the lane. Its toolchain (containerlab,
+pytest, testinfra, skopeo) is pinned in `Dockerfile.ci`; the test EE is built by
+`make ee-image`.
