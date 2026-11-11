@@ -300,395 +300,266 @@ can report success despite missing pods or failed reads.
 
 ## Collection and EE artifacts
 
-Start reviewed role behavior tests before destination-required importer/sanity workflows;
-the [later priorities](#later-sequence) keep these independent. Tests that exercise packaging
-still use the installed tarball. Publishing to the chosen destination continues to require
-its full supported checks; early role testing is not certification evidence.
+Run reviewed role behavior before destination certification ([sequence](#later-sequence));
+packaging-sensitive tests use the installed tarball. Publication still requires the
+destination’s full checks. Build from the valid collection root and retain archive checksum,
+tested `MANIFEST.json` digest, source revision and provenance. Verify the
+[checksum chain](#collection-content-integrity), metadata, argument specs, compatibility,
+and exclusion of lab payload, inventory, secrets and output.
 
-Build the collection tarball from the valid collection root and retain its
-archive checksum, tested `MANIFEST.json` digest, source revision and build provenance.
-Verify the [native checksum chain](#collection-content-integrity), not only the manifest's presence. Validate `galaxy.yml`,
-`meta/runtime.yml`, role argument specifications, version compatibility and
-exclusion of lab payload, inventory, secrets and build output. Run pinned
-`galaxy-importer` against the built tarball with explicit, verified configuration
-for the chosen destination/content class. Its default disables `ansible-test`;
-a successful local import is not certification. Add the required sanity/core-version
-matrix separately, using AAP's agreed requirements rather than stale example pins;
-for certified content, the Ansible partner team's SHA-pinned certification checker
-bundles importer, production-profile lint and sanity-matrix jobs.
-Use direct native commands for the selected importer/sanity checks; `ansible-test sanity`
-installs its test environments from the network, so it runs in this lane rather than the
-offline `verify` gate. Consider antsibull-nox
-only when a real matrix or repeated environment setup would otherwise require custom orchestration.
-The source read on 2026-10-07 of merged
-[`antsibull-nox` `d611d9a8`, build/import session](https://github.com/ansible-community/antsibull-nox/blob/d611d9a87ee543eca2092a56650ce3a7b68ada0a/src/antsibull_nox/sessions/build_import_check.py)
-found default Galaxy downloads and unconstrained core/importer installation. A wrapper pin
-alone does not establish offline execution or reuse the CI toolchain. If selected for a
-real matrix, configure only needed sessions and qualify provisioning/artifact identity;
-no wrapper, docs/license suite or EE build is prerequisite to initial native smoke/lint.
+Run pinned `galaxy-importer` on that tarball with verified destination/content-class
+configuration. Its default disables `ansible-test`; import success is not certification.
+Add the agreed AAP sanity/core-version matrix, avoiding stale example pins. For certified
+content, the partner team’s SHA-pinned checker bundles importer, production lint and sanity.
+Use native commands; sanity downloads environments and belongs outside offline verify.
+Use antsibull-nox only for demonstrated matrix/setup needs. Its merged
+[build/import session d611d9a8](https://github.com/ansible-community/antsibull-nox/blob/d611d9a87ee543eca2092a56650ce3a7b68ada0a/src/antsibull_nox/sessions/build_import_check.py)
+read on 2026-10-07 downloads Galaxy content and unconstrained core/importer by default.
+Pinning a wrapper proves no offline/toolchain reuse. If selected, configure needed sessions
+and qualify provisioning/artifact identity. Wrappers, docs/license suites and EE builds
+are not prerequisites for initial smoke/lint.
 
 ### Measured collection build and import behavior
 
-The [collection probes](source-evidence.md#collection-build-and-import-probes)
-show that deny lists expose new files by default; imports miss undeclared dependencies
-and private payloads; and installation can borrow roles from the Python path.
-Manifest identity can survive changed archive bytes but needs content verification.
-Requalify the selected consumer and counterexamples when tools change.
+The [probes](source-evidence.md#collection-build-and-import-probes) show deny-list exposure
+to new files, importer blind spots for undeclared dependencies/private payloads, and role
+discovery borrowed from Python paths. Manifest identity can survive changed archive bytes;
+installation still needs isolation and dependencies must be declared. Requalify consumers
+and counterexamples when tools change.
 
 ### Collection content integrity
 
-Merged ansible-core 2.21.4
-[`997ad6b3`, `lib/ansible/galaxy/collection/__init__.py`](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/galaxy/collection/__init__.py)
-builds `MANIFEST.json` with the SHA-256 of `FILES.json`, which lists payload checksums.
-`install_artifact` checks payloads against `FILES.json` but omits the manifest-to-FILES
-checksum comparison. `verify_local_collection` checks that link too. Comparing only
-`MANIFEST.json` or relying on install success does not establish this chain.
+Merged core 2.21.4 [997ad6b3](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/galaxy/collection/__init__.py)
+puts `FILES.json`’s SHA-256 in `MANIFEST.json`; FILES lists payload checksums.
+`install_artifact` checks payloads but omits manifest-to-FILES comparison;
+`verify_local_collection` checks both ([host probe](source-evidence.md#collection-checksum-chain-probe)).
+PR CI builds/installs in one job. Across systems, run collection verify and compare the
+manifest with the independently retained tested digest. Offline verification trusts the
+local manifest; supported signatures authenticate that root. Keep archive checksums for
+exact-byte transfers; trusted rebuilds may change gzip bytes, so compare verified content.
+Verification misses unlisted archive members and cannot replace packaging/public-input
+exclusions. Use [native verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_verifying.html),
+without a project checksum walker, new schema or second workspace.
 
-The [checksum-chain probe](source-evidence.md#collection-checksum-chain-probe)
-confirmed that installation can accept content that offline verification rejects.
+`check-collection-tarball.sh` reports unapproved root paths, requires README/runtime
+metadata and prints the manifest digest; it cannot classify files inside approved
+directories. Install smoke requires every source role. Retain these checks until native
+manifest inclusions and required-path assertions replace them ([budget](ci-source.md#custom-code-budget)).
 
-In PR CI the tarball is built and installed in one job, so this matters once an artifact moves
-between systems. At publication/readback, run `collection verify` and require both
-content verification and the independently retained tested manifest digest; signature
-verification authenticates that root when the channel supports it. Retain the tarball
-checksum for exact-byte transfers; a trusted rebuild may change gzip bytes, so compare
-verified content identity. Offline verification alone trusts the local manifest.
-Installed-content verification does not scan unlisted archive members or replace
-the approved packaging and public-input exclusions.
-Use the [native verification contract](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_verifying.html);
-no project checksum walker, new artifact schema or second workspace is needed.
+Keep CI canonical; choose destination/trusted publisher under [15](kickoff-decisions.md).
+Owner-enabled hosted-Hub Actions may use [release_ah.yaml](prior-art.md#collection-and-lifecycle-references);
+Actions is required for that workflow, not native publication. Review and SHA-pin its
+copy/wrapper; compare rebuilt/tested manifest digests and verify content before `ansible-galaxy collection publish`.
+Restrict credentials to an environment for approved release tags/owners. Prefer service-account
+inputs; personal offline tokens expire without refresh (`refresh_ah_token.yaml`).
+Prove branches, forks and unapproved tags cannot access it, and rejected candidates cannot publish.
 
-The merged `ansible/tools/check-collection-tarball.sh` reports unapproved root paths,
-requires README/runtime metadata and prints the manifest digest, but does not classify
-files inside approved directories; `check-ansible-install` separately requires every
-source role to be discoverable. Keep it until native manifest inclusions plus
-required-path checks replace it ([budget](ci-source.md#custom-code-budget)).
+Use least-privilege permissions, checkout `persist-credentials: false`, SHA-pinned actions
+and timeouts. Pass shell values through `env`, avoiding interpolation; never check out PR
+code in `pull_request_target`. Pin native actionlint; add zizmor only for identified
+security gaps ([GitHub](https://docs.github.com/en/actions/reference/security/secure-use),
+[zizmor](https://docs.zizmor.sh/audits/)).
 
-Keep CI on the canonical repository and choose the approved destination and trusted
-publisher under [decision 15](kickoff-decisions.md). For hosted Hub with owner-enabled Actions,
-the [examples](prior-art.md#collection-and-lifecycle-references) provide a GitHub-release path
-using ansible-content-actions' `release_ah.yaml`; Actions is a prerequisite for that workflow,
-not for native collection publication. If selected, use a SHA-pinned, reviewed copy or
-wrapper that compares the rebuilt `MANIFEST.json` digest with the tested one
-and verifies its content chain before `ansible-galaxy collection publish`; tarball
-bytes legitimately differ between builds of one commit. Hold the credential in a GitHub environment that
-only approved release tags and release owners can deploy. Prefer the workflow's
-service-account inputs: a personal offline token lapses unless something refreshes
-it, which is why the same repository carries `refresh_ah_token.yaml`. Canary that
-an unapproved tag, branch or fork cannot reach the environment and that a
-rejected candidate cannot publish.
+Alternatives are a Konflux tenant publisher using RHTAS’s carrier/standard
+`ansible-galaxy` publisher, or AAP Zuul. Tenant publishers declare string inputs
+`release`, `releasePlan`, `snapshot`; the controller passes `namespace/name` references,
+unlike ITS SNAPSHOT JSON. Build-namespace service accounts do not isolate Hub secrets
+from workloads that can select/mount them. Production needs managed or otherwise isolated
+release execution ([trust model](https://konflux-ci.dev/docs/trust-model/)).
 
-For an owner-selected Actions workflow, use least-privilege `permissions`,
-`persist-credentials: false` on checkout, SHA-pinned actions and job timeouts. Pass shell
-values through `env` instead of `${{ }}` expansion; never check out PR code in a
-`pull_request_target` job. Start with native `actionlint`; add `zizmor` only for identified
-security rules not covered by actionlint. Include selected tool pins with the workflow feature.
-See GitHub's [secure-use guide](https://docs.github.com/en/actions/reference/security/secure-use)
-and zizmor's [audits](https://docs.zizmor.sh/audits/).
+Rehearse on an isolated trial server/repository with verified visibility/promotion.
+Hub staging can auto-approve, and hosted Hub expects approval-ready uploads (AAP-47430).
+Wrap `release_ah.yaml`’s hard-coded production URL for trials. Disposable 7509 AAP can host
+this: installer `samples/inventory-growth` includes `[automationhub]`.
+Serialize publication; record destination, fully qualified collection name (FQCN), version, manifest digest and import/approval
+status. Await import/approval and bounded customer visibility. Assign failed-service recovery
+ownership and rehearse retries (AAP-93498/93724). Resume a version only for verified tested
+content; otherwise use a new version. Never delete/re-upload to force success. Verify visibility through the
+actual endpoint customers use before installing; version equality is insufficient.
 
-A Konflux tenant publisher (RHTAS carrier image plus the standard `ansible-galaxy` publisher) or
-AAP's Zuul job are alternatives. For a tenant publisher, declare the `release`, `releasePlan` and
-`snapshot` string inputs; the controller supplies `namespace/name` references, unlike ITS `SNAPSHOT`
-JSON. A separate service account in the build namespace does not isolate Hub credentials from
-workloads that can select it or mount its secrets, so production use needs a managed or otherwise
-isolated release service ([Konflux trust model](https://konflux-ci.dev/docs/trust-model/)).
-Whichever path is chosen, rehearse on an isolated trial server or repository with verified
-visibility and promotion settings. Hub's `staging` approval queue is not isolated: auto-approval can
-promote its contents, and hosted Hub expects uploads ready for approval (AAP-47430).
-`release_ah.yaml` hard-codes the production hosted Hub URL, so rehearse through a wrapper that
-targets the trial server. The disposable AAP proposed above for CORENET-7509 can be that server: the
-containerized installer's `samples/inventory-growth` includes `[automationhub]`.
+Follow destination signing rules and the customer’s trusted keyring, independently of any
+Open Container Initiative (OCI) carrier. Ansible’s protocol requires `+1` or the approved stricter count:
+plain `1`/`all` accept empty sets; core 2.21.4 defaults to `1` in
+`verify_file_signatures`. Reject unsigned, wrong-key and tampered content. Read back the
+exact FQCN/version from the server; extracted local tarballs do not exercise server signatures
+([consumer verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_installing.html#installing-collections-with-signature-verification)).
 
-Serialize collection publication and record destination, FQCN, version, manifest
-digest and import/approval status. Wait for successful import and any required
-approval, then poll customer visibility with a bounded timeout; upload completion
-alone is not enough. Assign recovery ownership for a failed importer/approval
-service and rehearse a retry (AAP-93498/93724). Resume an existing version only when
-its verified content matches the tested manifest digest; otherwise fail and use a new version.
-Do not delete/re-upload to make a retry pass. Verify through the actual customer
-endpoint before installation; version equality alone is insufficient.
+Keep supported dependency ranges plus resolved versions/checksums, including transitive
+collections/Python. Align built MANIFEST, runtime metadata and docs. Exercise minimum/current
+allowed resolutions in supported AAP EEs; schedule fresh resolutions with a new inventory,
+preserving qualified inputs. AAP-93724/94061 show dependency and docs/package failures.
+Hermeto Galaxy support is unimplemented (STONEBLD-3730); requirements.yml is no lockfile,
+and carrier RPM SBOMs are no collection inventory. Reuse RHTAS’s explicitly versioned,
+pinned prior-release-to-candidate Molecule sequence ([prior art](prior-art.md)).
 
-Follow the selected destination's approved signing contract. Where it requires collection
-signatures, verify them with the customer's trusted keyring, independently of any OCI
-carrier. When that contract uses Ansible's signature protocol, require `+1` or the
-approved stricter count:
-plain `1`/`all` accept an empty signature set, and `1` is ansible-core's default, so an
-unsigned collection installs without complaint (read in 2.21.4's `verify_file_signatures`).
-For that contract, reject unsigned, wrong-key and tampered content. Installing the extracted
-local tarball does not exercise server-provided signatures; signed readback must use the
-exact FQCN/version from the destination.
-[Consumer
-verification](https://docs.ansible.com/projects/ansible/latest/collections_guide/collections_installing.html#installing-collections-with-signature-verification).
+Package controller Python/system dependencies discoverable by Builder, separate from development
+dependencies. `meta/execution-environment.yml` paths are collection-relative; declared
+files may live under `meta/`, without mandated root requirements/bindep files
+([metadata](https://docs.ansible.com/projects/builder/en/latest/collection_metadata/)).
+Install smoke already introspects; missing declared files fail
+([Builder source](https://github.com/ansible/ansible-builder/blob/ea0df628f9d36b34d64b0d93f3491ecd17ef4426/src/ansible_builder/_target_scripts/introspect.py)).
+Require the expected installed-artifact dependency inventory, then exercise roles in supported
+AAP EEs, including localhost filters, SDKs/CLI tools and writable paths. Successful introspection does not prove that undeclared requirements are installed or that
+roles work in the supported EE. A workstation installation cannot establish that compatibility. Use an approved existing or pinned test EE.
 
-Keep supported dependency ranges in collection metadata and a resolved version /
-checksum inventory for CI, including transitive collections and Python libraries.
-Check the built `MANIFEST.json`, runtime metadata and customer documentation agree.
-Exercise claimed minimum and current allowed resolutions in the supported AAP EE;
-schedule fresh-resolution compatibility checks, recording the new resolved inventory
-without silently changing a qualified candidate's inputs. AAP-93724's dependency
-break and AAP-94061's packaged/README mismatch motivate these checks.
-Hermeto's native Galaxy support remains unimplemented (STONEBLD-3730). Do not
-mistake `requirements.yml` for a complete lockfile or carrier RPM SBOMs for the
-collection's dependency inventory. Reuse RHTAS's prior-release-to-candidate
-Molecule sequence with explicit versions and pinned tooling; see `prior-art.md`.
-
-Declare controller-side Python/system dependencies in packaged files that `ansible-builder` can
-discover; keep development dependencies separate. Collection `meta/execution-environment.yml`
-references paths relative to the collection root. Do not mandate root `requirements.txt` or
-`bindep.txt`: the [native collection metadata contract](https://docs.ansible.com/projects/builder/en/latest/collection_metadata/)
-also supports declared files under `meta/`.
-
-`check-ansible-install` already runs `ansible-builder introspect` on the installed
-collection; a missing declared dependency file fails it, and declared files may live under
-`meta/` ([Builder source](https://github.com/ansible/ansible-builder/blob/ea0df628f9d36b34d64b0d93f3491ecd17ef4426/src/ansible_builder/_target_scripts/introspect.py)).
-
-Run introspection against the installed artifact and require its expected dependency inventory.
-Successful discovery alone does not prove undeclared requirements or EE compatibility. Exercise
-the selected roles in the supported AAP EE, including localhost filters, SDKs/CLI tools and
-writable paths used there. Use an approved existing EE or a pinned test EE; a workstation install
-alone cannot establish that contract.
-
-An EVPN-owned Execution Environment is optional unless Product approves it as a
-shipped artifact. If shipped, pin its base and builder images, generate its context
-with a pinned `ansible-builder`, and validate the generated Containerfile with
-the target cluster's current build pipeline. Do not assume a generated stage
-name, a raw-tarball OCI workaround, an EC exception, or a particular catalog task
-without a reviewed target-cluster precedent. A non-shipped, test-only EE already exists for
-the CORENET-7508 lane (`test/e2e/ee/`, built from the collection's own EE metadata by
-`make ee-image` with a pinned `ansible-builder`); it is distinct from any shipped product EE,
-and this pin-and-validate guidance applies to it.
+An EVPN-owned shipped EE needs Product approval. If shipped, pin base/builder, generate with
+pinned Builder and validate its Containerfile against the target cluster’s pipeline.
+Do not assume stage names, raw-tarball OCI workarounds, Enterprise Contract (EC) exceptions or catalog tasks
+without reviewed cluster precedent. The non-shipped 7508 test EE (`test/e2e/ee/`,
+`make ee-image`) uses collection EE metadata and pinned Builder; qualify it likewise.
 
 ## Konflux implementation checks
 
-Configure and test merge protection separately from release gates. Exercise a
-change to each declared build input, including lockfiles/tool config, to prove CEL
-path filters trigger the intended pipelines. A filter listing only source directories
-misses declared inputs such as build-argument files and prefetched modules, and a
-merged commit that matches no path produces no build for that revision, so a
-Snapshot can lack the newest commit's component.
-
-Apply the same test to every other change filter. Prow's `run_if_changed` and
-`skip_if_only_changed` match a regular expression against each changed path ([Prow
-jobs](https://docs.prow.k8s.io/docs/jobs/#triggering-jobs-based-on-changes)): the first runs a job
-if any path matches, the second skips it only if all paths match. Prefer a short
-`skip_if_only_changed` list of documentation-only paths, so a new top-level directory runs checks
-by default, over a `run_if_changed` list that must name every input. The first source gate
-remains `always_run`. Add a later lane's filter only when its runtime cost justifies it; use the
-platform's native filter configuration and seeded changes to declared inputs, configuration,
-a new top-level path and excluded docs to record which contexts run. That is filter evidence,
-not a separate repository path-classification program.
+Test merge protection separately from release gates. Seed changes to every declared build
+input, including lockfiles, tool configuration, build arguments and prefetched modules.
+Prove Common Expression Language (CEL) path filters trigger builds: an unmatched merged commit can leave the Snapshot
+without that revision. Apply this proof to other filters.
+Prow `run_if_changed` matches any changed path; `skip_if_only_changed` skips only when
+all match ([semantics](https://docs.prow.k8s.io/docs/jobs/#triggering-jobs-based-on-changes)).
+Prefer a short docs-only skip list so new directories run by default. Keep the first
+source gate always_run; add later filters only for justified runtime costs. Use native
+filters and seeded input/config/new-path/excluded-doc changes; no classification program is needed.
 
 ### Tide and Konflux contexts
 
-In the `openshift` org, Prow's tide merges. Its per-repository context options in
-[`core-services/prow/02_config/_config.yaml`](https://github.com/openshift/release/blob/4069337512/core-services/prow/02_config/_config.yaml)
-treat present non-Prow contexts, such as Konflux checks, as required unless the
-repository sets `skip-unknown-contexts` or an optional `Red Hat Konflux.*` regex,
-as some do. Tide's effective required-context set combines explicit `required-contexts`,
-registered required Prow presubmits and branch-protection contexts when their import is enabled
-([policy assembly](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/config/tide.go),
-[presubmit requirements](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/config/branch_protection.go)).
-A required, reporting, unconditional Prow presubmit for the target branch blocks even while its
-context is absent; it needs no duplicate entry in `required-contexts`. An unregistered Konflux
-context must enter that effective required set to block while absent. The upstream test case
-`no policy - use prow jobs` records this automatic Prow requirement without explicit context
-options ([test definition](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/config/tide_test.go)).
-These are inspected upstream merged code and test definitions, not a run of those tests or
-proof of EVPN's deployed Tide version.
+Prow’s Tide merges `openshift` PRs. Inspected
+[repository options](https://github.com/openshift/release/blob/4069337512/core-services/prow/02_config/_config.yaml)
+require present non-Prow contexts unless skipped or matched by optional `Red Hat Konflux.*`.
+Tide combines explicit required-contexts, registered required Prow presubmits and branch-protection contexts when their import is enabled ([assembly](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/config/tide.go),
+[requirements](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/config/branch_protection.go)).
+A reporting, unconditional required Prow presubmit blocks even before reporting;
+it needs no duplicate explicit entry. Unregistered Konflux contexts block while absent
+only if included in that effective set. The upstream
+[`no policy - use prow jobs` test](https://github.com/kubernetes-sigs/prow/blob/f21dfc59dd24d5f364a427f5d1a9d13ce4d3e598/pkg/config/tide_test.go)
+documents Prow behavior; inspected code/tests establish neither execution nor deployed EVPN version.
 
-BGP Cloud Connector sets neither `skip-unknown-contexts` nor the optional regex,
-and its branch protection requires two Prow contexts. An unlisted Konflux check
-cannot hold a merge while absent; once reported, its pending/failing status is
-required under the inspected Tide policy. On its PRs the Konflux
-GitHub App for the cluster reports builds as `Konflux kflux-prd-rh02 /
-<component>-on-pull-request` and ITSs as `Red Hat Konflux / <scenario> /
-<application>`, with optional ITSs `neutral`. List EVPN's blocking Konflux contexts
-in `required-contexts` when onboarding the repository. Review that list when ITS,
-Component or Prow context names change: a missing listed context blocks merge, while
-a Konflux context omitted from the effective required set does not block while absent.
-Verify the current SHA's expected build/ITS set, including the interval before Konflux checks appear, after
-a new commit and after a failed-then-successful retry.
+BGP Cloud Connector has neither optional regex nor skip-unknown-contexts and requires two Prow
+contexts. Its unlisted Konflux check blocks once pending/failing but not while absent.
+The cluster App reports `Konflux kflux-prd-rh02 / <component>-on-pull-request` and
+`Red Hat Konflux / <scenario> / <application>`; optional ITSs report neutral.
+List EVPN blocking Konflux contexts in required-contexts. Review renamed ITSs/Components/Prow
+contexts; test the expected current-SHA set before checks appear, after commits and after retries.
 
-The current runner builds PR-owned `Dockerfile.ci`; required contexts are
-`ci/prow/images` and `ci/prow/verify`. The `main` Tide query requires `approved`,
-`lgtm`, `jira/valid-reference` and `verified`, and sets no `required-contexts`,
-`skip-unknown-contexts` or `trusted_apps`. Its reporting, unconditional main-branch
-verify presubmit is required by native policy; qualify it with repository PR runs.
-BGP Cloud Connector requires only `approved`/`lgtm`. EVPN nudge titles lack Jira keys,
-so retain human reference/`/verified` handling or choose the author exception below
-([onboarding record](ci-source.md#prow-onboarding-history)).
+EVPN builds PR-owned Dockerfile.ci and requires ci/prow/images plus ci/prow/verify.
+Its main query needs approved, lgtm, jira/valid-reference and verified, with no
+required-contexts, skip-unknown-contexts or trusted_apps. The reporting, unconditional main
+verify presubmit is natively required; qualify repository runs. BGP CC requires only
+approved/lgtm. Nudge titles lack Jira keys; retain human reference plus /verified or choose
+the author exception ([history/current-state sources](ci-source.md#prow-onboarding-history)).
 
 ### Who may run pipelines
 
-Include a fork/external-contributor change, its approval and a subsequent commit
-in that canary. Verify both authorization to execute and required status reporting
-on the current SHA. A forge label or an earlier `/ok-to-test` is insufficient.
-PaC runs a PR without approval when its author is an organization member, a
-collaborator, has push access to branches in the repository or is listed in the default
-branch's `OWNERS`. Bot identity alone does not authorize execution; unauthorized bots
-may receive no Pending status ([authorization rules](https://pipelinesascode.com/docs/guides/running-pipelines/),
-[checked GitHub ACL](https://github.com/openshift-pipelines/pipelines-as-code/blob/78992f09a5fe82f0d214db8333c061b08ae6eb86/pkg/provider/github/acl.go)).
-In the `openshift` org that covers thousands of people, and one `/ok-to-test`
-comment is read by both Prow and PaC. Konflux PR pipelines therefore must never
-receive AWS or lab credentials. SHA-qualified `/ok-to-test` is a GitHub-App-only
-Technology Preview
-([evidence](source-evidence.md#7-test-backends-require-adaptation-and-lifecycle-ownership)).
+Canary a fork/external change, approval and subsequent commit; verify execution authorization
+and current-SHA status. Labels/old /ok-to-test are insufficient.
+PaC (Pipelines-as-Code) allows organization members, collaborators, branch-push authors
+and default-branch OWNERS without approval. Bots alone may receive no Pending status
+([rules](https://pipelinesascode.com/docs/guides/running-pipelines/),
+[ACL](https://github.com/openshift-pipelines/pipelines-as-code/blob/78992f09a5fe82f0d214db8333c061b08ae6eb86/pkg/provider/github/acl.go)).
+In openshift this covers thousands; Prow and PaC read the same /ok-to-test.
+Keep PR pipelines credential-free. SHA-qualified /ok-to-test remains GitHub-App-only
+Technology Preview ([evidence](source-evidence.md#7-test-backends-require-adaptation-and-lifecycle-ownership)).
 
 ### Nudge PR merging
 
-Konflux bot PRs, digest nudges included, are not org members. Prow holds their tests
-for a human `/ok-to-test` unless the repository's trigger configuration lists the
-cluster's app in `trusted_apps`, and tide waits for `lgtm` and `approved`. BGP Cloud
-Connector configures neither: its last three nudge PRs (#116, #128, #142) waited 2–8
-days for a maintainer. On the same cluster, `openshift-hyperfleet/hyperfleet-operator`
-trusts `red-hat-konflux-kflux-prd-rh02` and adds a tide query that merges that
-author's `konflux-nudge` PRs once required tests pass; five of its last six merged
-within 25 minutes (`openshift/release` `74128203`). Every EVPN bootc change needs one
-nudge PR before a complete candidate exists. Choose that configuration or owned
-human review with a response target, and enable automatic merging only after the
-merge-policy checks above are proven.
+Konflux bots are not organization members. They need human /ok-to-test unless trigger configuration trusts the cluster App;
+Tide also waits for lgtm/approved. BGP CC trusts neither: nudges #116/128/142 waited 2–8 days.
+`openshift-hyperfleet/hyperfleet-operator` on the same cluster trusts `red-hat-konflux-kflux-prd-rh02` and merges that author’s
+konflux-nudge PRs after required tests; five of its last six merged within 25 minutes
+(openshift/release 74128203). Every bootc change needs a nudge before a complete candidate.
+Choose automation or owned review with a response target; prove merge policy before auto-merge.
 
 ### Credential boundary
 
-Before providing AWS/lab identity, approve the executed source and pipeline
-revisions and enforce that approval outside contributor-controlled code. Canary
-that an unapproved change cannot mount a protected Secret or select a credentialed
-service account. Kubernetes workload-creation permission can grant both; an IAM
-role bound to a service account alone does not approve the Git revision. Use a
-separate runner/namespace or proven admission controls where that boundary is
-needed. [Kubernetes permission
-model](https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation).
-
-A [protected-harness precedent](prior-art.md#protecting-credentialed-harnesses)
-protects tooling that drives privileged calls. It does not approve credentialed
-execution of the code under test; that code still needs the approval above.
+Approve source/pipeline revisions before AWS/lab execution, enforced outside contributor code.
+Prove unapproved changes cannot mount protected Secrets or select credentialed accounts.
+Workload-creation permission can allow both; service-account IAM binding alone approves no
+Git revision ([Kubernetes](https://kubernetes.io/docs/concepts/security/rbac-good-practices/#workload-creation)).
+Use separate runners/namespaces or proven admission controls. A
+[protected harness](prior-art.md#protecting-credentialed-harnesses) does not approve
+credentialed execution of code under test.
 
 ### Parallel release lines
 
-For parallel release lines in the Application model, use separate Component sets
-and Applications. Before adopting shared Components with versions/groups, prove
-version-aware nudges between two maintained lines; STONEINTG-1835 tracks the gap.
-Align source branches, PaC CEL/labels, nudge targets,
-image/pull-secret references, approved test revisions, RP/RPA mappings and customer
-update channels. Registry repositories may be shared; resource identity and
-publication authority must remain explicit. Check the prepared source's product
-version against the intended release line; matching version strings within the
-source do not establish that mapping (AIPCC-31752). If configuration is generated,
-change its authoritative inputs and review the regenerated diff, including task
-revisions and upgrade-test baselines. Rehearse build → nudge → complete candidate →
-stage publication, checking for unintended cross-line updates. Reuse Portal's
-branch definitions and [version
-overlays](https://konflux-ci.dev/docs/building/configuration-as-code/#defining-multiple-versions-or-variants-of-an-application),
-or a [ProjectDevelopmentStreamTemplate](https://konflux-ci.dev/docs/patterns/managing-multiple-versions/)
-as OpenPERouter's KRD tenant (`telco-5g-tenant/openperouter-operator`) does.
-
-Validate RP/RPA application membership and the intended policy/destination in
-configuration CI and release preflight. Canary a label selecting the wrong RPA
-within the same origin namespace: current forward resolution bypasses the RPA's
-application allowlist (RELEASE-2372), even though it rejects a different origin.
-
-Set an accountable ReleasePlan author when using standing attribution. KRD's
-local generation helper can fill a missing author, but its CI only checks presence;
-review the source/generated result. Attribution is distinct from candidate approval.
+Use separate Component sets/Applications in the Application model. Shared versions/groups
+first need two-line nudge proof (STONEINTG-1835). Align branches, PaC CEL/labels, nudges,
+images/pull secrets, test revisions, RP/RPA mappings and customer channels. Shared registries
+do not replace explicit resource/publication authority. Check source product version against
+the intended line; internally matching strings are insufficient (AIPCC-31752).
+For generation, change authoritative inputs and review outputs, including task revisions and
+upgrade baselines. Rehearse build → nudge → candidate → stage without cross-line updates.
+Reuse Portal [version overlays](https://konflux-ci.dev/docs/building/configuration-as-code/#defining-multiple-versions-or-variants-of-an-application)
+or [ProjectDevelopmentStreamTemplate](https://konflux-ci.dev/docs/patterns/managing-multiple-versions/),
+as OpenPERouter’s KRD tenant `telco-5g-tenant/openperouter-operator` does.
+Check ReleasePlan (RP) and ReleasePlanAdmission (RPA) application membership, policy and
+destination in configuration CI and release preflight. Test wrong-RPA labels within
+one origin: forward resolution skips application allowlists but rejects other origins
+(RELEASE-2372). Set an accountable standing-attribution RP author; KRD’s helper can fill it,
+but CI checks presence only. Review source/generated values; attribution is not approval.
 
 ### Build-to-Snapshot handoff
 
-Canary the build-to-Snapshot handoff with concurrent builds, delayed signing and
-Snapshot quota/admission failure. Observe it after the producing build finishes;
-Chains/Snapshot creation depends on build completion. Record the build's
-namespace/name/UID, source revision and output digest; follow its `appstudio.openshift.io/snapshot`
-or `snapshots` annotation in the checked model and verify the referenced content.
-Use that same run for completion and signature checks; re-listing the Component's
-runs can silently validate an older successful build. Konflux's load-test probe failed
-on equal timestamps and a deleted pre-start run until it selected by commit SHA
-(KONFLUX-16041); cover those cases if the selected handoff uses similar lookup logic.
-Monitor `test.appstudio.openshift.io/create-snapshot-status` before runs are pruned.
-A successful Tekton build or timestamp-based lookup is insufficient. After a
-missing-Snapshot failure, restore capacity and explicitly reconstruct a candidate
-from retained verified outputs or rebuild; do not assume pruning permits automatic
-recovery. Run the same required qualification on the recovered candidate.
-[Controller
-handoff](https://github.com/konflux-ci/integration-service/blob/11cc455b/internal/controller/buildpipeline/buildpipeline_adapter.go).
+Test concurrent builds, delayed signing and Snapshot quota/admission failure after build
+completion, which Chains/Snapshot creation requires. Record namespace/name/UID, revision
+and digest; follow the model’s `appstudio.openshift.io/snapshot` or `snapshots` annotation and verify content.
+Use the same producing run for completion/signatures; re-listing may pick older success.
+Cover equal timestamps/deleted pre-start runs if using similar lookup to Konflux’s probe
+(KONFLUX-16041). Monitor `test.appstudio.openshift.io/create-snapshot-status` before pruning.
+After missing-Snapshot failure, restore capacity and explicitly reconstruct from retained
+verified outputs or rebuild; pruning implies no automatic recovery. Requalify the recovered
+candidate ([controller](https://github.com/konflux-ci/integration-service/blob/11cc455b/internal/controller/buildpipeline/buildpipeline_adapter.go)).
 
 ### Generated PipelineRuns and resolvers
 
-Tekton performs [substitution without escaping](https://tekton.dev/docs/pipelines/variables/).
-In custom adapters, pass external values through environment variables or arguments, quote
-their use, validate constrained inputs and avoid `eval` or inserting them into script source.
-The release catalog is moving its own managed-task logic from inline `script` blocks into
-versioned, unit-tested scripts (RELEASE-2455). Adapter tests can feed quotes, newlines and
-shell metacharacters.
+Tekton [substitutes without escaping](https://tekton.dev/docs/pipelines/variables/).
+Pass external values through env/arguments, quote use, validate constrained inputs and avoid
+eval/script-source insertion. Test quotes, newlines and metacharacters. Managed catalog tasks
+are moving to versioned, unit-tested scripts (RELEASE-2455).
 
-A Component's `.tekton/` PipelineRuns start as generated files. Setting
-`build.appstudio.openshift.io/request: configure-pac` on the Component, as the Portal
-examples do, makes Konflux open a pull request that adds default
-`<component>-pull-request.yaml` and `<component>-push.yaml` PipelineRuns;
-`configure-pac-no-mr` skips that pull request and the team writes the files by hand
-([creating a component](https://konflux-ci.dev/docs/building/creating-github/)). Treat the
-generated pull request as the starting point for this plan's customizations (hermetic,
-privileged-nested bootc builds, RPM prefetch, path filters, nudge files and the BIB wiring
-for disk Components). Its PipelineRuns run only for submitters allowed to run them or after
-an authorized `/ok-to-test` (see [who may run pipelines](#who-may-run-pipelines)).
+`build.appstudio.openshift.io/request: configure-pac` opens a pull request with generated default `.tekton/`
+`<component>-pull-request.yaml`/`<component>-push.yaml` PRs; configure-pac-no-mr
+requires hand-written files ([creation](https://konflux-ci.dev/docs/building/creating-github/)).
+Customize those files for hermetic, privileged-nested bootc builds, RPM prefetch, paths,
+nudges and BIB wiring. These generated files run only for authorized submitters or after authorized `/ok-to-test`
+([authorization](#who-may-run-pipelines)).
+Inspect cluster-generated PR/push files and exact bundles. Validate against KRD schema
+and deployed CRDs independently (KONFLUX-15811, RELEASE-2827).
+For an EE generation step like `run-script-oci-ta`, first prove trusted-artifact/prefetch handoff and
+base attribution in a throwaway Component. Pin bundles through the approved mechanism;
+build-definitions external-task YAML contains reference stubs, not Task definitions.
 
-Before changing generated PipelineRuns, inspect the selected cluster's generated
-PR and push files and the exact task bundle. Check proposed fields against both
-KRD's schema and the deployed CRD; support in one does not establish acceptance
-by the other (KONFLUX-15811, RELEASE-2827). If an EE needs a `run-script-oci-ta`
-style generation step, prove the trusted-artifact handoff, prefetch handoff, and
-base-image attribution in a throwaway component first. Pin resolved bundles by
-the current approved mechanism; the `build-definitions` external-task YAML files
-are bundle-reference stubs, not Tekton Task definitions.
+Prove updater discovery for BIB wrappers, Git tests, nested bundles and script images.
+MintMaker defaults to .tekton/; qualify native managers/file patterns first.
+Use a [custom manager](https://docs.renovatebot.com/modules/manager/regex/) only for a
+reproduced, budgeted gap with seeded proof; approved manual ownership is an alternative.
+Use one updater per pin. Enabled ansible-galaxy/github-actions managers can update collection
+dependencies and SHA-pinned workflows, including release_ah.yaml. Prove proposal/rebuild
+or assign manual cadence. Regenerate compiled locks; input-only changes leave CI on old
+versions. RHAI AIPCC-31900/30134 show automation can miss references
+([scope](https://konflux-ci.dev/docs/mintmaker/default-config/),
+[references](https://docs.renovatebot.com/modules/manager/tekton/)).
+Monitor actual updates/rebuilds, not webhooks; investigate repeat updates/branch lifecycle
+when needed (KFLUXSPRT-7906/9022).
 
-Verify updater discovery for each reference form: BIB wrappers, Git-resolved
-tests, nested bundles and images invoked inside scripts. MintMaker's default
-Tekton scope is `.tekton/`; qualify native managers and supported file patterns first.
-A [custom manager](https://docs.renovatebot.com/modules/manager/regex/) is only for a
-reproduced extraction gap worth its maintenance, with budgeted configuration and seeded
-proof. Approved manual update ownership is an alternative, not a failure to implement a
-new regex/parser. Keep one updater per pin. MintMaker's enabled `ansible-galaxy` and
-`github-actions` managers can also
-propose collection-dependency and SHA-pinned workflow updates, including
-`release_ah.yaml`. Show an update proposal and rebuild path for these inputs, or assign
-manual update ownership and cadence. Include generated locks: where CI installs from a lock
-compiled from a human-edited input (for example `pip-compile` output), show that the update
-proposal regenerates the lock, because a bot change to the input alone leaves CI on the old
-locked versions and the proposal inert. RHAI's AIPCC-31900/30134 show how configured automation
-can still miss references. [Manager scope](https://konflux-ci.dev/docs/mintmaker/default-config/),
-[supported references](https://docs.renovatebot.com/modules/manager/tekton/).
-For a selected updater, verify that intended changes produce an update PR and rebuild.
-Investigate repeat-update or branch-lifecycle behavior when the chosen setup needs it;
-monitor actual runs, not just webhook delivery (KFLUXSPRT-7906/9022).
+Canary PR-only Pipeline/Task markers and resolved SHAs, including nested references.
+Pinned revisions receive no rewrite; other behavior depends on unchecked deployed version
+([history](source-evidence.md#pr-test-resolver-history)).
+Keep unapproved PRs credential-free; release tests use approved immutable revisions
+([resolver](https://tekton.dev/docs/pipelines/git-resolver/),
+[implementation](https://github.com/konflux-ci/integration-service/blob/11cc455b/tekton/integration_pipeline.go)).
 
-Canary test-code resolution with a harmless PR-only Pipeline/Task marker and
-verify the resolved SHA, including nested references. Resolver behavior depends on deployed controller version; pinned revisions receive
-no PR rewrite ([dated behavior](source-evidence.md#pr-test-resolver-history)).
-
-Keep cloud
-credentials out of unapproved PR execution. Release qualification uses approved
-immutable test revisions. [Tekton contract](https://tekton.dev/docs/pipelines/git-resolver/),
-[controller
-implementation](https://github.com/konflux-ci/integration-service/blob/11cc455b/tekton/integration_pipeline.go).
-
-Exercise release-preflight evidence retrieval after live test PipelineRuns are
-pruned, using the release identity and the target cluster's KubeArchive or export path.
-Retain run UIDs, candidate digests and resolved test revisions. When retries are supported,
-reconcile the accepted attempt with Snapshot status and retain attempt identities and
-required evidence; prove cancellation cannot clean up another active run.
-A visible historical UI entry does not prove that a release gate can read it.
-Match retrieved Snapshot identity and component digests to the release record.
-With their owners, prove retention/retrieval of the selected publishers' required
-evidence and diagnostics; reuse retained Release/backend records where sufficient.
-For a selected report-export path, canary missing reports and failed copies; a green archive job can hide both
-([report-copy example](prior-art.md#security-inventory-handoff)). Common-cluster
-internal-service archival is still tracked by KONFLUX-15431; tenant archival does
-not establish coverage there.
-For tenant release preflight and final readback, translate rejected evidence into
-a failed Task/PipelineRun, not only `TEST_OUTPUT`. Prove a failed preflight prevents
-publication and a failed readback fails the Release while retaining the ledger.
-Before delegating EVPN's evidence gate to Conforma, canary the deployed policy/data:
-required test identities, effective dates, task trust, absent/wrong-subject evidence,
-retry selection and index/child coverage. Preserve complete-candidate and approved
-test-revision binding; a successful scanner-attestation PoC alone is insufficient.
+Exercise release-preflight retrieval after live test runs are pruned, using release identity
+and the cluster’s KubeArchive/export path. Retain run UIDs, digests, test revisions and retry
+identities; match the accepted attempt to Snapshot status and retrieved identity/digests to
+the release record. Prove cancellation cannot clean another active run. Historical UI
+visibility is no release-gate access proof.
+With publisher owners, prove required-evidence/diagnostic retention/retrieval; reuse sufficient
+Release/backend records. Test missing reports/failed copies ([example](prior-art.md#security-inventory-handoff)).
+Tenant archives establish no internal-service coverage (KONFLUX-15431).
+Rejected preflight/readback must fail Tasks/PipelineRuns, beyond TEST_OUTPUT:
+preflight must prevent publication; readback must fail the Release and retain the ledger.
+Before Conforma enforces the gate, test required identities, effective dates, trusted tasks,
+absent/wrong-subject rejection, retries and index/child coverage. Bind evidence to the complete
+candidate and approved test revision; scanner-attestation success proves none of these checks.
 
 ## Source CI completion
 
