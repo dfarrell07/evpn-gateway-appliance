@@ -144,8 +144,9 @@ identity, credential-mode and cancellation gates.
 
 The handoff separates transport endpoints, EVPN peers and VTEPs.
 It defines prefixes, routing policy, reachability, MTU and ownership.
-7515 owns native OpenShift integration; 7709 implements MTU/MSS/DF;
-7514 qualifies OCP internet mode; 7511 covers security/FIPS;
+7515 owns native OpenShift integration; 7709 implements MTU, TCP segment sizing
+(MSS) and do-not-fragment (DF) controls. 7514 qualifies OpenShift internet mode;
+7511 covers security and FIPS compliance;
 [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
 ### Current code
@@ -173,7 +174,7 @@ Assert routing and capture relay traffic. A [preferred VGW tunnel](https://docs.
 need not match the return path. Test both tunnels and compatible TGW ECMP paths
 without assuming single-flow aggregation.
 
-Verify primary-ENI annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
+Verify primary network-interface (ENI) annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
 [discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
 TGW propagation into the [VPN attachment’s table](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
 advertises VPC CIDRs over VPN; DX uses allowed prefixes, while VGW advertises its VPC CIDR.
@@ -233,16 +234,16 @@ For local IPsec regression, adapt [AWS’s vendor-agnostic IKEv2 parameters](htt
 to Linux IPsec/FRR with synthetic keys. In real AWS tests, check the
 [configuration supplied for that VPN connection](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html),
-[DPD/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
-[maintenance MED](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
-failover and coordinated [AWS/host PSK changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
-Pin appliance/kernel/IPsec/FRR/OCP payloads; test reboot, FIPS and MTU/MSS/DF.
+[dead-peer detection and rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
+[maintenance routing preferences](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
+failover and coordinated [AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
+Pin the appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot, FIPS and MTU/MSS/DF.
 Relay loss withdraws learned EVPN routes and flushes MACs despite data-path bypass.
 Measure flush time and forwarding outage over VPN; 7503/7515 must qualify
 [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
 and [OpenPERouter reflector cases](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go)
-against EGA artifacts. Standard tunnels cap at [140k PPS](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html);
+against EGA artifacts. Standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html);
 CNV owners set migration goodput, dirty rate, concurrency and recovery. Qualify large tunnels separately.
 
 ### CI setup and fixtures
