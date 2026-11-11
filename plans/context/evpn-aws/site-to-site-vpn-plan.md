@@ -171,7 +171,8 @@ Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.
 and FRR BGP (AWS's 10/30-second keepalive/hold) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
 IKEv2 only; IKE AES256 (CBC), SHA2-256 integrity/PRF, DH14; ESP AES256 (CBC), SHA2-256, PFS14;
-random per-run 64-character pre-shared keys (FIPS-strength); AWS defaults of DPD 40 s/`Clear`,
+random per-run 64-character pre-shared keys (FIPS-strength; alphanumerics, periods and underscores; no leading zero);
+AWS defaults of DPD 40 s/`Clear`,
 startup `Add` (CGW initiates), IKE/ESP lifetimes 28,800/3,600 s, rekey margin 270 s/fuzz 100%.
 [Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs [`uniqueids=no`](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) and a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`), and its fuzz
 only extends the margin; compare observed DPD/rekey timing in the AWS canary.
