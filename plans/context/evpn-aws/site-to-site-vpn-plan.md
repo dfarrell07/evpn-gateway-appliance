@@ -156,7 +156,7 @@ topology and keeps relay availability independent of clusters, matching
 
 #### VTEPs and gateway
 
-Associate each TGW attachment [with one lookup table and selected propagation tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
+Associate each TGW attachment [with one lookup table; propagation can target several selected tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
 Filter advertised prefixes at their BGP source. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
 through TGW for on-premises VTEP/control prefixes and infrastructure/cluster control
 traffic; propagation does not populate VPC tables. Enable each required availability zone.
@@ -227,10 +227,10 @@ to Linux IPsec/FRR with synthetic keys. In real AWS tests, check the
 [configuration supplied for that VPN connection](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html),
 [dead-peer detection and rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
-[maintenance routing preferences](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
+[maintenance routing preferences (MED)](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
 failover and coordinated [AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
 Pin the appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot, FIPS and MTU/MSS/DF.
-Relay loss withdraws learned EVPN routes and flushes MACs despite data-path bypass.
+Relay loss withdraws learned EVPN routes and flushes MAC forwarding entries despite data-path bypass.
 Measure flush time and forwarding outage over VPN; 7503/7515 must qualify
 [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
