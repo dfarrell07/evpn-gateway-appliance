@@ -96,12 +96,15 @@ cannot leak PodNetwork routes to EVPN peers; test deletion as well as startup.
 
 ### EVPN peering
 
-Retain [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
-and [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2).
-7515 must scope discovery/ASN/RT policy per cluster. Separate transport endpoints
-from multihop EVPN peers and sources. Test-only WG uses a separate forwarding
-fixture; VPN/DX VXLAN bypasses the infra relay. Leave direct peering/HA changes to
-7515: #23 has one appliance neighbor and no HA. Qualify authentication, limits and recovery.
+Open dependency [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
+and its [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
+are not baseline. Like the prototype, the relay terminates WG; its single on-prem
+peer uses the WG inner address without multihop, unlike workload peers.
+VPN/DX need an advertised on-prem EVPN address, update-source and ebgp-multihop,
+separate from the IPsec endpoint. VPN/DX VXLAN bypasses the relay.
+Moving test-only WG forwarding to another fixture changes #23/prototype and needs
+7515/7708 acceptance. 7515 must scope discovery/ASN/RT policy per cluster.
+Leave direct peering/HA changes to 7515; qualify authentication, limits and recovery.
 
 ### Test obligations
 
