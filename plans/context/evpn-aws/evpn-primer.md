@@ -64,7 +64,7 @@ The diagram shows the proposed DX and VPN paths from the task breakdown, where t
 relay carries only BGP; it is not proof of an approved or deployed production topology.
 In today's WireGuard lab (dev/test only) the tunnel terminates on the relay,
 which is then in the forwarding path. The [VPN plan](site-to-site-vpn-plan.md) proposes
-IPsec dev/test with a separate emulated AWS endpoint; AWS canaries qualify remaining gaps.
+IPsec dev/test with a separate emulated AWS endpoint; managed-VPN interoperability and AWS routing still need AWS tests.
 
 On-prem migration appliances attach local workloads to the overlay. Their
 all-active Ethernet Segment uses Type-1/4 routes; cloud relay HA instead concerns
