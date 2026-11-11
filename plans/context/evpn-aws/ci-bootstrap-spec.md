@@ -50,7 +50,7 @@ Later work does not block the [source-CI queue](ci-source.md#queue).
 
 ### Key CI infrastructure
 
-Repository/runner state was rechecked on 2026-10-15; measurements retain their dates.
+Repository and runner state was rechecked on 2026-10-15; measurements retain their dates.
 
 | Piece | State and remaining input |
 | --- | --- |
@@ -65,49 +65,49 @@ Repository/runner state was rechecked on 2026-10-15; measurements retain their d
 
 Stable IDs describe useful follow-on work, not serial dependencies. Prefer role behavior
 and native builds before destination certification and scheduled links. Include tool pins,
-checks and guarded-source verification in the feature PR. Prove each new required context
+checks and verification of approved source in the feature PR. Prove each new required context
 as it arrives; gate proof and dependency extraction do not hold product tests back.
 
-- **L1 — Gate proof.** Extend the existing `verify` proof with Prow/Tide as build/test
+- **L1 — Gate proof.** Extend the existing `verify` proof with Prow and Tide as build and test
   contexts arrive. Include bot changes, delayed contexts and retries. Every expected
   current-commit context must block merge when missing or failed.
-- **L5 — Role scenarios.** Start one reviewed role entry point with pinned Molecule and
-  native Ansible inventory/playbooks. Choose dependencies and runner for that behavior.
-  Destination approval, manifest migration, a tenant, another schema/parser, nox and
+- **L5 — Role scenarios.** Test one reviewed role entry point with pinned Molecule and
+  native Ansible inventory and playbooks. Choose dependencies and runner for that behavior.
+  Destination approval, manifest migration, a tenant, another schema or parser, nox and
   destination checkers are not prerequisites. Use direct Ansible only for a demonstrated
   setup blocker. Extend to every shipped role; reject invalid inputs before mutation,
-  test idempotence for mutating roles and put privileged/cloud behavior in its required
-  lane ([test placement](#test-placement)).
+  test idempotence for mutating roles and put privileged and cloud behavior in the required
+  lanes ([test placement](#test-placement)).
 - **L6 — Image builds.** First prove a native Containerfile build using reviewed source,
-  approved base/package inputs and a qualified runner. Use [Podman](https://docs.podman.io/en/latest/markdown/podman-build.1.html)/Buildah,
+  approved base and package inputs and a qualified runner. Use [Podman](https://docs.podman.io/en/latest/markdown/podman-build.1.html) or Buildah,
   `bootc container lint` and native verification of authored systemd units. A clean build
-  must pass; a broken COPY must fail. Keep resource-intensive/privileged builds separate
+  must pass; a broken `COPY` must fail. Keep resource-intensive or privileged builds separate
   from offline verify. The later Konflux extension needs tenant, GitHub App and
   multi-platform-controller (MPC) capacity. Reuse build tasks; add provenance, a software
   bill of materials (SBOM) and a qualified merge context. Local proof does not complete
   Gate B provenance, candidate qualification or release approval.
 - **L2 — Update extraction.** Maintain [native extraction](#build-root-update-extraction)
-  alongside tools. Dependabot or Renovate must find every intended package/image pin.
+  alongside tools. Dependabot or Renovate must find every intended package and image pin.
   Layout changes need image proof; bump PRs need independent candidate-image proof and
-  current-SHA gate results. A base-only bump proves no pip coverage. Owner authorization
+  current-SHA gate results. A base-only bump does not prove pip coverage. Owner authorization
   is required to activate the bot.
-- **L4 — Destination checks.** With destination/content class and supported matrix
-  approved, run pinned native importer/sanity/docs checks on the reviewed tarball.
+- **L4 — Destination checks.** With the destination, content class and supported matrix
+  approved, run pinned native importer, sanity and documentation checks on the reviewed tarball.
   Required checks must pass; record reviewed exceptions. Add nox only for demonstrated
   orchestration needs.
 - **L3 — Scheduled checks.** Use the corresponding source targets and a scheduled runner
   for link liveness, pin resolution and fresh-resolution collection compatibility.
-  Use lychee after coverage parity, scheduled Prow or owner-enabled Actions.
+  Use lychee after proving coverage parity; run it in scheduled Prow or owner-enabled Actions.
   A broken link must fail with a retained report, without blocking unrelated PRs or
   requiring unrelated lint. Automatic issue creation is separate work.
-- **L7 — Integration.** The simulated CORENET-7508 lane needs reviewed roles/image and
+- **L7 — Integration.** The simulated CORENET-7508 lane needs reviewed roles and image, plus
   kernel networking. Run containerlab from the appliance image, as openperouter does,
   through runner-independent `test/e2e/run_remote.sh` → `run.sh` on Prow or a VM.
   Later disk-boot, AWS-lifecycle, OCP and release-policy gates need their respective
-  artifacts/infrastructure. Require a nonzero set of EVPN checks
+  artifacts and infrastructure. Require a nonzero set of EVPN checks
   ([pipeline contract](pipeline-spec.md#3-integration-gates-and-test-infrastructure)).
 
-Add security/workflow engines only for demonstrated coverage gaps worth maintaining;
+Add security and workflow engines only for demonstrated coverage gaps worth maintaining;
 native lint and product scenarios need no speculative scanner suite or workflow platform.
 
 ### Build-root update extraction
