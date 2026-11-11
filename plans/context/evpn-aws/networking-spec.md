@@ -85,10 +85,9 @@ actually handles each packet before asserting MTU or HA.
    100 Mbps. Aggregation across tunnels (ECMP) needs a transit-gateway VPN with
    dynamic routing. VXLAN adds a header to every frame, so record the packet-rate
    ceiling as well as bandwidth in CORENET-7523's per-transport limits.
-4. Implement CORENET-7501 using the transit VIF required for a TGW-associated DX gateway; correct its
-   "private VIF and TGW associations" wording in Jira in parallel. A Direct Connect
-   gateway associated with a TGW needs a transit VIF, while private VIFs attach DX gateways to virtual private
-   gateways. The prototype's lab Terraform repeats the private-VIF assumption
+4. Implement CORENET-7501 with the VIF the selected gateway needs: transit for a TGW-associated
+   DX gateway, private for a VGW. Correct its invalid "private VIF and TGW associations" wording,
+   which the prototype's lab Terraform repeats
    ([source audit](source-audit.md#3-configuration--structure-mismatches)). Verify routes,
    peer ASNs, allowed prefixes and failover on the corrected path.
    Transit VIFs and TGW carry at most 8500 bytes; the design's 9001 is a
