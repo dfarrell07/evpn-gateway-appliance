@@ -1,12 +1,14 @@
 # EVPN Gateway Appliance (EGA) — release engineering delivery plan
 
 Requirements checked 13 October 2026; collection CI refreshed 16 October.
-CORENET-7507 is Closed; 7667 retains role tests, validation and publication work.
+CORENET-7507 is Closed; CORENET-7667 retains role tests, validation and publication work.
 Source CI can proceed on reviewed inputs. Confirm responsibilities and resolve
-product-home, cluster, tenant and payload inputs for the bootc canary (decisions 7–10);
-AWS tests separately need decision 11. Payload, metrics and collection-name review
+Konflux product home, cluster and tenant (decisions 7–9), and payload inputs
+(decision 10) for the bootc canary, the first trial build. AWS tests separately need
+a test backend and identity (decision 11). Payload, metrics and collection-name review
 directions still need accountable approval and Jira corrections. Start productization
-in parallel: name/Engineering ID approvals, AMI channel and stage setup (2, 13, 14, 17).
+in parallel: product name approval (decision 2), the AMI channel (decision 13), stage
+setup (decision 14) and product identity, including the Engineering ID (decision 17).
 Publish the tested artifact set; released tags and signatures cannot be fully withdrawn.
 Responsibilities remain proposed. See the [decision index](kickoff-decisions.md#decisions-at-a-glance)
 and [dated story statuses](context.md#stories).
@@ -19,7 +21,7 @@ this document proposes the work breakdown.
 
 Proposed responsibilities: Networking owns behavior and topology; QE owns
 qualification; Product owns scope and support. Confirm owners and dependencies.
-Run production qualification alongside CI/CD implementation.
+Run production qualification alongside continuous integration and delivery (CI/CD) implementation.
 
 ## Next mergeable work
 
