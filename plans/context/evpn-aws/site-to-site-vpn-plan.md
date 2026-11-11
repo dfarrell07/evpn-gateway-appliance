@@ -1,25 +1,21 @@
 # AWS Site-to-Site VPN transport
 
-CORENET-7500 is an unapproved proposal. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml) creates an AWS Transit Gateway
-(TGW), but no VPN; [#23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) are not baseline. AWS OpenShift tests
-remain experimental: release needs an accountable platform/version support decision
-or exception. Jaime Caamano (7498), consulting Vincenzo Palmieri (7515), chooses the
-gateway. TGW with shared infrastructure looks better for multiple clusters; a
-virtual private gateway (VGW) remains a single-cluster option. Assign 7501 and correct
-its virtual-interface criterion. Agree the proposed 7708/7500 handoff, responsibilities,
-budgets and gates. Test Platform must approve [identity containment and cancellation
-cleanup](#aws-test-approvals) before AWS tests. Start with the 30–60-minute owner/Test Platform review
-($0 cloud), then local IPsec, AWS routing and OpenShift qualification. Record
-[owner, date and evidence](kickoff-decisions.md).
+CORENET-7500 is an unapproved proposal. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
+creates Transit Gateway (TGW), but no VPN; [#23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
+and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
+are not baseline. AWS OpenShift tests remain experimental; release needs an
+accountable platform/version support decision or exception.
+Jaime Caamano (7498), consulting Vincenzo Palmieri (7515), chooses TGW or a virtual
+private gateway (VGW). Test Platform must approve [identity containment and cancellation
+cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence](kickoff-decisions.md).
 
 ## Delivery and proof
 
 ### Questions for owner decision
 
 1. Who approves the AWS EVPN support scope or exception?
-2. Which gateway will Jaime choose with Vincenzo (7515)? Assign 7501 and record
-   its corrected virtual-interface criterion, cluster isolation, multipath routing
-   and BGP Cloud Connector (BCC) ownership.
+2. Who takes 7501 and corrects and records its VIF criterion before acceptance?
+   Who owns cluster isolation, multipath routing and BGP Cloud Connector (BCC) coordination?
 3. Who coordinates relay high availability (7503), multihoming (7502), transport
    (7708), security, virtual-machine performance and CI on budgets, gates and cleanup?
 
@@ -34,7 +30,7 @@ cleanup](#aws-test-approvals) before AWS tests. Start with the 30–60-minute ow
 
 ### Implementation order
 
-Agree contracts and lifecycle ownership first. We propose that [7708](https://redhat.atlassian.net/browse/CORENET-7708) implement
+Agree contracts and lifecycle ownership: we propose that [7708](https://redhat.atlassian.net/browse/CORENET-7708) implement
 IPsec/DX host behavior and transport validation, while [7500](https://redhat.atlassian.net/browse/CORENET-7500)
 integrates AWS lifecycle, configuration handoff and acceptance. Qualify local IPsec regression,
 then AWS/FRR routing and OpenShift, including second-cluster isolation and cleanup.
@@ -52,8 +48,9 @@ VPC means virtual private cloud.
 | Topology | Shared infra relay, independent of clusters | Minimal: cluster-local relay; optional independent infra relay |
 | Trade-off | Shared hub, attachment/data fees and isolation policy | Lower single-VPC cost; no transit hub |
 
+TGW looks better for multiple clusters; VGW remains a single-cluster option.
 See the [routing checks](#vteps-and-gateway), [cost model](#cost-model) and
-[CI comparison](#ci-on-prow) for the conditions behind this choice.
+[CI comparison](#ci-on-prow).
 
 ## Implementation detail
 
@@ -81,8 +78,7 @@ It defines prefixes, routing policy, reachability, MTU and ownership.
 ### Current code
 
 The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
-is invalid. Before claiming acceptance, 7501’s owner must rewrite and record the
-chosen-profile criterion.
+is invalid.
 
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
 relay avoids full-mesh BGP, centralizes policy, decouples on-premises from cloud
@@ -111,9 +107,7 @@ terminates separate BGP sessions. This avoids transitive peering but adds one
 appliance VPN per VPC and more peerings and routes.
 [One DX gateway can reach 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
-Approve isolation and nonoverlapping VPC ranges. Verify VTEP discovery, independent
-covering routes, leak filters, both tunnels and claimed multipath behavior through
-the [routing checks](#vteps-and-gateway).
+Require isolated, nonoverlapping VPC ranges.
 
 Associate each TGW attachment [with one lookup table; propagation can target several selected tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
 Filter advertised prefixes at their BGP source. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
@@ -230,7 +224,7 @@ include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn
 
 Additional cluster/DX attachments cost $0.05/hour; [TGW processing](https://aws.amazon.com/transit-gateway/pricing/)
 costs $0.02/GB entering TGW. Route Server adds $0.75/endpoint-hour; CGW IPv4 adds $0.005/hour.
-A one-hour FRR fixture costs ~$0.45 with TGW or ~$0.30 with VGW; four TGW runs/day cost ~$1.79. A four-hour nightly OpenShift run costs ~$6.32 for one cluster or $11.13 for two. See the [assumptions and exclusions](#cost-assumptions).
+Four one-hour TGW/FRR runs/day cost ~$1.79. A four-hour nightly OpenShift run costs ~$6.32 for one cluster or $11.13 for two. See the [assumptions and exclusions](#cost-assumptions).
 
 ### CI on Prow
 
@@ -243,9 +237,6 @@ A one-hour FRR fixture costs ~$0.45 with TGW or ~$0.30 with VGW; four TGW runs/d
 Installer-provisioned infrastructure (IPI) looks closest; Jaime and CI/quality-engineering
 owners choose cadence and gates. [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
 offers OpenShift coverage with different network-interface fidelity.
-The team needs a funded account, identity, secrets, DNS, quotas and regional lease
-capacity. See [approval requirements](#aws-test-approvals) for Test Platform’s
-identity, credential-mode and cancellation gates.
 
 ### Cost assumptions
 
@@ -297,8 +288,8 @@ Deliver [pipeline requirements](pipeline-spec.md#clusters-and-accounts) ([how-to
 [Profiles expose credentials to every step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
 including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
 via CLUSTER_PROFILE_DIR.
-Before the AWS canary, Test Platform must approve and demonstrate least-privilege
-permissions and tag-based containment for every created identity/key and passed role
+Before the AWS canary, demonstrate least-privilege permissions and tag-based
+containment for every created identity/key and passed role
 ([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)).
 Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
 or approved precreated roles. Choose the IPI Cloud Credential Operator (CCO) mode:
@@ -306,10 +297,10 @@ or approved precreated roles. Choose the IPI Cloud Credential Operator (CCO) mod
 ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
 with proven user/role/key containment, or Manual/STS with user/key creation denied;
 retain [Prow trust/ok-to-test gating](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-Before running an AWS lane—FRR, single-cluster IPI or two-cluster IPI—obtain Test
-Platform approval for its termination grace period. It must cover interrupted-step
-termination, bounded fixture cleanup first, bounded gathering and the applicable
-destroys. Demonstrate cancellation cleanup before enabling the lane.
+The approved termination grace period must cover interrupted-step termination,
+bounded fixture cleanup first, bounded gathering and all applicable destroys.
+Demonstrate cancellation cleanup before enabling any AWS lane: FRR, single-cluster
+IPI or two-cluster IPI.
 
 ### Cancellation mechanics
 
