@@ -27,10 +27,9 @@ MTU and ownership. 7515 owns native-OCP integration; 7709 implements MTU/MSS/DF;
 ## Current code
 
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
-deliberately separates the infra relay from cluster VPCs behind TGW, matching
-[HPSTRAT-714’s multi-cluster scope](context.md). Its
-[task breakdown](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/evpn-task-breakdown.md)
-plans VPN/DX and later relay HA. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
+uses an infra relay to avoid full-mesh BGP, centralize policy, decouple on-premises
+from cloud topology and bound HA independently of clusters, matching
+[HPSTRAT-714’s scope](context.md). [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
 creates TGW infrastructure, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
 is invalid. 7501 still requests that pairing; [Jaime’s transit-VIF interpretation](kickoff-decisions.md#already-settled)
 needs an owner-recorded correction before claiming the criterion satisfied.
@@ -41,10 +40,15 @@ needs an owner-recorded correction before claiming the criterion satisfied.
 
 | Choice | TGW hub | VGW profile |
 | --- | --- | --- |
-| Topology | Infra relay serves attached cluster VPCs | Relay shares one cluster VPC; a separate infra hub needs another routing design |
+| Topology | Shared infra relay, independent of clusters | Cluster-local relay keeps the first three benefits above; loses independent relay lifecycle and inter-VPC transit |
 | VPN | Dynamic-routing ECMP; up to 5 Gbps/tunnel | One preferred AWS egress tunnel; no VPN ECMP |
 | DX | Transit VIF → DX gateway → TGW; maximum MTU 8500 | Private VIF → VGW, directly in one Region or via DX gateway; maximum MTU 9001 |
 | Trade-off | Shared hub, attachment/data fees and isolation policy | Cheaper, fewer resources, no inter-VPC transit hub |
+
+Multi-cluster VGW could use one VGW/VPN per cluster, a cluster-local relay and
+peering for relay control; [one DX gateway reaches 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html),
+but N appliance VPN connections, [non-transitive peering](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html),
+no ECMP or large tunnels make it less simple than TGW.
 
 Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
 Select attachment propagation by table; constrain advertised prefixes at their BGP
