@@ -36,16 +36,18 @@ release requires an accountable platform/version support decision or exception.
 ### Ranked evidence spikes
 
 1. Owner/Test Platform review: support/topology/IAM, 30–60 minutes, $0 cloud.
-2. B: half–one-day setup; 30–60-minute routing, /32, tunnel/churn tests; hosts extra.
+2. Prepare local IPsec regression in half–one day, then run 30–60-minute routing,
+   /32-filter, tunnel and churn tests; hosts cost extra.
 3. FRR canary: one hour, ~$0.45 TGW/~$0.30 VGW.
 4. OCP: 1–2 test hours for ENIs/isolation/replacement; two-cluster network $0.265/hour plus extras.
 5. Capacity/failover: two hours, $0.43 standard/$1.53 large network with CGW IP; soaks extra.
 
 ### Implementation order
 
-Agree contracts and owned lifecycle first. Promote B → AWS/FRR → OCP qualification,
-including second-cluster isolation and cleanup; document only qualified profiles,
-recovery/rotation, limits and candidate-bound release evidence.
+Agree contracts and lifecycle ownership first. Qualify local IPsec regression,
+then AWS/FRR routing and OpenShift, including second-cluster isolation and cleanup.
+Document qualified profiles, recovery, rotation and limits, with release evidence
+tied to the tested candidate.
 
 ## Requirements and scope
 
@@ -138,8 +140,9 @@ Qualify authentication and limits.
 
 ### Test obligations
 
-B (local IPsec regression) adapts [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html)
-to Linux IPsec/FRR with synthetic keys; C (real AWS) checks [connection-specific configuration](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
+For local IPsec regression, adapt [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html)
+to Linux IPsec/FRR with synthetic keys. In real AWS tests, check the
+[configuration supplied for that VPN connection](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html),
 [DPD/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
 [maintenance MED](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html),
