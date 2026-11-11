@@ -1,7 +1,7 @@
 # AWS Site-to-Site VPN transport
 
-CORENET-7500 is an unapproved proposal. Provisioning creates an AWS Transit Gateway
-(TGW), but no VPN; #23’s discovery and relay are not baseline. AWS OpenShift tests
+CORENET-7500 is an unapproved proposal. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml) creates an AWS Transit Gateway
+(TGW), but no VPN; [#23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) are not baseline. AWS OpenShift tests
 remain experimental: release needs an accountable platform/version support decision
 or exception. Jaime Caamano (7498), consulting Vincenzo Palmieri (7515), chooses the
 gateway. TGW with shared infrastructure looks better for multiple clusters; a
@@ -63,10 +63,7 @@ It defines prefixes, routing policy, reachability, packet-size limits (MTU) and 
 
 ## Current code
 
-The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
-uses an infra relay to avoid full-mesh BGP, centralize policy, decouple on-premises
-from cloud topology and bound HA independently of clusters, matching
-[HPSTRAT-714’s scope](context.md). [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
+[Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
 creates TGW, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
 is invalid; 7501’s owner must rewrite and record the criterion for the chosen
 profile before claiming satisfaction.
@@ -74,6 +71,11 @@ profile before claiming satisfaction.
 ## Design
 
 ### VTEPs and gateway
+
+The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
+uses an infra relay to avoid full-mesh BGP, centralize policy, decouple on-premises
+from cloud topology and bound HA independently of clusters, matching
+[HPSTRAT-714’s scope](context.md).
 
 | Choice | TGW hub | VGW profile |
 | --- | --- | --- |
