@@ -2,7 +2,7 @@
 
 Deliver a tested, traceable bootc image, on-prem disks, AMI and collection. Source CI
 can proceed independently; the emulated EVPN lane is shipped, with explicit assertions
-still to add. Next, settle Konflux home/cluster/canary inputs (7–9), approve payloads and
+still to add. Next, settle Konflux home/cluster/canary inputs (7–9; canary means the first trial build), approve payloads and
 assign standalone/EVPN metrics work (10, 16), and start publication-channel and
 product-name/Engineering ID approvals (2, 13–17). Production requires explicit AWS/OCP
 support authorization (18; proposed owners: PM / Architecture / QE), exact-candidate
@@ -28,7 +28,7 @@ and the collection. Jira 7499 names `redhat.evpn_migration`; the 2026-10-02 revi
 `network.evpn_gateway`, with owner/publication approval pending. Include versioned
 dashboards, alerts, deployment/lifecycle docs and support boundaries.
 
-7506/7522 require an AMI through an approved AWS workflow, using BIB’s raw disk.
+7506/7522 require an AMI through an approved AWS workflow, using bootc-image-builder’s (BIB) raw disk.
 Its customer channel and RHEL entitlement remain open ([decision](kickoff-decisions.md)).
 Converting customer RHEL with `bootc install to-existing-root` is test convenience,
 not that deliverable unless Jira changes.
@@ -78,9 +78,9 @@ choices gate production, not a build canary. During onboarding choose
 artifacts unsupported and apply Red Hat redistribution rules to entitled RHEL content.
 
 Before stage publication, approve inputs, then create the EnterpriseContractPolicy (ECP),
-ReleasePlanAdmission (RPA) and matching ReleasePlan (RP). KRD validates ECP references;
+ReleasePlanAdmission (RPA) and matching ReleasePlan (RP). Konflux release data (KRD) validates ECP references;
 submit related managed objects together and tenant changes separately. Validate stage before
-production. KRD derives CPE/product stream from the tenant prodsec template; production RPAs
+production. KRD derives the Common Platform Enumeration (CPE) and product stream from the tenant prodsec template; production RPAs
 are checked against ProdSec product-definitions, stage RPAs are not. Even stage rh-advisories
 requires release-note fields/Engineering ID. Start official-name approval first
 ([lead times](productization.md)). Delivery repositories originate in production Pyxis and
@@ -217,7 +217,7 @@ references; disabled disk MintMaker must not strand updates.
 
 ### Nudging
 
-Successful push builds nudge dependencies; this proves no bootc ITS success. Use nudges
+Native nudging opens dependency PRs after successful push builds; this proves no bootc ITS success. Use nudges
 to construct candidates, then require source and derivative evidence.
 Start build-service with build-nudges-ref; approved integration-service uses NudgeConfig/
 immediate. Qualify controller deployment separately from ComponentGroup migration
@@ -225,7 +225,7 @@ immediate. Qualify controller deployment separately from ComponentGroup migratio
 changes: the API accepts validated edges, but implementation skips them and ignores
 gatingGroup ([evidence](source-evidence.md#1-candidate-construction-and-qualification-are-separate)).
 Coalesce derivative PRs with the common-branch annotation; build-nudge-files controls
-rewrites and PaC CEL controls builds. Prevent disk-only updates rebuilding bootc in a loop,
+rewrites and Pipelines-as-Code (PaC) Common Expression Language (CEL) filters control builds. Prevent disk-only updates rebuilding bootc in a loop,
 as [BGP CC](https://github.com/openshift/bgp-cloud-connector/blob/4e507d5d49/.tekton/bgp-cloud-connector-operator-push.yaml)
 does by skipping digest-script-only, bundle/ and catalog/ pushes.
 Prove both wrapper updates, builds and consumed digests. Detect stranded branches/PRs,
@@ -349,381 +349,326 @@ CI may call the wrapped command directly. Release qualification still boots the 
 
 #### Result integrity
 
-- Required ITSs must match the candidate's context. The Snapshot's
-  `AppStudioTestSucceeded` verdict counts only required (non-optional, context-matching)
-  scenarios and is `True` when there are none ("no required testing pipelines defined"), so
-  an ITS that is deleted, misnamed or filtered out by context passes the Snapshot silently.
-  Test Tasks must emit valid `TEST_OUTPUT`; a PipelineRun-only result is insufficient.
-- The controller can pass successful pipelines with missing or skipped results, so
-  enforce expected task / assertion coverage and reject missing evidence or
-  infrastructure failure explicitly. Define permitted warnings; they are passing
-  outcomes in Konflux.
-- Require every named prerequisite to exist and finish with an accepted verdict; a
-  completion waiter is insufficient
-  ([checked helper behavior](source-evidence.md#2-green-status-is-not-complete-release-evidence)).
+A green Snapshot does not prove required tests ran. AppStudioTestSucceeded counts
+non-optional, context-matching IntegrationTestScenarios (ITSs); with none—including
+deleted, misnamed or filtered scenarios—it is True. Check every expected scenario.
+Test Tasks must emit valid TEST_OUTPUT; PipelineRun-only results are insufficient.
+The controller can pass missing/skipped results. Enforce task/assertion coverage,
+reject missing evidence/infrastructure failures and define allowed warnings, which pass
+in Konflux. Require every named prerequisite to exist and finish acceptably; completion
+alone is insufficient ([helper evidence](source-evidence.md#2-green-status-is-not-complete-release-evidence)).
 
 #### Context matching ([semantics](https://konflux-ci.dev/docs/testing/integration/choosing-contexts/))
 
-- `component_<name>` matches that component's PR and push builds; multiple contexts are
-  **OR**, not AND. It does not cover arbitrary manually assembled Snapshots.
-- Use component tests for PR feedback and a separate non-optional **`push`-context**
-  candidate suite. That context also covers ordinary manual Snapshots with no PaC
-  event/PR labels. Check the complete set before expensive qualification.
-- A strict `application`-context consistency test would also reject a bootc PR paired
-  with old disks, preventing the merge that produces the downstream nudge.
-- There is no built-in “staging” ITS context.
+`component_<name>` matches that Component’s PR/push builds; contexts are OR, not AND,
+and exclude arbitrary manual Snapshots. Use component PR feedback plus a required push
+candidate suite, which also covers ordinary manual Snapshots without PaC event/PR labels.
+Check completeness before costly tests. Strict application-context consistency would reject
+bootc PRs with old disks and block the merge needed for nudging. No staging ITS context exists.
 
 #### The candidate sequence ([controller order](source-evidence.md#1-candidate-construction-and-qualification-are-separate))
 
-1. A bootc PR's group Snapshot has no derivatives. A nudge PR that rebuilds both disks
-   does produce a complete group Snapshot for pre-merge checks.
-2. After the nudge merges, each derivative's push build updates the Global Candidate
-   List before its Snapshot is created, so the last derivative's push Snapshot normally
-   holds the new bootc and both new disks. Qualify that Snapshot as the candidate.
-3. The consistency preflight rejects earlier, incomplete push Snapshots. If a failed
-   status on every bootc merge would mislead, report them as `SKIPPED` instead, which
-   release preflight also rejects.
-4. Construct a manual Snapshot only when no push Snapshot is complete, such as after a
-   missing Snapshot or racing builds, and run the same required tests on it. Do not use
-   an `override` Snapshot merely to select a release: it also changes the Global
-   Candidate List.
+1. Bootc PR group Snapshots lack derivatives; a nudge PR rebuilding both disks supplies
+   a complete group for pre-merge checks.
+2. Merged-nudge push builds update the Global Candidate List before Snapshot creation;
+   the last disk’s Snapshot normally holds new bootc/both disks. Qualify it.
+3. Reject earlier incomplete push Snapshots. If failing every bootc merge would mislead,
+   report SKIPPED, which release preflight must also reject.
+4. Build a manual Snapshot only without a complete push candidate, including races/missing
+   Snapshots; run identical required tests. Override Snapshots also change the Global
+   Candidate List; do not use them merely to select a release.
 
-Prove this PR → push → nudge → complete candidate sequence on the target cluster before
-making the checks blocking.
-
-For the Application baseline, put consistency/policy preflight before provisioning
-tasks inside each costly candidate pipeline. If ComponentGroups are approved,
-`testGraph` can order ITSs: set `failFast: true` on gating dependencies and prove
-their contexts match; the controller omits absent/filtered parents. Select the
-complete Snapshot without skipping on a different triggering component.
-[Ordering contract](https://konflux-ci.dev/docs/testing/integration/order/).
+Prove this sequence before blocking merges. With Applications, put consistency/policy
+preflight before provisioning in every costly pipeline. Approved ComponentGroups may use
+testGraph with failFast:true on gating dependencies; prove matching contexts because absent/filtered
+parents are omitted. Select the complete candidate regardless of triggering Component
+([ordering](https://konflux-ci.dev/docs/testing/integration/order/)).
 
 ### Test infrastructure and credentials
 
-Prove that changes to test infrastructure execute at the intended revision before
-making those tests blocking. Record resolved Pipeline/Task identities; use
-approved immutable test revisions for release qualification.
-See the [resolver canary](ci-bootstrap-spec.md#konflux-implementation-checks).
+Before tests block, prove infrastructure changes run at intended Pipeline/Task revisions.
+Record resolved identities; release tests use approved immutable revisions
+([canary](ci-bootstrap-spec.md#konflux-implementation-checks)).
+Approve source/pipelines and bound AWS/lab permissions outside contributor code.
+Prefer Konflux OIDC → AWS STS federation over static keys
+([contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle));
+keep publishing credentials in release workflows.
 
-Tests consuming AWS/lab credentials run with approved source/pipeline revisions
-and bounded permissions; prefer the documented Konflux OIDC → AWS STS federation
-over static keys ([federation contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)).
-Enforce the [execution boundary](ci-bootstrap-spec.md#konflux-implementation-checks)
-outside contributor-controlled code; publication credentials stay in release
-workflows. Preserve diagnostic evidence before teardown. Key resources, evidence
-and leases by PipelineRun UID; retries
-must be idempotent and concurrent attempts isolated. Exclusively lease shared labs.
-Reconcile the accepted attempt with the Snapshot's scenario reference. Canary
-duplicates, cancellation and deterministic subnet allocation (CORENET-7120).
-Reuse the selected backend's durable resource records and cleanup, plus an owned
-scheduled reaper that protects active runs and retained releases. A retained run artifact
-can be the ledger; this does not require a new database, service or account-wide cleanup
-tool. The [AWS lifecycle contract](bib-configuration-spec.md#disk-validation-and-aws-lifecycle)
-defines retention, inventory, expiry and deletion proof; monitor remaining owned resources.
+Retain diagnostics before teardown. Identify resources/evidence/leases by PipelineRun UID.
+Make retries idempotent, isolate concurrent attempts and exclusively lease shared labs.
+Match accepted attempts to Snapshot scenario references. Test duplicates, cancellation and
+deterministic subnets (CORENET-7120). Reuse durable backend records/cleanup and an owned
+scheduled reaper protecting active runs/releases. A run artifact can be the ledger; no
+new database or account-wide cleanup service is required. Monitor owned leftovers and
+prove [retention/expiry/deletion](bib-configuration-spec.md#disk-validation-and-aws-lifecycle).
 
-The emulated EVPN lane (CORENET-7508) itself needs no AWS/lab credentials, but its Prow
-test sets the `openshift-org-aws` cluster profile to provision the VM, and ci-operator mounts
-that profile, including its AWS keys, into every step, including the step running the
-PR-built CI image. The [runner procedures](source-evidence.md#emulated-evpn-runner-procedures) retain the
-inner/remote entry points and image/EE preparation. The lane remains portable across Prow
-and hosted VMs.
-
-openshift/release [#87688](https://github.com/openshift/release/pull/87688)
-(merged 2026-10-29) wires `ci/prow/e2e` to `run_remote.sh` on an EC2 VM from the
-`openshift-image-based-infra-aws-ec2` chain.
+7508’s emulation needs no AWS/lab identity, but Prow’s openshift-org-aws VM profile mounts
+keys into every step, including the PR-built CI image. The PR-built image therefore receives credentials despite the topology requiring none. [release#87688](https://github.com/openshift/release/pull/87688), merged 2026-10-29,
+wires ci/prow/e2e through run_remote.sh on EC2’s openshift-image-based-infra-aws-ec2 chain
+([procedures](source-evidence.md#emulated-evpn-runner-procedures)); entry points remain
+portable across Prow/hosted VMs.
 
 ### Required gates
 
-| Required gate before supported production | Acceptance coverage / owner handoff |
-| --- | --- |
-| Source/API | 7499, 7501, 7667: packaging, idempotent deploy/teardown, every shipped role, validation before mutation; real trunk/VMware qualification where supported |
-| Appliance | 7505, 7506, 7511: boot of each approved on-prem format and raw/AMI, reboot persistence, approved payload/egress behavior, security scanning of embedded and runtime-fetched dependencies, launch access, FIPS build/runtime and payload checks on supported architectures, supported BGP authentication, automated SSH key rotation, access restricted to required peers and endpoints, and a bridge exposure review |
-| Simulated EVPN | 7508: appliance + relay + emulated workload on a containerlab fabric, three-AS eBGP Established, Type-2/3 routes, bidirectional L2 (shipped — configured by the collection's `deploy.yml` in a test EE, validated by its health check). Deferred: VNI isolation (not yet built; planned as xfail pending an isolation-model decision), internet-mode MTU/MSS to 7514, frr_exporter/metrics to 7504. Still to add: explicit pytest/testinfra assertions |
-| DX and VPN | 7500, 7501, 7514, 7520: actual VIF/gateway/route path, inner MTU/DF/MSS, oversized UDP drop without fragmentation, IKE/IPsec, failover and dynamic-BGP/TGW ECMP when claimed; VPN relay outside data path; preflight for UDP reachability, workload MTU, latency/loss baselines and acknowledged internet-mode limits; the WireGuard relay bottleneck measured |
-| HA and lifecycle | 7502, 7503, 7510: on-prem LACP/shared ES, dual-appliance inventory, Type-1/4 and DF/BFD behavior, no duplicate BUM, MAC re-advertisement, FRR-crash, power-loss and cable-pull recovery, relay ECMP, tunnel survival and BGP recovery when a relay returns; pre/post checks, serial peer upgrades, automatic rollback on failed validation, configuration compatibility |
-| OCP interoperability | 7512, 7513, 7515: pinned OCP release, native primary-CUDN/VTEP/FRRConfiguration/RouteAdvertisements APIs, correct prerequisites and peer advertisements, multiple VNIs/RTs and day-2 addition of a new EVPN CUDN; supported policies/services and ARP suppression per the [networking handoff](networking-spec.md#required-handoff-to-ciqe); OCP updates with the fabric connected; no production standalone VTEP |
-| End-to-end qualification | 7516–7519: ARP/BUM/TCP/UDP, isolation, forward and reverse propagation across every ASN, second OCP cluster/distinct ASN, BGP flap and reconvergence on every hop, MAC mobility/GARP/withdrawal, rapid moves and duplicate detection, cutover/rollback under traffic, appliance/relay/node/DX/VPN failures, storm containment, convergence at 100/500/1000 MACs and latency/throughput during reconvergence |
-| AAP and publication | 7504, 7509, 7521–7524, OSDOCS-20531: deploy/add-stretch/health/upgrade templates, validated surveys, webhook GitOps, RBAC and production approval, applied as code to a disposable AAP; versioned dashboards/alerts/docs with native rule syntax/unit tests and expected series/labels/query states on a running candidate, including 7504's VNI/MAC views from the [agreed metric source](#metrics-corenet-74997504), a support matrix that names OCP, AWS region, FRR, transport, on-prem environment and per-transport bandwidth limits, release notes with support boundaries, and security/performance sign-off |
+**Source/API (7499, 7501, 7667): prove deployment and input handling.**
+
+- Check packaging and every shipped role; prove idempotent deploy/teardown and rejection
+  before mutation.
+- Qualify real trunks/VMware where supported.
+
+**Appliance (7505, 7506, 7511): prove shipped-image behavior and security.**
+
+- Boot every approved on-prem format and raw/AMI; test persistent reboot state, launch access
+  and approved payload/egress behavior.
+- Scan embedded/runtime-fetched dependencies. Check FIPS builds/runtime/payloads on supported
+  architectures, supported BGP authentication, automated SSH rotation, required-peer/endpoint
+  access restrictions and bridge exposure.
+
+**Simulated EVPN (7508): separate shipped coverage from unfinished proof.**
+
+- Shipped containerlab appliance/relay/workload coverage reaches three-AS eBGP Established,
+  exchanges Type-2/3 routes and passes bidirectional L2, configured through collection
+  deploy.yml in a test EE and validated by its health check.
+- Add explicit pytest/testinfra assertions.
+- Deferred work is VNI isolation (unbuilt; planned expected failure (xfail) pending its model),
+  internet MTU/MSS (7514) and frr_exporter/metrics (7504).
+
+**DX/VPN (7500, 7501, 7514, 7520): qualify the actual transport path.**
+
+- Check VIF/gateway/routes, inner MTU/DF/MSS, oversized UDP drop without fragmentation,
+  IKE/IPsec, failover and dynamic-BGP/TGW ECMP where claimed. Keep VPN relays outside
+  the data path.
+- Preflight UDP reachability/workload MTU; establish latency/loss baselines, acknowledge
+  internet limits and measure the WireGuard relay bottleneck.
+
+**HA/lifecycle (7502, 7503, 7510): prove failure recovery and upgrades.**
+
+- Check on-prem LACP/shared ES, dual-appliance inventory, Type-1/4, DF/BFD, no duplicate broadcast, unknown-unicast and multicast (BUM)
+  and MAC re-advertisement.
+- Exercise FRR crash/power/cable recovery, relay ECMP, tunnel survival and returning-relay
+  BGP recovery; run pre/post checks, serial upgrades, failed-validation automatic rollback
+  and configuration compatibility.
+
+**OCP interoperability (7512, 7513, 7515): qualify the selected cluster payload.**
+
+- Pin OCP; exercise native primary-CUDN/VTEP/FRRConfiguration/RouteAdvertisements APIs,
+  prerequisites, advertisements, multiple VNIs/RTs and day-2 EVPN CUDN addition.
+- Test supported policies/services and ARP suppression
+  ([handoff](networking-spec.md#required-handoff-to-ciqe)), updates with connected fabric,
+  and removal of production standalone VTEPs.
+
+**End-to-end (7516–7519): prove traffic, isolation and recovery at scale.**
+
+- Test ARP/BUM/TCP/UDP, isolation, forward/reverse propagation across every ASN and a second
+  OCP cluster/distinct ASN. Exercise every-hop flaps/reconvergence, MAC mobility/GARP/
+  withdrawal, rapid moves, duplicate detection and cutover/rollback under traffic.
+- Test appliance/relay/node/DX/VPN failures, storm containment, convergence at 100/500/1000
+  MACs and latency/throughput during recovery.
+
+**AAP/publication (7504, 7509, 7521–7524, OSDOCS-20531): prove operations and support.**
+
+- Apply deploy/add-stretch/health/upgrade templates as code to disposable AAP; validate
+  surveys, webhook GitOps, RBAC and production approval.
+- Version dashboards/alerts/docs. Test native rule syntax/units and live series/labels/query
+  states, including VNI/MAC from the [agreed source](#metrics-corenet-74997504).
+- Name supported OCP/AWS-region/FRR/transport/on-prem combinations and transport bandwidth
+  limits. Supply release notes/support boundaries and security/performance sign-off.
 
 ### OCP qualification lanes
 
 #### Cases and evidence
 
-- Coordinate with CORENET-7075/7564's BGP/EVPN OTE lane, and verify the expected EVPN
-  cases actually execute. The OTE suite silently drops its EVPN specs unless the cluster
-  has the `EVPN` feature gate, the FRR routing provider, local gateway mode and an
-  external FRR container, which only the bare-metal local-gateway BGP lanes provide.
-  Require a nonzero EVPN case count; suite success alone is insufficient
-  ([lane-by-lane evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
-- On 5.1/5.2, the serial lane misses EVPN cases; add OTE serial coverage (CORENET-7467).
-  Required BGP/OTE jobs run manually: always_run is false, no run_if_changed is set, and
-  require_manually_triggered_jobs is unset. Tide blocks them only once run. They gate
-  OVN-K changes, not EVPN candidates; explicitly invoke a lane against the selected
-  payload and retain results. [#85832](https://github.com/openshift/release/pull/85832) and
-  [CNO 83e107c9](https://github.com/openshift/release/blob/83e107c90ccaf987752096257c7489e4bc022a22/ci-operator/config/openshift/cluster-network-operator/openshift-cluster-network-operator-main.yaml)
-  are merged configuration, not candidate/case proof
-  ([paths and chronology](source-evidence.md#ocp-evpn-suite-and-job-history)).
-
-- Run the interoperability suite against each new y-stream's nightly/EC payloads before
-  extending the support matrix; OpenShift CI's periodic layered-product `lp-interop`
-  jobs are an existing mechanism.
-- Record actual operand digests and CNO management state after job preparation;
-  qualification of the supported payload must reject undeclared image overrides or
-  disabled reconciliation ([conditional FRR override example](prior-art.md#preserving-the-test-subject)).
+Coordinate with CORENET-7075/7564’s BGP/EVPN OTE lane. It silently omits EVPN unless
+EVPN feature gate, FRR provider, local gateway and external FRR are present—currently only
+bare-metal local-gateway BGP lanes. Require nonzero EVPN counts
+([evidence](source-evidence.md#9-payload-platform-and-ocp-test-inputs)).
+On 5.1/5.2 the serial lane lacks EVPN; add OTE serial coverage (CORENET-7467).
+Required BGP/OTE jobs are manually triggered: always_run false, no run_if_changed, and
+require_manually_triggered_jobs unset. Tide blocks only after execution. Invoke selected
+payload qualification explicitly; these jobs gate OVN-K changes, not EGA candidates
+([#85832](https://github.com/openshift/release/pull/85832),
+[CNO 83e107c9](https://github.com/openshift/release/blob/83e107c90ccaf987752096257c7489e4bc022a22/ci-operator/config/openshift/cluster-network-operator/openshift-cluster-network-operator-main.yaml),
+[chronology](source-evidence.md#ocp-evpn-suite-and-job-history)).
+Merged configuration proves no candidate cases. Run new y-stream nightly/EC payloads
+before expanding support; periodic lp-interop jobs can host this.
+After preparation, record operand digests/CNO management state; reject undeclared image
+overrides or disabled reconciliation ([example](prior-art.md#preserving-the-test-subject)).
 
 #### Clusters and accounts
 
-- Choose a provisioner/profile or owned lab with the required external-router topology;
-  a stock cloud/HyperShift cluster does not establish that capability.
-- HPSTRAT-714 names ROSA as a target, while OCPSTRAT-3413 leaves managed versus
-  self-managed unstated. If the 7523 matrix includes ROSA HCP, qualify it on ROSA
-  clusters: OpenShift CI's `rosa-aws-sts-hcp` cluster profile, as BGP Cloud Connector
-  uses, or the integration catalog's `rosa-hcp-provision` task in Konflux. CORENET-7546
-  is adding BGP/EVPN e2e CI on bare-metal HyperShift.
-- BGP Cloud Connector's OpenShift CI jobs already enable the FRR provider and route
-  advertisements on `ipi-aws` and ROSA HCP clusters; extend that setup with local
-  gateway mode, the VTEP and an external relay for an AWS EVPN lane
-  ([example](prior-art.md#openshift-ci-adapters)).
-- Those jobs use shared cluster-profile accounts (`openshift-org-aws`, `rosa-e2e-01`),
-  while PerfScale's AWS EVPN job has its own `aws-perfscale-qe`. Lanes that create TGWs,
-  VPN connections and relays need an owned profile: Boskos leases, credentials and a
-  `cluster-profiles-config.yaml` entry added through `openshift/release`, optionally
-  restricted to the repository or a Konflux tenant
-  ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)). See the
-  [OpenShift CI adapter contracts](prior-art.md#openshift-ci-adapters). AWS defaults to
-  [five transit gateways per account](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html)
-  and [five virtual private gateways per Region](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
-  (both adjustable), and Boskos can assign any member of a shared profile. Reusing
-  `openshift-org-aws` instead needs Test Platform approval of IAM and quota headroom on
-  every member.
+Select an owned external-router topology; stock cloud/HyperShift is insufficient.
+HPSTRAT-714 targets ROSA; OCPSTRAT-3413 leaves management mode open.
+For supported ROSA HCP, use actual ROSA: rosa-aws-sts-hcp, as BGP CC does, or Konflux
+rosa-hcp-provision. CORENET-7546 adds bare-metal HyperShift BGP/EVPN CI.
+Extend BGP CC’s ipi-aws/ROSA FRR-provider/advertisement setup with local gateway, VTEP and
+external relay ([adapters](prior-art.md#openshift-ci-adapters)).
+Its profiles are openshift-org-aws/rosa-e2e-01; PerfScale uses aws-perfscale-qe.
+TGW/VPN/relay lanes need owned profiles, Boskos leases/credentials and an openshift/release
+cluster-profiles-config.yaml entry, optionally repository/tenant restricted
+([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)).
+Default quotas are [five TGWs/account](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html)
+and [five private gateways/Region](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html),
+both adjustable. Boskos can select any shared-profile member; reuse needs Test Platform
+approval of IAM/quota headroom on every member.
 
 #### Transports and labs
 
-- Site-to-Site VPN can be exercised wholly in AWS with a simulated on-prem gateway (for
-  example, Libreswan on an instance with a public address).
-- DX needs a partner hosted connection. The lab Terraform plans a hosted *private* VIF,
-  which cannot attach to a transit gateway; a TGW profile needs a
-  [transit VIF](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html),
-  which AWS supports on hosted connections of any speed. Order one whose parent connection is jumbo-capable, since AWS can enable jumbo frames
-  on a hosted connection only then, and the 1550-byte path cannot be qualified without
-  them. Run DX qualification in the release lane; agree its frequency and any
-  evidence reuse with QE, preserving candidate binding and required coverage.
-- CORENET-6549/6838 supply real reusable test utilities. CORENET-6566/6567 explicitly
-  describe manual NSX qualification and excluded CI work: Closed is not evidence of
-  automated coverage.
-- CNV is building a VCF9/NSX lab in which an FRR bridge VM plays the on-prem appliance's
-  role toward OCP EVPN, then validating MTV migration over it
-  (CNV-94591/96841/96863/97081). Ask CNV to host the vSphere disk and cutover
-  qualification there rather than building a separate NSX lab. That lab is on Red Hat's
-  internal network, which public Konflux clusters cannot reach
-  ([cluster decision](kickoff-decisions.md)).
-- The MCN operator workstream (7006/7015/7017/7083/7084) is separate; share
-  infrastructure where useful without making the appliance depend on that operator.
+Exercise VPN wholly in AWS using a simulated public-address on-prem gateway such as Libreswan.
+DX needs a hosted partner connection with a [transit VIF](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html);
+the lab’s planned private VIF cannot attach to TGW. Hosted connections support transit at
+any speed, but require a jumbo-capable parent to enable jumbo and qualify the 1550-byte path.
+Keep DX in release qualification; agree frequency/evidence reuse with QE, retaining candidate
+binding/coverage.
+
+Reuse CORENET-6549/6838 utilities. Closed CORENET-6566/6567 describe manual NSX work and
+excluded CI, not automation. Ask CNV’s VCF9/NSX FRR-bridge/MTV lab to host vSphere/cutover
+qualification (CNV-94591/96841/96863/97081). Its internal network is unreachable from public
+Konflux ([cluster](kickoff-decisions.md)). Share useful MCN infrastructure
+(7006/7015/7017/7083/7084), without depending on that separate operator.
 
 ### OCP update paths
 
-Qualify the supported **OCP update paths**, as well as appliance updates, with the
-external fabric connected and traffic running. Record before/after OCP payloads,
-node/FRR rollout, route recovery, isolation and workload continuity; include retained
-post-migration state where supported. OCPSTRAT-3413 explicitly requires cluster
-lifecycle interoperability. PERFSCALE-5814 expects a 5.1 release with backports
-to 4.22. Select tested versions and update paths from the approved support matrix;
-include 4.22 → 5.x only if that path is offered.
-CORENET-6989 records passing BGP upgrade tests and deferred EVPN-to-EVPN coverage;
-it is not that proof. QE owns these results and
-releng binds them to the candidate/support matrix. See the [upgrade
-evidence](prior-art.md#ocp-upgrade-qualification).
+Test supported OCP updates with fabric connected and traffic running: record payloads,
+node/FRR rollout, route recovery, isolation, continuity and supported retained migration state.
+OCPSTRAT-3413 requires cluster lifecycle interoperability; PERFSCALE-5814 expects 5.1 with
+4.22 backports. Use approved paths; include 4.22 → 5.x only if offered.
+CORENET-6989 passed BGP but deferred EVPN-to-EVPN; QE must obtain EVPN results and releng
+bind them to candidate/matrix ([evidence](prior-art.md#ocp-upgrade-qualification)).
 
 ### Support scope and scale
 
-A TGW-associated Direct Connect gateway requires a transit VIF. The 2026-10-01 review
-interprets 7501's "private VIF and TGW associations" that way; Jira correction remains pending. Resolve the other source-contract mismatch, the per-transport inner
-MTU (1500-byte workload IP packets need jumbo DX; AWS VPN leaves at most 1396 bytes), with Architecture
-before implementing its check, as the
-[networking handoff](networking-spec.md#required-handoff-to-ciqe) details.
+Correct 7501’s private-VIF/TGW wording per the 2026-10-01 transit-VIF direction; Jira remains
+uncorrected. Resolve inner MTU with Architecture before implementing checks: 1500-byte workloads
+need jumbo DX; AWS VPN permits at most 1396 bytes
+([handoff](networking-spec.md#required-handoff-to-ciqe)).
 
-Obtain explicit AWS/OCP support authorization: CORENET-7094 is on-prem scope, and
-published OCP 4.22 EVPN documentation limits support to bare-metal clusters. The
-4.22 BGP routing documentation is also bare-metal only; the BGP-on-AWS feature
-OCPSTRAT-2448 closed as Obsolete, and OCPSTRAT-3267 now delivers AWS/ROSA routing
-through Route Server as the BGP Cloud Connector operator. OCPSTRAT-3413 targets
-OpenShift 5.1, so qualify on the 5.x payloads the support matrix names, not only
-4.22. A successful AWS test does not establish support.
-[OCP EVPN
-limitations](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/advanced_networking/bgp-evpn-for-user-defined-networks).
+Obtain AWS/OCP support authorization. CORENET-7094 is on-prem; published OCP 4.22 EVPN/BGP
+support is bare-metal only. OCPSTRAT-2448’s AWS BGP closed Obsolete; OCPSTRAT-3267 provides
+AWS/ROSA routing through Route Server/BGP CC. Qualify OCPSTRAT-3413’s 5.1 matrix payloads,
+beyond 4.22; successful AWS testing establishes no support
+([limitations](https://docs.redhat.com/en/documentation/openshift_container_platform/4.22/html/advanced_networking/bgp-evpn-for-user-defined-networks)).
 
-Keep IPv4 underlay, enabled route advertisements, `routingViaHost: true` and
-`ipForwarding: Global` as the documented initial baseline;
-qualify any expansion explicitly. The 4094 combined MAC-/IP-VRF-per-VTEP API
-limit is not a tested scale commitment. CORENET-7537's 1000-CUDN target is distinct
-from 7519's 1000-MAC gate. Agree workload dimensions and pass/fail budgets with
-[PERFSCALE-5814](https://redhat.atlassian.net/browse/PERFSCALE-5814):
-CUDNs, external routers, pod density and on-prem/cloud traffic. Its intake
-[PRFRSR-345](https://redhat.atlassian.net/browse/PRFRSR-345) leaves scale targets
-open and expects QE coverage of backports. OCP-side EVPN scale characterization
-belongs to [OCPSTRAT-3769](https://redhat.atlassian.net/browse/OCPSTRAT-3769)
-(5.1), whose linked bugs already record EVPN CPU and latency costs; take cluster
-limits from it and measure the appliance/transport path here. Bind measurements
-to the candidate; the merged AWS workload still needs product qualification. Use
-CORENET-6581/OCPSTRAT-3054/3770 for OCP telemetry contracts and test dashboards
-against the selected OCP version.
+Begin with IPv4 underlay, advertisements, routingViaHost:true and ipForwarding:Global;
+qualify expansions. The 4094 combined MAC/IP-VRF-per-VTEP API limit is no tested scale.
+7537’s 1000 CUDNs differ from 7519’s 1000 MACs. Agree dimensions/budgets—CUDNs, external
+routers, pod density and on-prem/cloud traffic—with
+[PERFSCALE-5814](https://redhat.atlassian.net/browse/PERFSCALE-5814).
+[PRFRSR-345](https://redhat.atlassian.net/browse/PRFRSR-345) leaves targets open and expects
+backport QE. [OCPSTRAT-3769](https://redhat.atlassian.net/browse/OCPSTRAT-3769) owns 5.1 OCP
+scale/CPU/latency characterization; use its cluster limits and measure appliance/transports
+here, bound to candidates. The merged AWS workload remains unqualified.
+Use CORENET-6581/OCPSTRAT-3054/3770 telemetry contracts and selected-version dashboard tests.
 
 ## 4. Promotion and operation
 
 ### Release entry gates
 
-- **Approval and control.** Set production ReleasePlans to
-  `release.appstudio.openshift.io/auto-release: "false"`; choose stage automation
-  deliberately. Release automation verifies the exact candidate's required tests and
-  approvals before creating Release CRs. Record the approval's candidate, channels and
-  responsible approver; control who can create Releases and change the gate/publisher
-  configuration. Disabling auto-release and setting an author label do not enforce that
-  approval. Manual release capability is not proof that product gates passed, and
-  one-shot Release CRs do not belong in a continuously reconciled GitOps directory.
-- **Freezes.** Check the channel's applicable shipping freezes and approved exceptions
-  at release entry and before delayed retries. Conforma's configured calendar is not a
-  live freeze check; agree the release owner's enforcement path until the platform
-  provides one ([freeze
-  evidence](source-evidence.md#5-release-configuration-and-publication-need-their-own-gates)).
-- **Resolved configuration.** For managed channels, validate the resolved RP → RPA → ECP
-  and destination against the approved application/release line. Canary policy on each
-  channel's mapped Snapshot as well as the complete candidate; mapping can remove an
-  in-Snapshot base-image match ([policy
-  contract](bib-configuration-spec.md#enterprise-contract-and-package-access)).
-  Label-based RPA selection currently checks the origin namespace without enforcing its
-  application allowlist (RELEASE-2372).
-- **Test evidence.** Require the named suites and approved test revisions, not just an
-  aggregate green status: contexts or deleted ITSs can leave a suite unexecuted. Reject
-  missing, skipped, failed and infrastructure-error evidence. Recheck this in the
-  release entry point (a tenant pre-release pipeline can precede managed release),
-  including the collection publisher. Manual Release validation and image Conforma
-  checks do not themselves enforce arbitrary EVPN integration-test requirements.
-  Tenant-only publishers must enforce applicable artifact policy too; omitting a managed
-  target also omits its managed verification pipeline.
-- **Failing closed.** Tenant preflight, publisher and `finalPipeline` gates must make a
-  failed check fail the Tekton PipelineRun. The release controller checks `Succeeded`,
-  not ITS `TEST_OUTPUT`; writing a failure report while exiting successfully does not
-  block release. Canary both reported failure and missing required evidence.
+Set production `release.appstudio.openshift.io/auto-release: "false"`; choose
+stage automation deliberately. Before creating Release CRs, verify the exact candidate’s
+tests/approvals and record candidate, channels and approver. Control Release creation and
+gate/publisher changes: disabled auto-release or author labels enforce no approval.
+Manual release proves no gates; keep one-shot Releases outside reconciled GitOps.
+
+Check applicable shipping freezes and approved exceptions at entry and delayed retries. Conforma’s configured
+calendar is no live check; agree release-owner enforcement until platform support exists
+([evidence](source-evidence.md#5-release-configuration-and-publication-need-their-own-gates)).
+Validate resolved RP → RPA → ECP/destination against the approved application/line.
+Canary policy on complete and channel-mapped Snapshots; mapping can remove base matches
+([policy](bib-configuration-spec.md#enterprise-contract-and-package-access)).
+Label-based RPA lookup checks origin, not application allowlists (RELEASE-2372).
+
+Recheck named suites/approved test revisions at release entry, including collection
+publishing; reject missing/skipped/failed/infrastructure evidence despite green aggregates.
+A tenant pre-release pipeline may precede managed release. Manual validation/Conforma do
+not enforce arbitrary EVPN tests; tenant-only publishers also need artifact policy because
+omitting managed targets omits managed verification.
+Preflight, publisher and finalPipeline must fail the Tekton run on failure/missing evidence.
+The controller checks Succeeded, not TEST_OUTPUT; successful exits with failure reports
+do not block release. Test both reported failure and missing required evidence.
 
 ### Source and vulnerability assessment
 
-- **Source.** For each component, verify attested repository/commit against approved
-  source from the intended release line, including reviewed nudge commits. Snapshot
-  source fields and a push label alone are not that approval; current branch-tip
-  equality would also reject valid older candidates.
-- **Vulnerabilities.** Reassess the exact candidate's vulnerabilities within Security's
-  approved freshness window, including embedded/runtime payloads; retain scan time,
-  scanner/database/policy identities and approved exceptions. Assess full vulnerability
-  reports for the expected components/platforms, including non-RPM payloads: Clair's
-  `SCAN_OUTPUT` summary can omit findings with an available fix but no RHSA link. Use
-  the effective release policy and Security's criteria, with the
-  [reporting example](prior-art.md#security-inventory-handoff) adapted to verified evidence.
-- **What the release policy blocks.** Reviewed KRD roots exclude `cve.cve_blockers`
-  (KONFLUX-7113); verify the effective EVPN policy and deployed enforcement before relying
-  on CVE blocking. KONFLUX-15693,
-  approved on September 28 (target end date estimate October 30), is meant to block
-  releases missing Critical errata older than 30 days or Important errata older than
-  90 days; younger gaps only warn. Its September 7 refinement thread floated starting
-  release-time checks as warnings before making them mandatory, so confirm when
-  blocking is enabled. With digest-pinned, hermetic inputs, errata arrive only through
-  merged base-digest and lockfile update PRs; a
-  [scheduled rebuild](https://konflux-ci.dev/docs/building/scheduled-builds/) of the same
-  commit does not introduce newer pinned base/package inputs. Merge those PRs inside the
-  windows, and keep the release preflight for Security's own criteria until the deployed
-  gate proves equivalent coverage.
-- **Embargo and disclosure.** Verify clearance for every public channel and map the
-  release's fixed-CVE list to all affected delivered components. The managed embargo
-  check examines the populated release-note CVEs; it does not discover omitted CVEs or
-  replace vulnerability assessment. The checked disk-CDN pipeline lacks this task, so
-  cover clearance in the existing preflight until the deployed channel proves
-  equivalent enforcement. See the
-  [disk delivery contract](bib-configuration-spec.md#customer-delivery-channels).
+Verify every attested repository/commit, including nudges, against approved source/line.
+Snapshot fields/push labels alone are insufficient; branch-tip equality would reject valid
+old candidates.
+
+Reassess exact-candidate vulnerabilities within Security’s freshness window, including
+embedded/runtime and non-RPM payloads. Retain scan time, scanner/database/policy and
+exceptions. Read complete reports for expected components/platforms: Clair SCAN_OUTPUT
+can omit fixable findings without RHSA links
+([reporting](prior-art.md#security-inventory-handoff)).
+KRD roots exclude cve.cve_blockers (KONFLUX-7113); verify EVPN’s deployed policy.
+KONFLUX-15693 was approved September 28, estimated October 30, to block missing Critical
+errata over 30 days/Important over 90, warning on younger gaps. Its September 7 thread
+proposed warnings first; verify blocking activation. Merge pinned-base/lockfile updates
+within those windows; [scheduled same-commit rebuilds](https://konflux-ci.dev/docs/building/scheduled-builds/)
+cannot refresh hermetic inputs. Keep Security preflight until deployed coverage is equivalent.
+
+Confirm embargo clearance per public channel and map fixed CVEs to every affected delivered
+component. Managed checks inspect populated release-note CVEs, discovering no omissions.
+Disk CDN lacks that check; retain preflight clearance until equivalent enforcement
+([delivery](bib-configuration-spec.md#customer-delivery-channels)).
 
 ### Publication
 
-Publish the same approved artifacts through channel-specific workflows: bootc registry
-(`registry.redhat.io`, authenticated; customers' appliances update from it); disk CDN;
-the approved AMI channel; Hub / Galaxy collection. Ship dashboards and alert rules
-inside the collection, for example as monitoring-role files, so CORENET-7522's dashboard
-publication needs no separate channel.
+Publish approved artifacts via authenticated registry.redhat.io for bootc updates, disk CDN,
+approved AMI channel and Hub/Galaxy. Put dashboards/alerts in the collection, such as
+monitoring-role files; 7522 needs no extra channel.
 
-- **Ledger.** Reuse retained Release status, managed/internal run results and published
-  identities for channel completion and retries; add only missing readback evidence to the
-  selected evidence store, not another publication service/database. Reconcile
-  unfinished work and completed side effects with the release owner before creating a
-  replacement Release. For Marketplace, require AMI vetting evidence and reconcile
-  existing versions by artifact identity; approve publisher retirement settings against
-  the rollback policy ([channel contract](bib-configuration-spec.md#customer-delivery-channels)).
-- **Assert before publishing.** Check each channel's exact expected component names and
-  digests: mapping silently omits unmatched names, and `singleComponentMode` can reject
-  a manual Snapshot. For disk downloads, also check mapped files, unique destinations and
-  per-component checksums ([channel contract](bib-configuration-spec.md#customer-delivery-channels)).
-  Check channel coverage against the release bill of materials.
-- **Partial publication.** Define recovery for a partially published set and when
-  customer update tags advance. `rh-advisories` can skip an already released Snapshot
-  based on historical advisory data; retry success does not prove a mutable tag was
-  restored. Stage-test release-owner-approved `skipFilter: true` re-publication or an
-  explicit tag-restoration procedure, then verify live digests. Separately rehearse a
-  registry retry with the correct image digest but missing required SBOM/attestation
-  metadata: `push-snapshot` skips matching digests without checking attachments, and
-  `skipFilter` does not disable this check. Prove a channel-owner repair procedure and
-  reject incomplete customer readback
-  ([pinned implementation](source-evidence.md#5-release-configuration-and-publication-need-their-own-gates)).
-- **Serialization.** Serialize publication per mutable customer channel and recheck its
-  current version before a retry; an older candidate needs explicit rollback
-  authorization. Konflux's auto-release supersession check does not order these manual
-  promotions. Rehearse two approved candidates completing out of order and retrying the
-  older one.
-- **Rollback.** Released registry content has no self-service rollback. Konflux releng's
-  draft [rollback
-  SOP](https://gitlab.cee.redhat.com/konflux/docs/sop/-/blob/f4f0e13/releng/container-release-rollback.md)
-  (cached; it covers bootc) removes or re-points tags with Pub, edits Pyxis and retracts
-  advisories. Re-pointing needs an existing tag on the correct digest, so give every
-  release an immutable version tag (the networking org's cached BGP Cloud Connector RPA
-  adds `{{ git_sha }}` and `{{ labels.version }}-{{ timestamp }}` beside the moving
-  `{{ labels.version }}`), and agree this path with releng before appliances follow a
-  customer update tag. A bad image on that tag reaches every appliance that upgrades
-  before the fix.
+Reuse retained Release status, managed/internal results and published identities as the
+completion/retry ledger; add missing readback, not a new database/service. Before replacing
+Releases, reconcile side effects/unfinished work with the owner. Marketplace needs vetting
+evidence, version/artifact reconciliation and approved retirement/rollback settings
+([channels](bib-configuration-spec.md#customer-delivery-channels)).
+Assert exact mapped names/digests and bill-of-materials coverage: unmatched names disappear;
+singleComponentMode can reject manual Snapshots. Check disk files, unique destinations
+and per-component checksums.
+
+Define partial-publication recovery and customer-tag advancement. rh-advisories can skip
+historically released Snapshots; retry success proves no restored tag. Stage-test approved
+skipFilter:true republication or tag restoration and verify live digests. Separately test
+correct-digest retries with missing SBOM/attestation attachments: push-snapshot skips matching
+digests without checking metadata; skipFilter does not override that. Prove owner repair
+and reject incomplete readback ([implementation](source-evidence.md#5-release-configuration-and-publication-need-their-own-gates)).
+Serialize mutable channels and recheck current versions before retry. Old candidates need
+rollback authorization; auto-release supersession does not order manual promotions.
+Test two approved candidates completing out of order, then retrying the older.
+
+Registry releases have no self-service rollback. The cached draft releng
+[SOP f4f0e13](https://gitlab.cee.redhat.com/konflux/docs/sop/-/blob/f4f0e13/releng/container-release-rollback.md),
+including bootc, uses Pub to remove/repoint tags, edits Pyxis and retracts advisories.
+Repointing requires an existing tag on the correct digest; give releases immutable tags.
+Cached BGP CC adds `{{ git_sha }}` and `{{ labels.version }}-{{ timestamp }}` beside moving
+`{{ labels.version }}`. Agree releng recovery before appliances follow update tags; bad tags
+reach every appliance upgrading before repair.
 
 ### Customer readback
 
-For Konflux releases, use each ReleasePlan's `finalPipeline`; other selected publishers
-must provide equivalent customer readback for their channels:
-download/checksum visibility, registry pull and required signatures, SBOMs,
-attestations and source content; collection install and published AMI launch.
-Use representative consumer permissions and the channel's subscription/launch access.
-For AMIs, match the actual launched ID and booted identity to the publication ledger;
-RHEL AI's Marketplace smoke example selects the latest match within a version stream
-and needs adaptation for an exact EVPN release ([example](prior-art.md#runnable-test-patterns)).
-A private test AMI or successful Pulp upload alone is insufficient (RHELDST-25997).
-Make failed readback fail the publication workflow and, for Konflux, the Release;
-retain the partial-publication ledger. This detects publication failures but cannot undo
-published content. Tag removal
-through Pub also leaves cosign and PQC signatures in place, with no removal path
-(rollback SOP). The
-[BIB delivery contract](bib-configuration-spec.md#customer-delivery-channels)
-specifies phase handling and the AAP precedent.
+Use RP finalPipeline or equivalent publisher readback with representative consumer permissions,
+subscriptions and launch access. Verify downloads/checksums; registry pulls, required
+signatures/SBOMs/attestations/source; collection install; and published AMI launch.
+Match launched ID/booted identity to the ledger. Adapt RHEL AI’s latest-in-version-stream
+Marketplace smoke for exact release identity ([example](prior-art.md#runnable-test-patterns)).
+Private AMIs/Pulp uploads alone are insufficient (RHELDST-25997).
+Failed readback must fail publication and Konflux Release while retaining the partial ledger.
+This detects failures without undoing publication: Pub tag removal leaves cosign/PQC signatures
+with no removal path (SOP). Follow [phase handling/AAP precedent](bib-configuration-spec.md#customer-delivery-channels).
 
 ### Security inventory and maintenance
 
-Agree and canary Product Security's inventory-ingestion contract before production:
-product/update stream, SBOM location and disk/collection payload coverage. Verify
-each released inventory reaches that service after publication. An OCI carrier,
-CI-only SBOM or product CPE alone does not establish ongoing CVE monitoring. The
-internal ImageRepository template registers a build-push SBOM webhook to Bombino
-(Portal's disk repositories carry it); ask Product Security whether that or a
-release-time path is the contract for EVPN's disk and collection payloads.
-Reuse the approved inventory and existing services; see the [security-data
-examples](prior-art.md#security-inventory-handoff).
-Run package/payload vulnerability updates and maintenance releases through the
-same gates. Record release, networking/QE, AWS cleanup, security, AAP and support
-owners, rollback authority, evidence retention, and incident routing.
+Agree/canary ProdSec’s product/update-stream, SBOM-location and disk/collection inventory
+contract before production. Verify post-publication ingestion; carriers, CI-only SBOMs and
+CPEs prove no ongoing CVE monitoring. Internal ImageRepository templates register build-push
+SBOM webhooks to Bombino, including Portal disks; ask ProdSec whether that or release-time
+ingestion applies. Reuse approved inventory/services
+([examples](prior-art.md#security-inventory-handoff)).
+Apply the same gates to vulnerability/maintenance releases. Record release, Networking/QE,
+AWS-cleanup, Security, AAP and support owners, rollback authority, evidence retention and
+incident routing.
 
 ## Completion
 
-Use the [delivery plan](delivery-plan.md#next-mergeable-work) for the next mergeable changes.
-
-Done means every required artifact is traceable to the tested compatible set,
-all applicable product gates passed, customer publication/installation works,
-and upgrade, rollback and cleanup were exercised. Implementation acceptance
-requires real target-cluster builds; this plan audit does not claim those ran.
+Use the [delivery plan](delivery-plan.md#next-mergeable-work) for next work.
+Completion requires artifacts traceable to the tested compatible set, all applicable gates, customer
+publication/installation, and exercised upgrade/rollback/cleanup. Acceptance needs real
+target-cluster builds; this plan audit claims none.
