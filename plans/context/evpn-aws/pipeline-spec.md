@@ -1,9 +1,23 @@
 # EVPN Gateway Appliance (EGA) — CI/CD implementation and release plan
 
+Deliver a tested, traceable bootc image, on-prem disks, AMI and collection. Source CI
+can proceed independently; the emulated EVPN lane is shipped, with explicit assertions
+still to add. Next, settle Konflux home/cluster/canary inputs (7–9), approve payloads and
+assign standalone/EVPN metrics work (10, 16), and start publication-channel and
+product-name/Engineering ID approvals (2, 13–17). Production requires explicit AWS/OCP
+support authorization (18; proposed owners: PM / Architecture / QE), exact-candidate
+evidence and Security/QE/PM sign-off. Successful AWS testing does not establish support.
+Jira criteria remain requirements; decisions need an accountable owner, date and evidence
+in [kickoff-decisions.md](kickoff-decisions.md).
+
+Green CI can omit required tests. Qualify the [exact compatible set](#candidate-snapshot)
+and verify [customer access](#customer-readback). The credential-free emulated topology
+currently runs through a Prow step that receives AWS keys
+([execution risk](#test-infrastructure-and-credentials)).
+
 Source-CI boundaries and delivery contracts reviewed 2026-10-15; Jira coverage baseline
-2026-10-08. Proposed implementation and release design for this document set. Jira acceptance criteria define requirements; linked contracts propose
-how to implement and demonstrate them, and decisions require an owner/date in
-[`kickoff-decisions.md`](kickoff-decisions.md). [Source evidence](source-evidence.md) records
+2026-10-08. Linked contracts propose implementation and evidence; this document records the proposed
+implementation and release design. [Source evidence](source-evidence.md) records
 sources, revisions, Jira findings and verification limits.
 
 ## Outcome and ownership
@@ -31,6 +45,19 @@ request) and, for a team tenant, a public Konflux cluster.
 Proposed responsibilities: Releng owns CORENET-7505/7506/7667/7522's delivery
 mechanisms, Networking owns product behavior/topology, and QE owns qualification. Their
 acceptance evidence gates production, without blocking unrelated source CI.
+
+The [decision index](kickoff-decisions.md#decisions-at-a-glance) records these open inputs.
+All owners below are proposed; review directions still need accountable approval.
+
+| Input and deadline | Proposed owners |
+| --- | --- |
+| 7–9: product home, cluster and canary setup before Gate B | PM / Engineering / ART (7); Engineering / Konflux platform / releng (8); Engineering / Konflux platform (9) |
+| 10: payload/base/package inputs for Gate B; 16: standalone exporter and EVPN-series work before metrics qualification | Networking / PM / Product Security (10); Networking / 7504 owner (16) |
+| 2: name/architecture approvals from the start; 17: Engineering ID before stage, remaining product identity before production | PM / Product Security / releng |
+| 5: collection-name/publication approval and remaining shape/class/scope/layout | Architecture / AAP content |
+| 13: AMI channel/entitlement before stage | PM / cloud publishing / releng |
+| 14: stage objects and released-AMI lookup before stage | Releng / channel owners / Architecture |
+| 15: collection publisher/destination before stage | PM / AAP content / releng |
 
 [CORENET-7498](https://redhat.atlassian.net/browse/CORENET-7498) explicitly requires
 Direct Connect and Site-to-Site VPN, and limits WireGuard to development/test.
