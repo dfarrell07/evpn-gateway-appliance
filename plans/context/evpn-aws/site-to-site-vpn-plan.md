@@ -190,13 +190,18 @@ registering the NAT public IP and measuring MTU. Nested fixtures need a
 [supported KVM host](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html)
 and separate budget; AWS hosting omits physical WAN conditions.
 
-Follow [pipeline’s profile rule](pipeline-spec.md#clusters-and-accounts). The team must deliver ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
+Deliver [pipeline requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
 
-- Funded account/IAM user, cluster-secrets bundle and Route53 base domain for IPI.
-- TGW/VGW/VPN/CGW/EIP and IPI quota increases; default [five TGWs per account per Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
-- Owned cluster-profiles-config entry and dedicated Boskos lease/quota slice sized
-  to per-Region headroom. Derive REGION from LEASED_RESOURCE; the
-  [EGA job hard-codes us-west-2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml).
+- Funded account/IAM user, cluster-secrets bundle, IPI Route53 base domain.
+- TGW/VGW/VPN/CGW/EIP/IPI quotas; default [five TGWs per account per Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
+- Owned cluster-profiles-config entry; dedicated Boskos quota slice with regional headroom.
+
+Align EC2_REGION, REGION and AMIs with LEASED_RESOURCE; otherwise lease only
+us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
+([provisioner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh),
+[defaults](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-ref.yaml),
+[cleanup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh),
+[job](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml)).
 
 [Profiles mount credentials into every test step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
 including the [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
