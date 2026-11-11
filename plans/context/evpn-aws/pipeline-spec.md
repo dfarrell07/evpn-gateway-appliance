@@ -675,6 +675,6 @@ incident routing.
 ## Completion
 
 Use the [delivery plan](delivery-plan.md#next-mergeable-work) for next work.
-Completion requires artifacts traceable to the tested compatible set, all applicable gates, customer
-publication/installation, and exercised upgrade/rollback/cleanup. Acceptance needs real
-target-cluster builds; this plan audit claims none.
+Completion requires traceable artifacts from the tested compatible set, all applicable gates,
+customer publication and installation, and exercised upgrades, rollback and cleanup. Acceptance
+needs real target-cluster builds; this plan audit claims none.
