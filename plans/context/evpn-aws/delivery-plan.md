@@ -28,9 +28,10 @@ Run production qualification alongside continuous integration and delivery (CI/C
 Stable row IDs and gates follow the [pipeline sequence](pipeline-spec.md#sequence-only-block-work-on-inputs-it-needs).
 Source checks on merged inputs can land before product import.
 Each row waits only for the specific [decision input](kickoff-decisions.md#decisions-at-a-glance) it needs.
-Proposed owners for 7–9 are PM/Engineering/ART (home), Engineering/Konflux platform/releng
-(cluster), and Engineering/Konflux platform (canary). For 10, they are
-Networking/PM/Product Security; for 11, QE/AWS/releng/management.
+Proposed owners are PM, Engineering and ART for product home (7); Engineering,
+the Konflux platform and releng for the cluster (8); and Engineering and the Konflux
+platform for the canary (9). Networking, PM and Product Security are proposed for
+payload inputs (10); QE, AWS, releng and management are proposed for test infrastructure (11).
 
 | # | Change and where | Done when | Needs decisions | Gate |
 | --- | --- | --- | --- | --- |
@@ -41,7 +42,7 @@ Networking/PM/Product Security; for 11, QE/AWS/releng/management.
 | 4 | **Disk Components.** Add qcow2/raw after the source digest and BIB files exist. | Prove index/SBOM wiring, digest nudge, disk boots and target policy. | 9–10: canary/payload; 12: additional formats. | B |
 | 5 | **Candidate tests.** Add required candidate-consistency and boot/lifecycle tests, including raw-to-AMI boot, as push-context Konflux IntegrationTestScenarios (ITSs). Use owned AWS identity: Konflux OIDC federation or an owned OpenShift CI cluster profile for Prow. Adapt the backend to complete push/manual Snapshots. | Gate the complete candidate; prove cleanup and retained evidence. | 11: backend/identity. | B, then C-stage |
 
-Prioritize role validation/behavior (L5) and native image-build proof (L6) before
+Prioritize role validation and behavior (L5) and native image-build proof (L6) before
 destination certification and scheduled link checks ([later priorities](ci-bootstrap-spec.md#later-sequence)).
 These need reviewed source, approved inputs and qualified runners. Maintain tool-pin
 extraction (L2) alongside tool updates; bot activation needs owner authorization.
