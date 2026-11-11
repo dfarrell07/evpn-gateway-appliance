@@ -39,7 +39,7 @@ required lane. An absent Konflux context blocks only if Tide's effective require
 includes it ([merge protection](#tide-and-konflux-contexts)). Green CI, import or upload
 alone proves neither complete qualification nor customer availability.
 
-Build CI produces collection/appliance artifacts from recorded, pinned inputs;
+Build CI produces collection and appliance artifacts from recorded, pinned inputs;
 integration CI exercises privileged, cloud and topology behavior. [Source CI](ci-source.md)
 owns static `verify` checks. This document proposes later checks and records evidence;
 listing a tool does not require installing it.
