@@ -1,13 +1,34 @@
 # CI bootstrap specification
 
-The CI design has two separate responsibilities. Build CI must produce the
-collection and appliance artifacts from recorded, pinned inputs; integration CI
-must exercise the privileged, cloud, and topology behaviours that a normal build
-pod cannot.
+Source CI has clean current-SHA Prow results; proof that Tide blocks a failing run
+is still missing. CORENET-7507 is Closed. CORENET-7667 still requires per-role
+Molecule tests, VNI/ASN/transport validation and approved publication. The simulated
+topology lane is wired into Prow. Next, test one real role entry point and prove a
+native image build once source, inputs and runner are approved. Open inputs cover
+Konflux onboarding (7–9), payload/base/access (10), AWS/lab testing (11) and collection
+publisher/destination (15). These choices block their respective lanes, not source CI
+or controller-only tests. Keep AWS, lab and publishing credentials out of PR pipelines.
+Jira criteria and recorded owner/date/evidence decisions govern scope.
 
-[`ci-source.md`](ci-source.md) owns the static checks in `verify`. This document
-proposes later checks and records tool evidence. Jira criteria and recorded decisions
-govern scope; listing a tool does not require installing it.
+Owners below are proposed, as recorded in the [decision index](kickoff-decisions.md#decisions-at-a-glance).
+Review directions remain proposals until an accountable owner, date and evidence are recorded.
+
+| Input | Proposed owners | Consequence |
+| --- | --- | --- |
+| 7–9: product home, cluster and canary setup; open | PM / Engineering / ART (7); Engineering / Konflux platform / releng (8); Engineering / Konflux platform (9) | The Konflux build extension waits for these inputs. |
+| 10: payload, RHEL base and package access | Networking / PM / Product Security | The 2026-10-01 FRR/exporter direction still needs ownership/approvals; remaining inputs are open. Native builds need approved inputs. |
+| 11: backend, AWS identity, accounts and labs; open | QE / AWS / releng / management | AWS/lab lanes wait; credential-free emulation is already realized, with decision owner/date pending. |
+| 15: collection publisher and destination; open | PM / AAP content / releng | Publication waits; source checks and role tests proceed. |
+
+Qualify missing, failed, delayed and retried current-commit contexts whenever adding a
+required lane. An absent Konflux context blocks only if Tide's effective required set
+includes it ([merge protection](#tide-and-konflux-contexts)). Green CI, import or upload
+alone proves neither complete qualification nor customer availability.
+
+Build CI produces collection/appliance artifacts from recorded, pinned inputs;
+integration CI exercises privileged, cloud and topology behavior. [Source CI](ci-source.md)
+owns static `verify` checks. This document proposes later checks and records evidence;
+listing a tool does not require installing it.
 
 ## Later CI
 
