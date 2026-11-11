@@ -189,53 +189,53 @@ local `make check` retains authenticated helpers until replacement proofs pass.
 
 ## Test placement
 
-Run native lint, collection build/install and scanning on PRs and pushes.
-Add schemas only for demonstrated invariants. Use native Ansible inventories/playbooks
-in Molecule; localhost controller/preflight cases need no container driver or cloud identity.
+Run native lint, collection builds, installs and scanning on PRs and pushes.
+Add schemas only for demonstrated invariants. Use native Ansible inventories and playbooks
+in Molecule; localhost controller and preflight cases need no container driver or cloud identity.
 Run unprivileged cases in normal CI. Tests needing Podman privileges, systemd, kernel
 networking, AWS, physical trunks, Direct Connect or OCP EVPN need an appropriate ITS
 (IntegrationTestScenario), Testing Farm, delegated lab or VM-provisioning Prow lane
 such as `ci/prow/e2e`.
 
-Test each mutating role’s Molecule `idempotence`: 7499 requires idempotent deployment
+Test each mutating role’s Molecule `idempotence`: CORENET-7499 requires idempotent deployment
 and teardown; the AWS role hand-builds idempotency around 46 `aws` command calls
 ([audit](source-audit.md#aws-role-and-certified-content)). Record unsupported driver
-steps and their covering lane. Document mock/container overrides and which lane proves
+steps and their covering lane. Document mock and container overrides and which lane proves
 hidden kernel, FIPS, SELinux or AWS behavior. Invalid VNI, ASN and transport cases must
-assert failure before mutation, an unchanged host and the failure report (7499, 7501, 7667).
+assert failure before mutation, an unchanged host and a failure report (CORENET-7499, CORENET-7501, CORENET-7667).
 
-Use `meta/argument_specs.yml` for types/required values/choices and role preflight for
+Use `meta/argument_specs.yml` for types, required values and choices and role preflight for
 bounds and cross-field rules. Exercise deployment entry points, using installed artifacts
 for packaging-sensitive cases. Keep negatives in Molecule; if a setup blocker requires
 direct Ansible, reuse its playbooks and remove duplicate execution once Molecule owns them.
 An isolated metadata validator cannot prove deployment rejects input. On 2026-10-12,
-core’s `validate_argument_spec` accepted negative VLAN/ASN and unimplemented `ipsec`
+core’s `validate_argument_spec` accepted negative VLAN and ASN values and unimplemented `ipsec`
 in the [on-prem specs](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_onprem_appliance/meta/argument_specs.yml);
-only unknown transport failed. Add assertions before the first mutating task.
+only an unknown transport failed. Add assertions before the first mutating task.
 
 Molecule’s [Ansible-native configuration](https://docs.ansible.com/projects/molecule/ansible-native/)
 ([source](https://github.com/ansible/molecule/blob/da31a19eb0c2aa50faa7255a42ee9792bafa4361/docs/ansible-native.md))
-ran localhost converge/verify without a driver, VM or credentials in local 26.10.0 proof
-on 2026-10-12. Start one real role, without example host-key bypasses or an upfront matrix.
+ran localhost converge and verify without a driver, VM or credentials in a local 26.10.0 trial
+on 2026-10-12. Start with one real role, without example host-key bypasses or an upfront matrix.
 Merged [role validation](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/playbook/role/__init__.py)
 and [validation action](https://github.com/ansible/ansible/blob/997ad6b3491920e355c69eb35614097be9759dca/lib/ansible/plugins/action/validate_argument_spec.py)
 define the entry point. Keep fixtures with the scenario and residual glue in the
 [source budget](ci-source.md#custom-code-budget).
 
-Reuse reviewed health assertions across role/topology/boot/upgrade tests.
+Reuse reviewed health assertions across role, topology, boot and upgrade tests.
 Merged [health role](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_health_check/tasks/main.yml)
 and [playbook](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/playbooks/health-check.yml)
 assert conditionally on inventory groups; they remain unqualified. Prove expected
-assertions ran: missing groups/skipped branches prove nothing, and single-host boot
+assertions ran: missing groups and skipped branches prove nothing, and single-host boot
 cannot prove three-node behavior. Use tmt only when the backend benefits; do not rewrite
 product checks or ship a harness merely for invocation.
 
 CORENET-7508 needs kernel networking, without credentials. [Peer runners](prior-art.md#hosted-runners-and-multihoming)
-support simulation; 7502 must assert Type-1 routes, ES readiness, MAC learning and DF
+support simulation; CORENET-7502 must assert Type-1 routes, ES readiness, MAC learning and DF
 election, with physical LACP qualified separately. Containerlab emulates three autonomous
-systems—the on-prem appliance, relay and workload—and a TGW transit node. It uses the
+systems (the on-prem appliance, relay and workload) and a TGW transit node. It uses the
 appliance image, collection `deploy.yml` in a test execution environment (EE), and its
-health check. Reserve kind/real OVN-K for later OCP interoperability.
+health check. Reserve kind or real OVN-K for later OCP interoperability.
 `Dockerfile.ci` pins tools; `make ee-image` builds the EE. Runner-independent
 `test/e2e/run.sh` runs the lane; `run_remote.sh` exports base images, transfers them
 over SSH, builds on the target and invokes it. [release#87688](https://github.com/openshift/release/pull/87688),
@@ -247,29 +247,29 @@ repository-owner enablement (PCO-1330). Exercise actual EGA artifacts. Konflux�
 `kind-aws-spot` provides SSH VMs with run-owned Secrets and timeout/`deprovision`
 cleanup ([BIB](bib-configuration-spec.md#verified-task-baseline)).
 Ordinary Prow pods are unprivileged. Rootless `nested_podman` uses user namespaces and
-SETUID/SETGID ([SCC](https://github.com/openshift/release/blob/f348a67312/clusters/build-clusters/build-shared/nested-podman/rbac.yaml));
-it may support veth/bridge/VXLAN in its network namespace but cannot load modules.
+SETUID and SETGID ([SCC](https://github.com/openshift/release/blob/f348a67312/clusters/build-clusters/build-shared/nested-podman/rbac.yaml));
+it may support veth, bridges and VXLAN in its network namespace but cannot load modules.
 Canary it before selecting it over hosted runners, Konflux VMs or privileged claimed-cluster pods.
 
 CORENET-7509 needs running AAP for templates, surveys, webhooks, RBAC and approvals.
-Keep configuration as code in the collection using certified `ansible.controller`/
+Keep configuration as code in the collection using certified `ansible.controller` and
 `ansible.platform`; use validated `infra.aap_configuration` only if content class allows.
 Apply it to disposable AAP: the [containerized installer](https://gitlab.cee.redhat.com/ansible/aap-containerized-installer/-/tree/6277f6bb)
 single-host growth VM or the OCP operator. EE execution alone cannot test this.
 AAP’s ephemeral configuration-as-code testing remains in progress
 ([ANSTRAT-2281](https://redhat.atlassian.net/browse/ANSTRAT-2281)).
 
-Version dashboards/rules. Use pinned `promtool check rules --lint-fatal` and
+Version dashboards and rules. Use pinned `promtool check rules --lint-fatal` and
 `promtool test rules` when rules exist. Verify series, labels and query states,
 including valid empty healthy results ([metrics](pipeline-spec.md#metrics-corenet-74997504)).
 Add dashboard lint only for demonstrated invariants.
 
 Use component-context tests for PR feedback and required push-context tests on complete
 post-nudge candidates ([pipeline](pipeline-spec.md#3-integration-gates-and-test-infrastructure)).
-Optional ITSs cannot be sole proof of qcow2/raw-to-AMI boot, upgrade/rollback or EVPN interoperability.
-Prove adapter failures for failed assertions, zero cases, missing/malformed `TEST_OUTPUT`,
-skips, timeout and credentials. Konflux reads TaskRun results, accepts SKIPPED/WARNING and
-can pass without results. Require task/assertion coverage, truthful counters, detailed logs
+Optional ITSs cannot be sole proof of qcow2 boot, raw-to-AMI boot, upgrades, rollback or EVPN interoperability.
+Prove adapter failures for failed assertions, zero cases, missing or malformed `TEST_OUTPUT`,
+skips, timeout and credentials. Konflux reads TaskRun results, accepts SKIPPED and WARNING and
+can pass without results. Require coverage of tasks and assertions, truthful counters, detailed logs
 and infrastructure failures that fail the gate; emit results from the test Task.
 
 `TEST_OUTPUT` requires case-sensitive `result` and a 10-digit epoch or ISO date-time
@@ -278,15 +278,15 @@ its [tests](https://github.com/konflux-ci/konflux-test/blob/93d5bd8fc7acab112e33
 are source evidence, not EGA proof. The [2026-10-08 probe](source-evidence.md#test-result-formatter-probe)
 found empty output and invalid counters with success. Validate one emitted JSON result
 and nonnegative integer counters with jq against the [controller contract](https://github.com/konflux-ci/integration-service/blob/2508848c0ee92ee1896de755ea38b586070348de/helpers/integration.go);
-fail invalid output. Map failures/errors to FAILURE/ERROR; SUCCESS requires all expected,
-nonzero cases and verified candidate evidence. Formatting proves neither cases nor subject.
-For external backends, verify deployed image/digest and installed collection from runtime
-evidence; reject unverifiable subjects. Parameters/echoed commands are insufficient.
+fail invalid output. Map failures and errors to FAILURE and ERROR; SUCCESS requires all expected,
+nonzero cases and verified candidate evidence. Formatting proves neither case execution nor the tested subject’s identity.
+For external backends, verify the deployed image and digest and installed collection from runtime
+evidence; reject unverifiable subjects. Parameters and echoed commands are insufficient.
 
 Adapt stock `run-prowjob` for the full candidate and selected EVPN job. Its public GitHub
 archive URL from PaC labels suits this repository, but it selects one triggering Component,
 emits no `TEST_OUTPUT` and leaves remote jobs running on interrupt. Retain remote IDs early,
-collect case results and prove bounded cleanup after Tekton cancellation/loss
+collect case results and prove bounded cleanup after Tekton cancellation or loss
 ([examples](prior-art.md#openshift-ci-adapters)).
 
 ## Evidence visibility
