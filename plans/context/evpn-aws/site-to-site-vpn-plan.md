@@ -27,20 +27,25 @@ release requires an accountable platform/version support decision or exception.
 
 ### Questions for owner decision
 
-1. Who approves AWS EVPN support scope or an exception?
-2. Which gateway will Jaime select after consulting Vincenzo (7515)? Assign 7501
-   and record its VIF correction, isolation/ECMP and BCC ownership.
-3. How will 7503 relay HA, 7502 multihoming, 7708, security, CNV and CI owners agree
-   budgets, gates and cleanup? Record [owner/date/evidence](kickoff-decisions.md).
+1. Who approves the AWS EVPN support scope or exception?
+2. Which gateway will Jaime choose with Vincenzo (7515)? Assign 7501 and record
+   its corrected virtual-interface criterion, cluster isolation, multipath routing
+   and BGP Cloud Connector (BCC) ownership.
+3. Who coordinates relay high availability (7503), multihoming (7502), transport
+   (7708), security, virtual-machine performance and CI on budgets, gates and cleanup?
 
 ### Ranked evidence spikes
 
-1. Owner/Test Platform review: support/topology/IAM, 30–60 minutes, $0 cloud.
+1. Review support, topology and cloud permissions with owners and Test Platform:
+   30–60 minutes, $0 cloud.
 2. Prepare local IPsec regression in half–one day, then run 30–60-minute routing,
    /32-filter, tunnel and churn tests; hosts cost extra.
-3. FRR canary: one hour, ~$0.45 TGW/~$0.30 VGW.
-4. OCP: 1–2 test hours for ENIs/isolation/replacement; two-cluster network $0.265/hour plus extras.
-5. Capacity/failover: two hours, $0.43 standard/$1.53 large network with CGW IP; soaks extra.
+3. Run a one-hour AWS canary with FRR routing software for ~$0.45 with TGW or
+   ~$0.30 with VGW.
+4. Test network interfaces, isolation and replacement in OpenShift for 1–2 hours;
+   the two-cluster network costs $0.265/hour plus extras.
+5. Cap capacity/failover tests at two hours: $0.43 standard or $1.53 large-network
+   cost, including the customer-gateway IP. Budget soaks separately.
 
 ### Implementation order
 
