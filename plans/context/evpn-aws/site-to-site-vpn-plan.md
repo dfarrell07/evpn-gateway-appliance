@@ -85,20 +85,8 @@ appliance VPN per VPC and more peerings and routes.
 
 Approve cluster isolation and nonoverlapping VPC address ranges. Qualification must prove VTEP discovery, independent covering routes, route filtering, both tunnels and any claimed multipath behavior. See [routing checks](#routing-and-vtep-checks).
 
-### EVPN peering
-
-Open dependency [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
-and its [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
-are not baseline. Like the prototype, the relay terminates WireGuard; its single
-appliance peer uses the WireGuard inner address with single-hop BGP, while workload
-peers use multihop. For VPN/DX, advertise an on-premises EVPN peering address and
-configure update-source and ebgp-multihop. This address must be separate from the
-IPsec endpoint. VXLAN traffic bypasses the relay.
 Moving test-only WireGuard forwarding to another fixture changes #23/the prototype
-and needs 7515/7708 acceptance. Consult Vincenzo Palmieri (7515) on per-cluster
-discovery, autonomous system numbers, route targets and peering.
-[7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
-Qualify authentication and limits.
+and needs 7515/7708 acceptance.
 
 ### Direct Connect
 
@@ -215,6 +203,20 @@ It defines prefixes, routing policy, reachability, packet-size limits (MTU) and 
 creates TGW, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
 is invalid; 7501’s owner must rewrite and record the criterion for the chosen
 profile before claiming satisfaction.
+
+### EVPN peering
+
+Open dependency [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
+and its [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
+are not baseline. Like the prototype, the relay terminates WireGuard; its single
+appliance peer uses the WireGuard inner address with single-hop BGP, while workload
+peers use multihop. For VPN/DX, advertise an on-premises EVPN peering address and
+configure update-source and ebgp-multihop. This address must be separate from the
+IPsec endpoint. VXLAN traffic bypasses the relay.
+Consult Vincenzo Palmieri (7515) on per-cluster
+discovery, autonomous system numbers, route targets and peering.
+[7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
+Qualify authentication and limits.
 
 ### Routing and VTEP checks
 
