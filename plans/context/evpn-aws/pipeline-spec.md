@@ -103,64 +103,63 @@ reviewed source ──► bootc digest ──► digest-update commit ──► 
            exact compatible set ─────┴──► required candidate tests ──► channel releases
 ```
 
-Start one bootc Component; add qcow2, raw/AMI and approved vSphere derivatives after packaging
-canaries. Bind the collection by its MANIFEST digest and verified
+Start with one bootc Component; add qcow2, raw disks for AMIs and approved vSphere derivatives
+after packaging trials. Bind the collection by its MANIFEST digest and verified
 [content chain](ci-bootstrap-spec.md#collection-content-integrity); it need not be a Component.
-Eight Components, overlays, exporter images and EEs are not defaults. FRR/node-exporter/
-frr-k8s metrics are payload dependencies, not automatically EVPN builds (7505).
-For 7522’s runtime-container publication, record approved customer pullspecs/digests and
-distribution/maintenance owners; reuse approved distribution and verify customer readback.
+Eight Components, overlays, exporter images and EEs aren’t defaults. FRR, node-exporter and frr-k8s metrics are payload dependencies, not default EVPN builds (CORENET-7505).
+For CORENET-7522’s runtime-container publication, record approved customer image references, digests,
+and distribution and maintenance owners; reuse approved distribution and verify customer readback.
 
 ### Disk formats and the collection
 
-7523’s environments determine formats. Design places appliances on VMware/NSX, while
-7506/7522 name qcow2/AMI. build-vm-image 0.3 emits vmdk/ova; Portal builds vmdk.
-Add approved derivatives; qcow2 is no vSphere deliverable. Keep AWS delivery separable;
-Azure/GCP are out of scope (7498) and cannot delay it
+CORENET-7523’s environments determine formats. The design places appliances on VMware with NSX;
+CORENET-7506 and CORENET-7522 name qcow2 and AMI. build-vm-image 0.3 emits vmdk and ova; Portal builds vmdk.
+Add approved derivatives; qcow2 doesn’t satisfy vSphere delivery. Keep AWS delivery separable;
+Azure and GCP are out of scope (CORENET-7498) and cannot delay it
 ([precedents](prior-art.md#cross-cloud-delivery-precedents)).
 
-Each collection release names its qualified appliance release. The AWS role currently
-chooses newest CentOS Stream 9 when router_ami is empty
+Name each collection release’s qualified appliance release. The AWS role currently
+chooses the newest CentOS Stream 9 when router_ami is empty
 ([audit](source-audit.md#2-floating-image-references)). Resolve released per-region IDs or
-Marketplace product/version and pin bootc updates. Production IDs exist after publication:
+Marketplace product and version and pin bootc updates. Production IDs exist after publication:
 publish the collection last with the map, or resolve at runtime. Stage-test either path.
 
 ### Konflux resource model
 
-Use checked Portal/KRD Applications, confirming the deployed model. ComponentGroups/
-NudgeConfig migration (STONEINTG-1381/1787) and new-model Snapshot UI/release gates
-(STONEINTG-1789/1793) require deployed build → Snapshot → test → release proof; CRDs alone
-prove no rollout. Each maintained line needs its own branch-build/nudge/stage qualification
-and approved source-to-product-version mapping
+Use checked Portal and KRD Applications; confirm deployment. ComponentGroups
+and NudgeConfig migration (STONEINTG-1381 and STONEINTG-1787), plus Snapshot UI and release
+gates for the new model (STONEINTG-1789 and STONEINTG-1793), require proof of the deployed
+build → Snapshot → test → release sequence; custom resource definitions (CRDs) alone don’t prove rollout. Each maintained line needs qualified
+branch builds, nudges and stage publication, with an approved source-to-product-version mapping
 ([branch checks](ci-bootstrap-spec.md#konflux-implementation-checks)).
 
 ### Inputs and updates
 
 Declare inputs natively in Containerfiles, BIB wrappers and release references; retain one
-resolved build record, without another inventory/converter. Track versions plus digests;
-7505 permits tags/digests, but only digests fix images. Synchronize RPM locks/prefetch with
-base updates, including native nudges, and record installed versions; FROM does not freeze
-repositories. Prove hermetic PR/push bootc builds. Qualify BIB’s networked pulls/tool
+resolved build record, without an additional inventory or converter. Track versions and digests;
+CORENET-7505 permits tags or digests, but only digests fix images. Synchronize RPM locks and prefetch with
+base updates, including native nudges, and record installed versions; FROM doesn’t freeze
+repositories. Prove hermetic PR and push bootc builds. Qualify BIB’s networked pulls and tool
 installation, inputs, egress and [policy](bib-configuration-spec.md#enterprise-contract-and-package-access)
-separately. Assign base/BIB/task/tool/payload/collection update owners and exercise a
-dependency/CVE rebuild across the graph. Prove discovery of custom resolver/script/BIB
-references; disabled disk MintMaker must not strand updates.
+separately. Assign update owners for the base, BIB, tasks, tools, payload and collection. Exercise
+a dependency or CVE rebuild across the graph. Prove updater discovery of custom resolver,
+script and BIB references; disabled disk MintMaker must not strand updates.
 
 ### Nudging
 
-Native nudging opens dependency PRs after successful push builds; this proves no bootc ITS success. Use nudges
-to construct candidates, then require source and derivative evidence.
-Start build-service with build-nudges-ref; approved integration-service uses NudgeConfig/
-immediate. Qualify controller deployment separately from ComponentGroup migration
+Native nudging opens dependency PRs after successful push builds, without proving bootc IntegrationTestScenario (ITS) success.
+Construct candidates through nudges, then require source and derivative evidence.
+Start build-service with build-nudges-ref; approved integration-service uses NudgeConfig
+with `immediate` nudging. Qualify controller deployment separately from ComponentGroup migration
 ([history](source-evidence.md#nudge-controller-migration-history)). Verify ownership before
-changes: the API accepts validated edges, but implementation skips them and ignores
+changes: the API accepts validated edges, but the implementation skips them and ignores
 gatingGroup ([evidence](source-evidence.md#1-candidate-construction-and-qualification-are-separate)).
 Coalesce derivative PRs with the common-branch annotation; build-nudge-files controls
 rewrites and Pipelines-as-Code (PaC) Common Expression Language (CEL) filters control builds. Prevent disk-only updates rebuilding bootc in a loop,
-as [BGP CC](https://github.com/openshift/bgp-cloud-connector/blob/4e507d5d49/.tekton/bgp-cloud-connector-operator-push.yaml)
-does by skipping digest-script-only, bundle/ and catalog/ pushes.
-Prove both wrapper updates, builds and consumed digests. Detect stranded branches/PRs,
-assign recovery owners and test reused-branch repeat updates; GitLab auto-merge left
+as BGP Cloud Connector ([BGP CC](https://github.com/openshift/bgp-cloud-connector/blob/4e507d5d49/.tekton/bgp-cloud-connector-operator-push.yaml))
+does by skipping digest-script-only, `bundle/` and `catalog/` pushes.
+Verify updates to both wrappers, their builds and the digests they consume. Detect stranded branches and PRs,
+assign recovery owners and test repeat updates on reused branches; GitLab auto-merge left
 branches that blocked nudges in KONFLUX-15909.
 
 ### Candidate Snapshot
@@ -168,56 +167,57 @@ branches that blocked nudges in KONFLUX-15909.
 Automatic Snapshots combine the new Component with Global Candidate List entries;
 they can pair new bootc with old disks or one derivative
 ([behavior](https://konflux-ci.dev/docs/testing/integration/snapshots/)).
-Assemble verified runs/attestations through run-to-Snapshot associations. Use UID and
-pipelinesascode.tekton.dev/sha, never newest timestamps (KONFLUX-16041).
-Bound signing/Snapshot waits; quota/admission can leave green builds without Snapshots
+Associate verified runs and attestations with their Snapshots. Use the UID and
+`pipelinesascode.tekton.dev/sha`, never the newest timestamps (KONFLUX-16041).
+Bound signing and Snapshot waits; quota or admission failures can leave green builds without Snapshots
 (KONFLUX-13079). Recover verified outputs or rebuild, then qualify.
 
-Reject missing/incompatible Components. Construction can omit first/unpromoted,
-git-source-less or invalid-digest Components, including racing builds, recording only
-test.appstudio.openshift.io/create-snapshot-status. Check the actual expected set.
-Bind both disk inputs to the bootc digest, resolving index/platform children
+Reject missing or incompatible Components. Construction can omit Components on first builds or before promotion,
+those lacking Git source or valid digests, and racing builds. It records
+only `test.appstudio.openshift.io/create-snapshot-status`. Check the expected set.
+Bind both disks’ inputs to the bootc digest, resolving indexes and platform children
 ([checks](bib-configuration-spec.md#verified-task-baseline)); stock provenance has no
-dedicated bootc-input result. Nudge commits can legitimately differ, so require no identical SHAs.
-Test the selected collection with the disks, recording its commit/MANIFEST digest explicitly.
-Snapshot source identifies it only in a shared repository; separate repos need that input
-or a carrier Component.
+dedicated bootc-input result. Nudge commits can differ, so don’t require identical SHAs.
+Test the collection with the disks; record its commit and MANIFEST digest.
+Snapshot source identifies it only in shared repositories; separate repositories need that
+input or a carrier Component.
 
 Use native [jq](https://jqlang.org/manual/#invoking-jq) and the
 [local illustration](source-evidence.md#candidate-component-set-jq-probe), without a new
-parser/schema service. Its exact-set/digest-suffix checks do not prove registry-reference
-validity, trusted evidence, disk binding or deployed enforcement.
+parser or schema service. Its exact-set and digest-suffix checks don’t prove valid registry references,
+trusted evidence, disk binding or deployed enforcement.
 
 ### Evidence and retention
 
-Retain source/nudge commits; bootc/disk index/child and companion source-container digests;
-collection version/archive checksum/verified manifest; payload inventory; BIB/config hashes;
-task bundles; resolved policy/data; Snapshot namespace/name/UID; test revisions/results;
-publication records; and AMI account/region IDs with backing-disk checksum. Preserve them
+Retain source and nudge commits; bootc and disk index and child digests; companion
+source-container digests; collection version, archive checksum and verified manifest;
+payload inventory; BIB and configuration hashes; task bundles; resolved policy and data;
+Snapshot namespace, name and UID; test revisions and results; publication records; and
+AMI account and region IDs with the backing-disk checksum. Retain these
 beyond PR registry expiry and garbage collection.
 
-Protect candidates during qualification/approval with
-test.appstudio.openshift.io/keep-snapshot set to true or an approved Go duration
-(for example 720h from creation). Assign expiry/removal ownership. GC counts, rather than
-ages, roughly 640 push/70 PR Snapshots per tenant (quota 1024), plus five latest unreleased
+Protect candidates during qualification and approval with
+`test.appstudio.openshift.io/keep-snapshot` set to true or an approved Go duration
+(for example 720h from creation). Assign owners for expiry and removal. GC retains roughly 640 push and 70 PR Snapshots
+per tenant (quota 1024) by count, not age, plus the five latest unreleased
 push Snapshots per Component. Busy nudges can delete unprotected candidates in 1–2 days.
 Invalid durations leave them unprotected; protected CRs count against limits and protect
 no blobs, signatures or run evidence.
 
-Release protection lasts until KubeArchive removes the Release: default five days,
-releaseGracePeriodDays at most 30. Set it deliberately, retrieve older records through
-KubeArchive and recreate old candidates from the bill of materials
+Release protection ends when KubeArchive removes the Release: five days by default,
+at most 30 via releaseGracePeriodDays. Set it deliberately; retrieve older records through
+KubeArchive and recreate candidates from the bill of materials
 ([retention](https://konflux-ci.dev/docs/releasing/create-release-plan/)).
-With execution-site owners, prove independent post-pruning retrieval of build/test/publisher
-evidence; reuse records and export only needed qualification/recovery logs.
-Define readers/sanitization per destination. Preserve useful public identities/counts/
-diagnostics; restrict customer/lab material and prove completeness/safe forge reporting
+With execution-site owners, prove independent retrieval of build, test and publisher
+evidence after pruning. Reuse records; export only necessary qualification and recovery logs.
+Define readers and sanitization per destination. Preserve useful public identities, counts
+and diagnostics; restrict customer and lab material and prove complete, safe forge reporting
 ([CI contract](ci-bootstrap-spec.md#evidence-visibility)).
 
-Releasable images must omit quay.expires-after, including never. Preserve release/upgrade
-baselines through Component/tenant retirement: ImageRepository deletion can remove Quay
-repositories without expiry labels. Approve durable storage or owned preservation and prove
-retrieval/verification after build credentials disappear. Include AMI-recreation raw disks,
+Releasable images must omit quay.expires-after, including never. Preserve release and upgrade
+baselines after Component or tenant retirement: ImageRepository deletion can remove Quay
+repositories without expiry labels. Approve durable storage or owned preservation; prove
+retrieval and verification after build credentials disappear. Include AMI-recreation raw disks,
 released collection tarballs, source containers and signed metadata; customer raw downloads
 are optional ([Snapshot GC](https://konflux-ci.dev/docs/testing/integration/snapshots/#quotas-and-garbage-collection),
 [deletion](https://konflux-ci.dev/docs/building/deleting/)).
