@@ -630,8 +630,10 @@ pytest, testinfra, skopeo) is pinned in `Dockerfile.ci`; the test EE is built by
 
 - Site-to-Site VPN can be exercised wholly in AWS with a simulated on-prem gateway (for
   example, Libreswan on an instance with a public address).
-- DX needs a partner hosted connection, which the lab Terraform already anticipates.
-  Order one whose parent connection is jumbo-capable, since AWS can enable jumbo frames
+- DX needs a partner hosted connection. The lab Terraform plans a hosted *private* VIF,
+  which cannot attach to a transit gateway; a TGW profile needs a
+  [transit VIF](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html),
+  which AWS supports on hosted connections of any speed. Order one whose parent connection is jumbo-capable, since AWS can enable jumbo frames
   on a hosted connection only then, and the 1550-byte path cannot be qualified without
   them. Run DX qualification in the release lane; agree its frequency and any
   evidence reuse with QE, preserving candidate binding and required coverage.
