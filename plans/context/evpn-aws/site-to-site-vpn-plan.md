@@ -147,30 +147,28 @@ It defines prefixes, routing policy, reachability, MTU and ownership.
 
 ### Current code
 
-[Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
-creates TGW, but no VPN. The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
-is invalid; 7501’s owner must rewrite and record the criterion for the chosen
-profile before claiming satisfaction.
+The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches)
+is invalid. Before claiming acceptance, 7501’s owner must rewrite and record the
+chosen-profile criterion.
 
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
-uses an infra relay to avoid full-mesh BGP, centralize policy, decouple on-premises
-from cloud topology and bound HA independently of clusters, matching
+relay avoids full-mesh BGP, centralizes policy, decouples on-premises from cloud
+topology and keeps relay availability independent of clusters, matching
 [HPSTRAT-714’s scope](context.md).
 
 ### Design
 
 #### VTEPs and gateway
 
-Each TGW attachment [associates with one table and can propagate into several](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
-Select attachment propagation by table; constrain advertised prefixes at their BGP
-source. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
-for on-premises VTEP/control prefixes and infra↔cluster control traffic through TGW;
-propagation does not populate VPC tables. Enable each required AZ.
-Remove owned WG-only TGW→infra/relay-ENI routes before VPN/DX; same-prefix static
-routes override propagated routes. Assert routing and capture relay traffic.
-[VGW preference and asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
-do not imply both directions use one tunnel. Test both tunnels and compatible
-TGW ECMP paths; aggregation does not guarantee one-flow throughput.
+Associate each TGW attachment [with one lookup table and selected propagation tables](https://docs.aws.amazon.com/vpc/latest/tgw/how-transit-gateways-work.html).
+Filter advertised prefixes at their BGP source. Add [subnet routes](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html)
+through TGW for on-premises VTEP/control prefixes and infrastructure/cluster control
+traffic; propagation does not populate VPC tables. Enable each required availability zone.
+Remove owned WireGuard-only routes through the infrastructure attachment and relay
+interface before VPN/DX; same-prefix static routes override propagated routes.
+Assert routing and capture relay traffic. A [preferred VGW tunnel](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html)
+need not match the return path. Test both tunnels and compatible TGW ECMP paths
+without assuming single-flow aggregation.
 
 Verify primary-ENI annotations and [every node’s subnet coverage](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
 [discovery](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/node/controllers/evpn/evpn_node_controller.go) does not identify AWS primary ENIs automatically.
@@ -184,14 +182,14 @@ network access lists, UDP 4789, TCP 179, return paths and source/destination che
 
 #### EVPN peering
 
-Open dependency [#23 discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
-and its [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
-are not baseline. Like the prototype, the relay terminates WireGuard; its single
-appliance peer uses the WireGuard inner address with single-hop BGP, while workload
-peers use multihop. For VPN/DX, advertise an on-premises EVPN peering address and
+In pending [#23](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml),
+the [next-hop-preserving relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
+terminates WireGuard, as in the prototype; its single appliance peer uses single-hop
+BGP on the WireGuard inner address, while workload peers use multihop.
+For VPN/DX, advertise an on-premises EVPN peering address and
 configure update-source and ebgp-multihop. This address must be separate from the
 IPsec endpoint. VXLAN traffic bypasses the relay.
-Consult Vincenzo Palmieri (7515) on per-cluster
+Consult 7515 on per-cluster
 discovery, autonomous system numbers, route targets and peering.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
 Qualify authentication and limits.
@@ -203,7 +201,7 @@ originate advertisements for TGW, but filter VPC CIDRs for VGW; they do not crea
 missing forwarding routes. [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
 include 200 AWS→on-premises prefixes/TGW
 (IPv4+IPv6 combined), and default 100 on-premises prefixes per BGP session/family,
-configurable to 1,000. Both transports share the gateway; qualify
+configurable to 1,000. Qualify
 [actual VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html)
 and the smallest VPN/DX failover budget, including existing flows.
 A [hosted connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html)
