@@ -44,7 +44,7 @@ checked criteria/comments grant no exception.
 4. Test network interfaces, isolation and replacement in OpenShift for 1–2 hours;
    the two-cluster network costs $0.265/hour plus extras.
 5. Cap capacity/failover tests at two hours: $0.43 standard or $1.53 large-network
-   cost, including the customer-gateway IP. Budget soaks separately.
+   cost, including the customer gateway (CGW) IP. Budget soaks separately.
 
 ### Implementation order
 
@@ -125,15 +125,18 @@ The durations are assumptions.
 
 ### CI on Prow
 
-| Lane | Gateway | VPN | Relay | OCP | Remaining gap |
+| Lane | Gateway | VPN | Relay | OpenShift | Remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| Current emulation | Emulated | WG | Container | No | Fast regression only |
-| AWS + FRR | TGW/VGW | Real, two | #23 EC2 | No | New steps/IAM; cheaper cloud proof |
-| AWS + IPI | TGW/VGW | Real, two | #23 EC2 | Yes | New TGW/VPN steps/IAM; quotas/support; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
+| Current emulation | Emulated | WireGuard | Container | No | Fast regression only |
+| AWS + FRR | TGW/VGW | Real, two | #23 EC2 | No | New steps/permissions; cheaper cloud proof |
+| AWS + IPI | TGW/VGW | Real, two | #23 EC2 | Yes | New TGW/VPN steps/permissions; quotas/support; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
 
-AWS+IPI looks closest; Jaime/CI/QE choose cadence/gates. [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
-trades ENI fidelity for OCP coverage.
-The team needs a funded account, identity, secrets, DNS, quotas and regional lease capacity. Test Platform must approve identity/key and passed-role containment, the credential mode and cancellation budgets before any AWS lane. Demonstrate cancellation cleanup; the [full approval requirements](#aws-test-approvals) follow.
+Installer-provisioned infrastructure (IPI) looks closest; Jaime and CI/quality-engineering
+owners choose cadence and gates. [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh)
+offers OpenShift coverage with different network-interface fidelity.
+The team needs a funded account, identity, secrets, DNS, quotas and regional lease
+capacity. See [approval requirements](#aws-test-approvals) for Test Platform’s
+identity, credential-mode and cancellation gates.
 
 ## Implementation detail
 
@@ -248,7 +251,8 @@ CNV owners set migration goodput, dirty rate, concurrency and recovery. Qualify 
 provides AWS OCP. PerfScale’s [5.0 network-workloads (14h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.0-nightly-x86.yaml)
 includes EVPN setup; [5.1 evpn (6h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.1-nightly-x86.yaml)
 omits it. [Setup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift-qe/bgp-setup/openshift-qe-bgp-setup-commands.sh)
-unmanages CVO/CNO and replaces FRR; neither proves EGA parity.
+unmanages the Cluster Version and Network Operators (CVO/CNO) and replaces FRR;
+neither proves EGA parity.
 Apply [route advertisements/FRR provider](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-route-advertisements-enable.adoc)
 and [local gateway/global IP forwarding](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc)
 with CNO still managed.
@@ -277,17 +281,20 @@ us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
 
 Deliver [pipeline requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
 
-- Funded account/IAM user, cluster-secrets bundle, IPI Route53 base domain.
-- TGW/VGW/VPN/CGW/EIP/IPI quotas; default [five TGWs per account per Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
-- Owned cluster-profiles-config entry; dedicated Boskos quota slice with regional headroom.
+- Provide a funded account and IAM user, the cluster-secrets bundle and an IPI
+  Route53 base domain.
+- Obtain TGW/VGW/VPN/CGW/EIP/IPI quotas; the default is
+  [five TGWs per account per Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
+- Register an owned cluster-profiles-config entry and reserve a dedicated Boskos
+  quota slice with regional headroom.
 
 [Profiles expose credentials to every step](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/),
 including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
 via CLUSTER_PROFILE_DIR.
 Before the AWS canary, Test Platform must approve and demonstrate least-privilege
 permissions and tag-based containment for every created identity/key and passed role
-([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)),
-using these paths. Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
+([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)).
+Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html)
 or approved precreated roles. Choose the IPI Cloud Credential Operator (CCO) mode:
 [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc)
 ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc))
