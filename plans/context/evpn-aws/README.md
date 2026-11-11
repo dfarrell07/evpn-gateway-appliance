@@ -88,7 +88,7 @@ parallel. Record accepted decisions in the decision list.
 | [Source findings](source-audit.md) | Public-import blockers and open defects at the inspected prototype revision |
 | [Ansible validated content](ansible-validated-content-plan.md) | Checklist gaps for the `network.evpn_gateway` validated-content candidacy and the fixes |
 | [Networking handoff](networking-spec.md) | Source gaps and interfaces to networking/QE qualification |
-| [Site-to-Site VPN](site-to-site-vpn-plan.md) | CORENET-7500 requirements audit, transport design and implementation sequence |
+| [Site-to-Site VPN](site-to-site-vpn-plan.md) | CORENET-7500 transport proposal, owner questions and implementation sequence |
 
 [Prior art](prior-art.md) identifies reusable code and its limits;
 [source evidence](source-evidence.md) records checked revisions and the reasons
