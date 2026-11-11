@@ -169,8 +169,7 @@ including CGW IP. Budget soaks separately.
 
 ### Cost model
 
-[Oregon rates](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json)
-include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn/pricing/)).
+[Oregon fixtures](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json) include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn/pricing/)).
 
 | Fixture | Hour | 24-hour leak |
 | --- | --- | --- |
@@ -179,9 +178,10 @@ include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn
 | TGW, infra + two clusters | $0.26 | $6.24 |
 | Large TGW, infra + one cluster | $0.76 | $18.24 |
 
-Additional cluster/DX attachments cost $0.05/hour; [TGW processing](https://aws.amazon.com/transit-gateway/pricing/)
-costs $0.02/GB entering TGW. Route Server adds $0.75/endpoint-hour; CGW IPv4 adds $0.005/hour.
-Four one-hour TGW/FRR runs/day cost ~$1.79. A four-hour nightly OpenShift run costs ~$6.32 for one cluster or $11.13 for two. See the [assumptions and exclusions](#cost-assumptions).
+Added cluster/DX attachments cost $0.05/hour; [TGW ingress](https://aws.amazon.com/transit-gateway/pricing/) costs $0.02/GB.
+Route Server costs $0.75/endpoint-hour; CGW IPv4 costs $0.005/hour.
+Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
+~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
 
 ### CI on Prow
 
@@ -196,10 +196,10 @@ choose cadence and gates. [Baremetalds](https://github.com/openshift/release/blo
 
 ### Cost assumptions
 
-The native-AMI FRR estimate uses an m6i.xlarge CGW and two t3.small relay/peer instances:
+FRR assumes a native AMI, m6i.xlarge CGW and two t3.small relay/peer instances:
 ~$0.23 [Linux compute](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20West%20%28Oregon%29/Linux/index.json) plus $0.215 TGW network/hour.
 OpenShift uses six m6i.xlarge instances/cluster plus CGW and relay.
-Durations are assumptions; both exclude bootstrap, LB/NAT, storage, licensing,
+Durations are assumed; both exclude bootstrap, LB/NAT, storage, licensing,
 data, DX ports/partners and metal/CNV.
 
 ### CI setup and fixtures
