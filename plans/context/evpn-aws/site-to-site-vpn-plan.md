@@ -166,26 +166,24 @@ Return routes must target the selected TGW or [VGW via VPC route propagation/exp
 Use Libreswan at both ends of local/CI emulation: [already installed](../../../image/rhel10/Containerfile),
 [RHEL-supported and FIPS-capable](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/configuring_and_managing_networking/index).
 Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
-and FRR BGP over a distinct, nonreserved link-local /30 per tunnel (AWS's inside-CIDR range); emulate CGW-side NAT.
+and FRR BGP (AWS's 10/30-second keepalive/hold) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
 IKEv2 only; IKE AES256 (CBC), SHA2-256 integrity/PRF, DH14; ESP AES256 (CBC), SHA2-256, PFS14;
-PSK authentication with synthetic local secrets; AWS defaults of DPD 40 s/`Clear`,
+random per-run 64-character pre-shared keys (FIPS-strength); AWS defaults of DPD 40 s/`Clear`,
 startup `Add` (CGW initiates), IKE/ESP lifetimes 28,800/3,600 s, rekey margin 270 s/fuzz 100%.
-Map behavior rather than option names: [Libreswan](https://libreswan.org/man/ipsec.conf.5.html) IKEv2 uses `retransmit-timeout`, not `dpdtimeout`,
-and its rekey fuzz increases the margin; reproduce AWS's within-margin window in the
-endpoint fixture and compare observed DPD/rekey timing in the AWS canary.
+[Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`), and its fuzz
+only extends the margin; compare observed DPD/rekey timing in the AWS canary.
 With NAT-T, [AWS's CBC/SHA2-256 table](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1422/1382;
 subtract IPv4 VXLAN's 50 bytes for workload MTU 1372, inner TCP MSS 1332 (IPv4)/1312 (IPv6).
 Apply that same budget and bidirectional inner MSS clamp locally and in AWS; test oversized UDP/DF
 without relying on [PMTUD (unsupported by AWS VPN)](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html).
 Short CI forces rekey/failure; a separately budgeted ≥8-hour soak checks natural IKE/ESP rekeys.
 
-Adapt [AWS’s vendor-agnostic IKEv2 parameters](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-dynamic-routing-examples.html) to local Linux IPsec/FRR with synthetic keys;
-check each real connection’s [generated configuration](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html).
+Check each real connection’s [generated configuration](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetVpnConnectionDeviceSampleConfiguration.html) against the pinned profile.
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html), [dead-peer detection/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
 [maintenance routing preferences (MED)](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html), failover and coordinated
 [AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
-Pin appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot, FIPS and MTU/MSS/DF.
+Pin appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot and FIPS.
 Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go) and [OpenPERouter reflector](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go) cases against EGA artifacts.
 
 [VPN ceilings](networking-spec.md#required-handoff-to-ciqe) are 1446 tunnel bytes and 1396 inner IPv4 VXLAN bytes;
