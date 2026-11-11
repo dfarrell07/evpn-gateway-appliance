@@ -1,9 +1,18 @@
 # AWS Site-to-Site VPN transport
 
-**TGW with a shared infra VPC looks the better fit for multiple clusters; VGW remains
-a single-cluster option. Jaime (7498) decides on 7500, consulting Vincenzo Palmieri
-(7515) on discovery/peering; 7501 needs an owner.**
-This proposal records no approval. Evidence was rechecked on 2026-11-11 against
+CORENET-7500 is an unapproved proposal. Provisioning creates an AWS Transit Gateway
+(TGW), but no VPN; #23’s discovery and relay are not baseline. AWS OpenShift tests
+remain experimental: release needs an accountable platform/version support decision
+or exception. Jaime Caamano (7498), consulting Vincenzo Palmieri (7515), chooses the
+gateway. TGW with shared infrastructure looks better for multiple clusters; a
+virtual private gateway (VGW) remains a single-cluster option. Assign 7501 and correct
+its virtual-interface criterion. Agree the proposed 7708/7500 handoff, responsibilities,
+budgets and gates. Test Platform must approve identity containment and cancellation
+cleanup before AWS tests. Start with the 30–60-minute owner/Test Platform review
+($0 cloud), then local IPsec, AWS routing and OpenShift qualification. Record
+[owner, date and evidence](kickoff-decisions.md).
+
+Evidence was rechecked on 2026-11-11 against
 baseline [`0cd313a`](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040).
 
 **First risk: OCP support.** [OCP 4.22 limits primary-CUDN EVPN to bare metal](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc);
