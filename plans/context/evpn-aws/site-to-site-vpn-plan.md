@@ -128,17 +128,10 @@ for the tunnel and 1396 for inner IPv4 VXLAN; cipher/NAT overhead can reduce it.
 
 ### BGP Cloud Connector
 
-[BCC `59f8b4b1`](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md)
-reconciles per-AZ Route Server peers and disables primary-ENI SourceDestCheck. Infrastructure
-owners provide Route Servers/endpoints and table associations/propagation.
-Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go)
-provide L3 reachability, not EVPN. [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html)
-updates VPC, not TGW, tables. Dummy VTEPs need per-node VPC routes plus
-TGW static/Connect; ENI VTEPs use VPC CIDRs. Return routes to on-premises must target
-the selected gateway—TGW for the hub or [VGW via propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw)—never workers.
-**Align without a 7500 dependency:** agree FRR/RouteAdvertisements and SourceDestCheck
-ownership. Coexistence must prove the [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
-cannot leak PodNetwork routes to EVPN peers; test startup and deletion.
+Coordinate with BCC without making it a dependency of 7500. Agree who owns FRR,
+RouteAdvertisements and the primary network interface’s source/destination-check
+setting. Test startup and deletion to prove BCC’s [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go)
+cannot advertise PodNetwork routes to EVPN peers.
 
 ### Test obligations
 
@@ -284,3 +277,14 @@ Await attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/v
 Tag taggable resources; journal everything by job ID. Test Platform must confirm
 TGW/VPN/CGW/EIP reapers; test partial-failure cleanup, byte caps and PSK-free artifacts.
 Two-cluster CI requires [custom provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh)/[sequential destroy](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh) (prior art: one VPC).
+
+### BCC integration
+
+[BCC `59f8b4b1`](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md)
+reconciles per-AZ Route Server peers and disables primary-ENI SourceDestCheck. Infrastructure
+owners provide Route Servers/endpoints and table associations/propagation.
+Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go)
+provide L3 reachability, not EVPN. [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html)
+updates VPC, not TGW, tables. Dummy VTEPs need per-node VPC routes plus
+TGW static/Connect; ENI VTEPs use VPC CIDRs. Return routes to on-premises must target
+the selected gateway—TGW for the hub or [VGW via propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw)—never workers.
