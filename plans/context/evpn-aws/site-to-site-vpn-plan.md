@@ -41,7 +41,8 @@ needs an owner-recorded correction before claiming the criterion satisfied.
 | Choice | TGW hub | VGW profile |
 | --- | --- | --- |
 | Topology | Shared infra relay, independent of clusters | Cluster-local relay keeps the first three benefits above; loses independent relay lifecycle and inter-VPC transit |
-| VPN | Dynamic-routing ECMP; up to 5 Gbps/tunnel | One preferred AWS egress tunnel; no VPN ECMP |
+| [VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) | ECMP; up to 1.25 Gbps/tunnel, or 5 Gbps with Large Bandwidth Tunnels at $0.60/hour/connection | Up to 1.25 Gbps/tunnel; no ECMP or Large Bandwidth Tunnels |
+| [Routing](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) | Static VPC subnet routes; up to 1,000 dynamic routes from CGW | VPC route propagation; up to 100 dynamic routes from CGW |
 | DX | Transit VIF → DX gateway → TGW; maximum MTU 8500 | Private VIF → VGW, directly in one Region or via DX gateway; maximum MTU 9001 |
 | Trade-off | Shared hub, attachment/data fees and isolation policy | Cheaper, fewer resources, no inter-VPC transit hub |
 
@@ -129,9 +130,8 @@ expected live migration to fail at reduced inner MTU; 7514 owns the internet-mod
 acknowledgement. Validate that expectation with CNV.
 Reuse [OVN EVPN cases](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go)
 and [OpenPERouter reflector cases](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go)
-against EGA artifacts. Standard [up-to-1.25-Gbps/140k-PPS tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)
-are functional-test capacity; CNV owners set migration goodput, dirty rate,
-concurrency and recovery. Qualify [large tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) separately.
+against EGA artifacts. Standard tunnels cap at [140k PPS](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html);
+CNV owners set migration goodput, dirty rate, concurrency and recovery. Qualify large tunnels separately.
 
 ### Cost model
 
