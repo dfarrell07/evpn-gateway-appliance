@@ -49,22 +49,12 @@ release requires an accountable platform/version support decision or exception.
 
 ### Implementation order
 
-Agree contracts and lifecycle ownership first. Qualify local IPsec regression,
+Agree contracts and lifecycle ownership first. We propose that [7708](https://redhat.atlassian.net/browse/CORENET-7708) implement
+IPsec/DX host behavior and transport validation, while [7500](https://redhat.atlassian.net/browse/CORENET-7500)
+integrates AWS lifecycle, configuration handoff and acceptance. Qualify local IPsec regression,
 then AWS/FRR routing and OpenShift, including second-cluster isolation and cleanup.
 Document qualified profiles, recovery, rotation and limits, with release evidence
 tied to the tested candidate.
-
-## Requirements and scope
-
-7498 requires AWS VPN and Direct Connect (DX); WireGuard is for development and tests.
-We propose that [7708](https://redhat.atlassian.net/browse/CORENET-7708) implement
-IPsec/DX host behavior and transport validation, while [7500](https://redhat.atlassian.net/browse/CORENET-7500)
-integrates AWS lifecycle, configuration handoff and acceptance. The handoff identifies
-transport endpoints, EVPN peers and VXLAN tunnel endpoints (VTEPs) separately.
-It defines prefixes, routing policy, reachability, packet-size limits (MTU) and ownership.
-7515 owns native OpenShift integration; 7709 implements MTU/MSS/DF;
-7514 qualifies OCP internet mode; 7511 covers security/FIPS;
-[CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
 ## Current code
 
@@ -76,6 +66,8 @@ profile before claiming satisfaction.
 ## Design
 
 ### VTEPs and gateway
+
+7498 requires AWS VPN and Direct Connect (DX); WireGuard is for development and tests.
 
 VPC means virtual private cloud. Multipath routing (ECMP) uses equal-cost paths.
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md)
@@ -214,6 +206,15 @@ termination, bounded fixture cleanup first, bounded gathering and the applicable
 destroys. Demonstrate cancellation cleanup before enabling the lane.
 
 ## Implementation detail
+
+### Requirements and scope
+
+The handoff identifies
+transport endpoints, EVPN peers and VXLAN tunnel endpoints (VTEPs) separately.
+It defines prefixes, routing policy, reachability, packet-size limits (MTU) and ownership.
+7515 owns native OpenShift integration; 7709 implements MTU/MSS/DF;
+7514 qualifies OCP internet mode; 7511 covers security/FIPS;
+[CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
 ### Routing and VTEP checks
 
