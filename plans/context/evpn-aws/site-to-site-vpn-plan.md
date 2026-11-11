@@ -170,8 +170,10 @@ and UDP 500/4500, without a bypass route. Nested fixtures need a
 [supported KVM host](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html)
 and separate budget; AWS hosting omits physical WAN conditions.
 
-Approve every eligible [`openshift-org-aws`](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cluster-profiles/cluster-profiles-config.yaml)
-member or an owned named/dedicated profile. [Boskos slices](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/generate-boskos.py)
+An owned profile is the default, as [pipeline-spec](pipeline-spec.md#clusters-and-accounts) requires.
+Reusing the shared [`openshift-org-aws`](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cluster-profiles/cluster-profiles-config.yaml)
+pool needs Test Platform approval of IAM and quota headroom on every member, since Boskos may
+assign any of them; AWS defaults to [five TGWs per account](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html). [Boskos slices](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/generate-boskos.py)
 are concurrency, not AWS quota/IAM proof. Test Platform/account owners must confirm
 permissions, multi-cluster capacity, lease/region alignment and cleanup policies.
 [Provisioning](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)
