@@ -549,8 +549,9 @@ deploy -> `deploy.yml` -> validate) on a host with a kernel; `test/e2e/run_remot
 it for the VM model — it exports the injected base images, ships them to the target over SSH,
 builds the EE and appliance images there, then runs the lane. Its toolchain (containerlab,
 pytest, testinfra, skopeo) is pinned in `Dockerfile.ci`; the test EE is built by
-`make ee-image`. The openshift/release Prow job wiring (the ci-operator config that calls
-`run_remote.sh`) is the remaining cross-repo TODO.
+`make ee-image`. openshift/release [#87688](https://github.com/openshift/release/pull/87688)
+(merged 2026-10-29) wires `ci/prow/e2e` to `run_remote.sh` on an EC2 VM from the
+`openshift-image-based-infra-aws-ec2` chain.
 
 ### Required gates
 
