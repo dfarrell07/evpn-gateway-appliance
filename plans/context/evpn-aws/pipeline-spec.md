@@ -656,8 +656,9 @@ evidence](prior-art.md#ocp-upgrade-qualification).
 
 ### Support scope and scale
 
-A TGW-associated Direct Connect gateway requires a transit VIF. The 2026-10-01 review
-interprets 7501's "private VIF and TGW associations" that way; Jira correction remains pending. Resolve the other source-contract mismatch, the per-transport inner
+7501's VIF follows the gateway choice: transit for TGW, private for VGW. Its
+"private VIF and TGW associations" pairing is invalid; Jira correction remains pending.
+Resolve the other source-contract mismatch, the per-transport inner
 MTU (1500-byte workload IP packets need jumbo DX; AWS VPN leaves at most 1396 bytes), with Architecture
 before implementing its check, as the
 [networking handoff](networking-spec.md#required-handoff-to-ciqe) details.

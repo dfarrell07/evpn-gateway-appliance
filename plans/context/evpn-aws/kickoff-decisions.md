@@ -46,7 +46,7 @@ under the rule above. Reviewer identity alone does not supply that owner.
 | Canonical source is public `github.com/openshift/evpn-gateway-appliance`, Apache-2.0, owned by OpenShift Core Networking | DPP-22292 (approved and created 2026-09-28; license, `OWNERS` and these documents, no product source) |
 | Azure and GCP implementations are out of scope for this epic | CORENET-7498 scope |
 | FRR and `frr-metrics` come from the Red Hat–built `frr-rhel9` image ([option A](pipeline-spec.md#runtime-payload-corenet-7505); the review wrote "openshift/frr image", read here as the image built from `openshift/frr`), and `frr-metrics` must be changed to need no Kubernetes cluster and to export EVPN metrics (decision 10, in part) | Review of pull request #2 by the Networking maintainers, 2026-10-01 (comment by `jcaamano`) |
-| A Direct Connect gateway attached to a TGW uses a transit VIF, not a private VIF (7501's "private VIF" is read that way) | Same review |
+| 7501's VIF follows the gateway choice: transit for TGW, private for VGW; its private-VIF/TGW pairing is invalid | Same review for TGW; [gateway options](site-to-site-vpn-plan.md#gateway-options) remain open |
 | The collection's namespace and name are `network.evpn_gateway` (7499 names `redhat.evpn_migration`); the collection's issue tracker is to move to a Jira project not yet chosen, recorded in its README | Review comments on pull request #3, 2026-10-02 (`jcaamano`) |
 | Source CI runs as Prow tests that call scripts or Make targets, with no test logic in the test definition; GitHub Actions is not assumed | Review comment on pull request #3, 2026-10-02 (`jcaamano`) |
 | 7504's VNI/MAC views and 7505's "approved upstream" images follow decision 10 | Same review |
@@ -62,8 +62,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
 ### Start now, without waiting for engineering
 
 - **Jira conflicts (review direction 2026-10-01; owner and Jira correction pending).** The review
-  proposed resolutions for the three criteria. A Direct Connect gateway attached to a TGW
-  needs a transit VIF, so 7501's "private VIF and TGW associations" is read as a transit VIF.
+  proposed resolutions for the three criteria. 7501 needs a transit VIF for TGW or a
+  private VIF for VGW; its "private VIF and TGW associations" pairing is invalid.
   7505's "approved upstream" images and 7504's
   VNI/MAC views follow decision 10: the Red Hat–built `frr-rhel9` image and an `frr-metrics` that
   gains EVPN metrics ([coverage](pipeline-spec.md#metrics-corenet-74997504)). The Jira criteria
