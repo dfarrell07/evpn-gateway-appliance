@@ -259,9 +259,14 @@ Prove least privilege and tag containment across created identities/keys and
 passed roles before the canary ([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)).
 Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html) or approved precreated roles.
 Retain [Prow trust and ok-to-test checks](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-For each AWS lane, Test Platform must approve a cancellation grace period covering, in order:
-interrupted-step termination; diagnostic snapshots from the CGW and relay (security association metadata, routes and journals), free of PSKs and IKE/ESP keys;
-fixture cleanup; remaining diagnostics; and all teardown, each time-limited.
+Test Platform: approve each AWS lane's cancellation grace period for these time-limited steps, in order:
+
+1. Stop interrupted work.
+2. Snapshot CGW and relay security association metadata, routes and journals, excluding PSKs and IKE/ESP keys.
+3. Clean fixtures.
+4. Collect remaining diagnostics.
+5. Finish teardown.
+
 Prove cancellation cleanup before enabling each AWS lane.
 
 ### Cancellation mechanics
