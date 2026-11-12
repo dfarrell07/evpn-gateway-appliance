@@ -94,9 +94,8 @@ from on-premises ([HPSTRAT-714](context.md)).
 
 Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc) elastic network-interface (ENI) IPv4 VXLAN endpoints (VTEPs),
 as [OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
-ECMP provides equal-cost multipath routing; MTU limits packet size.
 
-[TGW VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) supports ECMP and up to 1.25 Gbps/tunnel, or 5 Gbps Large Bandwidth Tunnels
+[TGW VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) supports equal-cost multipath routing (ECMP) and up to 1.25 Gbps/tunnel, or 5 Gbps Large Bandwidth Tunnels
 at $0.60/hour/connection. VGW caps at 1.25 Gbps/tunnel without ECMP/large tunnels.
 [Customer gateway (CGW) dynamic advertisement limits](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) are 1,000 (TGW) or 100 (VGW).
 DX requires [transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html) (maximum MTU 8500),
