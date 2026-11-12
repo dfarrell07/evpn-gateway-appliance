@@ -136,8 +136,8 @@ For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-pr
 (update-source, ebgp-multihop) distinct from the IPsec endpoint; VXLAN bypasses the relay.
 Consult 7515 on per-cluster discovery, autonomous system numbers, route targets and peering.
 Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
-Qualify authentication and limits; replacing WireGuard and moving forwarding to the
-emulated AWS endpoint changes both and needs 7515/7708 acceptance.
+Obtain 7515/7708 acceptance of authentication and limits for the IPsec transport
+and the separate emulated AWS endpoint.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
 
 #### Direct Connect
