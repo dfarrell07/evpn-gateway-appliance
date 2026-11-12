@@ -3,8 +3,7 @@
 CORENET-7500 proposal (assignee Daniel Farrell; Jira acceptance criteria absent on 2026-11-10). [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
 creates Transit Gateway (TGW), but no VPN; [pending #23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
 and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
-are not baseline. AWS OpenShift tests remain experimental; release needs an
-accountable platform/version support decision or exception.
+are not baseline. AWS OpenShift tests remain experimental.
 Test Platform must approve [identity containment and cancellation
 cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence](kickoff-decisions.md).
 
@@ -17,7 +16,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 3. Who takes 7501 and records its corrected [virtual-interface (VIF) criterion](source-audit.md#3-configuration--structure-mismatches) before acceptance?
 4. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
 5. Name a coordinator for [relay availability and multihoming](#evpn-peering), transport, security, and CI budgets, gates and cleanup.
-6. OpenShift Virtualization (CNV): set migration goodput, dirty rate, concurrency and recovery.
+6. OpenShift Virtualization (CNV): set migration goodput, dirty rate, concurrency and recovery, and validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU ([HPSTRAT-714](context.md)).
 7. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
 8. Keep or remove the WireGuard code path after migration?
 9. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
@@ -25,6 +24,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 11. Test Platform: approve each lane's cancellation grace period and reapers for gateways, VPNs and Elastic IPs.
 12. Choose IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or Manual/STS denying user and key creation.
 13. Jaime and CI/QE owners: choose AWS lane cadence and gates.
+14. Agree ownership: [7708](https://redhat.atlassian.net/browse/CORENET-7708) handles IPsec and DX host behavior and validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500) handles AWS lifecycle, configuration handoff and acceptance.
 
 ### Ranked evidence spikes
 
@@ -37,8 +37,6 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 
 ### Implementation order
 
-Agree contracts and lifecycle ownership: [7708](https://redhat.atlassian.net/browse/CORENET-7708) would implement IPsec/DX host behavior
-and validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500) would integrate AWS lifecycle, configuration handoff and acceptance.
 After the [spikes](#ranked-evidence-spikes), qualify OpenShift, including second-cluster
 isolation and cleanup.
 
@@ -56,7 +54,7 @@ owner review and AWS approval. Local IPsec has no VPN charges; qualify kernel IP
 
 Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 ~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
-Budget separately: an ≥8-hour natural-rekey soak, two hosted DX connections unless the gateway is chosen first, and costs the estimates exclude (bootstrap, LB/NAT, storage, licensing, data, DX ports/partners, metal/CNV).
+Budget separately: an ≥8-hour natural-rekey soak, and two hosted DX connections if gateway selection is deferred. Estimates exclude bootstrap, LB/NAT, storage, licensing, data, DX ports/partners and metal/CNV.
 Allow 1–2 hours for OpenShift [routing checks](#vteps-and-gateway); the two-cluster network costs $0.265/hour plus extras.
 Cap capacity/failover at two hours: $0.43 standard or $1.53 large-network cost,
 including CGW IP.
@@ -176,9 +174,11 @@ Use Libreswan at both ends of local/CI emulation: [already installed](../../../i
 Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
 and FRR BGP (AWS: keepalive 10 s, hold 30 s) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
-IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/0f4ff0ce0fd83b10e46d0d2afaae6ada14ce4e2e/crypto-policies.spec); confirm against the candidate's crypto-policies);
-random per-run 64-character pre-shared keys (FIPS-strength; alphanumerics, periods and underscores; no leading zero);
-AWS defaults: DPD 40 s with `Clear`; startup `Add` (CGW initiates); lifetimes IKE 28,800 s, ESP 3,600 s; rekey margin 270 s, fuzz 100%.
+
+- IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/0f4ff0ce0fd83b10e46d0d2afaae6ada14ce4e2e/crypto-policies.spec); confirm against the candidate's crypto-policies).
+- Pre-shared keys: random per run, 64 characters, FIPS-strength; alphanumerics, periods and underscores; no leading zero.
+- AWS defaults: DPD 40 s with `Clear`; startup `Add` (CGW initiates); lifetimes IKE 28,800 s, ESP 3,600 s; rekey margin 270 s, fuzz 100%.
+
 [Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs [`uniqueids=no`](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) and a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`); compare observed DPD/rekey timing in the AWS canary.
 With NAT-T, [AWS's AES-GCM-16 row](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1438/1398;
 subtract IPv4 VXLAN's 50 bytes for workload MTU 1388, inner TCP MSS 1348 (IPv4)/1328 (IPv6).
@@ -195,8 +195,6 @@ Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn
 Pin appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot and FIPS.
 Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go) and [OpenPERouter reflector](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go) cases against EGA artifacts.
 
-CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU ([HPSTRAT-714](context.md));
-7514 owns internet-mode acknowledgement.
 Qualify large tunnels separately.
 On relay loss, measure the EVPN forwarding outage and MAC flush time; assert VPN tunnels
 and underlay BGP stay up. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
@@ -232,6 +230,8 @@ and replaces FRR; neither proves EGA parity.
 
 Use an unattached customer VPC with [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html), UDP 500/4500 and no bypass route.
 Nested fixtures need [supported KVM](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) and separate budget; AWS omits physical WAN conditions.
+
+Two-cluster CI needs [custom provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh) and [independent per-cluster cleanup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh) that tolerates missing metadata, attempts every cluster, then reports failures (one-VPC prior art).
 
 ### Regional leases
 
@@ -275,4 +275,3 @@ Run [aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d
 await attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
 Test partial-failure cleanup,
 artifact-size limits and artifacts free of PSKs and IKE/ESP keys (no raw `ip xfrm state`).
-Two-cluster CI needs [custom provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh) and [independent per-cluster cleanup that tolerates missing metadata and reports failures after attempting every cluster](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh) (one-VPC prior art).
