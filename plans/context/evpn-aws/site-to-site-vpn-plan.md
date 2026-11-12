@@ -197,8 +197,8 @@ cipher/NAT can reduce both. CNV must validate the [prototype’s](https://gitlab
 7514 owns internet-mode acknowledgement.
 CNV owners set migration goodput, dirty rate, concurrency and recovery;
 standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html). Qualify large tunnels separately.
-Measure flush time and VPN outage as relay loss withdraws EVPN routes and flushes
-MAC forwarding entries despite VXLAN bypass. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
+On relay loss, measure the EVPN forwarding outage and MAC flush time; assert VPN tunnels
+and underlay BGP stay up. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 
 Allow 1–2 hours for OpenShift [routing checks](#vteps-and-gateway); the two-cluster network costs $0.265/hour plus extras.
 Cap capacity/failover at two hours: $0.43 standard or $1.53 large-network cost,
