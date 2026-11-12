@@ -143,7 +143,6 @@ For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-pr
 Consult 7515 on per-cluster discovery, autonomous system numbers, route targets and peering.
 Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
-Evidence: [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) ([HPSTRAT-714](context.md)); [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2).
 
 ### Direct Connect
 
@@ -192,7 +191,7 @@ Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn
 Pin appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot and FIPS.
 Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go) and [OpenPERouter reflector](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go) cases against EGA artifacts.
 
-CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU;
+CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU ([HPSTRAT-714](context.md));
 7514 owns internet-mode acknowledgement.
 Standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html). Qualify large tunnels separately.
 On relay loss, measure the EVPN forwarding outage and MAC flush time; assert VPN tunnels
