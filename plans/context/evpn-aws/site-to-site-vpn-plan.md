@@ -14,7 +14,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 1. Jaime Caamano (7498), consulting Vincenzo Palmieri (7515): choose Transit Gateway (TGW) or virtual private gateway (VGW).
 2. Who approves AWS EVPN support or an exception?
 3. Who takes 7501 and records its corrected [virtual-interface (VIF) criterion](source-audit.md#3-configuration--structure-mismatches) before acceptance?
-4. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
+4. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination for FRR, RouteAdvertisements and primary-ENI SourceDestCheck?
 5. Name a coordinator for [relay availability and multihoming](#evpn-peering), transport, security, and CI budgets, gates and cleanup.
 6. OpenShift Virtualization (CNV): set migration goodput, dirty rate, concurrency and recovery, and validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU ([HPSTRAT-714](context.md)).
 7. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
@@ -43,10 +43,10 @@ isolation and cleanup.
 Proposed dev/test migration, pending Networking/CI owner agreement:
 
 1. Implement `tunnel.type: ipsec` in the collection (currently accepted but unimplemented),
-   including two tunnels, routing, health checks and teardown; agree the 7708/7515 handoff.
+   including two tunnels, routing, health checks and teardown.
 2. Switch the emulation lane to the Libreswan profile below, with a separate AWS-endpoint
-   fixture; move VXLAN forwarding off the EVPN relay with 7708/7515 acceptance.
-3. Compare both transports for one week (proposed): L2/BGP, MTU/MSS, failover and runtime.
+   fixture; move VXLAN forwarding off the EVPN relay.
+3. Compare for one week: L2, BGP, MTU, MSS, failover and CI duration.
 4. After equivalent coverage passes, drop WireGuard from CI, then from image packages and defaults.
 
 Estimate: 5–8 engineering days (collection 3–5, fixture 1–2, comparison/cleanup 1), excluding
@@ -78,9 +78,8 @@ See the [routing checks](#vteps-and-gateway) and [cost model](#cost-model).
 | --- | --- | --- |
 | Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Does not test managed VPN, TGW/VGW routing, AWS ECMP or route limits. Non-FIPS hosts cannot qualify production FIPS behavior. |
 | AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Managed VPN, routing, ECMP, limits, CGW public IP, NAT-T and RHEL FIPS. Replace tunnels; record MED and failover; claim maintenance coverage only when observed. |
-| AWS + IPI | Same AWS canary profile, real OpenShift on 4.22 and the 5.x target; 4.22 → 5.x update if offered | OCP routing and MTU; nonzero EVPN cases per version. Adapt the [external FRR peer](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/openshift/test/infraprovider/openshift.go) from bare-metal setup or provide equivalent EGA assertions. Stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml); no CNV. |
+| AWS + [IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml) | Same AWS canary profile, real OpenShift on 4.22 and the 5.x target; 4.22 → 5.x update if offered | OCP routing and MTU; nonzero EVPN cases per version. Adapt the [external FRR peer](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/openshift/test/infraprovider/openshift.go) from bare-metal setup or provide equivalent EGA assertions. Stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml); no CNV. |
 
-[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml) is the proposed AWS lane.
 [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh) runs supported bare-metal EVPN but not AWS interfaces.
 
 ## Implementation detail
@@ -159,8 +158,7 @@ Qualify DX MTU and failover per the [networking handoff](networking-spec.md#requ
 
 ### BGP Cloud Connector
 
-Coordinate with BCC, but do not make 7500 depend on it. Agree FRR, RouteAdvertisements and
-primary-ENI SourceDestCheck ownership. Test startup/deletion to prove its [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go) cannot advertise PodNetwork routes to EVPN peers.
+Coordinate with BCC, but do not make 7500 depend on it. Test startup/deletion to prove its [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go) cannot advertise PodNetwork routes to EVPN peers.
 [BCC 59f8b4b1](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md) reconciles per-AZ Route Server peers and disables primary-ENI
 source/destination checks. Infrastructure owners supply servers/endpoints,
 table associations and propagation. Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go) provide L3, not EVPN;
