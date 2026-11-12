@@ -248,7 +248,7 @@ us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
 Deliver [pipeline profile requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
 
 - Obtain quotas for the selected gateway, VPN connections, customer gateways, Elastic IPs and OpenShift clusters; default TGW quota is [five/account/Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
-- Register an owned cluster-profiles-config entry and dedicated Boskos quota slice with regional headroom.
+- Reserve a dedicated Boskos quota slice with regional headroom.
 
 [Profiles expose credentials to all steps](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/), including [PR-built ansible-test-runner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/evpn-gateway-appliance/e2e/openshift-evpn-gateway-appliance-e2e-ref.yaml)
 via CLUSTER_PROFILE_DIR.
