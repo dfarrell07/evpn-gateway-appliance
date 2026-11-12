@@ -149,7 +149,7 @@ cannot attach to TGW.
 they do not install forwarding routes.
 [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) are 200 AWS-to-on-premises prefixes per TGW (IPv4 and IPv6 together)
 and, by default, 100 on-premises prefixes per address family per BGP session, configurable to 1,000.
-Qualify [VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html) and the smallest VPN/DX failover budget, including existing flows.
+Qualify [VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html); size MTU/MSS for the smaller of the VPN and DX paths and test existing flows during failover.
 
 #### BGP Cloud Connector
 
