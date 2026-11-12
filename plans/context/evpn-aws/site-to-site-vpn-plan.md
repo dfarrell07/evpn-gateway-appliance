@@ -55,6 +55,7 @@ XFRM/ESP support, qualified before switching CI; ~2–5 extra minutes per run is
 
 Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 ~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
+Budget separately: an ≥8-hour natural-rekey soak, two hosted DX connections unless the gateway is chosen first, and costs the estimates exclude (bootstrap, LB/NAT, storage, licensing, data, DX ports/partners, metal/CNV).
 
 ## Gateway and CI choices
 
@@ -150,7 +151,7 @@ and the separate emulated AWS endpoint.
 
 #### Direct Connect
 
-Order DX labs after gateway selection or budget two hosted connections:
+Order DX labs after gateway selection:
 each [connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) permits one VIF, non-adjustable. A DX gateway associated with a VGW/private VIF
 cannot attach to TGW.
 [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html) originate TGW advertisements or filter VGW VPC CIDRs;
@@ -186,7 +187,7 @@ With NAT-T, [AWS's AES-GCM-16 row](https://docs.aws.amazon.com/vpn/latest/s2svpn
 subtract IPv4 VXLAN's 50 bytes for workload MTU 1388, inner TCP MSS 1348 (IPv4)/1328 (IPv6).
 Apply that same budget and bidirectional inner MSS clamp locally and in AWS; test oversized UDP/DF
 without relying on [PMTUD (unsupported by AWS VPN)](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html).
-Require IKE and ESP rekeys initiated by each peer, with forwarding continuity: Libreswan's fuzz makes the CGW rekey before AWS's 270-second window, so include a canary phase with CGW rekey initiation disabled. Budget the ≥8-hour natural-rekey soak separately.
+Test IKE and ESP rekeys from each peer with continuous forwarding; Libreswan's fuzz makes the CGW rekey first, so disable CGW rekey initiation in one canary phase.
 
 Read back both tunnels’ [TunnelOptionSet via DescribeVpnConnections](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnConnectionOptions.html)
 and negotiated algorithms via [GetActiveVpnTunnelStatus](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetActiveVpnTunnelStatus.html); assert the pinned profile.
@@ -227,8 +228,7 @@ Route Server costs $0.75/endpoint-hour; CGW IPv4 costs $0.005/hour.
 FRR assumes a native AMI, m6i.xlarge CGW and two t3.small relay/peer instances:
 ~$0.23 [Linux compute](https://b0.p.awsstatic.com/pricing/2.0/meteredUnitMaps/ec2/USD/current/ec2-ondemand-without-sec-sel/US%20West%20%28Oregon%29/Linux/index.json) plus $0.215 TGW network/hour.
 OpenShift uses six m6i.xlarge instances/cluster plus CGW and relay.
-Durations are assumed; both exclude bootstrap, LB/NAT, storage, licensing,
-data, DX ports/partners and metal/CNV.
+Durations are assumed.
 
 ### CI setup and fixtures
 
