@@ -15,10 +15,13 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 
 1. Who approves AWS EVPN support or an exception?
 2. Who takes 7501 and records its corrected virtual-interface (VIF) criterion before acceptance?
-   Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
-3. Who coordinates [relay availability and multihoming](#evpn-peering), transport,
-   security, VM performance and CI on budgets, gates and cleanup? Does Networking approve
-   IPsec for dev/test, and retain the WireGuard code path after migration or remove it?
+3. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
+4. Who coordinates [relay availability and multihoming](#evpn-peering), transport,
+   security, VM performance and CI budgets, gates and cleanup?
+5. Does Networking approve IPsec for dev/test?
+6. Keep or remove the WireGuard code path after migration?
+7. Test Platform: approve VPN readback in a dedicated account/Region with no unrelated VPNs.
+8. Jaime and CI/QE owners: choose AWS lane cadence and gates.
 
 ### Ranked evidence spikes
 
@@ -178,8 +181,7 @@ Require IKE and ESP rekeys initiated by each peer, with forwarding continuity: L
 
 Read back both tunnels’ [TunnelOptionSet via DescribeVpnConnections](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnConnectionOptions.html)
 and negotiated algorithms via [GetActiveVpnTunnelStatus](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetActiveVpnTunnelStatus.html); assert the pinned profile.
-DescribeVpnConnections returns [tunnel pre-shared keys](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TunnelOption.html) and cannot be scoped by tag;
-the readback needs Test Platform approval and a dedicated account/Region with no unrelated VPNs.
+DescribeVpnConnections returns [tunnel pre-shared keys](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TunnelOption.html) and cannot be scoped by tag.
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html), [dead-peer detection/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
 [maintenance routing preferences (MED)](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html), failover and coordinated
 [AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
@@ -225,7 +227,7 @@ Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 | AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Catches managed-peer interoperability, route tables/ECMP/limits, public-IP CGW/NAT-T, and production RHEL FIPS provider; inject tunnel replacement and record MED/failover; count maintenance coverage only when it occurs |
 | AWS + IPI | Same AWS canary profile, real OpenShift on 4.22 and the 5.x target; 4.22 → 5.x update if offered | Catches native OCP routing/MTU and release differences; every target version needs an explicit nonzero EVPN case count; OVN-K OpenShift EVPN tests require an [external FRR peer](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/openshift/test/infraprovider/openshift.go) supplied only by bare-metal setup: adapt that setup for reuse or provide equivalent EGA assertions; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
 
-[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml) is the proposed AWS lane; Jaime and CI/QE owners choose cadence and gates.
+[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml) is the proposed AWS lane.
 [Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh) runs supported bare-metal EVPN but not AWS interfaces.
 
 ### Cost assumptions
