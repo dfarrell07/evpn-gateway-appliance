@@ -250,9 +250,6 @@ PerfScale [5.0 network-workloads (14h)](https://github.com/openshift/release/blo
 [5.1 evpn (6h)](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/config/openshift-eng/ocp-perfscale/openshift-eng-ocp-perfscale-main__aws-5.1-nightly-x86.yaml) omits it. Setup unmanages the Cluster Version Operator and CNO
 and replaces FRR; neither proves EGA parity.
 
-Replace [IKEv1/Quagga](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/vpn-gateway-strongswan.yml) in [AWS strongSwan](https://github.com/aws-samples/vpn-gateway-strongswan/blob/6c1caab6cb53c383ace6e4cc834d2c1e27ef924a/README.md) and [static routing](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/infrastructure/cloudformation/eks-hybrid-datacenter.yaml) in
-[Libreswan-VXLAN](https://github.com/aws-samples/sample-eks-hybrid-nodes-resilience/blob/11eebf6174d3862088f19a361cab73156a874159/README.md) fixtures before ECMP qualification.
-The [prototype appliance](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) uses Libreswan IPsec as CGW and AWS inside addresses for BGP.
 Use an unattached customer VPC with [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html), UDP 500/4500 and no bypass route.
 Test CGW-initiated NAT-T behind NAT; register its public IP and measure MTU.
 Nested fixtures need [supported KVM](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) and separate budget; AWS omits physical WAN conditions.
