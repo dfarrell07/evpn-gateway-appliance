@@ -16,9 +16,8 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 1. Who approves AWS EVPN support or an exception?
 2. Who takes 7501 and records its corrected [virtual-interface (VIF) criterion](source-audit.md#3-configuration--structure-mismatches) before acceptance?
 3. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
-4. Who coordinates [relay availability and multihoming](#evpn-peering), transport,
-   security, VM performance and CI budgets, gates and cleanup?
-5. Does Networking approve IPsec for dev/test?
+4. Who coordinates [relay availability and multihoming](#evpn-peering), transport, security and CI budgets, gates and cleanup? CNV owners: set migration goodput, dirty rate, concurrency and recovery.
+5. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
 6. Keep or remove the WireGuard code path after migration?
 7. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
 8. Test Platform: approve VPN readback in a dedicated account/Region with no unrelated VPNs, and IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with contained users, roles and keys ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc)), or Manual/STS with user and key creation denied.
@@ -144,8 +143,6 @@ For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-pr
 (update-source, ebgp-multihop) distinct from the IPsec endpoint; VXLAN bypasses the relay.
 Consult 7515 on per-cluster discovery, autonomous system numbers, route targets and peering.
 Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
-Obtain 7515/7708 acceptance of authentication and limits for the IPsec transport
-and the separate emulated AWS endpoint.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
 Evidence: [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) ([HPSTRAT-714](context.md)); [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2).
 
@@ -198,8 +195,7 @@ Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449
 
 CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU;
 7514 owns internet-mode acknowledgement.
-CNV owners set migration goodput, dirty rate, concurrency and recovery;
-standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html). Qualify large tunnels separately.
+Standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html). Qualify large tunnels separately.
 On relay loss, measure the EVPN forwarding outage and MAC flush time; assert VPN tunnels
 and underlay BGP stay up. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 
