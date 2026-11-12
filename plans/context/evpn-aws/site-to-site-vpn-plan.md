@@ -179,8 +179,7 @@ and FRR BGP (AWS's 10/30-second keepalive/hold) over a distinct, nonreserved lin
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
 IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/0f4ff0ce0fd83b10e46d0d2afaae6ada14ce4e2e/crypto-policies.spec); confirm against the candidate's crypto-policies);
 random per-run 64-character pre-shared keys (FIPS-strength; alphanumerics, periods and underscores; no leading zero);
-AWS defaults of DPD 40 s/`Clear`,
-startup `Add` (CGW initiates), IKE/ESP lifetimes 28,800/3,600 s, rekey margin 270 s/fuzz 100%.
+AWS defaults: DPD 40 s with `Clear`; startup `Add` (CGW initiates); lifetimes IKE 28,800 s, ESP 3,600 s; rekey margin 270 s, fuzz 100%.
 [Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs [`uniqueids=no`](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) and a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`); compare observed DPD/rekey timing in the AWS canary.
 With NAT-T, [AWS's AES-GCM-16 row](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1438/1398;
 subtract IPv4 VXLAN's 50 bytes for workload MTU 1388, inner TCP MSS 1348 (IPv4)/1328 (IPv6).
