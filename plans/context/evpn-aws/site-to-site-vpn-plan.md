@@ -158,7 +158,7 @@ primary-ENI SourceDestCheck ownership. Test startup/deletion to prove its [broad
 source/destination checks. Infrastructure owners supply servers/endpoints,
 table associations and propagation. Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go) provide L3, not EVPN;
 [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html) updates VPC tables, not TGW.
-Dummy VTEPs need per-node VPC routes plus TGW static/Connect; ENI VTEPs use VPC CIDRs.
+The dummy-interface VTEPs OpenShift documents would need per-node VPC routes plus TGW static routes or Connect attachments; ENI VTEPs use VPC CIDRs.
 Return routes must target the selected TGW or [VGW via VPC route propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw), never workers.
 
 #### Test obligations
