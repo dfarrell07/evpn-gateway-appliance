@@ -184,8 +184,7 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   VMware/NSX segments, which adds vmdk/ova if vSphere is supported; it does not replace qcow2 unless
   the Jira changes. The task breakdown (§7.3.3) also names bare metal, which would add an installer
   artifact (`build-vm-image` 0.3.2 accepts `anaconda-iso`, `bootc-installer`, `iso` and
-  `pxe-tar-xz`). A separately shipped FIPS
-  variant still needs approval.
+  `pxe-tar-xz`).
   Settle supported FIPS-mode BGP authentication ([contract](containerfile-refactor-spec.md#required-outcomes)). *Owner: PM /
   Architecture.*
 - **AMI channel.** *Owner: PM / cloud publishing / releng.*
