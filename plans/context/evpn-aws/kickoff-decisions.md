@@ -62,8 +62,7 @@ item for decisions 7, 8 and 13 to `@knobunc`.
 ### Start now, without waiting for engineering
 
 - **Jira conflicts (review direction 2026-10-01; owner and Jira correction pending).** The review
-  proposed resolutions for the three criteria. 7501 needs a transit VIF for TGW or a
-  private VIF for VGW; its "private VIF and TGW associations" pairing is invalid.
+  proposed resolutions for the three criteria.
   7505's "approved upstream" images and 7504's
   VNI/MAC views follow decision 10: the Red Hat–built `frr-rhel9` image and an `frr-metrics` that
   gains EVPN metrics ([coverage](pipeline-spec.md#metrics-corenet-74997504)). The Jira criteria
