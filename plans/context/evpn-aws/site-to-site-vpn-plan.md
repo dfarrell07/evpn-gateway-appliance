@@ -165,7 +165,7 @@ Use Libreswan at both ends of local/CI emulation: [already installed](../../../i
 Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
 and FRR BGP (AWS's 10/30-second keepalive/hold) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
-IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/c10s/crypto-policies.spec); confirm against the candidate's crypto-policies);
+IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/0f4ff0ce0fd83b10e46d0d2afaae6ada14ce4e2e/crypto-policies.spec); confirm against the candidate's crypto-policies);
 random per-run 64-character pre-shared keys (FIPS-strength; alphanumerics, periods and underscores; no leading zero);
 AWS defaults of DPD 40 s/`Clear`,
 startup `Add` (CGW initiates), IKE/ESP lifetimes 28,800/3,600 s, rekey margin 270 s/fuzz 100%.
