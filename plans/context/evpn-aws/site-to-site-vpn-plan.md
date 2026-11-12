@@ -76,7 +76,7 @@ See the [routing checks](#vteps-and-gateway) and [cost model](#cost-model).
 
 | Lane | Fixture | Coverage and limits |
 | --- | --- | --- |
-| Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Emulated endpoint, no managed VPN, TGW/VGW route tables, AWS ECMP or route limits; FIPS crypto provider follows runner host, so non-FIPS runs do not qualify production |
+| Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Does not test managed VPN, TGW/VGW routing, AWS ECMP or route limits. Non-FIPS hosts cannot qualify production FIPS behavior. |
 | AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Managed VPN, routing, ECMP, limits, CGW public IP, NAT-T and RHEL FIPS. Replace tunnels; record MED and failover; claim maintenance coverage only when observed. |
 | AWS + IPI | Same AWS canary profile, real OpenShift on 4.22 and the 5.x target; 4.22 → 5.x update if offered | OCP routing and MTU; nonzero EVPN cases per version. Adapt the [external FRR peer](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/openshift/test/infraprovider/openshift.go) from bare-metal setup or provide equivalent EGA assertions. Stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml); no CNV. |
 
