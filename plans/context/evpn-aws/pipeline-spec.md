@@ -656,10 +656,8 @@ evidence](prior-art.md#ocp-upgrade-qualification).
 
 ### Support scope and scale
 
-Resolve the source-contract mismatch, the per-transport inner
-MTU (1500-byte workload IP packets need jumbo DX; AWS VPN leaves at most 1396 bytes), with Architecture
-before implementing its check, as the
-[networking handoff](networking-spec.md#required-handoff-to-ciqe) details.
+Agree each transport's inner MTU with Architecture before implementing its check; see the
+[networking handoff](networking-spec.md#required-handoff-to-ciqe).
 
 Obtain explicit AWS/OCP support authorization: CORENET-7094 is on-prem scope, and
 published OCP 4.22 EVPN documentation limits support to bare-metal clusters. The

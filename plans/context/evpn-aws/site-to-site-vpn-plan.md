@@ -12,7 +12,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 ### Questions for owner decision
 
 1. Jaime Caamano (7498), consulting Vincenzo Palmieri (7515): choose Transit Gateway (TGW) or virtual private gateway (VGW).
-2. Who approves EVPN beyond bare-metal support, or an exception?
+2. Who approves AWS (non-bare-metal) EVPN support, or an exception?
 3. Who takes 7501 and records its corrected [virtual-interface (VIF) criterion](source-audit.md#3-configuration--structure-mismatches) before acceptance?
 4. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination for FRR, RouteAdvertisements and primary-ENI SourceDestCheck?
 5. Name a coordinator for [relay availability and multihoming](#evpn-peering), transport, security, and CI budgets, gates and cleanup.
@@ -40,7 +40,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 After the [spikes](#ranked-evidence-spikes), qualify OpenShift, including second-cluster
 isolation and cleanup.
 
-Proposed dev/test migration, pending Networking/CI owner agreement:
+Dev/test migration:
 
 1. Implement `tunnel.type: ipsec` in the collection (currently accepted but unimplemented),
    including two tunnels, routing, health checks and teardown.
@@ -56,8 +56,7 @@ Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 ~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
 Budget separately: an ≥8-hour natural-rekey soak, and two hosted DX connections if gateway selection is deferred. Estimates exclude bootstrap, LB/NAT, storage, licensing, data, DX ports/partners and metal/CNV.
 Allow 1–2 hours for OpenShift [routing checks](#vteps-and-gateway); the two-cluster network costs $0.265/hour plus extras.
-Cap capacity/failover at two hours: $0.43 standard or $1.53 large-network cost,
-including CGW IP.
+Cap capacity/failover at two hours: $0.43 standard or $1.53 large, for network plus customer gateway IP.
 
 ## Gateway and CI choices
 
@@ -158,7 +157,7 @@ Qualify DX MTU and failover per the [networking handoff](networking-spec.md#requ
 
 ### BGP Cloud Connector
 
-Coordinate with BCC, but do not make 7500 depend on it. Test startup/deletion to prove its [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go) cannot advertise PodNetwork routes to EVPN peers.
+Do not make 7500 depend on BCC. Test startup/deletion to prove its [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go) cannot advertise PodNetwork routes to EVPN peers.
 [BCC 59f8b4b1](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md) reconciles per-AZ Route Server peers and disables primary-ENI
 source/destination checks. Infrastructure owners supply servers/endpoints,
 table associations and propagation. Its [CUDNs](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/clusterudn.go) provide L3, not EVPN;
