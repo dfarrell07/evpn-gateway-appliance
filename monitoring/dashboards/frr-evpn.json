@@ -38,7 +38,6 @@
         "sort": 1,
         "multi": true,
         "includeAll": true,
-        "allValue": ".*",
         "current": {
           "text": [
             "All"
@@ -61,7 +60,6 @@
         "sort": 1,
         "multi": true,
         "includeAll": true,
-        "allValue": ".*",
         "current": {
           "text": [
             "All"
@@ -146,7 +144,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_scrape_success{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{collector}}",
+          "legendFormat": "{{job}}/{{instance}} {{collector}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -303,7 +301,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_bgp_session_up{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{vrf}} {{peer}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -327,8 +325,8 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Received prefixes by family",
-      "description": "Per-family prefix counts are gauges with absent optional counts omitted and do not prove route propagation.",
+      "title": "Accepted prefixes by family",
+      "description": "FRR's accepted (post-policy) prefix counts are per-family gauges with absent optional counts omitted and do not prove route propagation.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -344,10 +342,7 @@
           "unit": "short",
           "min": 0,
           "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": false
+            "showPoints": "never"
           }
         },
         "overrides": []
@@ -361,7 +356,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_bgp_family_received_prefixes{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{peer}} {{afi}}/{{safi}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}} {{afi}}/{{safi}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -398,10 +393,7 @@
           "unit": "short",
           "min": 0,
           "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": false
+            "showPoints": "never"
           }
         },
         "overrides": []
@@ -415,7 +407,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_bgp_family_announced_prefixes{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{peer}} {{afi}}/{{safi}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}} {{afi}}/{{safi}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -452,10 +444,7 @@
           "unit": "ops",
           "min": 0,
           "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": false
+            "showPoints": "never"
           }
         },
         "overrides": []
@@ -469,7 +458,7 @@
           },
           "editorMode": "code",
           "expr": "rate(frrk8s_bgp_updates_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])",
-          "legendFormat": "{{instance}} {{vrf}} {{peer}} sent",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}} sent",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -482,7 +471,7 @@
           },
           "editorMode": "code",
           "expr": "rate(frrk8s_bgp_updates_total_received{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])",
-          "legendFormat": "{{instance}} {{vrf}} {{peer}} received",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}} received",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -533,25 +522,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
           "min": 0,
           "decimals": 0,
           "noValue": ""
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "vni"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "string"
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "targets": [
         {
@@ -637,20 +612,19 @@
           "options": {
             "excludeByName": {
               "Time": true,
-              "job": true,
-              "__name__": true,
               "Value #A": true,
               "Value": true
             },
             "indexByName": {
-              "instance": 0,
-              "vni": 1,
-              "type": 2,
-              "vrf": 3,
-              "interface": 4,
-              "Value #B": 5,
-              "Value #C": 6,
-              "Value #D": 7
+              "job": 0,
+              "instance": 1,
+              "vni": 2,
+              "type": 3,
+              "vrf": 4,
+              "interface": 5,
+              "Value #B": 6,
+              "Value #C": 7,
+              "Value #D": 8
             },
             "renameByName": {
               "Value #B": "MACs",
@@ -681,10 +655,7 @@
           "unit": "short",
           "min": 0,
           "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": false
+            "showPoints": "never"
           }
         },
         "overrides": []
@@ -698,7 +669,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_evpn_remote_vteps{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{vrf}} {{vni}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{vni}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -735,10 +706,7 @@
           "unit": "short",
           "min": 0,
           "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": false
+            "showPoints": "never"
           }
         },
         "overrides": []
@@ -752,7 +720,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_evpn_macs{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{vrf}} {{vni}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{vni}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -789,10 +757,7 @@
           "unit": "short",
           "min": 0,
           "custom": {
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "spanNulls": false
+            "showPoints": "never"
           }
         },
         "overrides": []
@@ -806,7 +771,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_evpn_neighbors{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{vrf}} {{vni}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{vni}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -895,7 +860,7 @@
           },
           "editorMode": "code",
           "expr": "frrk8s_bfd_session_up{job=~\"$job\", instance=~\"$instance\"}",
-          "legendFormat": "{{instance}} {{vrf}} {{peer}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}}",
           "format": "time_series",
           "instant": false,
           "range": true
@@ -939,7 +904,6 @@
             "drawStyle": "bars",
             "fillOpacity": 80,
             "showPoints": "never",
-            "spanNulls": false,
             "lineWidth": 0
           }
         },
@@ -954,7 +918,7 @@
           },
           "editorMode": "code",
           "expr": "increase(frrk8s_bfd_session_down_events{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])",
-          "legendFormat": "{{instance}} {{vrf}} {{peer}}",
+          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}}",
           "format": "time_series",
           "instant": false,
           "range": true
