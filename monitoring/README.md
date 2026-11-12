@@ -32,11 +32,5 @@ Absent or vanished objects and collectors need slice 7 expected inventory in the
 to the platform's TargetDown/`up` alerting. DF/ES, transport and latency have no
 source in this package. These signals do not establish forwarding health.
 
-Check from the repository root with promtool (tested with 3.5.0) and jq:
-
-```sh
-promtool check rules --lint=all --lint-fatal monitoring/rules/frr-alerts.yaml
-(cd monitoring/rules && promtool test rules frr-alerts_test.yaml)
-jq empty monitoring/dashboards/frr-evpn.json
-make check-yaml check-markdown USE_IMAGE=0 OFFLINE=1
-```
+Run `make check-monitoring` from the repository root.
+Host runs (`USE_IMAGE=0`) need promtool (tested with 3.5.0) on PATH.
