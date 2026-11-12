@@ -68,7 +68,7 @@ See the [routing checks](#vteps-and-gateway), [cost model](#cost-model) and
 
 7498 requires AWS VPN and Direct Connect (DX) and limits WireGuard to development/test;
 it does not require WireGuard there. This plan proposes IPsec for dev/test too,
-to align with production; this is not a recorded transport decision.
+to align with production.
 Evidence reflects [baseline 0cd313a](https://github.com/openshift/evpn-gateway-appliance/tree/0cd313a6194ee1b3697b9389f249c675f7e74040), rechecked 2026-11-11.
 Target 4.22 (7498's minimum) and 5.x ([OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413) targets 5.1 with 4.22 backports); decision 18 sets the matrix.
 OpenShift Ethernet VPN (EVPN), identical in [4.22](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/nw-bgp-evpn-about.adoc) and [5.0](https://github.com/openshift/openshift-docs/blob/a9790d0b28faa2df30204aa69ddc7e65959d2e1e/modules/nw-bgp-evpn-about.adoc), supports primary cluster user-defined networks (CUDNs) only on bare metal;
