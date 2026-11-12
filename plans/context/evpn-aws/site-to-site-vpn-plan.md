@@ -17,7 +17,7 @@ cleanup](#aws-test-approvals), and each AWS lane must prove cancellation cleanup
 4. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination for FRR, RouteAdvertisements and primary-ENI SourceDestCheck?
 5. Name a coordinator for [relay availability and multihoming](#evpn-peering), transport, security, and CI budgets, gates and cleanup.
 6. OpenShift Virtualization (CNV): set migration goodput, dirty rate, concurrency and recovery, and validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU ([HPSTRAT-714](context.md)).
-7. Networking: approve dev/test IPsec. Architecture: agree transport MTUs. 7515 and 7708 owners: approve the [authentication and limits](#test-obligations) for IPsec and the emulated AWS endpoint.
+7. Networking and CI owners: approve the dev/test IPsec migration. Architecture: agree transport MTUs. 7515 and 7708 owners: approve the [authentication and limits](#test-obligations) for IPsec and the emulated AWS endpoint.
 8. Keep or remove the WireGuard code path after migration?
 9. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
 10. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs; readback exposes [pre-shared keys](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TunnelOption.html) and cannot be restricted by tag.
