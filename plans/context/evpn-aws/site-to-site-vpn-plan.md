@@ -20,7 +20,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 7. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
 8. Keep or remove the WireGuard code path after migration?
 9. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
-10. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs.
+10. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs; readback exposes [pre-shared keys](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TunnelOption.html) and cannot be restricted by tag.
 11. Test Platform: approve each lane's cancellation grace period and reapers for gateways, VPNs and Elastic IPs.
 12. Choose installer credentials: [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or manual mode with AWS STS and no user or key creation.
 13. Jaime and CI/QE owners: choose AWS lane cadence and gates.
@@ -67,7 +67,7 @@ VPC means virtual private cloud.
 | Gateway | Fit and trade-off |
 | --- | --- |
 | TGW hub | [Shared infra relay with availability independent of clusters](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md); attachment/data fees and isolation policy |
-| VGW | Minimal cluster-local relay; optional independent infra relay; lower single-VPC cost; no transit hub |
+| VGW | Minimal cluster-local relay; lower single-VPC cost; an independent relay adds a [VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html) per VPC and [direct cluster peerings](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html); no transit hub |
 
 See the [routing checks](#vteps-and-gateway) and [cost model](#cost-model).
 
@@ -109,9 +109,7 @@ DX requires [transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/dir
 or [private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html) in the same Region and [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html) across Regions
 (maximum MTU 9001).
 
-An independent VGW relay needs its own [VGW/VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPC_VPN.html) and [direct cluster peerings](https://docs.aws.amazon.com/vpc/latest/peering/vpc-peering-basics.html).
 Cluster VPNs carry VXLAN; separate relay BGP sessions avoid transitive peering.
-This adds one appliance VPN per VPC and more peerings/routes.
 [One DX gateway supports 20 VGWs](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html).
 
 Require isolated, nonoverlapping VPC ranges. Associate each TGW attachment
@@ -168,8 +166,12 @@ Return routes must target the selected TGW or [VGW via VPC route propagation/exp
 
 Use Libreswan at both ends of local/CI emulation: [already installed](../../../image/rhel10/Containerfile),
 [RHEL-supported and FIPS-capable](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/configuring_and_managing_networking/index).
-Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
-and FRR BGP (AWS: keepalive 10 s, hold 30 s) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
+Emulate one route-based VPN connection:
+
+- [Two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) with separate outside endpoints.
+- FRR BGP over a distinct, nonreserved link-local /30 per tunnel (AWS: keepalive 10 s, hold 30 s).
+- CGW-side NAT.
+
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
 
 - IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/0f4ff0ce0fd83b10e46d0d2afaae6ada14ce4e2e/crypto-policies.spec); confirm against the candidate's crypto-policies).
@@ -185,7 +187,6 @@ Test IKE and ESP rekeys from each peer with continuous forwarding; Libreswan's f
 
 Read back both tunnels’ [TunnelOptionSet via DescribeVpnConnections](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnConnectionOptions.html)
 and negotiated algorithms via [GetActiveVpnTunnelStatus](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetActiveVpnTunnelStatus.html); assert the pinned profile.
-DescribeVpnConnections returns [tunnel pre-shared keys](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TunnelOption.html) and cannot be scoped by tag.
 Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn-tunnels.html), [dead-peer detection/rekey](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html),
 [maintenance routing preferences (MED)](https://docs.aws.amazon.com/vpn/latest/s2svpn/routing-vpn-tunnel-updates.html), failover and coordinated
 [AWS/host pre-shared-key changes](https://docs.aws.amazon.com/vpn/latest/s2svpn/modify-vpn-tunnel-options.html).
@@ -260,7 +261,7 @@ Time-limited steps, in order:
 2. Snapshot CGW and relay security association metadata, routes and journals, excluding PSKs and IKE/ESP keys.
 3. Clean fixtures.
 4. Collect remaining diagnostics.
-5. Finish teardown.
+5. Destroy clusters.
 
 [IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/ipi-deprovision-chain.yaml) permits [2h gather-extra](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/gather/extra/gather-extra-ref.yaml) before [60m destroy](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/deprovision/deprovision/ipi-deprovision-deprovision-ref.yaml);
 default [grace is 1h](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/core-services/prow/02_config/_config.yaml).
