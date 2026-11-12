@@ -139,7 +139,6 @@ return paths and source/destination checks.
 
 #### EVPN peering
 
-Like the [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) ([HPSTRAT-714](context.md)), [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) currently preserves next hops and terminates WireGuard.
 Current appliance BGP is single-hop on the WireGuard inner address; workload sessions are multihop.
 For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-premises EVPN address
 (update-source, ebgp-multihop) distinct from the IPsec endpoint; VXLAN bypasses the relay.
@@ -148,6 +147,7 @@ Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
 Obtain 7515/7708 acceptance of authentication and limits for the IPsec transport
 and the separate emulated AWS endpoint.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
+Evidence: [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) ([HPSTRAT-714](context.md)); [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2).
 
 #### Direct Connect
 
