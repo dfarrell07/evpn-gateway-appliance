@@ -20,8 +20,9 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
    security, VM performance and CI budgets, gates and cleanup?
 5. Does Networking approve IPsec for dev/test?
 6. Keep or remove the WireGuard code path after migration?
-7. Test Platform: approve VPN readback in a dedicated account/Region with no unrelated VPNs.
-8. Jaime and CI/QE owners: choose AWS lane cadence and gates.
+7. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
+8. Test Platform: approve VPN readback in a dedicated account/Region with no unrelated VPNs, and IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with contained users, roles and keys ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc)), or Manual/STS with user and key creation denied.
+9. Jaime and CI/QE owners: choose AWS lane cadence and gates.
 
 ### Ranked evidence spikes
 
@@ -255,7 +256,6 @@ us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
 
 Deliver [pipeline profile requirements](pipeline-spec.md#clusters-and-accounts) ([how-to](https://docs.ci.openshift.org/how-tos/adding-a-cluster-profile/)):
 
-- Supply a funded account, IAM user, cluster-secrets bundle and IPI Route53 base domain.
 - Obtain quotas for the selected gateway, VPN connections, customer gateways, Elastic IPs and OpenShift clusters; default TGW quota is [five/account/Region](https://docs.aws.amazon.com/vpc/latest/tgw/transit-gateway-quotas.html).
 - Register an owned cluster-profiles-config entry and dedicated Boskos quota slice with regional headroom.
 
@@ -264,8 +264,7 @@ via CLUSTER_PROFILE_DIR.
 Prove least privilege and tag containment across created identities/keys and
 passed roles before the canary ([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)).
 Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html) or approved precreated roles.
-Choose IPI Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) mode with proven containment of users, roles and keys
-([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc)), or Manual/STS with user and key creation denied. Retain [Prow trust and ok-to-test checks](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
+Retain [Prow trust and ok-to-test checks](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
 For each AWS lane, Test Platform must approve a cancellation grace period covering, in order:
 interrupted-step termination; diagnostic snapshots from the CGW and relay (security association metadata, routes and journals), free of PSKs and IKE/ESP keys;
 fixture cleanup; remaining diagnostics; and all teardown, each time-limited.
