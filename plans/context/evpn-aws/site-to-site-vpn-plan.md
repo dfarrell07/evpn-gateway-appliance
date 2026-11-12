@@ -145,7 +145,7 @@ Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
 ### Direct Connect
 
 Order DX labs after gateway selection:
-each [connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) permits one VIF, non-adjustable. A DX gateway associated with a VGW/private VIF
+each hosted [connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) permits one VIF, non-adjustable. A DX gateway associated with a VGW/private VIF
 cannot attach to TGW.
 [Allowed prefixes](https://docs.aws.amazon.com/directconnect/latest/UserGuide/allowed-to-prefixes.html) originate TGW advertisements or filter VGW VPC CIDRs;
 they do not install forwarding routes.
