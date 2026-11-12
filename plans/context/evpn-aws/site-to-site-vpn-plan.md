@@ -14,7 +14,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 ### Questions for owner decision
 
 1. Who approves AWS EVPN support or an exception?
-2. Who takes 7501 and records its corrected virtual-interface (VIF) criterion before acceptance?
+2. Who takes 7501 and records its corrected [virtual-interface (VIF) criterion](source-audit.md#3-configuration--structure-mismatches) before acceptance?
 3. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
 4. Who coordinates [relay availability and multihoming](#evpn-peering), transport,
    security, VM performance and CI budgets, gates and cleanup?
@@ -98,12 +98,6 @@ OpenShift Ethernet VPN (EVPN), identical in [4.22](https://github.com/openshift/
 7709 owns MTU, TCP segment sizing (MSS) and do-not-fragment (DF) controls.
 7514 qualifies internet mode, 7511 owns security/FIPS, and [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
-### Current code
-
-The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches) is invalid.
-The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) relay avoids full-mesh BGP and centralizes policy, decoupling cloud topology
-from on-premises ([HPSTRAT-714](context.md)).
-
 ### Design
 
 #### VTEPs and gateway
@@ -146,7 +140,7 @@ return paths and source/destination checks.
 
 #### EVPN peering
 
-Like the prototype, [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) currently preserves next hops and terminates WireGuard.
+Like the [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) ([HPSTRAT-714](context.md)), [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2) currently preserves next hops and terminates WireGuard.
 Current appliance BGP is single-hop on the WireGuard inner address; workload sessions are multihop.
 For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-premises EVPN address
 (update-source, ebgp-multihop) distinct from the IPsec endpoint; VXLAN bypasses the relay.
