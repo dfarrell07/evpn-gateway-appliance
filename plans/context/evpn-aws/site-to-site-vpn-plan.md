@@ -22,7 +22,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 8. Keep or remove the WireGuard code path after migration?
 9. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
 10. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs.
-11. Test Platform: approve each AWS lane's cancellation grace period and the TGW, VPN, CGW and EIP reapers.
+11. Test Platform: approve each lane's cancellation grace period and reapers for gateways, VPNs and Elastic IPs.
 12. Choose IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or Manual/STS denying user and key creation.
 13. Jaime and CI/QE owners: choose AWS lane cadence and gates.
 
@@ -40,8 +40,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 Agree contracts and lifecycle ownership: [7708](https://redhat.atlassian.net/browse/CORENET-7708) would implement IPsec/DX host behavior
 and validation; [7500](https://redhat.atlassian.net/browse/CORENET-7500) would integrate AWS lifecycle, configuration handoff and acceptance.
 After the [spikes](#ranked-evidence-spikes), qualify OpenShift, including second-cluster
-isolation and cleanup. Document qualified profiles, recovery, rotation, limits
-and release evidence for the tested candidate.
+isolation and cleanup.
 
 Proposed dev/test migration, pending Networking/CI owner agreement:
 
@@ -58,6 +57,9 @@ owner review and AWS approval. Local IPsec has no VPN charges; qualify kernel IP
 Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 ~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
 Budget separately: an ≥8-hour natural-rekey soak, two hosted DX connections unless the gateway is chosen first, and costs the estimates exclude (bootstrap, LB/NAT, storage, licensing, data, DX ports/partners, metal/CNV).
+Allow 1–2 hours for OpenShift [routing checks](#vteps-and-gateway); the two-cluster network costs $0.265/hour plus extras.
+Cap capacity/failover at two hours: $0.43 standard or $1.53 large-network cost,
+including CGW IP.
 
 ## Gateway and CI choices
 
@@ -172,7 +174,7 @@ Return routes must target the selected TGW or [VGW via VPC route propagation/exp
 Use Libreswan at both ends of local/CI emulation: [already installed](../../../image/rhel10/Containerfile),
 [RHEL-supported and FIPS-capable](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/configuring_and_managing_networking/index).
 Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
-and FRR BGP (AWS's 10/30-second keepalive/hold) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
+and FRR BGP (AWS: keepalive 10 s, hold 30 s) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
 IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/0f4ff0ce0fd83b10e46d0d2afaae6ada14ce4e2e/crypto-policies.spec); confirm against the candidate's crypto-policies);
 random per-run 64-character pre-shared keys (FIPS-strength; alphanumerics, periods and underscores; no leading zero);
@@ -199,15 +201,11 @@ Qualify large tunnels separately.
 On relay loss, measure the EVPN forwarding outage and MAC flush time; assert VPN tunnels
 and underlay BGP stay up. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 
-Allow 1–2 hours for OpenShift [routing checks](#vteps-and-gateway); the two-cluster network costs $0.265/hour plus extras.
-Cap capacity/failover at two hours: $0.43 standard or $1.53 large-network cost,
-including CGW IP.
-
 ### Cost model
 
 [Oregon fixtures](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json) include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn/pricing/)).
 
-| Fixture | Hour | 24-hour leak |
+| Network fixture | Hourly | If leaked 24 h |
 | --- | --- | --- |
 | VGW, one cluster VPC | $0.06 | $1.44 |
 | TGW: infra, one cluster | $0.21 | $5.04 |
@@ -233,13 +231,11 @@ PerfScale [5.0 network-workloads (14h)](https://github.com/openshift/release/blo
 and replaces FRR; neither proves EGA parity.
 
 Use an unattached customer VPC with [static public IP](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-options.html), UDP 500/4500 and no bypass route.
-Test CGW-initiated NAT-T behind NAT; register its public IP and measure MTU.
 Nested fixtures need [supported KVM](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/amazon-ec2-nested-virtualization.html) and separate budget; AWS omits physical WAN conditions.
 
 ### Regional leases
 
-Align EC2_REGION, REGION and AMIs with LEASED_RESOURCE; otherwise lease only
-us-west-2. Prove non-Oregon provisioning/cleanup for multi-Region leases
+Match EC2_REGION, REGION and AMIs to LEASED_RESOURCE. Lease only us-west-2 until provisioning and cleanup pass elsewhere
 ([provisioner](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh),
 [defaults](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-ref.yaml),
 [cleanup](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh),
@@ -265,8 +261,6 @@ Time-limited cancellation steps, in order:
 3. Clean fixtures.
 4. Collect remaining diagnostics.
 5. Finish teardown.
-
-Prove cancellation cleanup before enabling each AWS lane.
 
 ### Cancellation mechanics
 
