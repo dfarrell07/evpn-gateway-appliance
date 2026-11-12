@@ -191,8 +191,7 @@ Exercise [initiation](https://docs.aws.amazon.com/vpn/latest/s2svpn/initiate-vpn
 Pin appliance, kernel, IPsec, FRR and OpenShift payloads; test reboot and FIPS.
 Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/test/e2e/evpn.go) and [OpenPERouter reflector](https://github.com/openperouter/openperouter/blob/4d69e363fd75b234e258bde4c4252130b50fbe62/e2etests/tests/route_reflector.go) cases against EGA artifacts.
 
-[VPN ceilings](networking-spec.md#required-handoff-to-ciqe) are 1446 tunnel bytes and 1396 inner IPv4 VXLAN bytes;
-cipher/NAT can reduce both. CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU;
+CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU;
 7514 owns internet-mode acknowledgement.
 CNV owners set migration goodput, dirty rate, concurrency and recovery;
 standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html). Qualify large tunnels separately.
