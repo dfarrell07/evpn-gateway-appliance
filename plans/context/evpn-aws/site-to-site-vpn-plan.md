@@ -5,24 +5,24 @@ creates Transit Gateway (TGW), but no VPN; [pending #23’s discovery](https://g
 and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
 are not baseline. AWS OpenShift tests remain experimental; release needs an
 accountable platform/version support decision or exception.
-Jaime Caamano (7498), consulting Vincenzo Palmieri (7515), chooses TGW or a virtual
-private gateway (VGW). Test Platform must approve [identity containment and cancellation
+Test Platform must approve [identity containment and cancellation
 cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence](kickoff-decisions.md).
 
 ## Delivery and proof
 
 ### Questions for owner decision
 
-1. Who approves AWS EVPN support or an exception?
-2. Who takes 7501 and records its corrected [virtual-interface (VIF) criterion](source-audit.md#3-configuration--structure-mismatches) before acceptance?
-3. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
-4. Who coordinates [relay availability and multihoming](#evpn-peering), transport, security and CI budgets, gates and cleanup? CNV owners: set migration goodput, dirty rate, concurrency and recovery.
-5. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
-6. Keep or remove the WireGuard code path after migration?
-7. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
-8. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs.
-9. Choose IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or Manual/STS denying user and key creation.
-10. Jaime and CI/QE owners: choose AWS lane cadence and gates.
+1. Jaime Caamano (7498), consulting Vincenzo Palmieri (7515): choose Transit Gateway (TGW) or virtual private gateway (VGW).
+2. Who approves AWS EVPN support or an exception?
+3. Who takes 7501 and records its corrected [virtual-interface (VIF) criterion](source-audit.md#3-configuration--structure-mismatches) before acceptance?
+4. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination?
+5. Who coordinates [relay availability and multihoming](#evpn-peering), transport, security and CI budgets, gates and cleanup? CNV owners: set migration goodput, dirty rate, concurrency and recovery.
+6. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
+7. Keep or remove the WireGuard code path after migration?
+8. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
+9. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs.
+10. Choose IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or Manual/STS denying user and key creation.
+11. Jaime and CI/QE owners: choose AWS lane cadence and gates.
 
 ### Ranked evidence spikes
 
