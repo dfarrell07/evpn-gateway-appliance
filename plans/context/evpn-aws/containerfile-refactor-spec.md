@@ -89,10 +89,9 @@ Technology Preview ([CentOS Stream 9
 kernel](https://gitlab.com/redhat/centos-stream/src/kernel/centos-stream-9/-/commit/840b99a9),
 [RHEL 9.7
 notes](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/9.7_release_notes/technology-previews)).
-An always-FIPS generic image cannot run today's WireGuard dev/test transport. The
-[VPN plan](site-to-site-vpn-plan.md#implementation-order) proposes IPsec for dev/test, then
-removal of WireGuard from CI, the image and defaults; temporary comparison runs need
-non-FIPS hosts. A separately shipped FIPS variant still needs decision 12 approval.
+The [VPN plan](site-to-site-vpn-plan.md#implementation-order) proposes IPsec for dev/test;
+temporary comparison runs need non-FIPS hosts. A separately shipped FIPS variant still needs
+decision 12 approval.
 Local IPsec results on a non-FIPS host do not qualify production FIPS behavior. The same kernels
 disable their `md5` hash in FIPS mode, and TCP-MD5 BGP signatures depend on it. FRR's only session authentication is
 that MD5 password (TCP-AO is an open feature request, FRRouting/frr#7240), and GTSM
