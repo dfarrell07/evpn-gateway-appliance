@@ -97,9 +97,7 @@ OpenShift Ethernet VPN (EVPN), identical in [4.22](https://github.com/openshift/
 7709 owns MTU, TCP segment sizing (MSS) and do-not-fragment (DF) controls.
 7514 qualifies internet mode, 7511 owns security/FIPS, and [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
-### Design
-
-#### VTEPs and gateway
+### VTEPs and gateway
 
 Use [Unmanaged](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/procedure-enabling-bgp-evpn-primary-cudn.adoc) elastic network-interface (ENI) IPv4 VXLAN endpoints (VTEPs),
 as [OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/docs/features/bgp-integration/evpn.md).
@@ -137,7 +135,7 @@ OVN-Kubernetes RouteAdvertisements accepts only /32 routes within cluster VTEP C
 Test withdrawal/replacement, security groups/ACLs, UDP 4789, TCP 179,
 return paths and source/destination checks.
 
-#### EVPN peering
+### EVPN peering
 
 Current appliance BGP is single-hop on the WireGuard inner address; workload sessions are multihop.
 For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-premises EVPN address
@@ -147,7 +145,7 @@ Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
 Evidence: [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) ([HPSTRAT-714](context.md)); [#23’s](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml) [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2).
 
-#### Direct Connect
+### Direct Connect
 
 Order DX labs after gateway selection:
 each [connection](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) permits one VIF, non-adjustable. A DX gateway associated with a VGW/private VIF
@@ -158,7 +156,7 @@ they do not install forwarding routes.
 and, by default, 100 on-premises prefixes per address family per BGP session, configurable to 1,000.
 Qualify DX MTU and failover per the [networking handoff](networking-spec.md#required-handoff-to-ciqe).
 
-#### BGP Cloud Connector
+### BGP Cloud Connector
 
 Coordinate with BCC, but do not make 7500 depend on it. Agree FRR, RouteAdvertisements and
 primary-ENI SourceDestCheck ownership. Test startup/deletion to prove its [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go) cannot advertise PodNetwork routes to EVPN peers.
@@ -168,7 +166,7 @@ table associations and propagation. Its [CUDNs](https://github.com/openshift/bgp
 [Route Server](https://docs.aws.amazon.com/vpc/latest/userguide/dynamic-routing-route-server.html) updates VPC tables, not TGW.
 Return routes must target the selected TGW or [VGW via VPC route propagation/explicit routes](https://docs.aws.amazon.com/vpc/latest/userguide/route-table-options.html#route-tables-vgw), never workers.
 
-#### Test obligations
+### Test obligations
 
 Use Libreswan at both ends of local/CI emulation: [already installed](../../../image/rhel10/Containerfile),
 [RHEL-supported and FIPS-capable](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/html-single/configuring_and_managing_networking/index).
