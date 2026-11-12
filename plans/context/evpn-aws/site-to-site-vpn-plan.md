@@ -115,6 +115,7 @@ control traffic; propagation does not update VPC tables. Enable required availab
 Filter advertised prefixes at their BGP source. During migration remove owned lab routes
 through the infrastructure attachment and relay interface that would bypass IPsec/DX;
 same-prefix statics override propagation. Assert routes and capture relay traffic.
+At cutover stop and disable `wg-quick@wg0` on both former WireGuard endpoints; after reboot verify `wg0` and its routes stay absent.
 Test both tunnels, [VGW asymmetry](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-route-priority.html) and compatible TGW ECMP without assuming single-flow aggregation.
 
 Verify primary-ENI annotations and [all node subnets](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/go-controller/pkg/clustermanager/vtep/controller.go);
