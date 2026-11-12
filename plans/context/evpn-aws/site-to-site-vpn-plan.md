@@ -51,8 +51,7 @@ Proposed dev/test migration, pending Networking/CI owner agreement:
 4. After equivalent coverage passes, drop WireGuard from CI, then from image packages and defaults.
 
 Estimate: 5–8 engineering days (collection 3–5, fixture 1–2, comparison/cleanup 1), excluding
-owner review and AWS approval. Local IPsec has no VPN charges but needs a rootful runner with
-XFRM/ESP support, qualified before switching CI; ~2–5 extra minutes per run is provisional.
+owner review and AWS approval. Local IPsec has no VPN charges; qualify kernel IPsec on a root-privileged runner before switching CI (provisionally ~2–5 extra minutes per run).
 
 Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
 ~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
