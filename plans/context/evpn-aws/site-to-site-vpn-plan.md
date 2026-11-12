@@ -75,8 +75,8 @@ OpenShift Ethernet VPN (EVPN), identical in [4.22](https://github.com/openshift/
 [Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc). AWS `.metal` uses [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
 [7498](https://redhat.atlassian.net/browse/CORENET-7498) and [OCPSTRAT-3413](https://redhat.atlassian.net/browse/OCPSTRAT-3413) seek AWS enablement; checked criteria/comments grant no exception.
 
-The handoff separates transport endpoints, EVPN peers and VTEPs and defines prefixes,
-policy, reachability, MTU and owners. 7515 owns native OpenShift integration;
+The handoff separates transport endpoints, EVPN peers and VTEPs.
+7515 owns native OpenShift integration;
 7709 owns MTU, TCP segment sizing (MSS) and do-not-fragment (DF) controls.
 7514 qualifies internet mode, 7511 owns security/FIPS, and [CNV-98581](https://redhat.atlassian.net/browse/CNV-98581) reviews VM coverage.
 
