@@ -1,6 +1,6 @@
 # AWS Site-to-Site VPN transport
 
-Proposed plan for CORENET-7500. [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
+CORENET-7500 proposal (assignee Daniel Farrell; Jira acceptance criteria absent on 2026-11-10). [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml)
 creates Transit Gateway (TGW), but no VPN; [pending #23’s discovery](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/playbooks/discover_peers.yml)
 and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
 are not baseline. AWS OpenShift tests remain experimental; release needs an
