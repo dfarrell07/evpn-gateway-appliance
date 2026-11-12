@@ -273,7 +273,7 @@ Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/User
 Choose IPI Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) mode with proven containment of users, roles and keys
 ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc)), or Manual/STS with user and key creation denied. Retain [Prow trust and ok-to-test checks](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
 For each AWS lane, Test Platform must approve a cancellation grace period covering, in order:
-interrupted-step termination; a CGW/relay diagnostic snapshot (SA metadata, routes, journals) free of PSKs and IKE/ESP keys;
+interrupted-step termination; diagnostic snapshots from the CGW and relay (security association metadata, routes and journals), free of PSKs and IKE/ESP keys;
 fixture cleanup; remaining diagnostics; and all teardown, each time-limited.
 Prove cancellation cleanup before enabling each AWS lane.
 
