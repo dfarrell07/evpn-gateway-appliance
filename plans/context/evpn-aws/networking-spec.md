@@ -24,8 +24,7 @@ or behind NAT with NAT-T). The prototype image already installs Libreswan
 (`image/Containerfile:6`), although the design says Ansible installs it. Keep it in
 the image, as image mode requires, cover IKE/IPsec in the FIPS tests, and keep the
 tunnel PSKs from the AWS VPN configuration out of logs and inventories.
-Today's WireGuard lab forwards through a relay; proposed IPsec moves that forwarding
-to a separate emulated AWS endpoint. Tests must identify which role
+Tests must identify which role
 actually handles each packet before asserting MTU or HA.
 
 ## Required handoff to CI/QE

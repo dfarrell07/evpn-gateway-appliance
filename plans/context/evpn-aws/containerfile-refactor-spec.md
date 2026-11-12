@@ -92,7 +92,7 @@ notes](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/
 The [VPN plan](site-to-site-vpn-plan.md#implementation-order) proposes IPsec for dev/test;
 temporary comparison runs need non-FIPS hosts. A separately shipped FIPS variant still needs
 decision 12 approval.
-Local IPsec results on a non-FIPS host do not qualify production FIPS behavior. The same kernels
+The same kernels
 disable their `md5` hash in FIPS mode, and TCP-MD5 BGP signatures depend on it. FRR's only session authentication is
 that MD5 password (TCP-AO is an open feature request, FRRouting/frr#7240), and GTSM
 (`ttl-security`) limits reach without authenticating. CORENET-7511's BGP authentication
