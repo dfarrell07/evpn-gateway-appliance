@@ -17,7 +17,7 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 4. Who owns cluster isolation, multipath and BGP Cloud Connector (BCC) coordination for FRR, RouteAdvertisements and primary-ENI SourceDestCheck?
 5. Name a coordinator for [relay availability and multihoming](#evpn-peering), transport, security, and CI budgets, gates and cleanup.
 6. OpenShift Virtualization (CNV): set migration goodput, dirty rate, concurrency and recovery, and validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU ([HPSTRAT-714](context.md)).
-7. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
+7. Networking: approve dev/test IPsec. Architecture: agree transport MTUs. 7515 and 7708 owners: approve the [authentication and limits](#test-obligations) for IPsec and the emulated AWS endpoint.
 8. Keep or remove the WireGuard code path after migration?
 9. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
 10. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs; readback exposes [pre-shared keys](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TunnelOption.html) and cannot be restricted by tag.
@@ -75,7 +75,7 @@ See the [routing checks](#vteps-and-gateway) and [cost model](#cost-model).
 
 | Lane | Fixture | Coverage and limits |
 | --- | --- | --- |
-| Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Does not test managed VPN, TGW/VGW routing, AWS ECMP or route limits. Non-FIPS hosts cannot qualify production FIPS behavior. |
+| Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture; no OpenShift | Does not test managed VPN, TGW/VGW routing, AWS ECMP or route limits. Non-FIPS hosts cannot qualify production FIPS behavior. |
 | AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Managed VPN, routing, ECMP, limits, CGW public IP, NAT-T and RHEL FIPS. Replace tunnels; record MED and failover; claim maintenance coverage only when observed. |
 | AWS + [IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml) | AWS canary plus OpenShift; 4.22 → 5.x update if offered | OCP routing and MTU; nonzero EVPN cases per version. Adapt the [external FRR peer](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/openshift/test/infraprovider/openshift.go) from bare-metal setup or provide equivalent EGA assertions. Stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml); no CNV. |
 
@@ -137,7 +137,7 @@ return paths and source/destination checks.
 
 Current appliance BGP is single-hop on the WireGuard inner address; workload sessions are multihop.
 For proposed dev/test IPsec and production VPN/DX, peer from an advertised on-premises EVPN address
-(update-source, ebgp-multihop) distinct from the IPsec endpoint; VXLAN bypasses the relay.
+(update-source, ebgp-multihop) distinct from the IPsec endpoint.
 Consult 7515 on per-cluster discovery, autonomous system numbers, route targets and peering.
 Keep underlay BGP on each IPsec inside /30 separate from these EVPN sessions.
 [7503 owns relay high availability; 7502 owns multihoming](delivery-plan.md).
