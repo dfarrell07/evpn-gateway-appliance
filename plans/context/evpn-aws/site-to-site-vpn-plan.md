@@ -280,9 +280,10 @@ passed roles before the canary ([users](https://github.com/openshift/release/blo
 Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html) or approved precreated roles.
 Choose IPI Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with proven user/role/key containment
 ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc)), or Manual/STS denying user/key creation; retain [Prow trust/ok-to-test](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-For FRR, single-cluster IPI and two-cluster IPI, Test Platform must approve grace covering interrupted-step termination,
-a bounded, PSK-free CGW/relay diagnostic snapshot (SAs, routes, journals) before bounded fixture cleanup,
-then bounded broad gathering and all destroys. Prove cancellation cleanup before enabling each AWS lane.
+For each AWS lane, Test Platform must approve a cancellation grace period covering, in order:
+interrupted-step termination; a CGW/relay diagnostic snapshot (SA metadata, routes, journals) free of PSKs and IKE/ESP keys;
+fixture cleanup; remaining diagnostics; and all teardown, each time-limited.
+Prove cancellation cleanup before enabling each AWS lane.
 
 ### Cancellation mechanics
 
