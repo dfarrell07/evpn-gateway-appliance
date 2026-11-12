@@ -69,8 +69,18 @@ VPC means virtual private cloud.
 | TGW hub | [Shared infra relay with availability independent of clusters](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md); attachment/data fees and isolation policy |
 | VGW | Minimal cluster-local relay; optional independent infra relay; lower single-VPC cost; no transit hub |
 
-See the [routing checks](#vteps-and-gateway), [cost model](#cost-model) and
-[CI comparison](#ci-on-prow).
+See the [routing checks](#vteps-and-gateway) and [cost model](#cost-model).
+
+### CI on Prow
+
+| Lane | Fixture | Coverage and limits |
+| --- | --- | --- |
+| Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Emulated endpoint, no managed VPN, TGW/VGW route tables, AWS ECMP or route limits; FIPS crypto provider follows runner host, so non-FIPS runs do not qualify production |
+| AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Catches managed-peer interoperability, route tables/ECMP/limits, public-IP CGW/NAT-T, and production RHEL FIPS provider; inject tunnel replacement and record MED/failover; count maintenance coverage only when it occurs |
+| AWS + IPI | Same AWS canary profile, real OpenShift on 4.22 and the 5.x target; 4.22 → 5.x update if offered | Catches native OCP routing/MTU and release differences; every target version needs an explicit nonzero EVPN case count; OVN-K OpenShift EVPN tests require an [external FRR peer](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/openshift/test/infraprovider/openshift.go) supplied only by bare-metal setup: adapt that setup for reuse or provide equivalent EGA assertions; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
+
+[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml) is the proposed AWS lane.
+[Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh) runs supported bare-metal EVPN but not AWS interfaces.
 
 ## Implementation detail
 
@@ -219,17 +229,6 @@ including CGW IP.
 
 Added cluster/DX attachments cost $0.05/hour; [TGW ingress](https://aws.amazon.com/transit-gateway/pricing/) costs $0.02/GB.
 Route Server costs $0.75/endpoint-hour; CGW IPv4 costs $0.005/hour.
-
-### CI on Prow
-
-| Lane | Fixture | Coverage and limits |
-| --- | --- | --- |
-| Proposed local IPsec | Two-tunnel Libreswan/FRR AWS-endpoint fixture, relay outside VXLAN path; no OpenShift | Emulated endpoint, no managed VPN, TGW/VGW route tables, AWS ECMP or route limits; FIPS crypto provider follows runner host, so non-FIPS runs do not qualify production |
-| AWS + FRR | Proposed canary: TGW/VGW, two real VPN tunnels, FIPS-enabled candidate CGW, separate EC2 relay; no OpenShift | Catches managed-peer interoperability, route tables/ECMP/limits, public-IP CGW/NAT-T, and production RHEL FIPS provider; inject tunnel replacement and record MED/failover; count maintenance coverage only when it occurs |
-| AWS + IPI | Same AWS canary profile, real OpenShift on 4.22 and the 5.x target; 4.22 → 5.x update if offered | Catches native OCP routing/MTU and release differences; every target version needs an explicit nonzero EVPN case count; OVN-K OpenShift EVPN tests require an [external FRR peer](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449f2a4292047a495c2c28d2cd1d6/openshift/test/infraprovider/openshift.go) supplied only by bare-metal setup: adapt that setup for reuse or provide equivalent EGA assertions; stock [non-metal workers](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/ipi-conf-aws-ref.yaml), no CNV |
-
-[IPI](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/ovn/ipi-aws-ovn-workflow.yaml) is the proposed AWS lane.
-[Baremetalds](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/baremetalds/e2e/bgp-vip/ovn-bgp/evpn/verify/baremetalds-e2e-bgp-vip-ovn-bgp-evpn-verify-commands.sh) runs supported bare-metal EVPN but not AWS interfaces.
 
 ### Cost assumptions
 
