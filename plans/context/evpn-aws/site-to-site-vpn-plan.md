@@ -46,10 +46,8 @@ Proposed dev/test migration, pending Networking/CI owner agreement:
    including two tunnels, routing, health checks and teardown; agree the 7708/7515 handoff.
 2. Switch the emulation lane to the Libreswan profile below, with a separate AWS-endpoint
    fixture; move VXLAN forwarding off the EVPN relay with 7708/7515 acceptance.
-3. Run both transports for a short comparison window (proposed: one week): compare L2/BGP,
-   MTU/MSS, failover and runtime; retain WireGuard only as the temporary comparison lane.
-4. After equivalent coverage passes, drop WireGuard from CI, then from image packages and
-   defaults; owners decide whether to retain its optional code path outside CI.
+3. Compare both transports for one week (proposed): L2/BGP, MTU/MSS, failover and runtime.
+4. After equivalent coverage passes, drop WireGuard from CI, then from image packages and defaults.
 
 Estimate: 5–8 engineering days (collection 3–5, fixture 1–2, comparison/cleanup 1), excluding
 owner review and AWS approval. Local IPsec has no VPN charges but needs a rootful runner with
