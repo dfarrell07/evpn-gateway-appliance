@@ -107,7 +107,7 @@ as [OVN permits](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449
 [TGW VPN](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html) supports equal-cost multipath routing (ECMP) and up to 1.25 Gbps/tunnel, or 5 Gbps Large Bandwidth Tunnels
 at $0.60/hour/connection. VGW caps at 1.25 Gbps/tunnel without ECMP/large tunnels.
 [Customer gateway (CGW) dynamic advertisement limits](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html) are 1,000 (TGW) or 100 (VGW).
-DX requires [transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html) (maximum MTU 8500),
+DX requires [transit VIF → DX gateway → TGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/direct-connect-transit-gateways.html) (maximum [MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html) 8500),
 or [private VIF → VGW](https://docs.aws.amazon.com/directconnect/latest/UserGuide/create-private-vif.html) in the same Region and [DX gateway](https://docs.aws.amazon.com/directconnect/latest/UserGuide/virtualgateways.html) across Regions
 (maximum MTU 9001).
 
@@ -156,7 +156,7 @@ cannot attach to TGW.
 they do not install forwarding routes.
 [Quotas](https://docs.aws.amazon.com/directconnect/latest/UserGuide/limits.html) are 200 AWS-to-on-premises prefixes per TGW (IPv4 and IPv6 together)
 and, by default, 100 on-premises prefixes per address family per BGP session, configurable to 1,000.
-Qualify [VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/WorkingWithVirtualInterfaces.html); size MTU/MSS for the smaller of the VPN and DX paths and test existing flows during failover.
+Qualify DX MTU and failover per the [networking handoff](networking-spec.md#required-handoff-to-ciqe).
 
 #### BGP Cloud Connector
 
