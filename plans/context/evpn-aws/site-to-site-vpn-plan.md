@@ -22,8 +22,9 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 8. Keep or remove the WireGuard code path after migration?
 9. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
 10. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs.
-11. Choose IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or Manual/STS denying user and key creation.
-12. Jaime and CI/QE owners: choose AWS lane cadence and gates.
+11. Test Platform: approve each AWS lane's cancellation grace period and the TGW, VPN, CGW and EIP reapers.
+12. Choose IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or Manual/STS denying user and key creation.
+13. Jaime and CI/QE owners: choose AWS lane cadence and gates.
 
 ### Ranked evidence spikes
 
@@ -257,7 +258,7 @@ Prove least privilege and tag containment across created identities/keys and
 passed roles before the canary ([users](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/provision/iam-user/aws-provision-iam-user-commands.sh)/[roles](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/conf/aws/user-min-permissions/ipi-conf-aws-user-min-permissions-commands.sh)/[EC2](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/openshift/image-based/infra/aws/ec2/openshift-image-based-infra-aws-ec2-commands.sh)).
 Use [enforced permission boundaries](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_boundaries.html) or approved precreated roles.
 Retain [Prow trust and ok-to-test checks](https://docs.prow.k8s.io/docs/life-of-a-prow-job/).
-Test Platform: approve each AWS lane's cancellation grace period for these time-limited steps, in order:
+Time-limited cancellation steps, in order:
 
 1. Stop interrupted work.
 2. Snapshot CGW and relay security association metadata, routes and journals, excluding PSKs and IKE/ESP keys.
@@ -278,6 +279,6 @@ Journal other resources by job ID; keep job-ID tags for reconciliation.
 Run [aws-deprovision-stacks](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/aws/deprovision/stacks/aws-deprovision-stacks-commands.sh) before [ipi-aws-post](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/ipi-aws-post-chain.yaml) or, for STS,
 [ipi-aws-post-manual-oidc-sts](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/ipi/aws/post/manual-oidc-sts/ipi-aws-post-manual-oidc-sts-chain.yaml) (adds OIDC/credentials deprovision);
 await attachment ENI removal before [VPC deletion](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html).
-Confirm TGW/VPN/CGW/EIP reapers with Test Platform; test partial-failure cleanup,
+Test partial-failure cleanup,
 artifact-size limits and artifacts free of PSKs and IKE/ESP keys (no raw `ip xfrm state`).
 Two-cluster CI needs [custom provision](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/provision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-provision-commands.sh) and [independent per-cluster cleanup that tolerates missing metadata and reports failures after attempting every cluster](https://github.com/openshift/release/blob/b7c7fa63d07cea4f2221d030964fb359b5dde226/ci-operator/step-registry/cucushift/installer/rehearse/aws/cases/multi-clusters-one-phz/deprovision/cucushift-installer-rehearse-aws-cases-multi-clusters-one-phz-deprovision-commands.sh) (one-VPC prior art).
