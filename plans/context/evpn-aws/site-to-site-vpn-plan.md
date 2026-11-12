@@ -179,8 +179,8 @@ Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com
 - AWS defaults: DPD 40 s with `Clear`; startup `Add` (CGW initiates); lifetimes IKE 28,800 s, ESP 3,600 s; rekey margin 270 s, fuzz 100%.
 
 [Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs [`uniqueids=no`](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) and a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`); compare observed DPD/rekey timing in the AWS canary.
-With NAT-T, [AWS's AES-GCM-16 row](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1438/1398;
-subtract IPv4 VXLAN's 50 bytes for workload MTU 1388, inner TCP MSS 1348 (IPv4)/1328 (IPv6).
+NAT-T with [AES-GCM-16](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU 1438, MSS 1398.
+IPv4 VXLAN costs 50 bytes: workload MTU 1388; inner TCP MSS 1348 (IPv4), 1328 (IPv6).
 Apply that same budget and bidirectional inner MSS clamp locally and in AWS; test oversized UDP/DF
 without relying on [PMTUD (unsupported by AWS VPN)](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html).
 Test IKE and ESP rekeys from each peer with continuous forwarding; Libreswan's fuzz makes the CGW rekey first, so disable CGW rekey initiation in one canary phase.
