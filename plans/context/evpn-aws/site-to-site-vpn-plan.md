@@ -20,8 +20,9 @@ cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence
 5. Networking: approve dev/test IPsec. 7515 and 7708 owners: accept authentication and limits for IPsec and the separate emulated AWS endpoint.
 6. Keep or remove the WireGuard code path after migration?
 7. Who supplies the funded AWS account, IAM user, cluster-secrets bundle and IPI Route53 base domain?
-8. Test Platform: approve VPN readback in a dedicated account/Region with no unrelated VPNs, and IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with contained users, roles and keys ([permissions](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc)), or Manual/STS with user and key creation denied.
-9. Jaime and CI/QE owners: choose AWS lane cadence and gates.
+8. Test Platform: approve VPN readback in a dedicated account/Region without unrelated VPNs.
+9. Choose IPI credentials: Cloud Credential Operator (CCO) [mint](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/cco-about-default-behaviors.adoc) with [contained users, roles and keys](https://github.com/openshift/openshift-docs/blob/21de7e2d64fab1a65ba8ca4795e7f79591212049/modules/mint-mode-permission-requirements.adoc), or Manual/STS denying user and key creation.
+10. Jaime and CI/QE owners: choose AWS lane cadence and gates.
 
 ### Ranked evidence spikes
 
