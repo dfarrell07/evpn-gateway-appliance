@@ -165,13 +165,13 @@ Use Libreswan at both ends of local/CI emulation: [already installed](../../../i
 Model one route-based VPN connection with [two tunnels](https://docs.aws.amazon.com/vpn/latest/s2svpn/VPNTunnels.html), separate outside endpoints
 and FRR BGP (AWS's 10/30-second keepalive/hold) over a distinct, nonreserved link-local /30 per tunnel; emulate CGW-side NAT.
 Pin the same explicit [AWS-supported tunnel options](https://docs.aws.amazon.com/vpn/latest/s2svpn/tunnel-configure.html) in emulation and the AWS canary:
-IKEv2 only; IKE AES256 (CBC), SHA2-256 integrity/PRF, DH14; ESP AES256 (CBC), SHA2-256, PFS14;
+IKEv2 only; IKE AES256-GCM-16 with SHA2-256 PRF, DH14; ESP AES256-GCM-16, PFS14 ([RHEL 10 FIPS disables CBC except for Kerberos](https://gitlab.com/redhat/centos-stream/rpms/crypto-policies/-/blob/c10s/crypto-policies.spec); confirm against the candidate's crypto-policies);
 random per-run 64-character pre-shared keys (FIPS-strength; alphanumerics, periods and underscores; no leading zero);
 AWS defaults of DPD 40 s/`Clear`,
 startup `Add` (CGW initiates), IKE/ESP lifetimes 28,800/3,600 s, rekey margin 270 s/fuzz 100%.
 [Libreswan](https://libreswan.org/man/ipsec.conf.5.html) needs [`uniqueids=no`](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) and a nonzero `dpddelay` (IKEv2 times out via `retransmit-timeout`); compare observed DPD/rekey timing in the AWS canary.
-With NAT-T, [AWS's CBC/SHA2-256 table](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1422/1382;
-subtract IPv4 VXLAN's 50 bytes for workload MTU 1372, inner TCP MSS 1332 (IPv4)/1312 (IPv6).
+With NAT-T, [AWS's AES-GCM-16 row](https://docs.aws.amazon.com/vpn/latest/s2svpn/cgw-best-practice.html) gives tunnel MTU/MSS 1438/1398;
+subtract IPv4 VXLAN's 50 bytes for workload MTU 1388, inner TCP MSS 1348 (IPv4)/1328 (IPv6).
 Apply that same budget and bidirectional inner MSS clamp locally and in AWS; test oversized UDP/DF
 without relying on [PMTUD (unsupported by AWS VPN)](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html).
 Require IKE and ESP rekeys initiated by each peer, with forwarding continuity: Libreswan's fuzz makes the CGW rekey before AWS's 270-second window, so include a canary phase with CGW rekey initiation disabled. Budget the ≥8-hour natural-rekey soak separately.
