@@ -5,7 +5,7 @@ creates Transit Gateway (TGW), but no VPN; [pending #23’s discovery](https://g
 and [relay](https://github.com/openshift/evpn-gateway-appliance/blob/c1e84985ad3dbf6691ff90d57c01222d06748ae9/ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2)
 are not baseline. AWS OpenShift tests remain experimental.
 Test Platform must approve [identity containment and cancellation
-cleanup](#aws-test-approvals) before AWS tests. Record [owner, date and evidence](kickoff-decisions.md).
+cleanup](#aws-test-approvals), and each AWS lane must prove cancellation cleanup within its grace period before it is enabled. Record [owner, date and evidence](kickoff-decisions.md).
 
 ## Delivery and proof
 
