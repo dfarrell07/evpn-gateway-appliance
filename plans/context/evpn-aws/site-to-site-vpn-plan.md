@@ -51,6 +51,13 @@ Proposed dev/test migration, pending Networking/CI owner agreement:
 4. After equivalent coverage passes, drop WireGuard from CI, then from image packages and
    defaults; owners decide whether to retain its optional code path outside CI.
 
+Estimate: 5–8 engineering days (collection 3–5, fixture 1–2, comparison/cleanup 1), excluding
+owner review and AWS approval. Local IPsec has no VPN charges but needs a rootful runner with
+XFRM/ESP support, qualified before switching CI; ~2–5 extra minutes per run is provisional.
+
+Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
+~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
+
 ## Gateway and CI choices
 
 ### Gateway options
@@ -201,10 +208,6 @@ including CGW IP.
 
 ### Cost model
 
-Estimate: 5–8 engineering days (collection 3–5, fixture 1–2, comparison/cleanup 1), excluding
-owner review and AWS approval. Local IPsec has no VPN charges but needs a rootful runner with
-XFRM/ESP support, qualified before switching CI; ~2–5 extra minutes per run is provisional.
-
 [Oregon fixtures](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/us-west-2/index.json) include one VPN, two IPv4s and attachments ([billing](https://aws.amazon.com/vpn/pricing/)).
 
 | Fixture | Hour | 24-hour leak |
@@ -216,8 +219,6 @@ XFRM/ESP support, qualified before switching CI; ~2–5 extra minutes per run is
 
 Added cluster/DX attachments cost $0.05/hour; [TGW ingress](https://aws.amazon.com/transit-gateway/pricing/) costs $0.02/GB.
 Route Server costs $0.75/endpoint-hour; CGW IPv4 costs $0.005/hour.
-Four daily one-hour TGW/FRR runs cost ~$1.79; four-hour nightly OpenShift costs
-~$6.32 (one cluster) or $11.13 (two). See [assumptions](#cost-assumptions).
 
 ### CI on Prow
 
