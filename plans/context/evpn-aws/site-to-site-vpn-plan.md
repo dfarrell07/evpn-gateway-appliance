@@ -81,8 +81,6 @@ The handoff separates transport endpoints, EVPN peers and VTEPs.
 
 ### Current code
 
-The collection implements only WireGuard today; accepting `tunnel.type: ipsec` does not
-configure IPsec.
 The [lab private-VIF/TGW pairing](source-audit.md#3-configuration--structure-mismatches) is invalid.
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) relay avoids full-mesh BGP and centralizes policy, decoupling cloud topology
 from on-premises ([HPSTRAT-714](context.md)).
