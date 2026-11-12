@@ -152,7 +152,7 @@ Qualify [VIF MTU](https://docs.aws.amazon.com/directconnect/latest/UserGuide/Wor
 
 #### BGP Cloud Connector
 
-Coordinate with BCC without a 7500 dependency. Agree FRR, RouteAdvertisements and
+Coordinate with BCC, but do not make 7500 depend on it. Agree FRR, RouteAdvertisements and
 primary-ENI SourceDestCheck ownership. Test startup/deletion to prove its [broad selector](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/internal/controller/routeadvertisements.go) cannot advertise PodNetwork routes to EVPN peers.
 [BCC 59f8b4b1](https://github.com/openshift/bgp-cloud-connector/blob/59f8b4b12a6edb33a70e9a04b74009318aff8c48/docs/cloud-integration.md) reconciles per-AZ Route Server peers and disables primary-ENI
 source/destination checks. Infrastructure owners supply servers/endpoints,
