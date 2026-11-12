@@ -14,9 +14,8 @@ TCP MSS clamping, but the checked roles do not implement the corresponding
 iptables/nftables/MSS tasks. The design's 1399-byte AWS VPN figure is also out of
 date (item 3).
 
-Production DX and VPN remain implementation work; today's collection implements only
-WireGuard, limited to dev/test by CORENET-7498. The [VPN plan](site-to-site-vpn-plan.md)
-proposes IPsec for dev/test too. The task breakdown (§2.1) terminates Site-to-Site VPN
+The [VPN plan](site-to-site-vpn-plan.md) proposes IPsec for dev/test.
+The task breakdown (§2.1) terminates Site-to-Site VPN
 IPsec on the on-prem appliance itself (Libreswan in the bootc image) and on the
 AWS TGW, leaving the cloud EVPN relay outside that data path. The appliance is
 therefore the AWS customer gateway, with a static, registered public IP (directly
