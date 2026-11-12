@@ -195,7 +195,7 @@ Reuse [OVN EVPN](https://github.com/openshift/ovn-kubernetes/blob/b313a0e6860449
 
 CNV must validate the [prototype’s](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expected migration failure at reduced MTU ([HPSTRAT-714](context.md));
 7514 owns internet-mode acknowledgement.
-Standard tunnels cap at [140k packets/second](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html). Qualify large tunnels separately.
+Qualify large tunnels separately.
 On relay loss, measure the EVPN forwarding outage and MAC flush time; assert VPN tunnels
 and underlay BGP stay up. 7503/7515 must qualify [graceful restart](https://docs.frrouting.org/en/latest/bgp.html#bgp-gr-support-for-l2vpn-evpn).
 
