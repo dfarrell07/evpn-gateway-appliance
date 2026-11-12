@@ -23,7 +23,7 @@ groups:
           description: >-
             {{ $labels.job }}/{{ $labels.instance }}: peer {{ $labels.peer }} in VRF {{ $labels.vrf }}
             has not been Established for 5m; administrative shutdown also reads 0.
-      - alert: EGABgpEvpnNoPrefixesReceived
+      - alert: EGABgpEvpnNoPrefixesAccepted
         expr: >-
           ((frrk8s_bgp_family_received_prefixes{afi="l2vpn",safi="evpn"} == 0)
           and on(job, instance, peer, vrf) (frrk8s_bgp_session_up == 1))
@@ -32,10 +32,11 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: 'No EVPN prefixes received on {{ $labels.instance }} from {{ $labels.peer }}'
+          summary: 'No accepted EVPN prefixes on {{ $labels.instance }} from {{ $labels.peer }}'
           description: >-
             {{ $labels.job }}/{{ $labels.instance }}: Established peer {{ $labels.peer }} in VRF {{ $labels.vrf }}
-            reports zero l2vpn/evpn prefixes for 15m; zero may be intentional and counts do not prove propagation.
+            reports zero accepted l2vpn/evpn prefixes for 15m (FRR's post-policy count); routes rejected by inbound
+            policy also leave it at zero. Zero may be intentional and counts do not prove propagation.
       - alert: EGAEvpnVniNoRemoteVteps
         expr: >-
           (frrk8s_evpn_remote_vteps == 0)

@@ -16,7 +16,7 @@ query domain. There is no required job name. Load the rules through Prometheus's
 | --- | --- | --- |
 | EGAFrrCollectorFailed | Collector success = 0 for 10m | Success = 1 or status absent |
 | EGABgpSessionDown | BGP session = 0 for 5m | Up, absent, or target's BGP collector = 0 |
-| EGABgpEvpnNoPrefixesReceived | EVPN-family received count = 0 with session up for 15m | Nonzero, absent, session not up, or target's BGP collector = 0 |
+| EGABgpEvpnNoPrefixesAccepted | EVPN-family accepted count = 0 with session up for 15m | Nonzero, absent, session not up, or target's BGP collector = 0 |
 | EGAEvpnVniNoRemoteVteps | L2 remote-VTEP count = 0 for 15m | Nonzero, absent, or target's EVPN collector = 0 |
 | EGABfdSessionDown | BFD session = 0 for 2m | Up, absent, or target's BFD collector = 0 |
 
