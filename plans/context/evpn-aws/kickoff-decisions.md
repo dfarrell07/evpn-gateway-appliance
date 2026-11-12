@@ -42,7 +42,7 @@ under the rule above. Reviewer identity alone does not supply that owner.
 
 | Requirement, fact or review direction | Evidence |
 | --- | --- |
-| Direct Connect and Site-to-Site VPN are the production transports; WireGuard is limited to development/test, not required there | CORENET-7498 description; the [proposal to use IPsec for dev/test](site-to-site-vpn-plan.md#requirements-and-scope) awaits owner agreement |
+| Direct Connect and Site-to-Site VPN are the production transports; WireGuard is limited to development/test, not required there | CORENET-7498 description; the [proposal to use IPsec for dev/test](site-to-site-vpn-plan.md#implementation-order) awaits owner agreement |
 | Canonical source is public `github.com/openshift/evpn-gateway-appliance`, Apache-2.0, owned by OpenShift Core Networking | DPP-22292 (approved and created 2026-09-28; license, `OWNERS` and these documents, no product source) |
 | Azure and GCP implementations are out of scope for this epic | CORENET-7498 scope |
 | FRR and `frr-metrics` come from the Red Hat–built `frr-rhel9` image ([option A](pipeline-spec.md#runtime-payload-corenet-7505); the review wrote "openshift/frr image", read here as the image built from `openshift/frr`), and `frr-metrics` must be changed to need no Kubernetes cluster and to export EVPN metrics (decision 10, in part) | Review of pull request #2 by the Networking maintainers, 2026-10-01 (comment by `jcaamano`) |
