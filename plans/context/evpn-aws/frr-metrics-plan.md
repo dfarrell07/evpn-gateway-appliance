@@ -49,15 +49,17 @@ Closing 7504 needs chunks A–E (S: days; M: one to three weeks).
 - Criteria 1–2.
 - Build: rewrite and enable `image/rhel10/frr-metrics.service` to run
   `podman exec frr /frr-metrics --disable-metrics-auth --metrics-bind-address=127.0.0.1`
-  inside the running router container, with `BindsTo=` and `After=frr-container.service` and
-  `Restart=always` ([units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks)).
+  inside the running router container, with `BindsTo=` and `After=frr-container.service`,
+  `Restart=always`, and an `ExecStop=` that kills that process, since Podman does not forward stop
+  signals to exec sessions ([units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks)).
   In `evpn_monitoring`, drive this unit from the `frr_exporter` switch, remove
   `tynany/frr_exporter`, mask the unit when disabled and tear down on every group
   ([integration](frr-metrics-details.md#concrete-ega-integration-work)).
 - Depends: an `frr-rhel9` image with #519 and #528 (ask 3); EGA #29 and #41 edit the same units.
 - Test: `image/tools/smoke-nested.py` requires the unit and every `frrk8s_scrape_success` at 1.
   A new `test/ansible/playbooks/monitoring.yml` in e2e checks expected peers up, EVPN prefix
-  counts and VTEP VNI inventory, then disable, re-enable and teardown.
+  counts and VTEP VNI inventory, then that stopping the unit with the router still running frees
+  `:9141`, and re-enable and teardown.
 
 ### B. Appliance, VLAN and tunnel views (S)
 
@@ -77,7 +79,7 @@ Closing 7504 needs chunks A–E (S: days; M: one to three weeks).
   per tunnel, with resource IDs as variables. `monitoring/grafana/aws-transport-alerts.yaml`
   provisions Grafana alerts on a DX connection, virtual interface or VPN tunnel down, since DX can
   end on a customer router and VPN backup can keep EVPN BGP up. `monitoring/check_dashboards.py`
-  validates both files' CloudWatch queries instead of PromQL.
+  skips CloudWatch files.
 - Depends: EGA #44; a Grafana with CloudWatch read access (ask 2); for the live test, the
   7500 two-tunnel AWS VPN.
 - Test: `make check-monitoring`; in AWS, import both files and stop one tunnel: only its alert fires.
@@ -87,8 +89,8 @@ Closing 7504 needs chunks A–E (S: days; M: one to three weeks).
 - Criterion 6 (latency).
 - Build: on each VTEP appliance, an `evpn_monitoring` timer pings one gateway that
   `evpn_health_check` already pings, with a deadline, and writes RTT and success to a textfile
-  under `/var/lib/node_exporter/textfile`. Set `--collector.textfile.directory` in
-  `image/rhel10/node-exporter.service` to that path under its existing `/rootfs` host mount. Add an
+  under `/var/lib/node_exporter/textfile`. In `image/rhel10/node-exporter.service`, mount that
+  directory read-only with `:z` so SELinux allows reads, and set `--collector.textfile.directory`. Add an
   RTT panel to B that hides samples older than two probe intervals, using `node_textfile_mtime_seconds`.
 - Depends: B.
 - Test: probe unit tests; e2e adds delay and sees RTT rise, then stops the timer and sees the panel empty.
@@ -97,13 +99,15 @@ Closing 7504 needs chunks A–E (S: days; M: one to three weeks).
 
 - Criteria 2 and 7 (DF).
 - Build: in frr-k8s, add an ES collector reading `show evpn es detail json` with the archived
-  prototype's parser (`frrk8s_evpn_es_df` by `esi`) and its own `frrk8s_scrape_success{collector="es"}`,
-  so an ES failure cannot silence VNI alerts. In EGA, alert when an ESI has not had exactly one DF
-  for longer than the agreed allowance, gated on the `es` collector.
+  prototype's parser (`frrk8s_evpn_es_oper_up` and `frrk8s_evpn_es_df` by `esi`) and its own
+  `frrk8s_scrape_success{collector="es"}`, so an ES failure cannot silence VNI alerts. In EGA, alert
+  when an ESI seen in `frrk8s_evpn_es_oper_up` has not had exactly one DF for longer than the agreed
+  allowance, counting a missing role as zero, gated on the `es` collector.
 - Depends: #528; frr-k8s agreement to collect ES/DF (ask 4); 7502 multihoming (EGA #43) and
   its DF allowance (ask 5). Ships as its own frr-k8s PR and reaches the image in a later
   `openshift/frr` sync.
-- Test: Go tests on the prototype's captured ES states; promtool, including a quiet DF handover.
+- Test: Go tests on the prototype's captured ES states; promtool, including a quiet DF handover and
+  both members down or election-pending.
 
 ## Asks and upstream order
 

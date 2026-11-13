@@ -15,53 +15,18 @@ exporter.
 
 ## Existing series
 
-BGP state, aggregate prefix gauges and message counters use `peer,vrf`. State 1 means
-Established; administrative shutdown reads 0. `frrk8s_bgp_updates_total` and
-`frrk8s_bgp_updates_total_received` are counters of messages, not route additions/withdrawals.
-Announced/received-prefix `_total` series are gauges: never `rate()` them. Existing totals
-sum all families; message counters remain session-wide. Preserve existing names and labels.
+Series names, labels and semantics are defined by #528's [metrics README](https://github.com/metallb/frr-k8s/blob/33715fe8d8ae9462cba9ba3a440930375cc686d8/cmd/metrics/README.md)
+and EGA #44's `monitoring/README.md`.
 
-[#528](https://github.com/metallb/frr-k8s/pull/528) adds:
-
-| Series | Labels | Contract |
-| --- | --- | --- |
-| `frrk8s_bgp_family_announced_prefixes`, `frrk8s_bgp_family_received_prefixes` | `peer,vrf,afi,safi` | Gauges for `ipv4/unicast`, `ipv6/unicast`, `l2vpn/evpn`; explicit zero is exported, missing counts stay absent |
-| `frrk8s_evpn_vni_info` | `vni,vrf,type,interface` | Observed L2/L3 VNI inventory, value 1 |
-| `frrk8s_evpn_macs`, `frrk8s_evpn_neighbors`, `frrk8s_evpn_remote_vteps` | `vni,vrf` | L2 MAC, ARP/ND and known remote-VTEP occupancy gauges |
-
-The default collector adds one `show evpn vni json` read per scrape, including on relays
-without local VNIs. A known zero-MAC L2 VNI still has inventory. L3 counts describe router
-MACs/next hops and remote VTEPs are `"n/a"`: emit inventory only, never zero or `-1` for these
-counts. MAC occupancy excludes AUTO-only entries and is not a learning-event rate.
-Known VTEPs, VNI inventory and BGP sessions do not prove forwarding; a down device can
-remain in VNI inventory.
-
-BFD retains its `peer,vrf` identity limitation: distinct local addresses/interfaces/multihop
-sessions can collide. BGP-derived VRF discovery misses BFD-only VRFs. Inspected templates
-configure no BFD sessions; bfdd running does not imply a session is expected.
-
-Chunk E ports the ES parser from the [archived prototype](https://github.com/dfarrell07/frr-k8s/tree/87f63e17f5d234c03f1b9ddd721f0960b50d1f37/cmd/metrics),
-which reports the DF role only for ready, operational, non-bypassed segments with no election
-pending. A DF handover is normal failover, so alert only when an ESI lacks exactly one DF past
-the agreed allowance.
+Chunk E ports the ES parser from the [archived prototype](https://github.com/dfarrell07/frr-k8s/tree/87f63e17f5d234c03f1b9ddd721f0960b50d1f37/cmd/metrics).
+It always reports `frrk8s_evpn_es_oper_up` for a local segment, but `frrk8s_evpn_es_df` only for
+ready, operational, non-bypassed segments with no election pending; count a missing role as zero.
 
 ## Failure visibility and deadlines
 
-PR #528 emits the gauge `frrk8s_scrape_success` with `collector` values `bgp`, `bfd`, `evpn`. Each collector
-reports 1 only when all its reads and parses succeed, otherwise 0, including a late BFD
-counter failure after session samples were emitted. Useful partial observations remain;
-empty inventories succeed and missing optional counts stay absent. An EVPN read/parse
-failure omits VNI measurements.
-
-Outcomes are scrape-local const metrics with per-collector constant-label descriptors.
-`min without (collector) (frrk8s_scrape_success)` gives aggregate health only alongside
-checks that all three collector status series are present. Also check target `up` and
-registry errors: read/parse success proves neither object coverage nor valid exposition.
-HTTP 200 and `/livez` do not establish scrape completeness.
-
-Existing vtysh execution is unbounded and can block the scrape, including its status
-response. The status gauge supplies no timeout containment; assess scrape cost and failure
-behavior on the selected image.
+frr-k8s #528 reports `frrk8s_scrape_success` per collector (`bgp`, `bfd`, `evpn`); chunk E adds `es`.
+Chunk A's tests require every collector at 1; a collector at 0 omits its failed measurements
+and keeps successful ones.
 
 ## Legacy migration contract
 
@@ -122,10 +87,12 @@ The unused metrics unit expects the wrong binary/unit path. `evpn_monitoring` re
 - Install the image-owned `frr-metrics.service` with
   `frr-container.service.wants/frr-metrics.service`, `BindsTo=`, `After=` and `Restart=always`:
   a router restart kills the exec'd exporter, and systemd restarts it once the router is back.
+  Podman does not forward stop signals to exec sessions, so `ExecStop=` kills the exporter
+  inside the container.
 - Mask the vendor `/usr/lib` metrics unit when disabled. A regular legacy unit in `/etc`
   can block masking and needs deliberate migration.
 - On RHEL 10 with SELinux enforcing, test router stop/restart/crash, configuration-triggered
-  restart, reboot, disable, re-enable, teardown and redeploy. `/livez` is not scrape completeness.
+  restart, reboot, unit stop with the router running, disable, re-enable, teardown and redeploy. `/livez` is not scrape completeness.
 
 ## Scraping, expectations, dashboards and rules
 
@@ -136,8 +103,8 @@ intended source and match VNIs by appliance/VRF/VNI so duplicate names cannot hi
 For chunk B, VXLAN/WireGuard operstate `unknown` can carry traffic, so `node_network_up=0`
 alone is not a failure. Interface bytes are not a BUM counter.
 
-The image node-exporter has no textfile collector configured; chunk D adds the flag and a
-freshness check. AWS state/traffic metrics do not supply on-prem latency.
+The image node-exporter has no textfile collector configured; chunk D adds a `:z` read-only
+mount, the flag and a freshness check, since `/rootfs` keeps the host's `var_lib_t` label. AWS state/traffic metrics do not supply on-prem latency.
 
 ## Scrape-path evidence
 
