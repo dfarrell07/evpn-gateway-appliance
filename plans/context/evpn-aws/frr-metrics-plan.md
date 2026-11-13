@@ -48,12 +48,12 @@ clarification of learning/churn meanings; DF alerts, access and dashboards remai
 
 ## Status and next steps
 
-As of 2026-11-10:
+As of 2026-11-12:
 
 | Work | Evidence / state | Next dependency |
 | --- | --- | --- |
-| Standalone `--disable-metrics-auth` ([#518](https://github.com/metallb/frr-k8s/issues/518), [#519](https://github.com/metallb/frr-k8s/pull/519)) | Open, unmerged; maintainer go-ahead for shared exporter use without divergent behavior/metrics | Upstream review, downstream integration and qualification |
-| Reduced frr-k8s candidate, [#528](https://github.com/metallb/frr-k8s/pull/528), [review branch](https://github.com/dfarrell07/frr-k8s/compare/disable-metrics-auth...evpn-metrics-gr-integration) | Per-family prefixes, VNI inventory and L2 counts; full local Go suite, metrics race tests and lint pass at `348b6ce` (same tree as current `92a4bc8`); [CI at `202b2ff`](https://github.com/dfarrell07/frr-k8s/actions/runs/42088338524) finished: 10 jobs passed, IPv4 Helm prefix-count test failed ([details](frr-metrics-details.md#required-evidence-per-slice)) | Upstream review; downstream build and selected FRR/appliance qualification |
+| Standalone `--disable-metrics-auth` ([#518](https://github.com/metallb/frr-k8s/issues/518), [#519](https://github.com/metallb/frr-k8s/pull/519)) | Merged 2026-11-10 (`088e638`) | Downstream integration (chunk A) and appliance qualification (chunk B) |
+| Reduced frr-k8s candidate, [#528](https://github.com/metallb/frr-k8s/pull/528), [review branch](https://github.com/dfarrell07/frr-k8s/compare/disable-metrics-auth...evpn-metrics-gr-integration) | Open; head `33715fe` adds per-collector `frrk8s_scrape_success{collector}` to per-family prefixes, VNI inventory and L2 counts. [Earlier validation](frr-metrics-details.md#required-evidence-per-slice) predates that head | Upstream review; then chunk A |
 | Archived full prototype, [`prototype/evpn-metrics-full`](https://github.com/dfarrell07/frr-k8s/tree/prototype/evpn-metrics-full), `87f63e1` | Broader collectors, BFD identity, ES/DF and serving experiments; [historical validation](frr-metrics-details.md#required-evidence-per-slice) includes `62bead0` | Reference evidence; results do not qualify the reduced candidate |
 | Reference exporter prototype, [feature branch](https://github.com/dfarrell07/frr-metrics-exporter/tree/feature/exporter-reference), `f86942d` on fork main | Broader experimental contract; CI passes; [RHEL/runtime evidence and limits](frr-metrics-details.md#required-evidence-per-slice) | Comparison evidence; another shipping source needs amended Jira criteria |
 | Image / collection integration | [Proposed units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks), role migration, teardown and e2e scrape | 7504/7704 boundary; selected payload/access policy; rootful qualification; coordinate with EGA #23 |
