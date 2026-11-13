@@ -2,12 +2,12 @@
 
 [CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504) covers appliance dashboards
 and alerts. Review the FRR metrics below, then the exporter and scrape choices.
-Refreshed 2026-11-10; [details](frr-metrics-details.md) hold source evidence and implementation contracts.
+Refreshed 2026-11-12; [details](frr-metrics-details.md) hold source evidence and implementation contracts.
 
 [Decision 16](kickoff-decisions.md#decisions-at-a-glance) closed 2026-11-10: use frr-k8s's
 `frr-metrics`, matching Jira. Decision 10 (payload) and delivery work remain open;
 implementation contracts below are proposals.
-“Slice N” and “ask N” refer to the tables and numbered asks below.
+“Ask N” refers to the numbered asks below.
 
 ## Requirements
 
@@ -52,8 +52,8 @@ As of 2026-11-12:
 
 | Work | Evidence / state | Next dependency |
 | --- | --- | --- |
-| Standalone `--disable-metrics-auth` ([#518](https://github.com/metallb/frr-k8s/issues/518), [#519](https://github.com/metallb/frr-k8s/pull/519)) | Merged 2026-11-10 (`088e638`) | Downstream integration (chunk A) and appliance qualification (chunk B) |
-| Reduced frr-k8s candidate, [#528](https://github.com/metallb/frr-k8s/pull/528), [review branch](https://github.com/dfarrell07/frr-k8s/compare/disable-metrics-auth...evpn-metrics-gr-integration) | Open; head `33715fe` adds per-collector `frrk8s_scrape_success{collector}` to per-family prefixes, VNI inventory and L2 counts. [Earlier validation](frr-metrics-details.md#required-evidence-per-slice) predates that head | Upstream review; then chunk A |
+| Standalone `--disable-metrics-auth` ([#518](https://github.com/metallb/frr-k8s/issues/518), [#519](https://github.com/metallb/frr-k8s/pull/519)) | Merged 2026-11-10 (`088e638`) | Chunk A |
+| Reduced frr-k8s candidate, [#528](https://github.com/metallb/frr-k8s/pull/528), [review branch](https://github.com/dfarrell07/frr-k8s/compare/disable-metrics-auth...evpn-metrics-gr-integration) | Open; head `33715fe` adds per-collector `frrk8s_scrape_success{collector}` to per-family prefixes, VNI inventory and L2 counts. [Earlier validation](frr-metrics-details.md#required-evidence-per-slice) predates that head | Upstream review, then the next `openshift/frr` sync |
 | Archived full prototype, [`prototype/evpn-metrics-full`](https://github.com/dfarrell07/frr-k8s/tree/prototype/evpn-metrics-full), `87f63e1` | Broader collectors, BFD identity, ES/DF and serving experiments; [historical validation](frr-metrics-details.md#required-evidence-per-slice) includes `62bead0` | Reference evidence; results do not qualify the reduced candidate |
 | Reference exporter prototype, [feature branch](https://github.com/dfarrell07/frr-metrics-exporter/tree/feature/exporter-reference), `f86942d` on fork main | Broader experimental contract; CI passes; [RHEL/runtime evidence and limits](frr-metrics-details.md#required-evidence-per-slice) | Comparison evidence; another shipping source needs amended Jira criteria |
 | Image / collection integration | [Proposed units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks), role migration, teardown and e2e scrape | 7504/7704 boundary; selected payload/access policy; rootful qualification; coordinate with EGA #23 |
@@ -62,8 +62,7 @@ As of 2026-11-12:
 Existing exporter/test defects are being extracted into [focused fixes](frr-metrics-details.md#adjacent-findings-to-handle-separately),
 separate from new metrics and access features.
 
-Next: review #519/#528, then qualify the selected Red Hat image and appliance scrape path.
-Rules, panels and other product work can proceed separately.
+Next: [chunks A–E](#implementation-slices).
 
 ## Exporter options
 
@@ -141,19 +140,64 @@ DF/ES, transport and forwarding-probe rules remain work.
 
 ## Implementation slices
 
-These proposed work groups separate #528 (slices 3–4), focused collection fixes and product
-integration. Jira defines acceptance. [Evidence per slice](frr-metrics-details.md#required-evidence-per-slice).
+Done: frr-k8s #519. Open: frr-k8s #528 and EGA #44. Closing 7504 needs chunks A–E
+(S: days; M: one to three weeks).
 
-| Slice | Where | Change |
-| --- | --- | --- |
-| 1. Standalone serving | frr-k8s | Explicit auth selection, unchanged Kubernetes TLS/auth defaults, documentation |
-| 2. Reliable collection | frr-k8s, separate fixes | Known BFD identity, failure visibility and vtysh issues remain; no generic collection/serving framework in #528 |
-| 3. EVPN prefixes | frr-k8s | Per-family gauges preserving aggregates |
-| 4. L2 VNI/MAC | frr-k8s | Default VNI collector, L2 counts and EVPN-only success |
-| 5. Local ES/DF and VTEP membership | Product source open | DF needs a source and HA alert policy with 7502; individual-member observations are optional. Deferred from #528 |
-| 6. Red Hat delivery | openshift/frr | Downstream source, selected toolchain, qualified image |
-| 7. Appliance and collection | EGA, 7504/7704 | Runtime/role migration, persistent disable/teardown, access/scraping and expected inventory lifecycle |
-| 8. Complete 7504 | EGA | Packaged dashboards/rules and chosen AWS/probe integration |
+### A. Run frr-metrics instead of the legacy exporter (M)
+
+- Criteria 1–2.
+- Build: install and enable `image/rhel10/frr-metrics.service`, running `/frr-metrics` from
+  `frr:embedded` in its own non-root container, standalone on `127.0.0.1:9141` and bound to
+  `frr-container.service` ([units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks)). In
+  `evpn_monitoring`, drive this unit from the `frr_exporter` switch, remove `tynany/frr_exporter`,
+  mask the unit when disabled and tear down on every group ([integration](frr-metrics-details.md#concrete-ega-integration-work)).
+- Depends: an `frr-rhel9` image with #519 and #528 (the next `openshift/frr` sync after #528
+  merges); EGA #29 and #41 edit the same units.
+- Test: `image/tools/smoke-nested.py` requires the unit and every `frrk8s_scrape_success` at 1. A new
+  `test/ansible/playbooks/monitoring.yml` in e2e checks expected peers up, EVPN prefix counts and
+  VTEP VNI inventory, then disable, re-enable and teardown.
+
+### B. Appliance, VLAN and tunnel views (S)
+
+- Criteria 3 and 6 (bandwidth).
+- Build: `monitoring/dashboards/appliance.json` over node-exporter, already in the image: host up,
+  and per VXLAN, bridge, VLAN and WireGuard device its operstate, carrier and traffic. Its job and
+  instance variables come from `node_uname_info`; `monitoring/check_dashboards.py` also scopes
+  `node_*` selectors.
+- Depends: EGA #44.
+- Test: `make check-monitoring`.
+
+### C. Direct Connect and VPN health (S)
+
+- Criteria 6 and 7 (transport).
+- Build: `monitoring/dashboards/aws-transport.json` on Grafana's CloudWatch data source: DX
+  `ConnectionState` and `VirtualInterfaceBgpStatus`, VPN `TunnelState` and `TunnelDataIn`/`Out`
+  per tunnel, with resource IDs as variables. Grafana alerts on a DX connection, virtual interface
+  or VPN tunnel down, since DX can end on a customer router and VPN backup can keep EVPN BGP up.
+  `monitoring/check_dashboards.py` validates CloudWatch targets instead of PromQL.
+- Depends: a Grafana with CloudWatch read access.
+- Test: `make check-monitoring`; in the 7500 AWS lab, stopping one tunnel alerts only for it.
+
+### D. Path latency and forwarding (S)
+
+- Criteria 6 (latency) and 7 (transport).
+- Build: on each VTEP appliance, an `evpn_monitoring` timer pings, with a deadline and from each
+  stretch's SVI, the gateways `evpn_health_check` already pings, and writes success and RTT to a
+  textfile. Mount that directory read-only into node-exporter and set
+  `--collector.textfile.directory` in `image/rhel10/node-exporter.service`. Add RTT and loss panels
+  to B and one sustained-loss alert.
+- Depends: B for the panels.
+- Test: probe unit tests; promtool; e2e adds delay, then blocks UDP/4789 and expects the alert.
+
+### E. Ethernet segment and DF (M)
+
+- Criterion 7 (DF).
+- Build: in frr-k8s, add `show evpn es detail json` to #528's EVPN collector by porting the archived
+  prototype's parser (`frrk8s_evpn_es_oper_up`, `frrk8s_evpn_es_df` by `esi`). In EGA, alert on a
+  segment down and on an ESI without exactly one DF past the agreed allowance.
+- Depends: #528; 7502 multihoming (EGA #43) and its DF allowance. Ships as its own frr-k8s PR and
+  reaches the image in a later `openshift/frr` sync.
+- Test: Go tests on the prototype's captured ES states; promtool, including a quiet DF handover.
 
 ## Asks and upstream order
 

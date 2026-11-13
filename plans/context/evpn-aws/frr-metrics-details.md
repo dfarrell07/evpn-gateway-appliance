@@ -1,7 +1,7 @@
 # FRR metrics details (CORENET-7504)
 
-Evidence and implementation contracts for the [plan](frr-metrics-plan.md). “Slice N” and
-“ask N” refer there; decisions remain proposals until their owners approve.
+Evidence and implementation contracts for the [plan](frr-metrics-plan.md). “Ask N” refers
+there; decisions remain proposals until their owners approve.
 
 ## Source baseline and repository boundaries
 
@@ -407,7 +407,7 @@ these files and must be rebased. Tighten the e2e `name=frr` check: it also match
 - Select external-target mechanism, path, CA/server name, client credentials/rotation and labels;
   cluster frr-k8s ServiceMonitors do not discover appliances. Keep credentials out of query
   sources; appliances need no Kubernetes API access merely to be scraped.
-- Slice 7 owns validated expected peers/VNIs/BFD/collectors, their updates/removal/freshness,
+- Expected-object alerts need a validated peer/VNI/BFD/collector inventory with updates/removal/freshness
   and stable appliance identity. Observed data/global `absent()` cannot enumerate vanished
   objects; [zero comparisons miss absence](https://prometheus.io/docs/prometheus/latest/querying/operators/#comparison-binary-operators).
   Keep target down, collection failed, object missing and object down distinct. Require valid
