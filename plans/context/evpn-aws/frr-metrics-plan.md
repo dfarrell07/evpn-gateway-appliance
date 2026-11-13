@@ -14,7 +14,7 @@ implementation contracts. “Ask N” refers to the numbered asks below.
 | 4. BGP sessions, prefix counts and route churn | EGA #44 (churn meaning: ask 1) |
 | 5. VNI and MAC learning behavior | EGA #44 (learning meaning: ask 1) |
 | 6. DX, VPN, BFD, latency and bandwidth health | EGA #44 (BFD); chunks B (bandwidth), C (DX, VPN) and D (latency) |
-| 7. Alerts for BGP, VTEP, BFD, transport and DF failures | EGA #44 (BGP, VTEP, BFD); chunks C (transport) and E (DF) |
+| 7. Alerts for BGP, VTEP, BFD, transport and DF failures | EGA #44 (BGP, BFD; VTEP as lost membership: ask 1); chunks C (transport) and E (DF) |
 
 ## Status and next steps
 
@@ -47,9 +47,10 @@ Closing 7504 needs chunks A–E (S: days; M: one to three weeks).
 ### A. Run frr-metrics instead of the legacy exporter (M)
 
 - Criteria 1–2.
-- Build: install and enable `image/rhel10/frr-metrics.service`, running `/frr-metrics` from
-  `frr:embedded` in its own non-root container, standalone on `127.0.0.1:9141` and bound to
-  `frr-container.service` ([units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks)).
+- Build: rewrite and enable `image/rhel10/frr-metrics.service` to run
+  `podman exec frr /frr-metrics --disable-metrics-auth --metrics-bind-address=127.0.0.1`
+  inside the running router container, with `BindsTo=` and `After=frr-container.service` and
+  `Restart=always` ([units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks)).
   In `evpn_monitoring`, drive this unit from the `frr_exporter` switch, remove
   `tynany/frr_exporter`, mask the unit when disabled and tear down on every group
   ([integration](frr-metrics-details.md#concrete-ega-integration-work)).
@@ -73,29 +74,32 @@ Closing 7504 needs chunks A–E (S: days; M: one to three weeks).
 - Criteria 6 and 7 (transport).
 - Build: `monitoring/dashboards/aws-transport.json` on Grafana's CloudWatch data source: DX
   `ConnectionState` and `VirtualInterfaceBgpStatus`, VPN `TunnelState` and `TunnelDataIn`/`Out`
-  per tunnel, with resource IDs as variables. Grafana alerts on a DX connection, virtual interface
-  or VPN tunnel down, since DX can end on a customer router and VPN backup can keep EVPN BGP up.
-  `monitoring/check_dashboards.py` validates CloudWatch targets instead of PromQL.
-- Depends: a Grafana with CloudWatch read access (ask 2).
-- Test: `make check-monitoring`; in the 7500 AWS lab, stopping one tunnel alerts only for it.
+  per tunnel, with resource IDs as variables. `monitoring/grafana/aws-transport-alerts.yaml`
+  provisions Grafana alerts on a DX connection, virtual interface or VPN tunnel down, since DX can
+  end on a customer router and VPN backup can keep EVPN BGP up. `monitoring/check_dashboards.py`
+  validates both files' CloudWatch queries instead of PromQL.
+- Depends: EGA #44; a Grafana with CloudWatch read access (ask 2); for the live test, the
+  7500 two-tunnel AWS VPN.
+- Test: `make check-monitoring`; in AWS, import both files and stop one tunnel: only its alert fires.
 
 ### D. Path latency (S)
 
 - Criterion 6 (latency).
 - Build: on each VTEP appliance, an `evpn_monitoring` timer pings one gateway that
-  `evpn_health_check` already pings, with a deadline, and writes RTT and success to a textfile.
-  Mount that directory read-only into node-exporter and set `--collector.textfile.directory` in
-  `image/rhel10/node-exporter.service`. Add an RTT panel to B that hides samples older than two
-  probe intervals, using `node_textfile_mtime_seconds`.
+  `evpn_health_check` already pings, with a deadline, and writes RTT and success to a textfile
+  under `/var/lib/node_exporter/textfile`. Set `--collector.textfile.directory` in
+  `image/rhel10/node-exporter.service` to that path under its existing `/rootfs` host mount. Add an
+  RTT panel to B that hides samples older than two probe intervals, using `node_textfile_mtime_seconds`.
 - Depends: B.
 - Test: probe unit tests; e2e adds delay and sees RTT rise, then stops the timer and sees the panel empty.
 
 ### E. Ethernet segment and DF (M)
 
 - Criteria 2 and 7 (DF).
-- Build: in frr-k8s, add `show evpn es detail json` to #528's EVPN collector by porting the
-  archived prototype's parser (`frrk8s_evpn_es_oper_up`, `frrk8s_evpn_es_df` by `esi`). In EGA,
-  alert on a segment down and on an ESI without exactly one DF past the agreed allowance.
+- Build: in frr-k8s, add an ES collector reading `show evpn es detail json` with the archived
+  prototype's parser (`frrk8s_evpn_es_df` by `esi`) and its own `frrk8s_scrape_success{collector="es"}`,
+  so an ES failure cannot silence VNI alerts. In EGA, alert when an ESI has not had exactly one DF
+  for longer than the agreed allowance, gated on the `es` collector.
 - Depends: #528; frr-k8s agreement to collect ES/DF (ask 4); 7502 multihoming (EGA #43) and
   its DF allowance (ask 5). Ships as its own frr-k8s PR and reaches the image in a later
   `openshift/frr` sync.
@@ -103,7 +107,8 @@ Closing 7504 needs chunks A–E (S: days; M: one to three weeks).
 
 ## Asks and upstream order
 
-1. **PM (decision 1):** accept #44's UPDATE-rate and MAC-occupancy views as route churn and MAC learning.
+1. **PM (decision 1):** accept #44's UPDATE-rate and MAC-occupancy views as route churn and MAC
+   learning, and its lost remote-VTEP membership and BGP alerts as VTEP failure.
 2. **OpenShift Monitoring:** the supported stack for scraping appliances and loading these rules
    and dashboards, including Grafana with CloudWatch access.
 3. **Decision 10 owner:** approve the `frr-rhel9` payload that chunk A runs.
