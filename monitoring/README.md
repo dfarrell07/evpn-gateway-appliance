@@ -5,8 +5,8 @@ tests them. Import `dashboards/frr-evpn.json` into Grafana (rendered with 11.6.0
 select a Prometheus data source, jobs and instances.
 
 Any Prometheus scraping frr-k8s `frr-metrics` can supply the data. This package
-requires the candidate's per-family BGP and EVPN metrics plus the follow-up
-`frrk8s_scrape_success` gauges for the `bgp`, `bfd` and `evpn` collectors. Older exporters
+requires the per-family BGP, EVPN and per-collector `frrk8s_scrape_success`
+(`bgp`, `bfd`, `evpn`) metrics from frr-k8s #528. Older exporters
 do not supply the full contract. Configure scraping separately; preserve the
 scrape-added `job` and `instance` labels as target identity, unique within the
 query domain. There is no required job name. Load the rules through Prometheus's

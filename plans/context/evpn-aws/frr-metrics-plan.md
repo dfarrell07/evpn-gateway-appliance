@@ -57,7 +57,7 @@ As of 2026-11-10:
 | Archived full prototype, [`prototype/evpn-metrics-full`](https://github.com/dfarrell07/frr-k8s/tree/prototype/evpn-metrics-full), `87f63e1` | Broader collectors, BFD identity, ES/DF and serving experiments; [historical validation](frr-metrics-details.md#required-evidence-per-slice) includes `62bead0` | Reference evidence; results do not qualify the reduced candidate |
 | Reference exporter prototype, [feature branch](https://github.com/dfarrell07/frr-metrics-exporter/tree/feature/exporter-reference), `f86942d` on fork main | Broader experimental contract; CI passes; [RHEL/runtime evidence and limits](frr-metrics-details.md#required-evidence-per-slice) | Comparison evidence; another shipping source needs amended Jira criteria |
 | Image / collection integration | [Proposed units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks), role migration, teardown and e2e scrape | 7504/7704 boundary; selected payload/access policy; rootful qualification; coordinate with EGA #23 |
-| Rules / panels | [`monitoring/`](#rules-and-dashboards-buildable-now): six alerts with promtool tests and a Grafana dashboard over #528 plus per-collector success | Expected inventory (slice 7), interface/host rules, scrape path and dashboard format |
+| Rules / panels | [`monitoring/`](#rules-and-dashboards-buildable-now): six alerts with promtool tests and a Grafana dashboard over #528, including its per-collector success | Expected inventory (slice 7), interface/host rules, scrape path and dashboard format |
 
 Existing exporter/test defects are being extracted into [focused fixes](frr-metrics-details.md#adjacent-findings-to-handle-separately),
 separate from new metrics and access features.
@@ -127,7 +127,7 @@ Questions for OpenShift Monitoring (ask 5):
 ## Rules and dashboards buildable now
 
 [`monitoring/`](../../../monitoring/README.md) holds six alert rules, their promtool tests and one
-Grafana dashboard over #528's series plus `frrk8s_scrape_success{collector}`. They key on
+Grafana dashboard over #528's series, including `frrk8s_scrape_success{collector}`. They key on
 scrape `job`/`instance` only and gate object alerts on that target's collector status;
 tests cover explicit zero versus absent data, missing status and cross-target isolation.
 The dashboard renders in Grafana 11.6.0 against collector output from captured FRR JSON.
