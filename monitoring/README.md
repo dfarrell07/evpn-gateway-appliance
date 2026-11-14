@@ -28,8 +28,8 @@ Prefix and MAC/ARP-ND counts are gauges of occupancy; known VTEPs do not prove
 reachability. UPDATE rates measure messages, not individual route changes.
 The VNI table shows L2 and L3 counts in separate columns, keeping missing counts blank.
 
-Absent or vanished objects and collectors need slice 7 expected inventory in the
-[metrics plan](../plans/context/evpn-aws/frr-metrics-plan.md). Target down is left
+Absent or vanished objects and collectors go undetected: that needs an expected
+inventory, which this package does not have. Target down is left
 to the platform's TargetDown/`up` alerting. DF/ES, transport and latency have no
 source in this package. These signals do not establish forwarding health.
 
