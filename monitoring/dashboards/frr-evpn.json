@@ -402,7 +402,7 @@
       "id": 10,
       "type": "table",
       "title": "VNIs",
-      "description": "L2/L3 inventory has blank missing counts; L2 occupancy and known remote VTEPs do not prove forwarding health.",
+      "description": "L2 rows fill MACs, ARP/ND and Remote VTEPs; L3 rows fill Router MACs and Next hops; missing counts stay blank. These counts do not prove forwarding health.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -429,21 +429,35 @@
         },
         {
           "refId": "B",
-          "expr": "frrk8s_evpn_macs{job=~\"$job\", instance=~\"$instance\"}",
+          "expr": "frrk8s_evpn_l2_macs{job=~\"$job\", instance=~\"$instance\"}",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "C",
-          "expr": "frrk8s_evpn_neighbors{job=~\"$job\", instance=~\"$instance\"}",
+          "expr": "frrk8s_evpn_l2_neighbors{job=~\"$job\", instance=~\"$instance\"}",
           "format": "table",
           "instant": true,
           "range": false
         },
         {
           "refId": "D",
-          "expr": "frrk8s_evpn_remote_vteps{job=~\"$job\", instance=~\"$instance\"}",
+          "expr": "frrk8s_evpn_l2_remote_vteps{job=~\"$job\", instance=~\"$instance\"}",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "expr": "frrk8s_evpn_l3_router_macs{job=~\"$job\", instance=~\"$instance\"}",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "F",
+          "expr": "frrk8s_evpn_l3_nexthops{job=~\"$job\", instance=~\"$instance\"}",
           "format": "table",
           "instant": true,
           "range": false
@@ -488,12 +502,16 @@
               "interface": 5,
               "Value #B": 6,
               "Value #C": 7,
-              "Value #D": 8
+              "Value #D": 8,
+              "Value #E": 9,
+              "Value #F": 10
             },
             "renameByName": {
               "Value #B": "MACs",
               "Value #C": "ARP/ND",
-              "Value #D": "Remote VTEPs"
+              "Value #D": "Remote VTEPs",
+              "Value #E": "Router MACs",
+              "Value #F": "Next hops"
             }
           }
         }
@@ -526,7 +544,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "frrk8s_evpn_remote_vteps{job=~\"$job\", instance=~\"$instance\"}",
+          "expr": "frrk8s_evpn_l2_remote_vteps{job=~\"$job\", instance=~\"$instance\"}",
           "legendFormat": "{{job}}/{{instance}} {{vrf}} {{vni}}"
         }
       ],
@@ -563,7 +581,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "frrk8s_evpn_macs{job=~\"$job\", instance=~\"$instance\"}",
+          "expr": "frrk8s_evpn_l2_macs{job=~\"$job\", instance=~\"$instance\"}",
           "legendFormat": "{{job}}/{{instance}} {{vrf}} {{vni}}"
         }
       ],
@@ -600,7 +618,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "frrk8s_evpn_neighbors{job=~\"$job\", instance=~\"$instance\"}",
+          "expr": "frrk8s_evpn_l2_neighbors{job=~\"$job\", instance=~\"$instance\"}",
           "legendFormat": "{{job}}/{{instance}} {{vrf}} {{vni}}"
         }
       ],

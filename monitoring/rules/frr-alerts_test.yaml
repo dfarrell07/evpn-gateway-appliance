@@ -53,7 +53,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-a",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x15 1+0x4
-      - series: frrk8s_evpn_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
         values: 0+0x15 1+0x4
       - series: frrk8s_bfd_session_up{job="frr",instance="edge-a",peer="peer-down",vrf="blue"}
         values: 0+0x15 1+0x4
@@ -173,7 +173,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-a",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x20
-      - series: frrk8s_evpn_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
         values: 0+0x20
       - series: frrk8s_bfd_session_up{job="frr",instance="edge-a",peer="peer-down",vrf="blue"}
         values: 0+0x20
@@ -185,7 +185,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="other",instance="edge-a",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x20
-      - series: frrk8s_evpn_remote_vteps{job="other",instance="edge-a",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="other",instance="edge-a",vni="10100",vrf="blue"}
         values: 0+0x20
       - series: frrk8s_bfd_session_up{job="other",instance="edge-a",peer="peer-down",vrf="blue"}
         values: 0+0x20
@@ -197,7 +197,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-b",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x20
-      - series: frrk8s_evpn_remote_vteps{job="frr",instance="edge-b",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-b",vni="10100",vrf="blue"}
         values: 0+0x20
       - series: frrk8s_bfd_session_up{job="frr",instance="edge-b",peer="peer-down",vrf="blue"}
         values: 0+0x20
@@ -342,7 +342,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-a",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x20
-      - series: frrk8s_evpn_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
         values: 0+0x20
       - series: frrk8s_bfd_session_up{job="frr",instance="edge-a",peer="peer-down",vrf="blue"}
         values: 0+0x20
@@ -356,7 +356,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-b",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x20
-      - series: frrk8s_evpn_remote_vteps{job="frr",instance="edge-b",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-b",vni="10100",vrf="blue"}
         values: 0+0x20
       - series: frrk8s_bfd_session_up{job="frr",instance="edge-b",peer="peer-down",vrf="blue"}
         values: 0+0x20
@@ -370,7 +370,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-c",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x20
-      - series: frrk8s_evpn_remote_vteps{job="frr",instance="edge-c",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-c",vni="10100",vrf="blue"}
         values: 0+0x20
       - series: frrk8s_bfd_session_up{job="frr",instance="edge-c",peer="peer-down",vrf="blue"}
         values: 0+0x20
@@ -430,7 +430,7 @@ tests:
           frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-a",peer="peer-empty",vrf="blue",
           afi="l2vpn",safi="evpn"}
         values: 0+0x15 stale
-      - series: frrk8s_evpn_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="blue"}
         values: 0+0x15 stale
       - series: frrk8s_bfd_session_up{job="frr",instance="edge-a",peer="peer-down",vrf="blue"}
         values: 0+0x15 stale

@@ -26,7 +26,7 @@ does not establish collection health. BGP administrative shutdown also reads 0;
 zero prefixes or VTEPs can be intentional. BFD peer/VRF identities can collide.
 Prefix and MAC/ARP-ND counts are gauges of occupancy; known VTEPs do not prove
 reachability. UPDATE rates measure messages, not individual route changes.
-The VNI table keeps missing counts blank, including counts unsupported by L3 VNIs.
+The VNI table shows L2 and L3 counts in separate columns, keeping missing counts blank.
 
 Absent or vanished objects and collectors need slice 7 expected inventory in the
 [metrics plan](../plans/context/evpn-aws/frr-metrics-plan.md). Target down is left
