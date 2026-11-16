@@ -174,6 +174,20 @@ Leave the lab up for inspection with `EGA_STAGE=deploy`, then tear it down with
 sudo EGA_STAGE=destroy test/e2e/run.sh
 ```
 
+## Transport scenarios
+
+The default lane remains the base WireGuard scenario. Run both transports with
+the two-tunnel IPsec scenario's public test-only handoff:
+
+```bash
+EGA_SCENARIOS=base:evpn.clab.yml,ipsec:evpn-ipsec.clab.yml test/e2e/run_remote.sh
+```
+
+The TGW node runs Libreswan responders and FRR to emulate the AWS VPN endpoint;
+AWS telemetry stays disabled. Emulation does not prove AWS telemetry, real NAT-T,
+AWS rekey/maintenance behavior, ECMP or AWS route limits. Live SAs, kernel routes,
+BGP/EVPN convergence and connectivity require a rootful run; AWS qualification remains separate.
+
 ## run_remote.sh — remote target (or local, no target)
 
 ### Execution model

@@ -6,26 +6,96 @@ configured as the on-prem VTEP.
 
 See [`meta/argument_specs.yml`](meta/argument_specs.yml) for the full input
 schema (`tunnel`, `stretches`, `trunk_interface`, `frr_image`, `bgp`,
-`infra_vpc_cidr`, `workload_vpc_cidr`, `ocp_pod_network_cidr`). The latter
+`evpn_onprem_appliance_ipsec`, `infra_vpc_cidr`, `workload_vpc_cidr`, `ocp_pod_network_cidr`). The latter
 three (plus `tunnel.network_cidr`) all default to the lab/dev values below if
 left unset — only override them if your VPC/pod-network CIDRs differ.
+
+## AWS Site-to-Site VPN (`tunnel.type: ipsec`)
+
+This transport is for development and testing. Set `tunnel.onprem_ip` to the
+appliance VTEP address, `tunnel.network_cidr` to the network advertised to AWS
+(default `10.44.44.0/24`), and `bgp.onprem_asn` to the AWS customer gateway ASN.
+Set `infra_relay_host` to the relay inventory hostname with a `private_ip` host
+variable. `tunnel.cloud_ip` and `tunnel.port` are used only by WireGuard.
+
+IPsec assumes one relay (`hostvars[infra_relay_host]`); the appliance activates IPv4
+unicast only on the two AWS inside peers (with prefix lists) and L2VPN EVPN only on
+the relay address, and a multi-relay model must preserve these per-peer families.
+
+Supply `evpn_onprem_appliance_ipsec` from the secret `evpn_aws_infra_vpn` handoff
+or an equivalent dictionary that is vault-encrypted (never plaintext inventory: Ansible error
+excerpts can print neighbouring source lines); see the AWS role's
+[returned facts](../evpn_aws_infra/README.md#returned-facts) and this role's
+[argument spec](meta/argument_specs.yml) for the handoff schema.
+
+Never log or persist the handoff. Validation and tasks reading keys use
+`no_log`; the only persistent PSK copy managed by this role is
+`/etc/ipsec.d/ega-aws.secrets` (root-owned, mode `0600`, diffs disabled).
+
+Libreswan 5.4 in FIPS mode requires a PSK of at least half the PRF key size
+(16 bytes for SHA2-256, per [`crypt_prf_fips_key_size_min`](https://github.com/libreswan/libreswan/blob/5eb03b7772b312e705feab9ad5868678a3c007e6/lib/libswan/crypt_prf.c#L34-L45)), so AWS's 32-character keys qualify.
+
+The role installs Libreswan on non-bootc hosts; bootc images must already
+contain Libreswan with XFRM interface support (tested with CentOS Stream 10's 5.4.1). It manages
+`/etc/ipsec.conf` (stock RHEL content with `uniqueids=no` added under `config setup`),
+`/etc/ipsec.d/ega-aws.conf` and the secrets file, enables/starts the `ipsec`
+service, and restarts it when `/etc/ipsec.conf` changes. A change to the connections or keys
+replaces `ega-aws-1`, then `ega-aws-2`, without restarting other Libreswan connections; it
+stops with an error if the first tunnel isn't back within 60 s. The packaged
+`/etc/ipsec.secrets` must include `/etc/ipsec.d/*.secrets`. The appliance
+initiates `ega-aws-1` and `ega-aws-2` with the tunnel profile pinned on the AWS side
+(see the `evpn_aws_infra` README), plus DPD delay 10 seconds and retransmit timeout
+40 seconds. On bootc hosts, earlier deployments keep their own copy of `/etc`,
+including the secrets file, until they are pruned. The `0.0.0.0/0` selectors are route-based IPsec policy only;
+neither BGP nor VPC routes ever carry `0.0.0.0/0` (OSD/ROSA do not support
+routing all traffic over a private connection).
+
+Libreswan manages `ipsec1`/`ipsec2` with `leftupdown=""` and `overlapip=yes`,
+while nmstate owns `ega-vtep` (`tunnel.onprem_ip/32`, profile `ega-dummy-vtep`) for VXLAN.
+
+FRR peers with both AWS inside addresses using eBGP and timers `10 30`,
+advertises only `tunnel.network_cidr`, and accepts only `infra_vpc_cidr` and
+`workload_vpc_cidr` exactly. The network's blackhole route ensures it can be
+advertised. The EVPN neighbor is
+the relay's `private_ip`, with `ebgp-multihop 4`, source
+`tunnel.onprem_ip`, and only the `l2vpn evpn` address family. Existing VNI
+blocks and the EVPN maximum-prefix limit remain in place. VXLAN traffic
+flows directly through the VPN/TGW to workload VTEPs.
+Failover relies on BGP timers `10/30` and DPD with action `clear`.
+The AWS VPN peers use no BFD because AWS VPN endpoints do not offer BFD.
+
+Teardown or switching away from IPsec unloads the two owned connections and
+their SAs if Libreswan is running, removes the owned connection configuration/secrets, and rereads
+secrets. It leaves `/etc/ipsec.conf` in place to preserve the stock crypto-policy
+and `/etc/ipsec.d/*.conf` includes and leaves unrelated loaded connections running.
+
+The host needs reachability to both AWS public endpoints (IKE/UDP 500 and
+NAT-T/UDP 4500, or ESP without NAT). This role does not configure a host
+firewall.
+
+MTU budget (a limit, not enforced): AWS VPN tunnels carry at most 1446 bytes, or 1438 with
+NAT-T and AES-GCM, and VXLAN adds 50, leaving a 1388-byte workload MTU (inner TCP MSS 1348
+for IPv4, 1328 for IPv6); AWS VPN does not support path MTU discovery
+([VPN quotas](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)). There is no
+MTU/MSS/DF control yet (CORENET-7709), so this does not qualify production workload traffic. Direct Connect is not implemented. This is the
+two-tunnel AWS TGW case only; HA, FIPS validation and host hardening remain
+outside this implementation.
 
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
   the Molecule lane against a veth stand-in trunk; it is not yet validated
   against actual hardware or a real tagged customer trunk (source-audit.md).
-- `tunnel.type: wireguard` is the only implemented transport. `ipsec` and
-  `direct-connect` are accepted values but have no implementation yet —
-  production requires Direct Connect or Site-to-Site VPN.
-- The FRR templates set no inbound/outbound route policy beyond a
-  defensive `maximum-prefix`; see the comment at the top of
+- `direct-connect` is accepted but has no implementation yet.
+- WireGuard and EVPN have no inbound/outbound route policy beyond a
+  defensive EVPN `maximum-prefix`; IPsec underlay IPv4 has the VPC/VTEP prefix
+  lists described above. See the comment at the top of
   `templates/frr-onprem-appliance.conf.j2`.
 - All-active multihoming is enabled with `multihoming.enabled`, a shared
   `es_id`/`es_sys_mac`, and `bond_interfaces`. It requires two appliances and
   an upstream LACP-capable Ethernet Segment. The role creates persistent
   NetworkManager bond/member connections; the default remains single-link
-  operation.
+  operation. It is not supported with `tunnel.type: ipsec`; `deploy.yml` fails before changing any host if both are set.
 
 ## Example
 
