@@ -1,0 +1,34 @@
+! Test-only AWS VPN/TGW emulator. Zebra installs BGP routes into the kernel.
+frr defaults traditional
+hostname tgw
+log stdout informational
+service integrated-vtysh-config
+!
+ip prefix-list EGA-ONPREM seq 10 permit {{ tunnel.network_cidr }}
+ip prefix-list EGA-VPCS seq 10 permit {{ infra_vpc_cidr }}
+ip prefix-list EGA-VPCS seq 20 permit {{ workload_vpc_cidr }}
+!
+router bgp {{ evpn_aws_vpn_sim_ipsec.tunnels[0].aws_bgp_asn }}
+ bgp router-id {{ evpn_aws_vpn_sim_management_ip }}
+ bgp log-neighbor-changes
+ bgp ebgp-requires-policy
+ no bgp default ipv4-unicast
+ ! Emulated VPC attachments are /24s; originate their enclosing /16s.
+ no bgp network import-check
+{% for vpn_tunnel in evpn_aws_vpn_sim_ipsec.tunnels | sort(attribute='inside_cidr') %}
+ neighbor {{ vpn_tunnel.cgw_inside_ip }} remote-as {{ vpn_tunnel.cgw_bgp_asn }}
+ neighbor {{ vpn_tunnel.cgw_inside_ip }} update-source {{ vpn_tunnel.aws_inside_ip }}
+ neighbor {{ vpn_tunnel.cgw_inside_ip }} timers 10 30
+{% endfor %}
+ !
+ address-family ipv4 unicast
+  network {{ infra_vpc_cidr }}
+  network {{ workload_vpc_cidr }}
+{% for vpn_tunnel in evpn_aws_vpn_sim_ipsec.tunnels | sort(attribute='inside_cidr') %}
+  neighbor {{ vpn_tunnel.cgw_inside_ip }} activate
+  neighbor {{ vpn_tunnel.cgw_inside_ip }} prefix-list EGA-ONPREM in
+  neighbor {{ vpn_tunnel.cgw_inside_ip }} prefix-list EGA-VPCS out
+{% endfor %}
+  maximum-paths 1
+ exit-address-family
+!
