@@ -88,6 +88,10 @@ cp -r "${self_dir}/inventory" "${lab_dir}/inventory"
 # through the same mounted socket containerlab uses.
 ee_playbook() {
 	local pb="$1"
+	local scenario_args=()
+	if [ -n "${EGA_E2E_SCENARIO:-}" ]; then
+		scenario_args=(-e "@${lab_dir}/inventory/scenarios/${EGA_E2E_SCENARIO}.yml")
+	fi
 	echo ">> ansible-playbook ${pb} (via execution environment: $EGA_EE_IMAGE)"
 	podman-remote --url "unix://${EGA_RUNTIME_SOCK}" run --rm --net=host --user 0 \
 		-v "${lab_dir}:${lab_dir}:Z" \
@@ -95,6 +99,7 @@ ee_playbook() {
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
 		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" \
+			"${scenario_args[@]}" \
 			"$pb" \
 			-u root --private-key "$ssh_key"
 }
