@@ -1,0 +1,99 @@
+---
+# Read-only entry point: deploy can consume an existing VPN without provisioning.
+- name: Find available VPN connection for handoff
+  ansible.builtin.command: >
+    aws ec2 describe-vpn-connections --region {{ evpn_aws_infra_aws_region }}
+    --filters "Name=tag:Project,Values={{ evpn_aws_infra_project_name }}"
+              "Name=tag:Name,Values={{ evpn_aws_infra_project_name }}-vpn" "Name=state,Values=available"
+    --query "VpnConnections[].VpnConnectionId" --output json
+  register: _evpn_aws_infra_vpn_handoff_lookup
+  changed_when: false
+
+- name: Require exactly one available project VPN for handoff
+  ansible.builtin.assert:
+    that: _evpn_aws_infra_vpn_handoff_lookup.stdout | from_json | length == 1
+    fail_msg: >-
+      Expected exactly one available VPN with Project={{ evpn_aws_infra_project_name }} and
+      Name={{ evpn_aws_infra_project_name }}-vpn. Provision it first, or reconcile duplicate matches.
+
+- name: Read VPN handoff configuration
+  ansible.builtin.command: >
+    aws ec2 describe-vpn-connections --region {{ evpn_aws_infra_aws_region }}
+    --vpn-connection-ids {{ (_evpn_aws_infra_vpn_handoff_lookup.stdout | from_json)[0] }}
+    --query "VpnConnections[0].{id:VpnConnectionId,type:Type,state:State,cgw:CustomerGatewayId,tgw:TransitGatewayId,tunnels:Options.TunnelOptions}"
+    --output json
+  register: _evpn_aws_infra_vpn_handoff_readback
+  changed_when: false
+  no_log: true
+
+- name: Set VPN handoff configuration
+  ansible.builtin.set_fact:
+    _evpn_aws_infra_vpn_handoff_connection: "{{ _evpn_aws_infra_vpn_handoff_readback.stdout | from_json }}"
+  no_log: true
+
+- name: Validate supported VPN handoff configuration
+  ansible.builtin.assert:
+    that:
+      - _evpn_aws_infra_vpn_handoff_connection.type == 'ipsec.1'
+      - _evpn_aws_infra_vpn_handoff_connection.state == 'available'
+      - _evpn_aws_infra_vpn_handoff_connection.tgw is string
+      - _evpn_aws_infra_vpn_handoff_connection.tgw | length > 0
+      - _evpn_aws_infra_vpn_handoff_connection.tunnels | length == 2
+    fail_msg: Handoff requires an available TGW IPsec VPN with exactly two tunnels.
+  no_log: true
+
+- name: Read VPN handoff customer gateway
+  ansible.builtin.command: >
+    aws ec2 describe-customer-gateways --region {{ evpn_aws_infra_aws_region }}
+    --customer-gateway-ids {{ _evpn_aws_infra_vpn_handoff_connection.cgw }}
+    --filters "Name=state,Values=available"
+    --query "CustomerGateways[0].{ip:IpAddress,asn:BgpAsn,extended_asn:BgpAsnExtended}" --output json
+  register: _evpn_aws_infra_vpn_handoff_cgw
+  changed_when: false
+
+- name: Read VPN handoff Amazon BGP ASN
+  ansible.builtin.command: >
+    aws ec2 describe-transit-gateways --region {{ evpn_aws_infra_aws_region }}
+    --transit-gateway-ids {{ _evpn_aws_infra_vpn_handoff_connection.tgw }}
+    --query "TransitGateways[0].Options.AmazonSideAsn" --output text
+  register: _evpn_aws_infra_vpn_handoff_aws_asn
+  changed_when: false
+
+- name: Validate VPN handoff gateway details
+  ansible.builtin.assert:
+    that:
+      - (_evpn_aws_infra_vpn_handoff_cgw.stdout | from_json) is mapping
+      - (_evpn_aws_infra_vpn_handoff_cgw.stdout | from_json).ip | ansible.utils.ipv4('address') != false
+      - _evpn_aws_infra_vpn_handoff_aws_asn.stdout | trim | int > 0
+      - >-
+        ((_evpn_aws_infra_vpn_handoff_cgw.stdout | from_json).extended_asn |
+         default((_evpn_aws_infra_vpn_handoff_cgw.stdout | from_json).asn, true)) | int > 0
+    fail_msg: The VPN must have an available IPv4 customer gateway and valid customer/Amazon BGP ASNs.
+
+- name: Initialize VPN handoff
+  ansible.builtin.set_fact:
+    evpn_aws_infra_vpn:
+      connection_id: "{{ _evpn_aws_infra_vpn_handoff_connection.id }}"
+      customer_gateway_id: "{{ _evpn_aws_infra_vpn_handoff_connection.cgw }}"
+      customer_gateway_ip: "{{ (_evpn_aws_infra_vpn_handoff_cgw.stdout | from_json).ip }}"
+      gateway:
+        type: tgw
+        id: "{{ _evpn_aws_infra_vpn_handoff_connection.tgw }}"
+      tunnels: []
+  no_log: true
+
+- name: Set sorted VPN tunnel handoff
+  ansible.builtin.set_fact:
+    evpn_aws_infra_vpn: >-
+      {{ evpn_aws_infra_vpn | combine({'tunnels': evpn_aws_infra_vpn.tunnels + [{
+           'outside_ip': item.OutsideIpAddress,
+           'inside_cidr': item.TunnelInsideCidr,
+           'aws_inside_ip': item.TunnelInsideCidr | ansible.utils.ipmath(1),
+           'cgw_inside_ip': item.TunnelInsideCidr | ansible.utils.ipmath(2),
+           'aws_bgp_asn': _evpn_aws_infra_vpn_handoff_aws_asn.stdout | trim | int,
+           'cgw_bgp_asn': (_evpn_aws_infra_vpn_handoff_cgw.stdout | from_json).extended_asn |
+             default((_evpn_aws_infra_vpn_handoff_cgw.stdout | from_json).asn, true) | int,
+           'secret_preshared_key': item.PreSharedKey}]}) }}
+  loop: "{{ _evpn_aws_infra_vpn_handoff_connection.tunnels | sort(attribute='TunnelInsideCidr') }}"
+  # AWS uses host 1 and the CGW host 2; see the AWS Juniper troubleshooting guide's Tunnel example.
+  no_log: true

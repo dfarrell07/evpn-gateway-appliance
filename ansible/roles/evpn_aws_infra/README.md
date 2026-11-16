@@ -51,12 +51,53 @@ The role verifies that AWS associated the VPN attachment with, and propagated
 it to, the TGW's default route table (the role creates the TGW with default
 options). Both VPC route tables send
 `tunnel.network_cidr` (default `10.44.44.0/24`) through the TGW. The on-premises
-side must eventually advertise this network over BGP; `available` means AWS
+appliance advertises this network over BGP; `available` means AWS
 provisioning completed, not that IKE/BGP sessions are up.
 
 The VPN connection and its public IPv4 addresses bill hourly whether or not
 tunnels come up. After a failed or abandoned run, remove them with
 `ansible-playbook playbooks/teardown-aws.yml`.
+
+## Read-only VPN handoff (`tasks_from: vpn_handoff`)
+
+Reads the existing **available** VPN with both `Project: <project>` and
+`Name: <project>-vpn` tags, its customer gateway, and its TGW's Amazon-side
+ASN. Missing or duplicate VPN matches fail before reading keys. This entry
+point creates no AWS resources and does not require provisioning inputs such
+as the admin CIDR or customer gateway IP. Set `evpn_aws_infra_aws_region` and
+`evpn_aws_infra_project_name` to identify the provisioned fabric.
+
+```yaml
+- name: Read the existing VPN for the appliance
+  ansible.builtin.include_role:
+    name: network.evpn_gateway.evpn_aws_infra
+    tasks_from: vpn_handoff
+```
+
+Run on localhost with `connection: local`, `become: false`, the AWS CLI and
+controller credentials permitting `ec2:DescribeVpnConnections`,
+`ec2:DescribeCustomerGateways` and `ec2:DescribeTransitGateways`. The
+`deploy.yml` playbook reads this handoff only for `ipsec` appliances without
+an inventory-supplied `evpn_onprem_appliance_ipsec`. It passes the secret
+`evpn_aws_infra_vpn` fact to those appliances in memory with `no_log`; the
+handoff is never written to inventory or another controller file. Emulated
+VPN inventories can supply `evpn_onprem_appliance_ipsec` directly and need no
+AWS access for handoff. Never debug or cache either secret dictionary.
+
+## Read-only VPN status (`tasks_from: vpn_status`)
+
+Finds the same available project VPN and requires exactly two distinct
+`VgwTelemetry` tunnel endpoints, both with `Status: UP`. It retries six times
+at five-second intervals after the initial read, then fails with the tunnel
+states. The CLI queries return only VPN IDs or per-tunnel endpoint/status
+fields; neither tunnel options nor the customer gateway configuration can
+reach stdout. Successful checks print only per-tunnel states.
+
+The deploy health stage and `health-check.yml` call this entry point only
+when `tunnel.type: ipsec` and `evpn_aws_infra_vpn_check_telemetry: true`.
+The role default is `false`; source-checkout inventory enables it for IPsec.
+Emulation inventories should leave it disabled. It uses the controller
+credential context above and needs only `ec2:DescribeVpnConnections`.
 
 ## Required: `evpn_aws_infra_admin_cidr`
 
@@ -97,15 +138,17 @@ unprefixed `infra_public_ip`, `infra_private_ip`, `workload_public_ip` and
 `workload_private_ip` facts.
 
 For `ipsec`, `evpn_aws_infra_vpn` is an uncached output fact containing
-`connection_id`, `customer_gateway_id`, `gateway: {type: tgw, id: ...}` and
-`tunnels`. Each tunnel contains:
+`connection_id`, `customer_gateway_id`, `customer_gateway_ip` (the read-back
+CGW public IP used as the appliance's Libreswan `leftid`),
+`gateway: {type: tgw, id: ...}` and exactly two `tunnels`, sorted by
+`inside_cidr`. Each tunnel contains:
 
 - `outside_ip`: AWS public IPsec endpoint.
 - `inside_cidr`: configured /30 network; match tunnels by this field.
 - `aws_inside_ip`: first usable address in that /30.
 - `cgw_inside_ip`: second usable address in that /30.
 - `aws_bgp_asn`: the TGW's read-back `AmazonSideAsn`.
-- `cgw_bgp_asn`: the customer gateway ASN (`evpn_aws_infra_vpn_customer_gateway_asn`), the on-premises local AS for these sessions.
+- `cgw_bgp_asn`: the customer gateway's read-back ASN (`BgpAsnExtended` when present, otherwise `BgpAsn`), the on-premises local AS for these sessions.
 - `secret_preshared_key`: secret PSK read back from AWS; never log this fact.
 
 The inside address assignment follows the AWS
@@ -127,5 +170,5 @@ waits for deletion, then deletes customer gateways. Empty results are safe. Thes
   uses `amazon.aws` modules, so the two paths are inconsistent today.
 - VPN supports TGW only; TGW versus VGW remains an open owner decision.
   The gateway attachment is isolated in `_evpn_aws_infra_vpn_gateway`.
-- Host IPsec/FRR configuration is not implemented yet (CORENET-7708).
-  Direct Connect is also not implemented.
+- Host Libreswan/FRR configuration is provided by `evpn_onprem_appliance` for
+  dev/test. MTU/MSS controls (CORENET-7709) and Direct Connect remain unimplemented.

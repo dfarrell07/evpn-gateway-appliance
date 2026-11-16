@@ -2,8 +2,7 @@
 # ── Tunnel ────────────────────────────────────────────────────
 # Supported types:
 #   wireguard      — dev/test, terminates on infra EC2
-#   ipsec          — AWS Site-to-Site VPN lifecycle on TGW; host Libreswan/FRR
-#                    configuration is not implemented yet (CORENET-7708).
+#   ipsec          — AWS Site-to-Site VPN on TGW; on-prem Libreswan + FRR (dev/test).
 #                    Set evpn_aws_infra_vpn_customer_gateway_ip to the on-prem static public IPv4.
 #   direct-connect — production, DX partner + jumbo MTU
 #
@@ -49,6 +48,8 @@ evpn_aws_infra_vpn_customer_gateway_asn: "{{ bgp.onprem_asn }}"
 # For ipsec, also set evpn_aws_infra_vpn_customer_gateway_ip (no default).
 # Optional evpn_aws_infra_vpn_preshared_keys: two keys supplied through Ansible Vault.
 # Empty generates keys for creation; an existing VPN retains its keys.
+# Controller health checks query AWS only for IPsec; emulation inventories set false.
+evpn_aws_infra_vpn_check_telemetry: "{{ tunnel.type == 'ipsec' }}"
 
 # ── VLAN Stretches ────────────────────────────────────────────
 stretches:

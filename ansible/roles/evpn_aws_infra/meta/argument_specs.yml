@@ -65,6 +65,10 @@ argument_specs:
         description: >-
           Optional two secret PSKs, 8-64 alphanumeric, period or underscore characters, not starting with zero.
           Empty generates two 64-character keys per run for creation. Existing VPN keys are retained and read back for handoff.
+      evpn_aws_infra_vpn_check_telemetry:
+        type: bool
+        default: false
+        description: Enable controller-side AWS VPN telemetry checks in deploy and health-check playbooks. Only applies to ipsec.
       tunnel:
         type: dict
         required: true
@@ -97,3 +101,29 @@ argument_specs:
             type: str
             choices: [safe, unsafe]
             description: Intended underlay MTU regime. Part of the shared playbook configuration model; not used by this role.
+  vpn_handoff:
+    short_description: Read the existing project VPN into the secret evpn_aws_infra_vpn handoff fact.
+    description:
+      - Read-only controller entry point; uses the AWS CLI credential provider chain without privilege escalation.
+    options:
+      evpn_aws_infra_aws_region:
+        type: str
+        default: eu-west-1
+        description: AWS region containing the existing VPN.
+      evpn_aws_infra_project_name:
+        type: str
+        default: evpn-poc
+        description: Project tag and resource-name prefix identifying the existing VPN.
+  vpn_status:
+    short_description: Require both existing project VPN tunnels to report UP in AWS telemetry.
+    description:
+      - Read-only controller entry point; uses the AWS CLI credential provider chain without privilege escalation.
+    options:
+      evpn_aws_infra_aws_region:
+        type: str
+        default: eu-west-1
+        description: AWS region containing the existing VPN.
+      evpn_aws_infra_project_name:
+        type: str
+        default: evpn-poc
+        description: Project tag and resource-name prefix identifying the existing VPN.
