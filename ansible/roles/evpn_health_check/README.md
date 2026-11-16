@@ -18,5 +18,3 @@ Set `evpn_aws_infra_vpn_check_telemetry: true` to also run the AWS role's
 [`vpn_status`](../evpn_aws_infra/README.md#read-only-vpn-status-tasks_from-vpn_status)
 entry point on the controller during deploy/health checks. It defaults to
 `false`; source inventory enables it for IPsec, while emulation leaves it disabled.
-It requires controller AWS credentials with `ec2:DescribeVpnConnections`
-and local execution without privilege escalation.

@@ -89,29 +89,3 @@ argument_specs:
             type: str
             choices: [safe, unsafe]
             description: Intended underlay MTU regime. Part of the shared playbook configuration model; not used by this role.
-  vpn_handoff:
-    short_description: Read the existing project VPN into the secret evpn_aws_infra_vpn handoff fact.
-    description:
-      - Read-only controller entry point; uses the AWS CLI credential provider chain without privilege escalation.
-    options:
-      evpn_aws_infra_aws_region:
-        type: str
-        default: eu-west-1
-        description: AWS region containing the existing VPN.
-      evpn_aws_infra_project_name:
-        type: str
-        default: evpn-poc
-        description: Project tag and resource-name prefix identifying the existing VPN.
-  vpn_status:
-    short_description: Require both existing project VPN tunnels to report UP in AWS telemetry.
-    description:
-      - Read-only controller entry point; uses the AWS CLI credential provider chain without privilege escalation.
-    options:
-      evpn_aws_infra_aws_region:
-        type: str
-        default: eu-west-1
-        description: AWS region containing the existing VPN.
-      evpn_aws_infra_project_name:
-        type: str
-        default: evpn-poc
-        description: Project tag and resource-name prefix identifying the existing VPN.

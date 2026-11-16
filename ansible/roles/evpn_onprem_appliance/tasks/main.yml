@@ -10,6 +10,15 @@
   ansible.builtin.include_tasks: ipsec_absent.yml
   when: tunnel.type != 'ipsec'
 
+- name: Install packages (skipped on bootc images)
+  ansible.builtin.dnf:
+    name: >-
+      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate']
+         + (['wireguard-tools'] if tunnel.type == 'wireguard' else [])
+         + (['libreswan'] if tunnel.type == 'ipsec' else []) }}
+    state: present
+  when: ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']
+
 - name: Configure AWS IPsec tunnels
   ansible.builtin.include_tasks: ipsec.yml
   when: tunnel.type == 'ipsec'
@@ -24,14 +33,6 @@
     _evpn_onprem_appliance_wg_cutover.failed and
     'Could not find' not in (_evpn_onprem_appliance_wg_cutover.msg | default(''))
   when: tunnel.type == 'ipsec'
-
-- name: Install packages (skipped on bootc images)
-  ansible.builtin.dnf:
-    name: >-
-      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate']
-         + (['wireguard-tools'] if tunnel.type == 'wireguard' else []) }}
-    state: present
-  when: ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']
 
 - name: Enable IP forwarding
   ansible.posix.sysctl:

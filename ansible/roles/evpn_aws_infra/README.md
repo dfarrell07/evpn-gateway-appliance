@@ -16,18 +16,15 @@ connections) attaches a virtual private gateway (VGW) to the cluster VPC; this
 role provisionally uses the TGW it already creates to join its infra and
 workload VPCs. TGW versus VGW is an open owner decision. WireGuard ingress and the routes through the infra EC2
 instance apply only to `wireguard`.
-The TGW keeps AWS's default Amazon-side ASN 64512 (the same number BGP Cloud
-Connector's docs use for Route Server), so pin `AmazonSideAsn` or pick another
-Route Server ASN when both share a TGW.
 
 | Input | Default | Contract for `ipsec` |
 | --- | --- | --- |
 | `evpn_aws_infra_vpn_customer_gateway_ip` | Empty | Required on-premises static public IPv4 address; validated before any AWS resource is created. |
-| `evpn_aws_infra_vpn_customer_gateway_asn` | `65044` | Customer gateway BGP ASN; source inventory maps `bgp.onprem_asn` explicitly. Keep it distinct from the TGW's Amazon-side ASN and any VPC Route Server ASN reachable through the TGW, or BGP drops the routes as AS-path loops. |
+| `evpn_aws_infra_vpn_customer_gateway_asn` | `65044` | Customer gateway BGP ASN; source inventory maps `bgp.onprem_asn` explicitly. Keep it distinct from the TGW's default Amazon-side ASN (`64512`) and any VPC Route Server ASN reachable through the TGW, or BGP drops the routes as AS-path loops. |
 | `evpn_aws_infra_vpn_tunnel_inside_cidrs` | `[169.254.10.0/30, 169.254.11.0/30]` | Exactly two distinct canonical /30 networks in `169.254.0.0/16`, excluding AWS reserved ranges. |
 
 AWS generates both PSKs (32 alphanumeric characters by default). Keys are handled with `no_log`, kept in memory, and never
-written to files by the role. Do not debug or persist the secret output fact.
+written to files by the role.
 VPN describe permissions must allow returning the standard preshared keys.
 Keep AWS CLI client-side history disabled: `cli_history=enabled` records
 request/response bodies, including keys.
@@ -38,20 +35,13 @@ group 14 for both phases, phase lifetimes 28800/3600 seconds, rekey margin
 and startup action `add`. These settings and the reserved inside ranges follow
 the [EC2 tunnel option API](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnTunnelOptionsSpecification.html)
 and [create-vpn-connection CLI](https://docs.aws.amazon.com/cli/latest/reference/ec2/create-vpn-connection.html).
-Provisioning uses the CLI because `amazon.aws.ec2_vpc_vpn` tunnel options accept
-only `TunnelInsideCidr`, `TunnelInsideIpv6Cidr` and `PreSharedKey`, so cannot pin
-the IKE/ESP proposals, lifetimes, DPD or `StartupAction`.
 
-Resources carry `Project` and `Name` tags (`<project>-vpn-cgw`, `<project>-vpn`); an
-existing matching customer gateway is reused if its IP and ASN match. The customer gateway
-also uses a project-specific device name to prevent AWS deduplicating gateways across
+Resources carry `Project` and `Name` tags (`<project>-vpn-cgw`, `<project>-vpn`).
+The customer gateway uses a project-specific device name to prevent AWS deduplicating gateways across
 projects with the same IP and ASN ([CLI behavior](https://docs.aws.amazon.com/cli/latest/reference/ec2/create-customer-gateway.html)).
-Rerunning `tasks/vpn.yml` against the same TGW adopts the matching available or pending
-VPN and validates its tunnel configuration without creating a duplicate. Multiple matching
-VPNs or a VPN on a different gateway fail with a reconciliation message.
-Provisioning creates new VPCs and a TGW on every run, so IPsec preflight fails before
-creating anything if a project VPN already exists: run `teardown-aws.yml` first, including
-when switching transport on an existing AWS deployment.
+Provisioning runs the VPN tasks once; rerunning it with a project VPN present fails
+at preflight before anything is created (run teardown-aws.yml first). A customer
+gateway left by a run that failed after creating it is reused.
 
 The fresh TGW's defaults associate and propagate the VPN attachment to its default route table.
 Both VPC route tables send
@@ -86,13 +76,12 @@ Run on localhost with `connection: local`, `become: false`, and permissions for 
 `deploy.yml` playbook reads this handoff only for `ipsec` appliances without
 an inventory-supplied `evpn_onprem_appliance_ipsec`. It passes the secret
 `evpn_aws_infra_vpn` fact to those appliances in memory with `no_log`; the
-handoff is never written to inventory or another controller file. Emulated
-VPN inventories can supply `evpn_onprem_appliance_ipsec` directly and need no
-AWS access for handoff. Never debug or cache either secret dictionary.
+handoff is never written to inventory or another controller file. Never debug
+or cache either secret dictionary.
 
 ## Read-only VPN status (`tasks_from: vpn_status`)
 
-Finds the same available project VPN and requires exactly two distinct
+Finds the same available project VPN and requires exactly two
 `VgwTelemetry` tunnel endpoints, both with `Status: UP`. It retries six times
 at five-second intervals after the initial read, then fails with the tunnel
 states. Module results containing tunnel options and customer gateway
@@ -163,7 +152,8 @@ before deleting TGW attachments and gateways, so a VPN left by an earlier
 VPN connections by `Project` tag with `amazon.aws` modules, deletes them and
 waits for deletion, then uses the CLI for customer gateways (no `amazon.aws`
 module) only for IPsec or when project VPNs were found. Empty results are safe;
-a default WireGuard teardown without VPNs needs no AWS CLI.
+a WireGuard teardown with no project VPN does not call the AWS CLI, so a customer
+gateway left by a failed IPsec run is removed by an IPsec-mode teardown (`tunnel.type: ipsec`).
 
 ## Known limitations (tracked, not fixed by this role)
 

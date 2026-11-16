@@ -45,15 +45,9 @@
       - item.cgw_bgp_asn is defined and item.cgw_bgp_asn is integer
       - item.secret_preshared_key is defined and item.secret_preshared_key is string
       - item.outside_ip | ansible.utils.ipv4('address') == item.outside_ip
-      - item.inside_cidr | ansible.utils.ipv4('network/prefix') == item.inside_cidr
-      - item.inside_cidr | ansible.utils.ipv4('prefix') == 30
-      - item.inside_cidr | ansible.utils.ipv4('169.254.0.0/16') == item.inside_cidr
-      - item.aws_inside_ip == item.inside_cidr | ansible.utils.ipmath(1)
-      - item.cgw_inside_ip == item.inside_cidr | ansible.utils.ipmath(2)
       - item.cgw_bgp_asn | int == bgp.onprem_asn | int
       - item.aws_bgp_asn | int > 0
       - item.aws_bgp_asn | int < 4294967295
-      - item.aws_bgp_asn | int != bgp.onprem_asn | int
       - item.secret_preshared_key is match('^[A-Za-z1-9._][A-Za-z0-9._]{7,63}\Z')
     fail_msg: The VPN handoff must contain valid AWS /30 tunnel addresses, distinct eBGP ASNs and AWS-compatible PSKs.
   loop: "{{ evpn_onprem_appliance_ipsec.tunnels }}"
@@ -78,6 +72,23 @@
       {{ peers }}
   no_log: true
 
+- name: Validate the IPsec peer count
+  ansible.builtin.assert:
+    that: _evpn_onprem_appliance_ipsec_peers | length == 2
+    fail_msg: The IPsec handoff requires exactly two peers.
+
+- name: Validate IPsec peer addresses and ASNs
+  ansible.builtin.assert:
+    that:
+      - item.inside_cidr | ansible.utils.ipv4('network/prefix') == item.inside_cidr
+      - item.inside_cidr | ansible.utils.ipv4('prefix') == 30
+      - item.inside_cidr | ansible.utils.ipv4('169.254.0.0/16') == item.inside_cidr
+      - item.aws_inside_ip == item.inside_cidr | ansible.utils.ipmath(1)
+      - item.cgw_inside_ip == item.inside_cidr | ansible.utils.ipmath(2)
+      - item.aws_bgp_asn | int != bgp.onprem_asn | int
+    fail_msg: IPsec peers require canonical link-local /30s, AWS/CGW hosts 1/2 and distinct eBGP ASNs.
+  loop: "{{ _evpn_onprem_appliance_ipsec_peers }}"
+
 - name: Verify FRR IPsec peers contain no preshared keys
   ansible.builtin.assert:
     that:
@@ -85,12 +96,6 @@
     fail_msg: FRR IPsec peers must not contain preshared keys.
   loop: "{{ evpn_onprem_appliance_ipsec.tunnels }}"
   no_log: true
-
-- name: Install Libreswan (skipped on bootc images)
-  ansible.builtin.dnf:
-    name: libreswan
-    state: present
-  when: ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']
 
 - name: Deploy Libreswan global configuration
   ansible.builtin.template:

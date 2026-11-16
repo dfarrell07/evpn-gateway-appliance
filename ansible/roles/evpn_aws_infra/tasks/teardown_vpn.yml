@@ -13,9 +13,6 @@
     _evpn_aws_infra_vpn_teardown_ids: >-
       {{ _evpn_aws_infra_vpn_teardown_lookup.vpn_connections | rejectattr('state', 'in', ['deleting', 'deleted']) |
          map(attribute='vpn_connection_id') | list }}
-    _evpn_aws_infra_vpn_teardown_wait_ids: >-
-      {{ _evpn_aws_infra_vpn_teardown_lookup.vpn_connections | rejectattr('state', 'equalto', 'deleted') |
-         map(attribute='vpn_connection_id') | list }}
 
 # ec2_vpc_vpn always waits for deletion; it has no wait argument.
 - name: Delete project VPN connections
@@ -36,9 +33,7 @@
   until: _evpn_aws_infra_vpn_teardown_state.vpn_connections | rejectattr('state', 'equalto', 'deleted') | list | length == 0
   retries: 60
   delay: 10
-  when:
-    - not ansible_check_mode
-    - _evpn_aws_infra_vpn_teardown_wait_ids | length > 0
+  when: not ansible_check_mode
   no_log: true
 
 - name: Remove project VPN customer gateways

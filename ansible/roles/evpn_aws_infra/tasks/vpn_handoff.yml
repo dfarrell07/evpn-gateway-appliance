@@ -1,5 +1,12 @@
 ---
 # Read-only entry point: deploy can consume an existing VPN without provisioning.
+- name: Validate VPN customer gateway address
+  ansible.builtin.assert:
+    that:
+      - evpn_aws_infra_vpn_customer_gateway_ip | length > 0
+      - evpn_aws_infra_vpn_customer_gateway_ip | ansible.utils.ipv4('address') == evpn_aws_infra_vpn_customer_gateway_ip
+    fail_msg: Set evpn_aws_infra_vpn_customer_gateway_ip to the on-premises static public IPv4 address.
+
 - name: Find available VPN connection for handoff
   amazon.aws.ec2_vpc_vpn_info:
     region: "{{ evpn_aws_infra_aws_region }}"

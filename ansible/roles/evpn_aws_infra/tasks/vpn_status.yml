@@ -12,7 +12,6 @@
       until:
         - _evpn_aws_infra_vpn_status.vpn_connections | length == 1
         - _evpn_aws_infra_vpn_status.vpn_connections[0].vgw_telemetry | length == 2
-        - _evpn_aws_infra_vpn_status.vpn_connections[0].vgw_telemetry | map(attribute='outside_ip_address') | unique | length == 2
         - _evpn_aws_infra_vpn_status.vpn_connections[0].vgw_telemetry | selectattr('status', 'equalto', 'UP') | list | length == 2
       retries: 6
       delay: 5

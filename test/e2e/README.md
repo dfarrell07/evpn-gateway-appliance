@@ -137,12 +137,6 @@ the two-tunnel IPsec scenario's public test-only handoff:
 EGA_SCENARIOS=base:evpn.clab.yml,ipsec:evpn-ipsec.clab.yml test/e2e/run_remote.sh
 ```
 
-To run IPsec alone:
-
-```bash
-EGA_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml test/e2e/run_remote.sh
-```
-
 The TGW node runs Libreswan responders and FRR to emulate the AWS VPN endpoint;
 AWS telemetry stays disabled. Emulation does not prove AWS telemetry, real NAT-T,
 AWS rekey/maintenance behavior, ECMP or AWS route limits. Live SAs, kernel routes,
