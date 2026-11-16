@@ -1,0 +1,80 @@
+---
+# One place to change how vtysh is reached (the FRR container today, as in main.yml).
+- name: Set the FRR vtysh command for IPsec checks
+  ansible.builtin.set_fact:
+    _evpn_health_check_ipsec_vtysh: podman exec frr vtysh
+
+# trafficstatus lists Child SAs, rather than accepting an IKE SA as proof of a working tunnel.
+# Names match evpn_onprem_appliance's ega-aws.conf.j2. No handoff secrets are needed for health checks.
+- name: "HEALTH [onprem]: Both AWS VPN connections have an established Child SA"
+  ansible.builtin.shell: |
+    set -o pipefail
+    ipsec trafficstatus | python3 -c '
+    import sys
+    traffic = sys.stdin.read()
+    names = ["ega-aws-1", "ega-aws-2"]
+    states = {name: "Established" if chr(34) + name + chr(34) in traffic else "Missing" for name in names}
+    for name, state in states.items():
+        print(name + ": " + state)
+    assert all(state == "Established" for state in states.values()), "Both VPN Child SAs must be established"
+    '
+  args:
+    executable: /bin/bash
+  changed_when: false
+  register: _evpn_health_check_ipsec_child_sas
+  until: _evpn_health_check_ipsec_child_sas.rc == 0
+  retries: 12
+  delay: 5
+
+- name: "HEALTH [onprem]: Both AWS underlay BGP peers are Established"
+  ansible.builtin.shell: |
+    set -o pipefail
+    {{ _evpn_health_check_ipsec_vtysh }} -c "show bgp summary json" | python3 -c '
+    import json, sys
+    peers = json.load(sys.stdin).get("ipv4Unicast", {}).get("peers", {})
+    for peer, data in peers.items():
+        print(peer + ": " + data.get("state", "Missing"))
+    assert len(peers) == 2, "Expected exactly two AWS underlay BGP peers"
+    assert all(data.get("state") == "Established" for data in peers.values()), "Both AWS underlay peers must be Established"
+    '
+  args:
+    executable: /bin/bash
+  changed_when: false
+  register: _evpn_health_check_ipsec_underlay_bgp
+  until: _evpn_health_check_ipsec_underlay_bgp.rc == 0
+  retries: 12
+  delay: 5
+
+- name: "HEALTH [onprem]: IPsec relay EVPN session is Established"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    {{ _evpn_health_check_ipsec_vtysh }} -c "show bgp l2vpn evpn summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['peers']['{{ hostvars[infra_relay_host].private_ip }}'];
+    print('relay EVPN: ' + p['state']);
+    assert p['state']=='Established', 'relay EVPN session is not Established'"
+  args:
+    executable: /bin/bash
+  changed_when: false
+  register: _evpn_health_check_ipsec_evpn_bgp
+  until: _evpn_health_check_ipsec_evpn_bgp.rc == 0
+  retries: 12
+  delay: 5
+
+- name: Check telemetry for AWS IPsec
+  delegate_to: localhost
+  connection: local
+  run_once: true
+  become: false
+  when: evpn_aws_infra_vpn_check_telemetry | default(false) | bool
+  block:
+    - name: Require the control-node credential context for VPN telemetry
+      ansible.builtin.assert:
+        that:
+          - hostvars['localhost'].ansible_connection | default('local') in ['local', 'ansible.builtin.local', 'ansible.legacy.local']
+          - hostvars['localhost'].ansible_become | default(false) is ansible.builtin.falsy(convert_bool=true)
+        fail_msg: VPN telemetry requires local execution without privilege escalation to use controller credentials.
+    - name: Check both project VPN tunnel states
+      ansible.builtin.include_role:
+        name: evpn_aws_infra
+        tasks_from: vpn_status

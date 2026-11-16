@@ -2,7 +2,8 @@
 
 Deploys and configures the EVPN Gateway Appliance (EGA) fabric: the on-prem
 appliance, the AWS infra/workload relays, and the BGP EVPN sessions
-connecting them, using FRR and (dev/test only) WireGuard.
+connecting them, using FRR over WireGuard (development/test only) or an AWS
+Site-to-Site IPsec VPN with on-prem Libreswan (`tunnel.type: ipsec`, not yet qualified).
 
 Collection FQCN: `network.evpn_gateway`.
 
@@ -66,7 +67,7 @@ The machine running these playbooks needs:
 - **ansible-core** — declared minimum 2.16 (`meta/runtime.yml`); CI tests 2.21 on
   Python 3.12 (`Dockerfile.ci`).
 - **Collections** — the Quick start command installs this collection and resolves
-  `galaxy.yml`'s dependencies from Hub: ansible.utils, ansible.posix, amazon.aws,
+  `galaxy.yml`'s dependencies from Hub: ansible.utils, ansible.posix, amazon.aws >=9.0.0,
   containers.podman.
 - **Python** — 3.12 is the current CI-tested controller baseline. A supported
   ansible-core/Python/AAP matrix remains to be defined. Install `boto3`/`botocore`
@@ -78,7 +79,15 @@ The machine running these playbooks needs:
   `provision-aws.yml`/`teardown-aws.yml`, e.g.
   `source <(aws configure export-credentials --format env)`.
   Provisioning runs locally without Ansible privilege escalation, using the
-  controller account's credential provider chain.
+  controller account's credential provider chain. For `tunnel.type: ipsec`,
+  `deploy.yml` also needs read access to the existing project VPN and TGW and the
+  provisioned customer gateway IP/ASN inputs to load the secret handoff in memory. Supplying
+  `evpn_onprem_appliance_ipsec` directly (for example in an emulation inventory)
+  skips that lookup. The deploy health stage and `health-check.yml` additionally
+  need `ec2:DescribeVpnConnections` when `evpn_aws_infra_vpn_check_telemetry` is
+  true (source inventory enables it for IPsec; emulation should set false).
+  These read-only controller tasks also use local execution without escalation;
+  see [VPN handoff and status](roles/evpn_aws_infra/README.md#read-only-vpn-handoff-tasks_from-vpn_handoff).
 - **SSH** — the EC2 key pair named by `evpn_aws_infra_ssh_key_name` must exist in AWS, with
   its private key available to your environment (e.g. loaded into ssh-agent).
 
@@ -163,7 +172,7 @@ ownership):
   filtering) — only a defensive `maximum-prefix` backstop. Needs
   Networking to design the actual policy
   (source-audit.md §1, "No BGP policy or limits").
-- `evpn_aws_infra` requires the AWS CLI on the control node.
+- `evpn_aws_infra` provisioning and customer gateway teardown require the AWS CLI on the control node.
 - `frr_exporter`/`node_exporter` metrics endpoints are unauthenticated on
   every interface (`network: host`, no listen-address binding, no host
   firewall) — how this should be locked down in production is not yet

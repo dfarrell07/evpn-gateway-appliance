@@ -26,7 +26,7 @@ VM; the runner only provides env and collects artifacts.
 
 ```text
 test/
-  ansible/                test-only collection (network.evpn_gateway_test): on-prem sim role + playbooks; installed into the EE
+  ansible/                test-only collection (network.evpn_gateway_test): on-prem + AWS VPN simulators; installed into the EE
   e2e/
     run.sh                run a lane locally (rootful): podman run the toolchain image, run ${EGA_ENTRYPOINT}
     run_remote.sh         shared core: against a remote target (or locally): export, ship, build, run
@@ -35,8 +35,9 @@ test/
     entrypoint_e2e.sh     e2e in-container steps: clab deploy -> simulate -> deploy.yml -> health checks
     entrypoint_molecule.sh  molecule in-container steps: molecule test against the rootful socket
     topology/
-      evpn.clab.yml       the emulated fabric
-    inventory/            e2e Ansible inventory + group_vars
+      evpn.clab.yml       the WireGuard fabric (unchanged default)
+      evpn-ipsec.clab.yml  the IPsec fabric, with the TGW as VPN endpoint
+    inventory/            e2e Ansible inventory + group_vars + scenarios/*.yml extra-vars
     ee/                   execution-environment definition + build.sh (make ee-image)
 
 ansible/
@@ -128,6 +129,41 @@ Leave the lab up for inspection with `EGA_STAGE=deploy`, then tear it down with
 sudo EGA_STAGE=destroy test/e2e/run.sh
 ```
 
+## Transport scenarios
+
+Run IPsec with images already built on a rootful host:
+
+```bash
+sudo env EGA_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml test/e2e/run.sh
+```
+
+Once PR #43's `EGA_SCENARIOS` lands, add `ipsec:evpn-ipsec.clab.yml` to the
+e2e job's `EGA_SCENARIOS`. The default lane is unchanged (base only).
+
+The IPsec scenario preserves all other `tunnel` keys while setting
+`tunnel.type: ipsec`, provides a two-tunnel handoff with clearly marked public
+TEST-ONLY PSKs, and disables AWS telemetry checks. The TGW's management interface
+has two extra addresses (`172.20.20.21`/`.22`) as the emulated AWS outside
+endpoints. The customer gateway uses the appliance management IP
+`172.20.20.11`. `simulate.yml` adds `tgw` at `172.20.20.13` with
+`ansible.builtin.add_host`, only for that invocation, and runs the test-only
+`evpn_aws_vpn_sim` role there before product deploy. The base inventory is
+unchanged, and the separate product deploy/health plays do not include the TGW.
+
+The TGW runs two Libreswan responders (`auto=add`, managed `ipsec1`/`ipsec2`)
+and FRR ASN 64512, advertising `10.100.0.0/16` and `10.200.0.0/16` to the
+appliance's ASN 65044 over the two inside /30s. FRR installs the learned
+`tunnel.network_cidr`; there is no static on-prem route on the TGW. The relay
+routes that prefix to `10.100.0.2`, so EVPN control traffic reaches the appliance
+through the VPN. VXLAN goes directly between appliance and workload through
+the VPN/TGW. FRR uses one best path; this scenario does not assert ECMP.
+
+Emulation does not prove AWS telemetry, real NAT-T (outside endpoints share
+one management subnet), AWS rekey or maintenance behavior, ECMP, or AWS route
+limits. Native configuration parsing and template rendering also do not prove
+live SAs, kernel routes, BGP/EVPN convergence, or data-plane connectivity: those
+require a rootful containerlab run and subsequent real-AWS qualification.
+
 ## run_remote.sh — remote target (or local, no target)
 
 ### Execution model
@@ -217,8 +253,10 @@ a single scenario instead of all — the name is the nested path, e.g. `EGA_STAG
 
 ## Status
 
-Deploy + the collection's health check pass end to end: three-AS eBGP, Type-2/3 exchange,
-and bidirectional L2 reachability across the fabric. Still to add: explicit pytest
+The original WireGuard deploy + collection health check passed end to end:
+three-AS eBGP, Type-2/3 exchange, and bidirectional L2 reachability across the
+fabric. The IPsec scenario still requires a rootful live run; static checks do
+not establish its runtime behavior. Still to add: explicit pytest
 assertions (Type-2/3, BUM, isolation) and the Prow/CI job wiring (cross-repo).
 
 ## Testing plan (not yet built)
@@ -233,17 +271,12 @@ toolchain (not the EE), against the live fabric, via testinfra's podman backend 
 mounted socket. A `conftest.py` reads the same inventory/`group_vars` the deploy used so
 tests and deploy can't drift.
 
-**Scenarios.** Some assertions need a different deploy config (internet vs direct underlay,
-MSS on/off, isolation model). A scenario = base `group_vars/all.yml` + a thin overlay of
-deltas (`scenarios/<name>.yml`, applied as extra-vars), plus a topology variant via
-`EGA_TOPOLOGY` when the change is topological. The same scenario file drives both the deploy
-vars and the test expectations. A full deploy costs minutes, so tests are grouped by
-scenario: deploy once per scenario, run its tests, tear down (fresh topology each time for
-EVPN-state isolation).
+Future assertions should use the same scenario variables as the deploy; see
+[Transport scenarios](#transport-scenarios). A full deploy costs minutes, so
+tests should reuse one deployment per scenario.
 
-**Orchestration — OPEN.** The single-entrypoint contract holds either way: CI calls `run.sh`
-once; the runner only sets env + collects artifacts; scenario iteration lives in the repo,
-never in runner config. Two candidate shapes, undecided:
+**Future pytest orchestration — OPEN.** Two candidate shapes for adding
+pytest remain:
 
 - *Harness-driven:* `entrypoint.sh` loops scenarios (clab deploy -> `deploy.yml` ->
   `pytest -m <scenario>` -> destroy), one JUnit per scenario. Simple, language-agnostic,
@@ -253,9 +286,8 @@ never in runner config. Two candidate shapes, undecided:
   `pytest-xdist` recovers parallelism repo-side; but the fabric lifecycle becomes a pytest
   concern and the fixtures carry more complexity.
 
-`EGA_SCENARIO` (optional) narrows a run to one scenario for local iteration under either
-shape. Build the seam (scenario overlay + `EGA_SCENARIO` + the first `conftest.py`) with the
-first real assertion; add scenario files lazily as CORENET-7514 / the isolation decision land.
+Add further scenario files and pytest fixtures as CORENET-7514 / the isolation
+decision land.
 
 ## Deferred (tracked, not covered yet)
 

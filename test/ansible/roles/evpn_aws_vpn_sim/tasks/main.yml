@@ -1,0 +1,95 @@
+---
+- name: Validate the two-tunnel emulated AWS VPN handoff
+  ansible.builtin.assert:
+    that:
+      - tunnel.type == 'ipsec'
+      - evpn_aws_vpn_sim_ipsec.tunnels | length == 2
+      - evpn_aws_vpn_sim_ipsec.tunnels | map(attribute='aws_bgp_asn') | unique | list == [64512]
+      - evpn_aws_vpn_sim_ipsec.tunnels | map(attribute='cgw_bgp_asn') | unique | list == [bgp.onprem_asn]
+    fail_msg: The test endpoint requires the IPsec scenario's two-tunnel handoff and AWS ASN 64512.
+  no_log: true
+
+- name: Persist forwarding and reverse-path settings for the VPN router
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-ega-aws-vpn-sim.conf
+    mode: "0644"
+    content: |
+      net.ipv4.ip_forward = 1
+      net.ipv4.conf.all.forwarding = 1
+      net.ipv4.conf.all.rp_filter = 0
+      net.ipv4.conf.default.rp_filter = 0
+
+- name: Apply forwarding and reverse-path settings
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/90-ega-aws-vpn-sim.conf
+  changed_when: false
+
+- name: Deploy the Libreswan responder configuration
+  ansible.builtin.template:
+    src: ipsec.conf.j2
+    dest: /etc/ipsec.conf
+    mode: "0644"
+    validate: ipsec addconn --checkconfig --config %s
+  no_log: true
+  diff: false
+  notify: Restart simulated AWS IPsec
+
+- name: Deploy the test-only VPN preshared keys
+  ansible.builtin.template:
+    src: ipsec.secrets.j2
+    dest: /etc/ipsec.secrets
+    mode: "0600"
+  no_log: true
+  diff: false
+  notify: Restart simulated AWS IPsec
+
+- name: Ensure FRR configuration and runtime directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /etc/frr, mode: '0755'}
+    - {path: /run/frr, mode: '0777'}
+
+- name: Enable BGP and kernel route installation in FRR
+  ansible.builtin.copy:
+    dest: /etc/frr/daemons
+    mode: "0644"
+    content: |
+      zebra=yes
+      bgpd=yes
+      staticd=no
+  notify: Restart simulated AWS FRR
+
+- name: Enable the integrated FRR configuration
+  ansible.builtin.copy:
+    dest: /etc/frr/vtysh.conf
+    mode: "0644"
+    content: "service integrated-vtysh-config\n"
+  notify: Restart simulated AWS FRR
+
+- name: Deploy the emulated AWS BGP configuration
+  ansible.builtin.template:
+    src: frr.conf.j2
+    dest: /etc/frr/frr.conf
+    mode: "0644"
+  no_log: true
+  diff: false
+  notify: Restart simulated AWS FRR
+
+- name: Enable and start the Libreswan responder
+  ansible.builtin.systemd_service:
+    name: ipsec.service
+    enabled: true
+    state: started
+
+# The containerlab node is the appliance image, whose unit uses frr:embedded
+# with --pull=never. Reuse that payload rather than pulling another FRR image.
+- name: Enable and start the node image's FRR container
+  ansible.builtin.systemd_service:
+    name: frr-container.service
+    enabled: true
+    state: started
+
+- name: Apply VPN simulator configuration changes
+  ansible.builtin.meta: flush_handlers

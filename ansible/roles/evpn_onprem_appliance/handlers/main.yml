@@ -1,4 +1,10 @@
 ---
+- name: Restart IPsec
+  no_log: true
+  ansible.builtin.systemd:
+    name: ipsec
+    state: restarted
+
 - name: Restart WireGuard
   ansible.builtin.systemd:
     name: wg-quick@wg0
