@@ -238,31 +238,6 @@
   loop: "{{ _evpn_aws_infra_vpn_connection.Options.TunnelOptions }}"
   no_log: true
 
-- name: Initialize VPN handoff
-  ansible.builtin.set_fact:
-    evpn_aws_infra_vpn:
-      connection_id: "{{ _evpn_aws_infra_vpn_id }}"
-      customer_gateway_id: "{{ _evpn_aws_infra_vpn_cgw_id }}"
-      gateway: "{{ _evpn_aws_infra_vpn_gateway }}"
-      tunnels: []
-  no_log: true
-
-- name: Set VPN tunnel handoff
-  ansible.builtin.set_fact:
-    evpn_aws_infra_vpn: >-
-      {{ evpn_aws_infra_vpn | combine({'tunnels': evpn_aws_infra_vpn.tunnels + [{
-           'outside_ip': item.OutsideIpAddress,
-           'inside_cidr': item.TunnelInsideCidr,
-           'aws_inside_ip': item.TunnelInsideCidr | ansible.utils.ipmath(1),
-           'cgw_inside_ip': item.TunnelInsideCidr | ansible.utils.ipmath(2),
-           'aws_bgp_asn': _evpn_aws_infra_vpn_aws_asn.stdout | trim | int,
-           'cgw_bgp_asn': evpn_aws_infra_vpn_customer_gateway_asn | int,
-           'secret_preshared_key': item.PreSharedKey}]}) }}
-  loop: "{{ _evpn_aws_infra_vpn_connection.Options.TunnelOptions }}"
-  # AWS uses host 1 and the CGW host 2; see the AWS Juniper troubleshooting
-  # guide's Tunnel example (169.254.255.1 peer, 169.254.255.2 local).
-  no_log: true
-
 - name: Wait for VPN attachment and stable association
   ansible.builtin.command: >
     aws ec2 describe-transit-gateway-attachments --region {{ _evpn_aws_infra_region }}
@@ -342,3 +317,6 @@
   loop:
     - "{{ _evpn_aws_infra_workload_rt.stdout }}"
     - "{{ _evpn_aws_infra_infra_rt.stdout }}"
+
+- name: Read the VPN handoff
+  ansible.builtin.include_tasks: vpn_handoff.yml

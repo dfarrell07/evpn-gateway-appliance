@@ -1,0 +1,45 @@
+---
+# trafficstatus lists Child SAs, rather than accepting an IKE SA as proof of a working tunnel.
+# Names match evpn_onprem_appliance's ega-aws.conf.j2. No handoff secrets are needed for health checks.
+- name: "HEALTH [onprem]: Both AWS VPN connections have an established Child SA"
+  ansible.builtin.shell: |
+    set -o pipefail
+    ipsec trafficstatus | python3 -c '
+    import sys
+    traffic = sys.stdin.read()
+    names = ["ega-aws-1", "ega-aws-2"]
+    states = {name: "Established" if chr(34) + name + chr(34) in traffic else "Missing" for name in names}
+    for name, state in states.items():
+        print(name + ": " + state)
+    assert all(state == "Established" for state in states.values()), "Both VPN Child SAs must be established"
+    '
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: "HEALTH [onprem]: Both AWS underlay BGP peers are Established"
+  ansible.builtin.shell: |
+    set -o pipefail
+    podman exec frr vtysh -c "show bgp summary json" | python3 -c '
+    import json, sys
+    peers = json.load(sys.stdin).get("ipv4Unicast", {}).get("peers", {})
+    for peer, data in peers.items():
+        print(peer + ": " + data.get("state", "Missing"))
+    assert len(peers) == 2, "Expected exactly two AWS underlay BGP peers"
+    assert all(data.get("state") == "Established" for data in peers.values()), "Both AWS underlay peers must be Established"
+    '
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: "HEALTH [onprem]: IPsec relay EVPN session is Established"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp l2vpn evpn summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['peers']['{{ hostvars[infra_relay_host].private_ip }}'];
+    print('relay EVPN: ' + p['state']);
+    assert p['state']=='Established', 'relay EVPN session is not Established'"
+  args:
+    executable: /bin/bash
+  changed_when: false

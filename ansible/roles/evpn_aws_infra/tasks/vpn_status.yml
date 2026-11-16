@@ -1,0 +1,46 @@
+---
+# This entry point never retrieves tunnel options or CustomerGatewayConfiguration (both contain keys).
+- name: Find available VPN connection for telemetry
+  ansible.builtin.command: >
+    aws ec2 describe-vpn-connections --region {{ evpn_aws_infra_aws_region }}
+    --filters "Name=tag:Project,Values={{ evpn_aws_infra_project_name }}"
+              "Name=tag:Name,Values={{ evpn_aws_infra_project_name }}-vpn" "Name=state,Values=available"
+    --query "VpnConnections[].VpnConnectionId" --output json
+  register: _evpn_aws_infra_vpn_status_lookup
+  changed_when: false
+
+- name: Require exactly one available project VPN for telemetry
+  ansible.builtin.assert:
+    that: _evpn_aws_infra_vpn_status_lookup.stdout | from_json | length == 1
+    fail_msg: Expected exactly one available project VPN for telemetry; provision it or reconcile duplicate matches.
+
+- name: Check AWS VPN tunnel telemetry
+  block:
+    - name: Wait briefly for both AWS VPN tunnels to be UP
+      ansible.builtin.command: >
+        aws ec2 describe-vpn-connections --region {{ evpn_aws_infra_aws_region }}
+        --vpn-connection-ids {{ (_evpn_aws_infra_vpn_status_lookup.stdout | from_json)[0] }}
+        --query "VpnConnections[0].VgwTelemetry[].{outside_ip:OutsideIpAddress,status:Status}" --output json
+      register: _evpn_aws_infra_vpn_status
+      changed_when: false
+      until:
+        - _evpn_aws_infra_vpn_status.stdout | from_json | length == 2
+        - _evpn_aws_infra_vpn_status.stdout | from_json | map(attribute='outside_ip') | unique | length == 2
+        - _evpn_aws_infra_vpn_status.stdout | from_json | selectattr('status', 'equalto', 'UP') | list | length == 2
+      retries: 6
+      delay: 5
+      # Suppress command/result wrappers; the task below prints only tunnel states.
+      no_log: true
+  rescue:
+    - name: Report unhealthy AWS VPN tunnel states
+      ansible.builtin.fail:
+        msg: >-
+          Both AWS VPN tunnels must be UP. Tunnel states:
+          {{ _evpn_aws_infra_vpn_status.stdout | default('[]', true) | from_json }}
+
+- name: Report AWS VPN tunnel state
+  ansible.builtin.debug:
+    msg: "{{ item.outside_ip }}: {{ item.status }}"
+  loop: "{{ _evpn_aws_infra_vpn_status.stdout | from_json }}"
+  loop_control:
+    label: "{{ item.outside_ip }}: {{ item.status }}"

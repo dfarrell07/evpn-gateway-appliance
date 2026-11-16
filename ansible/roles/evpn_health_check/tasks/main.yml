@@ -40,7 +40,24 @@
     p=d['ipv4Unicast']['peers']['{{ tunnel.onprem_ip }}'];
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
-  when: "'cloud_infra' in group_names"
+  when:
+    - "'cloud_infra' in group_names"
+    - tunnel.type != 'ipsec'
+
+- name: "HEALTH [infra]: IPsec on-prem EVPN session is Established"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp l2vpn evpn summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['peers']['{{ tunnel.onprem_ip }}'];
+    print('on-prem EVPN: ' + p['state']);
+    assert p['state']=='Established', 'on-prem EVPN session is not Established'"
+  args:
+    executable: /bin/bash
+  changed_when: false
+  when:
+    - "'cloud_infra' in group_names"
+    - tunnel.type == 'ipsec'
 
 - name: "HEALTH [infra]: EVPN prefixes relayed from on-prem"
   ansible.builtin.shell: >
@@ -125,7 +142,15 @@
     p=d['ipv4Unicast']['peers']['{{ tunnel.cloud_ip }}'];
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
-  when: "'onprem_appliances' in group_names"
+  when:
+    - "'onprem_appliances' in group_names"
+    - tunnel.type != 'ipsec'
+
+- name: Check on-prem IPsec health
+  ansible.builtin.include_tasks: ipsec.yml
+  when:
+    - "'onprem_appliances' in group_names"
+    - tunnel.type == 'ipsec'
 
 - name: "HEALTH [onprem]: remote VTEP present per VNI"
   ansible.builtin.shell: >

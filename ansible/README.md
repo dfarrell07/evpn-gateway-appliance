@@ -2,7 +2,8 @@
 
 Deploys and configures the EVPN Gateway Appliance (EGA) fabric: the on-prem
 appliance, the AWS infra/workload relays, and the BGP EVPN sessions
-connecting them, using FRR and (dev/test only) WireGuard.
+connecting them, using FRR and (dev/test only) WireGuard or AWS Site-to-Site
+IPsec VPN with on-prem Libreswan.
 
 Collection FQCN: `network.evpn_gateway`.
 
@@ -78,7 +79,15 @@ The machine running these playbooks needs:
   `provision-aws.yml`/`teardown-aws.yml`, e.g.
   `source <(aws configure export-credentials --format env)`.
   Provisioning runs locally without Ansible privilege escalation, using the
-  controller account's credential provider chain.
+  controller account's credential provider chain. For `tunnel.type: ipsec`,
+  `deploy.yml` also needs read access to the existing project VPN, its customer
+  gateway and TGW to load the secret handoff in memory. Supplying
+  `evpn_onprem_appliance_ipsec` directly (for example in an emulation inventory)
+  skips that lookup. The deploy health stage and `health-check.yml` additionally
+  need `ec2:DescribeVpnConnections` when `evpn_aws_infra_vpn_check_telemetry` is
+  true (source inventory enables it for IPsec; emulation should set false).
+  These read-only controller tasks also use local execution without escalation;
+  see [VPN handoff and status](roles/evpn_aws_infra/README.md#read-only-vpn-handoff-tasks_from-vpn_handoff).
 - **SSH** — the EC2 key pair named by `evpn_aws_infra_ssh_key_name` must exist in AWS, with
   its private key available to your environment (e.g. loaded into ssh-agent).
 
