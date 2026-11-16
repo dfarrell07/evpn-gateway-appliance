@@ -13,10 +13,11 @@ The dashboards were import-tested, and the Grafana alerts provisioning-tested, w
 The data comes from frr-k8s `frr-metrics`, the FRR metrics exporter, with the per-family BGP,
 EVPN and per-collector `frrk8s_scrape_success` (`bgp`, `bfd`, `evpn`) series that
 metallb/frr-k8s#528 adds. `frrk8s-metrics.txt` lists the series as of #528 at `70c7f1d`;
-`make check-monitoring` fails if a rule or panel names any other `frrk8s_*` series. EGA
-appliances still run the legacy FRR exporter, whose `frr_*` series these files do not read, so
-these alerts and the FRR dashboard stay inactive on appliances until `frr-metrics` replaces it
-([metrics plan](../plans/context/evpn-aws/frr-metrics-plan.md)). The collector, gather-error,
+`make check-monitoring` fails if a rule or panel names any other `frrk8s_*` series. On appliances,
+`monitoring.frr_exporter` controls the image's `frr-metrics.service`, serving
+`https://127.0.0.1:7573/metrics` with a self-signed certificate and authentication disabled.
+Remote scraping needs the access path from CORENET-7704; see the
+[role](../ansible/roles/evpn_monitoring/README.md). The collector, gather-error,
 EVPN prefix and remote-VTEP alerts stay inactive until the image's frr-k8s pin includes
 metallb/frr-k8s#528.
 

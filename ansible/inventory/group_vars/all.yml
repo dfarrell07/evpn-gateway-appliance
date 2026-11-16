@@ -61,7 +61,8 @@ stretches:
 
 # ── Monitoring ────────────────────────────────────────────────
 monitoring:
-  frr_exporter: true
+  # Enable only on hosts with the appliance image's frr-metrics.service.
+  frr_exporter: false
   node_exporter: true
 
 # ── FRR container image ──────────────────────────────────────
