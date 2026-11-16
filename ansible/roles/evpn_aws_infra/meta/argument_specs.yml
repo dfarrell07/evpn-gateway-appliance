@@ -50,8 +50,7 @@ argument_specs:
         default: 65044
         description: >-
           Customer gateway BGP ASN, the on-premises ASN (the collection's bgp.onprem_asn default).
-          Keep it distinct from the TGW Amazon-side ASN and from any VPC Route Server ASN
-          (BGP Cloud Connector's helper defaults to 65000) reachable through the TGW.
+          Keep it distinct from the TGW Amazon-side ASN and any reachable VPC Route Server ASN.
       evpn_aws_infra_vpn_tunnel_inside_cidrs:
         type: list
         elements: str
@@ -64,11 +63,7 @@ argument_specs:
         no_log: true
         description: >-
           Optional two secret PSKs, 8-64 alphanumeric, period or underscore characters, not starting with zero.
-          Empty generates two 64-character keys per run for creation. Existing VPN keys are retained and read back for handoff.
-      evpn_aws_infra_vpn_check_telemetry:
-        type: bool
-        default: false
-        description: Enable controller-side AWS VPN telemetry checks in deploy and health-check playbooks. Only applies to ipsec.
+          Empty generates two 64-character keys per run for creation.
       tunnel:
         type: dict
         required: true

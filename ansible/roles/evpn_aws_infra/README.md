@@ -52,9 +52,8 @@ Provisioning creates new VPCs and a TGW on every run, so IPsec preflight fails b
 creating anything if a project VPN already exists: run `teardown-aws.yml` first, including
 when switching transport on an existing AWS deployment.
 
-The role verifies that AWS associated the VPN attachment with, and propagated
-it to, the TGW's default route table (the role creates the TGW with default
-options). Both VPC route tables send
+The fresh TGW's defaults associate and propagate the VPN attachment to its default route table.
+Both VPC route tables send
 `tunnel.network_cidr` (default `10.44.44.0/24`) through the TGW. The on-premises
 appliance advertises this network over BGP; `available` means AWS
 provisioning completed, not that IKE/BGP sessions are up.
@@ -98,11 +97,9 @@ at five-second intervals after the initial read, then fails with the tunnel
 states. Module results containing tunnel options and customer gateway
 configuration are protected with `no_log`; checks print only per-tunnel states.
 
-The deploy health stage and `health-check.yml` call this entry point only
-when `tunnel.type: ipsec` and `evpn_aws_infra_vpn_check_telemetry: true`.
-The role default is `false`; source-checkout inventory enables it for IPsec.
-Emulation inventories should leave it disabled. It uses the controller
-credential context above and needs only `ec2:DescribeVpnConnections`.
+For the opt-in health integration, see
+[`evpn_health_check`](../evpn_health_check/README.md); this entry point needs
+only `ec2:DescribeVpnConnections` in the controller credential context above.
 
 ## Required: `evpn_aws_infra_admin_cidr`
 
@@ -143,10 +140,8 @@ unprefixed `infra_public_ip`, `infra_private_ip`, `workload_public_ip` and
 `workload_private_ip` facts.
 
 For `ipsec`, `evpn_aws_infra_vpn` is an uncached output fact containing
-`connection_id`, `customer_gateway_id`, `customer_gateway_ip` (the input
-CGW public IP used as the appliance's Libreswan `leftid`),
-`gateway: {type: tgw, id: ...}` and exactly two `tunnels`, sorted by
-`inside_cidr`. Each tunnel contains:
+`customer_gateway_ip` (the input CGW public IP used as Libreswan's `leftid`)
+and exactly two `tunnels`, sorted by `inside_cidr`. Each tunnel contains:
 
 - `outside_ip`: AWS public IPsec endpoint.
 - `inside_cidr`: configured /30 network; match tunnels by this field.

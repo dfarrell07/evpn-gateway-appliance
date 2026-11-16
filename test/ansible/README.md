@@ -15,7 +15,7 @@ lives here instead.
 | Role | Purpose |
 | --- | --- |
 | `evpn_onprem_appliance_sim` | Simulate the on-prem customer side the appliance attaches to: a VLAN trunk bridge, per-stretch VLAN sub-interfaces, and a network namespace per stretch acting as an on-prem host. `tasks/healthcheck.yml` asserts those hosts can reach the cloud gateway. |
-| [`evpn_aws_vpn_sim`](roles/evpn_aws_vpn_sim/README.md) | IPsec scenario only: two Libreswan responders on the TGW plus FRR ASN 64512 advertising the VPC CIDRs and installing the learned on-prem route. Uses the node image's embedded FRR service. |
+| [`evpn_aws_vpn_sim`](roles/evpn_aws_vpn_sim/README.md) | IPsec scenario only: two Libreswan responders on the TGW plus FRR ASN 64512 advertising the VPC CIDRs and installing the learned on-prem route. Uses the node image's FRR service. |
 
 ## Playbooks
 
@@ -27,8 +27,3 @@ lives here instead.
 
 See [Transport scenarios](../e2e/README.md#transport-scenarios) for transport
 selection, scenario inputs, and emulation limits.
-
-The TGW is added with `ansible.builtin.add_host` only during `simulate.yml`;
-the unchanged inventory used by subsequent product deploy/health playbooks
-does not contain it. Containerlab removes the VPN simulator with its node;
-the non-clab `teardown` playbook still covers only the on-prem simulation.

@@ -61,15 +61,6 @@ argument_specs:
                 required: true
                 no_log: true
                 description: Secret AWS PSK (8-64 letters, digits, periods or underscores; must not begin with zero).
-          connection_id:
-            type: str
-            description: Optional AWS VPN connection identifier from the handoff; unused by this role.
-          customer_gateway_id:
-            type: str
-            description: Optional AWS customer gateway identifier from the handoff; unused by this role.
-          gateway:
-            type: dict
-            description: Optional AWS gateway metadata from the handoff; unused by this role.
       tunnel:
         type: dict
         required: true

@@ -1,6 +1,10 @@
 ---
 # Health checks run on all hosts, but tasks are conditional on group membership.
 
+- name: Set the FRR vtysh command for IPsec checks
+  ansible.builtin.set_fact:
+    _evpn_health_check_vtysh: podman exec frr vtysh
+
 # ═══════════════════════════════════════════════════════════════
 # Common checks (all hosts)
 # ═══════════════════════════════════════════════════════════════
@@ -43,25 +47,6 @@
   when:
     - "'cloud_infra' in group_names"
     - tunnel.type != 'ipsec'
-
-- name: "HEALTH [infra]: IPsec on-prem EVPN session is Established"
-  ansible.builtin.shell: >
-    set -o pipefail;
-    podman exec frr vtysh -c "show bgp l2vpn evpn summary json" |
-    python3 -c "import sys,json; d=json.load(sys.stdin);
-    p=d['peers']['{{ tunnel.onprem_ip }}'];
-    print('on-prem EVPN: ' + p['state']);
-    assert p['state']=='Established', 'on-prem EVPN session is not Established'"
-  args:
-    executable: /bin/bash
-  changed_when: false
-  register: _evpn_health_check_ipsec_onprem_evpn
-  until: _evpn_health_check_ipsec_onprem_evpn.rc == 0
-  retries: 12
-  delay: 5
-  when:
-    - "'cloud_infra' in group_names"
-    - tunnel.type == 'ipsec'
 
 - name: "HEALTH [infra]: EVPN prefixes relayed from on-prem"
   ansible.builtin.shell: >

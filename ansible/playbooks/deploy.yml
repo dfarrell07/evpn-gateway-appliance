@@ -73,5 +73,8 @@
       ansible.builtin.pause:
         seconds: 15
 
-- name: Run health checks
-  ansible.builtin.import_playbook: health-check.yml
+- name: Health checks
+  hosts: all
+  become: true
+  roles:
+    - evpn_health_check

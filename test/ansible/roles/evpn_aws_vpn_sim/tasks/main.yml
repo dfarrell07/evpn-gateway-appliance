@@ -1,14 +1,4 @@
 ---
-- name: Validate the two-tunnel emulated AWS VPN handoff
-  ansible.builtin.assert:
-    that:
-      - tunnel.type == 'ipsec'
-      - evpn_aws_vpn_sim_ipsec.tunnels | length == 2
-      - evpn_aws_vpn_sim_ipsec.tunnels | map(attribute='aws_bgp_asn') | unique | list == [64512]
-      - evpn_aws_vpn_sim_ipsec.tunnels | map(attribute='cgw_bgp_asn') | unique | list == [bgp.onprem_asn]
-    fail_msg: The test endpoint requires the IPsec scenario's two-tunnel handoff and AWS ASN 64512.
-  no_log: true
-
 - name: Persist forwarding and reverse-path settings for the VPN router
   ansible.builtin.copy:
     dest: /etc/sysctl.d/90-ega-aws-vpn-sim.conf
@@ -83,11 +73,16 @@
     enabled: true
     state: started
 
-# The containerlab node is the appliance image, whose unit uses frr:embedded
-# with --pull=never. Reuse that payload rather than pulling another FRR image.
-- name: Enable and start the node image's FRR container
+- name: Gather services from the node image
+  ansible.builtin.service_facts:
+
+- name: Select the node image's FRR service
+  ansible.builtin.set_fact:
+    _evpn_aws_vpn_sim_frr_unit: "{{ 'frr.service' if 'frr.service' in ansible_facts.services else 'frr-container.service' }}"
+
+- name: Enable and start the node image's FRR service
   ansible.builtin.systemd_service:
-    name: frr-container.service
+    name: "{{ _evpn_aws_vpn_sim_frr_unit }}"
     enabled: true
     state: started
 

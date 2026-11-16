@@ -23,7 +23,7 @@ or an equivalent dictionary through Ansible Vault; see the AWS role's
 [returned facts](../evpn_aws_infra/README.md#returned-facts) and this role's
 [argument spec](meta/argument_specs.yml) for the handoff schema.
 
-Never log or persist the handoff. Validation and tasks consuming it use
+Never log or persist the handoff. Validation and tasks reading keys use
 `no_log`; the only persistent PSK copy managed by this role is
 `/etc/ipsec.d/ega-aws.secrets` (root-owned, mode `0600`, diffs disabled).
 
@@ -40,19 +40,8 @@ including the secrets file, until they are pruned. The `0.0.0.0/0` selectors are
 neither BGP nor VPC routes ever carry `0.0.0.0/0` (OSD/ROSA do not support
 routing all traffic over a private connection).
 
-Libreswan manages `ipsec1`/`ipsec2`, each with its customer gateway inside
-address and `/30` prefix. The documented
-[`leftupdown=""`](https://libreswan.org/man/ipsec.conf.5.html) disables the
-updown script's default-route attempt; Pluto manages XFRM interfaces and FRR
-manages routes. `overlapip=yes` permits both identical `0.0.0.0/0` policies:
-Libreswan 5.4's [policy ownership check](https://github.com/libreswan/libreswan/blob/v5.4/programs/pluto/kernel.c)
-does not distinguish their different XFRM IDs. nmstate persistently assigns
-`tunnel.onprem_ip/32` to the dummy interface `ega-vtep`, with owned profile
-`ega-dummy-vtep`, even with no stretches. The different profile name ensures
-nmstate returns `profile-name` for the existing ownership/prune logic.
-VXLAN continues to use
-this address locally. The ownership reconcile removes the dummy when
-switching to WireGuard; teardown also removes it without recreating it.
+Libreswan manages `ipsec1`/`ipsec2` with `leftupdown=""` and `overlapip=yes`,
+while nmstate owns `ega-vtep` (`tunnel.onprem_ip/32`, profile `ega-dummy-vtep`) for VXLAN.
 
 FRR peers with both AWS inside addresses using eBGP and timers `10 30`,
 advertises only `tunnel.network_cidr`, and accepts only `infra_vpc_cidr` and
@@ -72,9 +61,7 @@ and `/etc/ipsec.d/*.conf` includes and leaves unrelated loaded connections runni
 
 The host needs reachability to both AWS public endpoints (IKE/UDP 500 and
 NAT-T/UDP 4500, or ESP without NAT). This role does not configure a host
-firewall. Check both Child SAs with `ipsec trafficstatus`, both underlay peers
-with `show bgp ipv4 unicast summary`, and the relay with
-`show bgp l2vpn evpn summary` in FRR.
+firewall.
 
 MTU budget (a limit, not enforced): AWS VPN tunnels carry at most 1446 bytes, or 1438 with
 NAT-T and AES-GCM, and VXLAN adds 50, leaving a 1388-byte workload MTU (inner TCP MSS 1348

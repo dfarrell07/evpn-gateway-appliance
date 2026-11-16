@@ -79,14 +79,8 @@ The machine running these playbooks needs:
   `provision-aws.yml`/`teardown-aws.yml`, e.g.
   `source <(aws configure export-credentials --format env)`.
   Provisioning runs locally without Ansible privilege escalation, using the
-  controller account's credential provider chain. For `tunnel.type: ipsec`,
-  `deploy.yml` also needs read access to the existing project VPN and TGW and the
-  provisioned customer gateway IP/ASN inputs to load the secret handoff in memory. Supplying
-  `evpn_onprem_appliance_ipsec` directly (for example in an emulation inventory)
-  skips that lookup. The deploy health stage and `health-check.yml` additionally
-  need `ec2:DescribeVpnConnections` when `evpn_aws_infra_vpn_check_telemetry` is
-  true (source inventory enables it for IPsec; emulation should set false).
-  These read-only controller tasks also use local execution without escalation;
+  controller account's credential provider chain.
+  IPsec deploy/health checks also need AWS read access unless the handoff is supplied and telemetry disabled;
   see [VPN handoff and status](roles/evpn_aws_infra/README.md#read-only-vpn-handoff-tasks_from-vpn_handoff).
 - **SSH** — the EC2 key pair named by `evpn_aws_infra_ssh_key_name` must exist in AWS, with
   its private key available to your environment (e.g. loaded into ssh-agent).
@@ -169,7 +163,7 @@ Still open, and **not** resolved by this change (see linked docs for
 ownership):
 
 - No real BGP inbound/outbound policy (route-maps/prefix-lists/route-target
-  filtering) — only a defensive `maximum-prefix` backstop. Needs
+  filtering) — only a defensive `maximum-prefix` backstop; IPsec underlay IPv4 uses prefix lists. Needs
   Networking to design the actual policy
   (source-audit.md §1, "No BGP policy or limits").
 - `evpn_aws_infra` provisioning and customer gateway teardown require the AWS CLI on the control node.

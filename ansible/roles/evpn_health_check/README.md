@@ -10,18 +10,13 @@ schema (`stretches`, `tunnel`).
 
 No infrastructure changes are made by this role.
 
-For `tunnel.type: ipsec`, appliance checks require Child SAs for both
-Libreswan connections (`ega-aws-1`, `ega-aws-2`), exactly two IPv4 underlay
-BGP peers in `Established`, and an established `l2vpn evpn` session to the
-relay's private IP. `ipsec trafficstatus` lists Child SAs, so an IKE SA alone
-does not pass. The relay checks its on-prem peer in `l2vpn evpn`, where that
-neighbor is activated. These checks need no PSKs or AWS credentials and print
-only connection/peer states for the IPsec-specific checks. WireGuard keeps
-its existing transport and BGP checks.
+For `tunnel.type: ipsec`, the appliance requires both Libreswan Child SAs,
+both IPv4 underlay BGP peers and the relay EVPN session to be established.
+The relay checks received on-prem EVPN prefixes with convergence retries.
 
-The deploy and health-check playbooks separately include
-`evpn_aws_infra` with `tasks_from: vpn_status` on the controller when
-`evpn_aws_infra_vpn_check_telemetry` is true and the transport is IPsec.
-That opt-in check requires AWS CLI credentials with
-`ec2:DescribeVpnConnections`; see the AWS role README. It is disabled in
-emulated VPN inventories.
+Set `evpn_aws_infra_vpn_check_telemetry: true` to also run the AWS role's
+[`vpn_status`](../evpn_aws_infra/README.md#read-only-vpn-status-tasks_from-vpn_status)
+entry point on the controller during deploy/health checks. It defaults to
+`false`; source inventory enables it for IPsec, while emulation leaves it disabled.
+It requires controller AWS credentials with `ec2:DescribeVpnConnections`
+and local execution without privilege escalation.

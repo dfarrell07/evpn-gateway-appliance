@@ -439,7 +439,6 @@
   register: _evpn_aws_infra_r
   failed_when: _evpn_aws_infra_r.rc != 0 and 'already exists' not in _evpn_aws_infra_r.stderr
   changed_when: _evpn_aws_infra_r.rc == 0
-  when: tunnel.type == 'wireguard'
 
 # ── Add TGW static route for on-prem via infra ────────────────────
 - name: Get TGW route table

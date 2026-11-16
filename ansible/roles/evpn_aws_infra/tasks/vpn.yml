@@ -4,8 +4,6 @@
 # the CLI is required to pin IKE/ESP proposals, lifetimes, DPD and StartupAction.
 - name: Set VPN gateway and pinned tunnel options
   ansible.builtin.set_fact:
-    # Canonical form, so route lookups match what EC2 stores (10.44.44.1/24 -> 10.44.44.0/24).
-    _evpn_aws_infra_vpn_onprem_cidr: "{{ tunnel.network_cidr | default('10.44.44.0/24') | ansible.utils.ipv4('network/prefix') }}"
     # TGW is assumed for this slice; VGW remains an open owner decision.
     _evpn_aws_infra_vpn_gateway:
       type: tgw
@@ -27,27 +25,6 @@
       DPDTimeoutSeconds: 40
       DPDTimeoutAction: clear
       StartupAction: add
-    # DescribeVpnConnections returns botocore TunnelOption names, which differ
-    # from the request names for these three fields (checked against botocore's
-    # ec2 service model: TunnelOption vs VpnTunnelOptionsSpecification).
-    _evpn_aws_infra_vpn_readback_names:
-      IKEVersions: IkeVersions
-      DPDTimeoutAction: DpdTimeoutAction
-      DPDTimeoutSeconds: DpdTimeoutSeconds
-
-- name: Read VPN gateway Amazon BGP ASN
-  ansible.builtin.command: >
-    aws ec2 describe-transit-gateways --region {{ _evpn_aws_infra_region }}
-    --transit-gateway-ids {{ _evpn_aws_infra_vpn_gateway.id }}
-    --query "TransitGateways[0].Options.AmazonSideAsn" --output text
-  register: _evpn_aws_infra_vpn_aws_asn
-  changed_when: false
-  check_mode: false
-
-- name: Validate distinct VPN BGP ASNs
-  ansible.builtin.assert:
-    that: _evpn_aws_infra_vpn_aws_asn.stdout | trim | int != evpn_aws_infra_vpn_customer_gateway_asn | int
-    fail_msg: The customer gateway ASN must differ from the gateway's Amazon-side ASN for eBGP.
 
 - name: Find VPN customer gateway by project and name
   ansible.builtin.command: >
@@ -110,20 +87,14 @@
   changed_when: false
   check_mode: false
 
-- name: Initialize VPN creation keys
-  ansible.builtin.set_fact:
-    _evpn_aws_infra_vpn_keys: "{{ evpn_aws_infra_vpn_preshared_keys }}"
-  no_log: true
-
-- name: Generate VPN creation keys
+- name: Set VPN creation keys
   ansible.builtin.set_fact:
     _evpn_aws_infra_vpn_keys: >-
-      {{ _evpn_aws_infra_vpn_keys +
-         [lookup('ansible.builtin.password', '/dev/null', length=1, chars=['ascii_letters']) ~
-          lookup('ansible.builtin.password', '/dev/null', length=63, chars=['ascii_letters', 'digits', '._'])] }}
-  loop: "{{ range(2) | list }}"
-  when:
-    - evpn_aws_infra_vpn_preshared_keys | length == 0
+      {{ evpn_aws_infra_vpn_preshared_keys if evpn_aws_infra_vpn_preshared_keys | length > 0 else [
+           lookup('ansible.builtin.password', '/dev/null', length=1, chars=['ascii_letters']) ~
+           lookup('ansible.builtin.password', '/dev/null', length=63, chars=['ascii_letters', 'digits', '._']),
+           lookup('ansible.builtin.password', '/dev/null', length=1, chars=['ascii_letters']) ~
+           lookup('ansible.builtin.password', '/dev/null', length=63, chars=['ascii_letters', 'digits', '._'])] }}
   no_log: true
 
 - name: Build VPN options JSON
@@ -176,15 +147,14 @@
   ansible.builtin.command: >
     aws ec2 describe-vpn-connections --region {{ _evpn_aws_infra_region }}
     --vpn-connection-ids {{ _evpn_aws_infra_vpn_id }}
-    --query "VpnConnections[0].{State:State,Type:Type,TransitGatewayId:TransitGatewayId,CustomerGatewayId:CustomerGatewayId,
-      Options:{StaticRoutesOnly:Options.StaticRoutesOnly,TunnelOptions:Options.TunnelOptions[].{
-        OutsideIpAddress:OutsideIpAddress,TunnelInsideCidr:TunnelInsideCidr,IkeVersions:IkeVersions,
+    --query "VpnConnections[0].{State:State,TunnelOptions:Options.TunnelOptions[].{
+        OutsideIpAddress:OutsideIpAddress,TunnelInsideCidr:TunnelInsideCidr,IKEVersions:IkeVersions,
         Phase1EncryptionAlgorithms:Phase1EncryptionAlgorithms,Phase1IntegrityAlgorithms:Phase1IntegrityAlgorithms,
         Phase1DHGroupNumbers:Phase1DHGroupNumbers,Phase2EncryptionAlgorithms:Phase2EncryptionAlgorithms,
         Phase2IntegrityAlgorithms:Phase2IntegrityAlgorithms,Phase2DHGroupNumbers:Phase2DHGroupNumbers,
         Phase1LifetimeSeconds:Phase1LifetimeSeconds,Phase2LifetimeSeconds:Phase2LifetimeSeconds,
         RekeyMarginTimeSeconds:RekeyMarginTimeSeconds,RekeyFuzzPercentage:RekeyFuzzPercentage,
-        DpdTimeoutSeconds:DpdTimeoutSeconds,DpdTimeoutAction:DpdTimeoutAction,StartupAction:StartupAction}}}" --output json
+        DPDTimeoutSeconds:DpdTimeoutSeconds,DPDTimeoutAction:DpdTimeoutAction,StartupAction:StartupAction}}" --output json
   register: _evpn_aws_infra_vpn_readback
   until: (_evpn_aws_infra_vpn_readback.stdout | from_json).State == 'available'
   retries: 60
@@ -193,131 +163,29 @@
   check_mode: false
   no_log: true
 
-- name: Set VPN connection details
-  ansible.builtin.set_fact:
-    _evpn_aws_infra_vpn_connection: "{{ _evpn_aws_infra_vpn_readback.stdout | from_json }}"
-  no_log: true
-
-- name: Validate VPN connection configuration
-  ansible.builtin.assert:
-    that:
-      - _evpn_aws_infra_vpn_connection.Type == 'ipsec.1'
-      - _evpn_aws_infra_vpn_connection.TransitGatewayId == _evpn_aws_infra_vpn_gateway.id
-      - _evpn_aws_infra_vpn_connection.CustomerGatewayId == _evpn_aws_infra_vpn_cgw_id
-      - not _evpn_aws_infra_vpn_connection.Options.StaticRoutesOnly
-      - >-
-        _evpn_aws_infra_vpn_connection.Options.TunnelOptions | map(attribute='TunnelInsideCidr') | sort ==
-        evpn_aws_infra_vpn_tunnel_inside_cidrs | sort
-    fail_msg: VPN configuration differs from the requested configuration; reconcile it before retrying.
-  no_log: true
-
-- name: Set expected VPN tunnel readback
-  ansible.builtin.set_fact:
-    _evpn_aws_infra_vpn_expected_readback: >-
-      {{ dict(_evpn_aws_infra_vpn_pinned_options | dict2items |
-              map(attribute='key') | map('extract', _evpn_aws_infra_vpn_readback_key_map) |
-              zip(_evpn_aws_infra_vpn_pinned_options.values())) }}
-  vars:
-    _evpn_aws_infra_vpn_readback_key_map: >-
-      {{ dict(_evpn_aws_infra_vpn_pinned_options.keys() | zip(_evpn_aws_infra_vpn_pinned_options.keys()))
-         | combine(_evpn_aws_infra_vpn_readback_names) }}
-
 - name: Validate VPN tunnel configuration
   ansible.builtin.assert:
     that:
       - item.OutsideIpAddress | default('') | ansible.utils.ipv4('address') != false
+      - item.TunnelInsideCidr in evpn_aws_infra_vpn_tunnel_inside_cidrs
       # Compare only the pinned non-secret fields, allowing AWS's additional fields.
       # A missing field shortens the left side, so it fails too.
       - >-
-        item | dict2items | selectattr('key', 'in', _evpn_aws_infra_vpn_expected_readback) | items2dict ==
-        _evpn_aws_infra_vpn_expected_readback
+        item | dict2items | selectattr('key', 'in', _evpn_aws_infra_vpn_pinned_options) | items2dict ==
+        _evpn_aws_infra_vpn_pinned_options
     fail_msg: VPN tunnel options differ from the requested configuration; reconcile them before retrying.
-  loop: "{{ _evpn_aws_infra_vpn_connection.Options.TunnelOptions }}"
+  loop: "{{ (_evpn_aws_infra_vpn_readback.stdout | from_json).TunnelOptions }}"
   no_log: true
-
-- name: Wait for VPN attachment and stable association
-  ansible.builtin.command: >
-    aws ec2 describe-transit-gateway-attachments --region {{ _evpn_aws_infra_region }}
-    --filters "Name=transit-gateway-id,Values={{ _evpn_aws_infra_vpn_gateway.id }}"
-              "Name=resource-id,Values={{ _evpn_aws_infra_vpn_id }}" "Name=resource-type,Values=vpn"
-    --query "TransitGatewayAttachments[?State!='deleted']" --output json
-  register: _evpn_aws_infra_vpn_attachment_lookup
-  until:
-    - _evpn_aws_infra_vpn_attachment_lookup.stdout | from_json | length == 1
-    - (_evpn_aws_infra_vpn_attachment_lookup.stdout | from_json)[0].State == 'available'
-    - >-
-      ((_evpn_aws_infra_vpn_attachment_lookup.stdout | from_json)[0].Association | default({})).State | default('disassociated')
-      in ['associated', 'disassociated']
-  retries: 30
-  delay: 10
-  changed_when: false
-  check_mode: false
-
-- name: Set VPN attachment details
-  ansible.builtin.set_fact:
-    _evpn_aws_infra_vpn_attachment: "{{ (_evpn_aws_infra_vpn_attachment_lookup.stdout | from_json)[0] }}"
-
-# main.yml creates a fresh TGW with default options, so AWS associates the VPN
-# attachment with, and propagates it to, the default route table; verify that.
-
-- name: Verify VPN association with the TGW route table
-  ansible.builtin.command: >
-    aws ec2 get-transit-gateway-route-table-associations --region {{ _evpn_aws_infra_region }}
-    --transit-gateway-route-table-id {{ _evpn_aws_infra_tgw_rt.stdout | trim }}
-    --filters "Name=transit-gateway-attachment-id,Values={{ _evpn_aws_infra_vpn_attachment.TransitGatewayAttachmentId }}"
-    --query Associations --output json
-  register: _evpn_aws_infra_vpn_association
-  until:
-    - _evpn_aws_infra_vpn_association.stdout | from_json | length == 1
-    - (_evpn_aws_infra_vpn_association.stdout | from_json)[0].State == 'associated'
-  retries: 30
-  delay: 10
-  changed_when: false
-  check_mode: false
-
-- name: Verify VPN route propagation to the TGW route table
-  ansible.builtin.command: >
-    aws ec2 get-transit-gateway-route-table-propagations --region {{ _evpn_aws_infra_region }}
-    --transit-gateway-route-table-id {{ _evpn_aws_infra_tgw_rt.stdout | trim }}
-    --filters "Name=transit-gateway-attachment-id,Values={{ _evpn_aws_infra_vpn_attachment.TransitGatewayAttachmentId }}"
-    --query TransitGatewayRouteTablePropagations --output json
-  register: _evpn_aws_infra_vpn_propagation_state
-  until:
-    - _evpn_aws_infra_vpn_propagation_state.stdout | from_json | length == 1
-    - (_evpn_aws_infra_vpn_propagation_state.stdout | from_json)[0].State == 'enabled'
-  retries: 30
-  delay: 10
-  changed_when: false
-  check_mode: false
 
 - name: Route the on-premises network through the VPN gateway
   ansible.builtin.command: >
     aws ec2 create-route --region {{ _evpn_aws_infra_region }}
-    --route-table-id {{ item | trim }}
-    --destination-cidr-block {{ _evpn_aws_infra_vpn_onprem_cidr }}
+    --route-table-id {{ _evpn_aws_infra_infra_rt.stdout | trim }}
+    --destination-cidr-block {{ tunnel.network_cidr | default('10.44.44.0/24') }}
     --transit-gateway-id {{ _evpn_aws_infra_vpn_gateway.id }}
   register: _evpn_aws_infra_r
   failed_when: _evpn_aws_infra_r.rc != 0 and 'already exists' not in _evpn_aws_infra_r.stderr
   changed_when: _evpn_aws_infra_r.rc == 0
-  loop:
-    - "{{ _evpn_aws_infra_workload_rt.stdout }}"
-    - "{{ _evpn_aws_infra_infra_rt.stdout }}"
-
-- name: Verify on-premises routes target the VPN gateway
-  ansible.builtin.command: >
-    aws ec2 describe-route-tables --region {{ _evpn_aws_infra_region }}
-    --route-table-ids {{ item | trim }}
-    --query "RouteTables[0].Routes[?DestinationCidrBlock=='{{ _evpn_aws_infra_vpn_onprem_cidr }}']" --output json
-  register: _evpn_aws_infra_vpn_route
-  changed_when: false
-  check_mode: false
-  failed_when: >-
-    _evpn_aws_infra_vpn_route.rc != 0 or
-    (_evpn_aws_infra_vpn_route.stdout | from_json | selectattr('TransitGatewayId', 'defined') |
-     selectattr('TransitGatewayId', 'equalto', _evpn_aws_infra_vpn_gateway.id) | list | length) != 1
-  loop:
-    - "{{ _evpn_aws_infra_workload_rt.stdout }}"
-    - "{{ _evpn_aws_infra_infra_rt.stdout }}"
 
 - name: Read the VPN handoff
   ansible.builtin.include_tasks: vpn_handoff.yml

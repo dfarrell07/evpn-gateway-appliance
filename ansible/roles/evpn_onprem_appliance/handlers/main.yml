@@ -1,6 +1,5 @@
 ---
 - name: Restart IPsec
-  no_log: true
   ansible.builtin.systemd:
     name: ipsec
     state: restarted

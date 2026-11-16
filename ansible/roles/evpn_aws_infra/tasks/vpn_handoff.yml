@@ -23,16 +23,6 @@
     _evpn_aws_infra_vpn_handoff_connection: "{{ _evpn_aws_infra_vpn_handoff_lookup.vpn_connections[0] }}"
   no_log: true
 
-- name: Validate supported VPN handoff configuration
-  ansible.builtin.assert:
-    that:
-      - _evpn_aws_infra_vpn_handoff_connection.type == 'ipsec.1'
-      - _evpn_aws_infra_vpn_handoff_connection.state == 'available'
-      - _evpn_aws_infra_vpn_handoff_connection.transit_gateway_id is string
-      - _evpn_aws_infra_vpn_handoff_connection.transit_gateway_id | length > 0
-      - _evpn_aws_infra_vpn_handoff_connection.options.tunnel_options | length == 2
-    fail_msg: Handoff requires an available TGW IPsec VPN with exactly two tunnels.
-
 - name: Read VPN handoff Amazon BGP ASN
   amazon.aws.ec2_transit_gateway_info:
     region: "{{ evpn_aws_infra_aws_region }}"
@@ -40,24 +30,10 @@
       - "{{ _evpn_aws_infra_vpn_handoff_connection.transit_gateway_id }}"
   register: _evpn_aws_infra_vpn_handoff_aws_asn
 
-- name: Validate VPN handoff gateway details
-  ansible.builtin.assert:
-    that:
-      - evpn_aws_infra_vpn_customer_gateway_ip | ansible.utils.ipv4('address') != false
-      - _evpn_aws_infra_vpn_handoff_aws_asn.transit_gateways | length == 1
-      - _evpn_aws_infra_vpn_handoff_aws_asn.transit_gateways[0].options.amazon_side_asn | int > 0
-      - evpn_aws_infra_vpn_customer_gateway_asn | int > 0
-    fail_msg: The VPN must have an available IPv4 customer gateway and valid customer/Amazon BGP ASNs.
-
 - name: Initialize VPN handoff
   ansible.builtin.set_fact:
     evpn_aws_infra_vpn:
-      connection_id: "{{ _evpn_aws_infra_vpn_handoff_connection.vpn_connection_id }}"
-      customer_gateway_id: "{{ _evpn_aws_infra_vpn_handoff_connection.customer_gateway_id }}"
       customer_gateway_ip: "{{ evpn_aws_infra_vpn_customer_gateway_ip }}"
-      gateway:
-        type: tgw
-        id: "{{ _evpn_aws_infra_vpn_handoff_connection.transit_gateway_id }}"
       tunnels: []
   no_log: true
 

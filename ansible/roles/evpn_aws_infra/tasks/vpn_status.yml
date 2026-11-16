@@ -1,34 +1,22 @@
 ---
-- name: Find available VPN connection for telemetry
-  amazon.aws.ec2_vpc_vpn_info:
-    region: "{{ evpn_aws_infra_aws_region }}"
-    filters:
-      "tag:Project": "{{ evpn_aws_infra_project_name }}"
-      "tag:Name": "{{ evpn_aws_infra_project_name }}-vpn"
-      state: available
-  register: _evpn_aws_infra_vpn_status_lookup
-  # The module also returns tunnel options and customer_gateway_configuration, which contain keys.
-  no_log: true
-
-- name: Require exactly one available project VPN for telemetry
-  ansible.builtin.assert:
-    that: _evpn_aws_infra_vpn_status_lookup.vpn_connections | length == 1
-    fail_msg: Expected exactly one available project VPN for telemetry; provision it or reconcile duplicate matches.
-
 - name: Check AWS VPN tunnel telemetry
   block:
     - name: Wait briefly for both AWS VPN tunnels to be UP
       amazon.aws.ec2_vpc_vpn_info:
         region: "{{ evpn_aws_infra_aws_region }}"
-        vpn_connection_ids:
-          - "{{ _evpn_aws_infra_vpn_status_lookup.vpn_connections[0].vpn_connection_id }}"
+        filters:
+          "tag:Project": "{{ evpn_aws_infra_project_name }}"
+          "tag:Name": "{{ evpn_aws_infra_project_name }}-vpn"
+          state: available
       register: _evpn_aws_infra_vpn_status
       until:
+        - _evpn_aws_infra_vpn_status.vpn_connections | length == 1
         - _evpn_aws_infra_vpn_status.vpn_connections[0].vgw_telemetry | length == 2
         - _evpn_aws_infra_vpn_status.vpn_connections[0].vgw_telemetry | map(attribute='outside_ip_address') | unique | length == 2
         - _evpn_aws_infra_vpn_status.vpn_connections[0].vgw_telemetry | selectattr('status', 'equalto', 'UP') | list | length == 2
       retries: 6
       delay: 5
+      # The module also returns tunnel options and customer_gateway_configuration, which contain keys.
       no_log: true
   rescue:
     - name: Report unhealthy AWS VPN tunnel states
@@ -37,10 +25,3 @@
           Both AWS VPN tunnels must be UP. Tunnel states:
           {{ (_evpn_aws_infra_vpn_status.vpn_connections | default([{}], true))[0].vgw_telemetry |
              default([]) | map(attribute='status') | list }}
-
-- name: Report AWS VPN tunnel state
-  ansible.builtin.debug:
-    msg: "{{ item.outside_ip_address }}: {{ item.status }}"
-  loop: "{{ _evpn_aws_infra_vpn_status.vpn_connections[0].vgw_telemetry }}"
-  loop_control:
-    label: "{{ item.outside_ip_address }}: {{ item.status }}"

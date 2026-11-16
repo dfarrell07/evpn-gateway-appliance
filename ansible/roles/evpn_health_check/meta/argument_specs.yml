@@ -44,6 +44,10 @@ argument_specs:
             type: str
             required: true
             description: Gateway IP on the cloud workload side for this stretch. Pinged to verify cloud gateway reachability.
+      evpn_aws_infra_vpn_check_telemetry:
+        type: bool
+        default: false
+        description: Enable controller-side AWS VPN telemetry checks for ipsec; requires ec2:DescribeVpnConnections credentials.
       tunnel:
         type: dict
         required: true

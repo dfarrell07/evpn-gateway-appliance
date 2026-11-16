@@ -8,13 +8,12 @@ tunnel:
   network_cidr: 10.44.44.0/24
   port: 51820
 
-# The sim play adds this host in memory; it is absent from the product inventory.
+# simulate.yml adds this host in memory only; AWS telemetry stays disabled by default.
 evpn_aws_vpn_sim_management_ip: 172.20.20.13
-evpn_aws_infra_vpn_check_telemetry: false
 
 # PUBLIC TEST-ONLY PSKs for an isolated, disposable lab. Never use these in AWS
 # or on a real customer gateway. This fixture deliberately matches the handoff
-# schema; tasks consuming it must still use no_log and suppress secret diffs.
+# schema; tasks reading keys must still use no_log and suppress secret diffs.
 evpn_onprem_appliance_ipsec:
   customer_gateway_ip: 172.20.20.11
   tunnels:

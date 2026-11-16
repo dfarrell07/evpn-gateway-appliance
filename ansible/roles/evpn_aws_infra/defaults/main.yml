@@ -27,5 +27,3 @@ evpn_aws_infra_vpn_tunnel_inside_cidrs:
   - 169.254.11.0/30
 # Supply through Ansible Vault; empty generates ephemeral keys for a new VPN.
 evpn_aws_infra_vpn_preshared_keys: []
-# Controller-side telemetry is opt-in; source inventory enables it for AWS IPsec.
-evpn_aws_infra_vpn_check_telemetry: false
