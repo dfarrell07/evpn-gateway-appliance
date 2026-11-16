@@ -46,8 +46,6 @@ bgp:
 # Map the shared on-prem ASN explicitly into the AWS role.
 evpn_aws_infra_vpn_customer_gateway_asn: "{{ bgp.onprem_asn }}"
 # For ipsec, also set evpn_aws_infra_vpn_customer_gateway_ip (no default).
-# Optional evpn_aws_infra_vpn_preshared_keys: two keys supplied through Ansible Vault.
-# Empty generates keys for creation.
 # Controller health checks query AWS only for IPsec; emulation leaves the health default false.
 evpn_aws_infra_vpn_check_telemetry: "{{ tunnel.type == 'ipsec' }}"
 

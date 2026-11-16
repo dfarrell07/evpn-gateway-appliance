@@ -60,7 +60,9 @@ argument_specs:
                 type: str
                 required: true
                 no_log: true
-                description: Secret AWS PSK (8-64 letters, digits, periods or underscores; must not begin with zero).
+                description: >-
+                  Secret PSK read back from AWS (32 characters); accepts 8-64 letters, digits,
+                  periods or underscores, and must not begin with zero.
       tunnel:
         type: dict
         required: true

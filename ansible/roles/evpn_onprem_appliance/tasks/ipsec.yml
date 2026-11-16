@@ -54,7 +54,7 @@
       - item.aws_bgp_asn | int > 0
       - item.aws_bgp_asn | int < 4294967295
       - item.aws_bgp_asn | int != bgp.onprem_asn | int
-      - item.secret_preshared_key is match('^[A-Za-z1-9._][A-Za-z0-9._]{7,63}\\Z')
+      - item.secret_preshared_key is match('^[A-Za-z1-9._][A-Za-z0-9._]{7,63}\Z')
     fail_msg: The VPN handoff must contain valid AWS /30 tunnel addresses, distinct eBGP ASNs and AWS-compatible PSKs.
   loop: "{{ evpn_onprem_appliance_ipsec.tunnels }}"
   no_log: true

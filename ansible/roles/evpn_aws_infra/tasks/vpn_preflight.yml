@@ -32,21 +32,6 @@
     fail_msg: VPN inside networks must be canonical, non-reserved /30s in 169.254.0.0/16.
   loop: "{{ evpn_aws_infra_vpn_tunnel_inside_cidrs }}"
 
-- name: Validate VPN key count
-  ansible.builtin.assert:
-    that: evpn_aws_infra_vpn_preshared_keys | length in [0, 2]
-    fail_msg: Supply either zero or two VPN preshared keys.
-  no_log: true
-
-- name: Validate supplied VPN keys
-  ansible.builtin.assert:
-    that:
-      - item is match('^[A-Za-z1-9._][A-Za-z0-9._]{7,63}\\Z')
-      - item is not match('(?i)^TEST_ONLY_')
-    fail_msg: VPN preshared keys must be non-test keys meeting AWS length and character constraints.
-  loop: "{{ evpn_aws_infra_vpn_preshared_keys }}"
-  no_log: true
-
 - name: Find existing project VPN connections before provisioning
   amazon.aws.ec2_vpc_vpn_info:
     region: "{{ evpn_aws_infra_aws_region }}"

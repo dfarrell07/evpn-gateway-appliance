@@ -27,6 +27,9 @@ Never log or persist the handoff. Validation and tasks reading keys use
 `no_log`; the only persistent PSK copy managed by this role is
 `/etc/ipsec.d/ega-aws.secrets` (root-owned, mode `0600`, diffs disabled).
 
+Libreswan 5.4 in FIPS mode requires a PSK of at least half the PRF key size
+(16 bytes for SHA2-256, per [`crypt_prf_fips_key_size_min`](https://github.com/libreswan/libreswan/blob/v5.4/lib/libswan/crypt_prf.c#L34-L45)), so AWS's 32-character keys qualify.
+
 The role installs Libreswan on non-bootc hosts; bootc images must already
 contain Libreswan 5.4 or later with XFRM interface support. It manages
 `/etc/ipsec.conf` (stock RHEL content with `uniqueids=no` added under `config setup`),

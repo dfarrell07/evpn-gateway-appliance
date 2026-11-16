@@ -4,6 +4,7 @@ argument_specs:
     short_description: Provision AWS infrastructure (2 VPCs, transit gateway, 2 EC2 routers, security groups).
     description:
       - Provisions the infra and workload VPCs, the transit gateway, the EC2 routers and their security groups.
+      - For IPsec, AWS generates both tunnel preshared keys; the role reads them back into a secret handoff.
     options:
       evpn_aws_infra_aws_region:
         type: str
@@ -56,14 +57,6 @@ argument_specs:
         elements: str
         default: [169.254.10.0/30, 169.254.11.0/30]
         description: Two distinct canonical /30 networks in 169.254.0.0/16, excluding AWS reserved tunnel ranges.
-      evpn_aws_infra_vpn_preshared_keys:
-        type: list
-        elements: str
-        default: []
-        no_log: true
-        description: >-
-          Optional two secret PSKs, 8-64 alphanumeric, period or underscore characters, not starting with zero.
-          Empty generates two 64-character keys per run for creation.
       tunnel:
         type: dict
         required: true
