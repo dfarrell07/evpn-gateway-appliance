@@ -8,6 +8,7 @@
     --query "VpnConnections[].VpnConnectionId" --output json
   register: _evpn_aws_infra_vpn_status_lookup
   changed_when: false
+  check_mode: false
 
 - name: Require exactly one available project VPN for telemetry
   ansible.builtin.assert:
@@ -23,6 +24,7 @@
         --query "VpnConnections[0].VgwTelemetry[].{outside_ip:OutsideIpAddress,status:Status}" --output json
       register: _evpn_aws_infra_vpn_status
       changed_when: false
+      check_mode: false
       until:
         - _evpn_aws_infra_vpn_status.stdout | from_json | length == 2
         - _evpn_aws_infra_vpn_status.stdout | from_json | map(attribute='outside_ip') | unique | length == 2

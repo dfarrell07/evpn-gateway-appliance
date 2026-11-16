@@ -10,6 +10,7 @@
 set -euo pipefail
 
 stage="${EGA_STAGE:-full}"
+scenario="${EGA_SCENARIO:-base}"
 : "${EGA_NODE_IMAGE:?}"
 : "${EGA_RUNTIME_SOCK:?}"
 : "${EGA_EE_IMAGE:?}"
@@ -32,6 +33,16 @@ mkdir -p "$lab_dir"
 cp "$src_topo" "$lab_dir/"
 topo="${lab_dir}/$(basename "$src_topo")"
 cd "$lab_dir"
+
+scenario_args=()
+case "$scenario" in
+base) ;;
+ipsec) scenario_args=(-e "@${lab_dir}/inventory/scenarios/ipsec.yml") ;;
+*)
+	echo "error: unsupported EGA_SCENARIO=$scenario" >&2
+	exit 2
+	;;
+esac
 
 if [ "$stage" = "destroy" ]; then
 	echo ">> containerlab destroy: $topo"
@@ -88,10 +99,6 @@ cp -r "${self_dir}/inventory" "${lab_dir}/inventory"
 # through the same mounted socket containerlab uses.
 ee_playbook() {
 	local pb="$1"
-	local scenario_args=()
-	if [ -n "${EGA_E2E_SCENARIO:-}" ]; then
-		scenario_args=(-e "@${lab_dir}/inventory/scenarios/${EGA_E2E_SCENARIO}.yml")
-	fi
 	echo ">> ansible-playbook ${pb} (via execution environment: $EGA_EE_IMAGE)"
 	podman-remote --url "unix://${EGA_RUNTIME_SOCK}" run --rm --net=host --user 0 \
 		-v "${lab_dir}:${lab_dir}:Z" \

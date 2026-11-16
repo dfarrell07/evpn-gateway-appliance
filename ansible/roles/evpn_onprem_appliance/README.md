@@ -19,19 +19,9 @@ Set `infra_relay_host` to the relay inventory hostname with a `private_ip` host
 variable. `tunnel.cloud_ip` and `tunnel.port` are used only by WireGuard.
 
 Supply `evpn_onprem_appliance_ipsec` from the secret `evpn_aws_infra_vpn` handoff
-or an equivalent dictionary through Ansible Vault. It requires:
-
-| Field | Meaning |
-| --- | --- |
-| `customer_gateway_ip` | Static public IPv4 address registered with AWS; the IKE identity, including when the appliance is behind NAT. |
-| `tunnels` | Exactly two distinct tunnels, numbered by sorted `inside_cidr`. |
-| `tunnels[].outside_ip` | AWS public endpoint and IKE identity. |
-| `tunnels[].inside_cidr` | Canonical `/30` in `169.254.0.0/16`. |
-| `tunnels[].aws_inside_ip` | First usable address in the `/30`; AWS underlay BGP neighbor. |
-| `tunnels[].cgw_inside_ip` | Second usable address in the `/30`; appliance IPsec interface address. |
-| `tunnels[].aws_bgp_asn` | AWS gateway ASN; must differ from the appliance ASN. |
-| `tunnels[].cgw_bgp_asn` | Must equal `bgp.onprem_asn`. |
-| `tunnels[].secret_preshared_key` | Secret AWS PSK: 8–64 letters, digits, periods or underscores; must not start with `0`. |
+or an equivalent dictionary through Ansible Vault; see the AWS role's
+[returned facts](../evpn_aws_infra/README.md#returned-facts) and this role's
+[argument spec](meta/argument_specs.yml) for the handoff schema.
 
 Never log or persist the handoff. Validation and tasks consuming it use
 `no_log`; the only persistent PSK copy managed by this role is
@@ -52,7 +42,9 @@ service, and restarts it when these files change. The packaged
 initiates `ega-aws-1` and `ega-aws-2` using IKEv2, AES-256-GCM, SHA2-256 for
 IKE, DH group 14, PFS, phase lifetimes 28800/3600 seconds, rekey margin
 270 seconds with 100 percent fuzz, DPD delay 10 seconds and retransmit timeout
-40 seconds. Both traffic selectors are `0.0.0.0/0`.
+40 seconds. The `0.0.0.0/0` selectors are route-based IPsec policy only;
+neither BGP nor VPC routes ever carry `0.0.0.0/0` (OSD/ROSA do not support
+routing all traffic over a private connection).
 
 Libreswan manages `ipsec1`/`ipsec2`, each with its customer gateway inside
 address and `/30` prefix. The documented
@@ -70,19 +62,17 @@ switching to WireGuard; teardown also removes it without recreating it.
 
 FRR peers with both AWS inside addresses using eBGP and timers `10 30`,
 advertises only `tunnel.network_cidr`, and accepts only `infra_vpc_cidr` and
-`workload_vpc_cidr` and their more-specific IPv4 routes (`le 32`). The
-network's blackhole route ensures it can be advertised. The EVPN neighbor is
+`workload_vpc_cidr` exactly. The network's blackhole route ensures it can be
+advertised. The EVPN neighbor is
 the relay's `private_ip`, with `ebgp-multihop 4`, source
 `tunnel.onprem_ip`, and only the `l2vpn evpn` address family. Existing VNI
-blocks and the EVPN maximum-prefix limit remain in place. IPsec spells the
-VNI `route-target` commands in full, as required by FRR 10.6; the WireGuard
-render retains its existing spelling. VXLAN traffic
+blocks and the EVPN maximum-prefix limit remain in place. VXLAN traffic
 flows directly through the VPN/TGW to workload VTEPs.
 
 Teardown unloads the two owned connections and their SAs if Libreswan is
-running, removes the owned configuration/secrets, and removes the global
-configuration only if it carries this role's ownership marker. It leaves
-unrelated loaded connections running.
+running, removes the owned connection configuration/secrets, and rereads
+secrets. It leaves `/etc/ipsec.conf` in place to preserve the stock include
+and leaves unrelated loaded connections running.
 
 The host needs reachability to both AWS public endpoints (IKE/UDP 500 and
 NAT-T/UDP 4500, or ESP without NAT). This role does not configure a host

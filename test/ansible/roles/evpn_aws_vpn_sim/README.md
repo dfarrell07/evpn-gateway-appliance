@@ -34,6 +34,5 @@ The TGW host is added in memory only to `simulate.yml`, using
 Separate product deploy/health playbook invocations do not see it. There is no
 non-clab teardown here: containerlab destroys the entire node after a full run.
 
-This emulator does not prove AWS telemetry, real NAT-T, AWS rekey/maintenance
-behavior, ECMP, or route limits. A rootful live topology run is required to check
-SAs, BGP route installation, EVPN convergence, and data-plane connectivity.
+See [Transport scenarios](../../../e2e/README.md#transport-scenarios) for
+scenario selection, inputs, and emulation limits.

@@ -99,6 +99,16 @@
         mode: "0644"
       notify: Restart IPsec
 
+    - name: Ensure the AWS IPsec secrets file has private permissions
+      ansible.builtin.file:
+        path: /etc/ipsec.d/ega-aws.secrets
+        state: touch
+        owner: root
+        group: root
+        mode: "0600"
+        access_time: preserve
+        modification_time: preserve
+
     - name: Deploy AWS IPsec preshared keys
       diff: false
       ansible.builtin.template:

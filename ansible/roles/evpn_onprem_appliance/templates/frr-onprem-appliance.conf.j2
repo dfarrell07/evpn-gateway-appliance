@@ -17,8 +17,8 @@ no ipv6 forwarding
 {% set evpn_peer = hostvars[infra_relay_host].private_ip if tunnel.type == 'ipsec' else tunnel.cloud_ip %}
 {% if tunnel.type == 'ipsec' %}
 ip prefix-list EGA-AWS-OUT seq 5 permit {{ tunnel.network_cidr | default('10.44.44.0/24') }}
-ip prefix-list EGA-AWS-IN seq 5 permit {{ infra_vpc_cidr | default('10.100.0.0/16') }} le 32
-ip prefix-list EGA-AWS-IN seq 10 permit {{ workload_vpc_cidr | default('10.200.0.0/16') }} le 32
+ip prefix-list EGA-AWS-IN seq 5 permit {{ infra_vpc_cidr | default('10.100.0.0/16') }}
+ip prefix-list EGA-AWS-IN seq 10 permit {{ workload_vpc_cidr | default('10.200.0.0/16') }}
 !
 {% endif %}
 router bgp {{ bgp.onprem_asn }}
@@ -33,6 +33,7 @@ router bgp {{ bgp.onprem_asn }}
  neighbor {{ t.aws_inside_ip }} description aws-vpn-{{ loop.index }}
  neighbor {{ t.aws_inside_ip }} update-source {{ t.cgw_inside_ip }}
  neighbor {{ t.aws_inside_ip }} timers 10 30
+ neighbor {{ t.aws_inside_ip }} timers connect 10
 {% endfor %}
 {% endif %}
  neighbor {{ evpn_peer }} remote-as {{ bgp.infra_asn }}
@@ -65,9 +66,9 @@ router bgp {{ bgp.onprem_asn }}
 {% set vni = 10000 + s.vlan %}
   vni {{ vni }}
    rd {{ tunnel.onprem_ip }}:{{ vni }}
-   {{ 'route-target' if tunnel.type == 'ipsec' else 'rt' }} import {{ bgp.onprem_asn }}:{{ vni }}
-   {{ 'route-target' if tunnel.type == 'ipsec' else 'rt' }} import {{ bgp.workload_asn }}:{{ vni }}
-   {{ 'route-target' if tunnel.type == 'ipsec' else 'rt' }} export {{ bgp.onprem_asn }}:{{ vni }}
+   rt import {{ bgp.onprem_asn }}:{{ vni }}
+   rt import {{ bgp.workload_asn }}:{{ vni }}
+   rt export {{ bgp.onprem_asn }}:{{ vni }}
    advertise-svi-ip
   exit-vni
 {% endfor %}

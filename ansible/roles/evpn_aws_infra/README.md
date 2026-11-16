@@ -16,18 +16,23 @@ connections) attaches a virtual private gateway (VGW) to the cluster VPC; this
 role provisionally uses the TGW it already creates to join its infra and
 workload VPCs. TGW versus VGW is an open owner decision. WireGuard ingress and the routes through the infra EC2
 instance apply only to `wireguard`.
+The TGW keeps AWS's default Amazon-side ASN 64512 (the same number BGP Cloud
+Connector's docs use for Route Server), so pin `AmazonSideAsn` or pick another
+Route Server ASN when both share a TGW.
 
 | Input | Default | Contract for `ipsec` |
 | --- | --- | --- |
 | `evpn_aws_infra_vpn_customer_gateway_ip` | Empty | Required on-premises static public IPv4 address; validated before any AWS resource is created. |
-| `evpn_aws_infra_vpn_customer_gateway_asn` | `65044` | Customer gateway BGP ASN; source inventory maps `bgp.onprem_asn` explicitly. Keep it distinct from the TGW's Amazon-side ASN and any VPC Route Server ASN reachable through the TGW (BGP Cloud Connector's helper defaults to 65000), or BGP drops the routes as AS-path loops. |
+| `evpn_aws_infra_vpn_customer_gateway_asn` | `65044` | Customer gateway BGP ASN; source inventory maps `bgp.onprem_asn` explicitly. Keep it distinct from the TGW's Amazon-side ASN and any VPC Route Server ASN reachable through the TGW, or BGP drops the routes as AS-path loops. |
 | `evpn_aws_infra_vpn_tunnel_inside_cidrs` | `[169.254.10.0/30, 169.254.11.0/30]` | Exactly two distinct canonical /30 networks in `169.254.0.0/16`, excluding AWS reserved ranges. |
-| `evpn_aws_infra_vpn_preshared_keys` | `[]` | Optional two secret keys supplied through Ansible Vault. Empty generates two 64-character keys per run for creation. |
+| `evpn_aws_infra_vpn_preshared_keys` | `[]` | Optional two secret keys supplied through Ansible Vault. Empty generates two 64-character keys only for creation. |
 
 PSKs must contain 8–64 ASCII letters, digits, periods or underscores and must
 not start with `0`. Keys are handled with `no_log`, kept in memory, and never
 written to files by the role. Do not debug or persist the secret output fact.
 VPN describe permissions must allow returning the standard preshared keys.
+Keep AWS CLI client-side history disabled: `cli_history=enabled` records
+request/response bodies, including keys.
 
 Both tunnels pin IKEv2, AES256-GCM-16 encryption, SHA2-256 integrity and DH
 group 14 for both phases, phase lifetimes 28800/3600 seconds, rekey margin
@@ -74,8 +79,9 @@ as the admin CIDR or customer gateway IP. Set `evpn_aws_infra_aws_region` and
     tasks_from: vpn_handoff
 ```
 
-Run on localhost with `connection: local`, `become: false`, the AWS CLI and
-controller credentials permitting `ec2:DescribeVpnConnections`,
+The deploy-time handoff and telemetry need the AWS CLI and credentials on
+the controller, like `provision-aws.yml`.
+Run on localhost with `connection: local`, `become: false`, and permissions for `ec2:DescribeVpnConnections`,
 `ec2:DescribeCustomerGateways` and `ec2:DescribeTransitGateways`. The
 `deploy.yml` playbook reads this handoff only for `ipsec` appliances without
 an inventory-supplied `evpn_onprem_appliance_ipsec`. It passes the secret

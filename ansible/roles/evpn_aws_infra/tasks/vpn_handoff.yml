@@ -8,6 +8,7 @@
     --query "VpnConnections[].VpnConnectionId" --output json
   register: _evpn_aws_infra_vpn_handoff_lookup
   changed_when: false
+  check_mode: false
 
 - name: Require exactly one available project VPN for handoff
   ansible.builtin.assert:
@@ -24,6 +25,7 @@
     --output json
   register: _evpn_aws_infra_vpn_handoff_readback
   changed_when: false
+  check_mode: false
   no_log: true
 
 - name: Set VPN handoff configuration
@@ -50,6 +52,7 @@
     --query "CustomerGateways[0].{ip:IpAddress,asn:BgpAsn,extended_asn:BgpAsnExtended}" --output json
   register: _evpn_aws_infra_vpn_handoff_cgw
   changed_when: false
+  check_mode: false
 
 - name: Read VPN handoff Amazon BGP ASN
   ansible.builtin.command: >
@@ -58,6 +61,7 @@
     --query "TransitGateways[0].Options.AmazonSideAsn" --output text
   register: _evpn_aws_infra_vpn_handoff_aws_asn
   changed_when: false
+  check_mode: false
 
 - name: Validate VPN handoff gateway details
   ansible.builtin.assert:

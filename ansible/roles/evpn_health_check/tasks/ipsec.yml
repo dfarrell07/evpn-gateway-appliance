@@ -16,6 +16,10 @@
   args:
     executable: /bin/bash
   changed_when: false
+  register: _evpn_health_check_ipsec_child_sas
+  until: _evpn_health_check_ipsec_child_sas.rc == 0
+  retries: 12
+  delay: 5
 
 - name: "HEALTH [onprem]: Both AWS underlay BGP peers are Established"
   ansible.builtin.shell: |
@@ -31,6 +35,10 @@
   args:
     executable: /bin/bash
   changed_when: false
+  register: _evpn_health_check_ipsec_underlay_bgp
+  until: _evpn_health_check_ipsec_underlay_bgp.rc == 0
+  retries: 12
+  delay: 5
 
 - name: "HEALTH [onprem]: IPsec relay EVPN session is Established"
   ansible.builtin.shell: >
@@ -43,3 +51,7 @@
   args:
     executable: /bin/bash
   changed_when: false
+  register: _evpn_health_check_ipsec_evpn_bgp
+  until: _evpn_health_check_ipsec_evpn_bgp.rc == 0
+  retries: 12
+  delay: 5

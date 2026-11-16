@@ -87,9 +87,6 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
   `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
   written here until diagnostics/JUnit capture is added (see Testing plan).
 - `EGA_TOPOLOGY` — topology file under `topology/` (default `evpn.clab.yml`).
-- `EGA_E2E_SCENARIO` — optional scenario extra-vars file name under
-  `inventory/scenarios/`, without `.yml`. Empty keeps the original inventory and
-  playbook arguments. `run_remote.sh`'s `lane.sh` sets it for each e2e scenario.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
@@ -134,24 +131,14 @@ sudo EGA_STAGE=destroy test/e2e/run.sh
 
 ## Transport scenarios
 
-For the e2e lane, `run_remote.sh` reads `EGA_E2E_SCENARIOS` (default `"wireguard ipsec"`), builds
-the images once, and its generated `lane.sh` runs `run.sh` once per scenario, passing
-`EGA_E2E_SCENARIO` and the matching topology (`evpn.clab.yml` or `evpn-ipsec.clab.yml`) and
-writing artifacts under `<artifacts>/<scenario>/`. Each run deploys, validates and destroys its
-fabric; the lane stops at the first failure. `EGA_E2E_SCENARIOS=""` runs once with the WireGuard
-defaults, as before, and a direct `run.sh` call runs one scenario.
-
-Run only IPsec on a remote target:
+Run IPsec with images already built on a rootful host:
 
 ```bash
-EGA_E2E_SCENARIOS=ipsec SSH_REMOTE=user@vm SSH_OPTS="..." test/e2e/run_e2e.sh
+sudo env EGA_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml test/e2e/run.sh
 ```
 
-With images already built on a rootful host:
-
-```bash
-sudo env EGA_E2E_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml test/e2e/run.sh
-```
+Once PR #43's `EGA_SCENARIOS` lands, add `ipsec:evpn-ipsec.clab.yml` to the
+e2e job's `EGA_SCENARIOS`. The default lane is unchanged (base only).
 
 The IPsec scenario preserves all other `tunnel` keys while setting
 `tunnel.type: ipsec`, provides a two-tunnel handoff with clearly marked public
@@ -284,15 +271,12 @@ toolchain (not the EE), against the live fabric, via testinfra's podman backend 
 mounted socket. A `conftest.py` reads the same inventory/`group_vars` the deploy used so
 tests and deploy can't drift.
 
-**Scenarios.** Transport scenarios now use base `group_vars/all.yml` plus
-`inventory/scenarios/<name>.yml` extra-vars and a topology variant via
-`EGA_TOPOLOGY`. `run_e2e.sh` owns serial iteration; see Transport scenarios above.
-Future assertions should use the same scenario variables as the deploy. A full
-deploy costs minutes, so tests should reuse one deployment per scenario.
+Future assertions should use the same scenario variables as the deploy; see
+[Transport scenarios](#transport-scenarios). A full deploy costs minutes, so
+tests should reuse one deployment per scenario.
 
-**Future pytest orchestration — OPEN.** Scenario iteration lives in the repo,
-with the runner setting env and collecting artifacts. Two candidate shapes for
-adding pytest remain:
+**Future pytest orchestration — OPEN.** Two candidate shapes for adding
+pytest remain:
 
 - *Harness-driven:* `entrypoint.sh` loops scenarios (clab deploy -> `deploy.yml` ->
   `pytest -m <scenario>` -> destroy), one JUnit per scenario. Simple, language-agnostic,
@@ -302,7 +286,6 @@ adding pytest remain:
   `pytest-xdist` recovers parallelism repo-side; but the fabric lifecycle becomes a pytest
   concern and the fixtures carry more complexity.
 
-`EGA_E2E_SCENARIOS=ipsec` narrows the current wrapper to one transport scenario.
 Add further scenario files and pytest fixtures as CORENET-7514 / the isolation
 decision land.
 

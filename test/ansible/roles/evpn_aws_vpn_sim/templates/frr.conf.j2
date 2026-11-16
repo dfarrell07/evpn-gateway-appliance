@@ -1,7 +1,9 @@
 ! Test-only AWS VPN/TGW emulator. Zebra installs BGP routes into the kernel.
+! frr version line derived from frr_image; revisit if frr_image moves to digest pinning.
+frr version {{ frr_image.split(":")[-1] }}
 frr defaults traditional
 hostname tgw
-log stdout informational
+log syslog informational
 service integrated-vtysh-config
 !
 ip prefix-list EGA-ONPREM seq 10 permit {{ tunnel.network_cidr }}
@@ -19,6 +21,7 @@ router bgp {{ evpn_aws_vpn_sim_ipsec.tunnels[0].aws_bgp_asn }}
  neighbor {{ vpn_tunnel.cgw_inside_ip }} remote-as {{ vpn_tunnel.cgw_bgp_asn }}
  neighbor {{ vpn_tunnel.cgw_inside_ip }} update-source {{ vpn_tunnel.aws_inside_ip }}
  neighbor {{ vpn_tunnel.cgw_inside_ip }} timers 10 30
+ neighbor {{ vpn_tunnel.cgw_inside_ip }} timers connect 10
 {% endfor %}
  !
  address-family ipv4 unicast
@@ -31,4 +34,6 @@ router bgp {{ evpn_aws_vpn_sim_ipsec.tunnels[0].aws_bgp_asn }}
 {% endfor %}
   maximum-paths 1
  exit-address-family
+exit
 !
+end

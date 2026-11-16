@@ -31,7 +31,9 @@
 
 - name: Validate supplied VPN keys
   ansible.builtin.assert:
-    that: item is match('^[A-Za-z1-9._][A-Za-z0-9._]{7,63}\\Z')
-    fail_msg: VPN preshared keys must meet AWS length and character constraints.
+    that:
+      - item is match('^[A-Za-z1-9._][A-Za-z0-9._]{7,63}\\Z')
+      - item is not match('(?i)^TEST_ONLY_')
+    fail_msg: VPN preshared keys must be non-test keys meeting AWS length and character constraints.
   loop: "{{ evpn_aws_infra_vpn_preshared_keys }}"
   no_log: true

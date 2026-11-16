@@ -25,19 +25,10 @@ lives here instead.
 | `network.evpn_gateway_test.healthcheck` | after the deploy | run the simulated-host data-plane checks |
 | `network.evpn_gateway_test.teardown` | on cleanup (non-clab runs) | remove the simulated on-prem environment |
 
-Transport selection and single-scenario commands are documented in
-[`Transport scenarios`](../e2e/README.md#transport-scenarios). For example,
-`EGA_E2E_SCENARIOS=ipsec test/e2e/run_e2e.sh` selects IPsec with the usual
-remote-runner SSH/image environment. Extra-vars come from
-`test/e2e/inventory/scenarios/ipsec.yml`, including public TEST-ONLY PSKs and
-`evpn_aws_infra_vpn_check_telemetry: false`. The WireGuard scenario has no overrides.
+See [Transport scenarios](../e2e/README.md#transport-scenarios) for transport
+selection, scenario inputs, and emulation limits.
 
 The TGW is added with `ansible.builtin.add_host` only during `simulate.yml`;
 the unchanged inventory used by subsequent product deploy/health playbooks
 does not contain it. Containerlab removes the VPN simulator with its node;
 the non-clab `teardown` playbook still covers only the on-prem simulation.
-
-The emulator does not prove AWS telemetry, real NAT-T, AWS rekey/maintenance
-behavior, ECMP, or route limits. A live rootful topology run is needed to check
-SAs, route installation, EVPN convergence, and traffic. Real AWS qualification
-remains separate.
