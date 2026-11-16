@@ -1,0 +1,71 @@
+---
+# IPsec variant of evpn.clab.yml: same nodes, management IPs and VPC links.
+# The TGW is also the AWS VPN endpoint: Libreswan listens on eth0 addresses
+# 172.20.20.21/.22, and FRR learns 10.44.44.0/24 over the two IPsec tunnels.
+# simulate.yml adds the TGW in memory and configures it before product deploy.
+#
+# VTEPs: appliance 10.44.44.1 (ega-vtep dummy), workload 10.200.0.1.
+# VXLAN traverses the VPN and TGW directly; the relay is an EVPN control peer.
+# The relay and workload send the on-prem prefix to the TGW, mirroring their
+# VPC route tables. There is deliberately no static on-prem route on the TGW.
+# 172.20.20.0/24 is a shared outside segment: this does not emulate NAT-T.
+# EGA_NODE_IMAGE and EGA_SSH_PUBKEY have the same meaning as in evpn.clab.yml.
+name: ega-evpn
+
+mgmt:
+  network: clab
+  ipv4-subnet: 172.20.20.0/24
+
+topology:
+  defaults:
+    kind: linux
+    image: ${EGA_NODE_IMAGE}
+    cgroupns-mode: host
+    tmpfs:
+      /run: rw,nosuid,nodev
+      /run/lock: rw,nosuid,nodev,noexec
+      /tmp: rw,nosuid,nodev
+    binds:
+      - ${EGA_SSH_PUBKEY}:/root/.ssh/authorized_keys:ro
+  nodes:
+    appliance:
+      mgmt-ipv4: 172.20.20.11
+    relay:
+      mgmt-ipv4: 172.20.20.12
+      # infra-VPC side toward the TGW; reach the workload VPC through it.
+      exec:
+         # Make sure NM has started and unmanage devices
+        - bash -c 'for i in $(seq 1 10); do systemctl is-active --quiet NetworkManager && break; sleep 1; done'
+        - nmcli dev set eth1 managed no
+        - ip addr add 10.100.0.1/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace 10.200.0.0/16 via 10.100.0.2
+        - ip route replace 10.44.44.0/24 via 10.100.0.2
+    tgw:
+      mgmt-ipv4: 172.20.20.13
+      # AWS VPN endpoint and TGW router, configured by the test-only sim role.
+      exec:
+         # Make sure NM has started and unmanage devices
+        - bash -c 'for i in $(seq 1 10); do systemctl is-active --quiet NetworkManager && break; sleep 1; done'
+        - nmcli dev set eth1 managed no
+        - nmcli dev set eth2 managed no
+        - ip addr add 172.20.20.21/24 dev eth0
+        - ip addr add 172.20.20.22/24 dev eth0
+        - ip addr add 10.100.0.2/24 dev eth1
+        - ip link set eth1 up
+        - ip addr add 10.200.0.2/24 dev eth2
+        - ip link set eth2 up
+    workload:
+      mgmt-ipv4: 172.20.20.14
+      # workload-VPC side toward the TGW; reach the onprem VTEP + infra VPC through it.
+      exec:
+        # Make sure NM has started and unmanage devices
+        - bash -c 'for i in $(seq 1 10); do systemctl is-active --quiet NetworkManager && break; sleep 1; done'
+        - nmcli dev set eth1 managed no
+        - ip addr add 10.200.0.1/24 dev eth1
+        - ip link set eth1 up
+        - ip route replace 10.44.44.0/24 via 10.200.0.2
+        - ip route replace 10.100.0.0/16 via 10.200.0.2
+  links:
+    - endpoints: ["tgw:eth1", "relay:eth1"]
+    - endpoints: ["tgw:eth2", "workload:eth1"]

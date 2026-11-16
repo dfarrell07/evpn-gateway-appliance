@@ -2,6 +2,38 @@
 # Full deploy — idempotent, safe to re-run.
 # Usage: ansible-playbook playbooks/deploy.yml
 
+- name: Load IPsec handoff before transport cutover
+  hosts: onprem_appliances
+  gather_facts: false
+  tasks:
+    - name: Load missing IPsec handoff from AWS
+      delegate_to: localhost
+      connection: local
+      run_once: true
+      become: false
+      when:
+        - tunnel.type == 'ipsec'
+        - evpn_onprem_appliance_ipsec is undefined
+      block:
+        - name: Require the control-node credential context for VPN handoff
+          ansible.builtin.assert:
+            that:
+              - hostvars['localhost'].ansible_connection | default('local') in ['local', 'ansible.builtin.local', 'ansible.legacy.local']
+              - hostvars['localhost'].ansible_become | default(false) is ansible.builtin.falsy(convert_bool=true)
+            fail_msg: VPN handoff requires local execution without privilege escalation to use controller credentials.
+        - name: Read existing project VPN handoff
+          ansible.builtin.include_role:
+            name: evpn_aws_infra
+            tasks_from: vpn_handoff
+
+    - name: Pass AWS VPN handoff to the appliance in memory
+      ansible.builtin.set_fact:
+        evpn_onprem_appliance_ipsec: "{{ evpn_aws_infra_vpn }}"
+      when:
+        - tunnel.type == 'ipsec'
+        - evpn_onprem_appliance_ipsec is not defined
+      no_log: true
+
 - name: Deploy cloud infra (EVPN relay + WireGuard)
   hosts: cloud_infra
   become: true
@@ -41,8 +73,5 @@
       ansible.builtin.pause:
         seconds: 15
 
-- name: Health checks
-  hosts: all
-  become: true
-  roles:
-    - evpn_health_check
+- name: Run health checks
+  ansible.builtin.import_playbook: health-check.yml
