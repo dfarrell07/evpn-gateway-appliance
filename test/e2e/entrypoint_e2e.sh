@@ -37,7 +37,13 @@ cd "$lab_dir"
 scenario_args=()
 case "$scenario" in
 base) ;;
-ipsec) scenario_args=(-e "@${lab_dir}/inventory/scenarios/ipsec.yml") ;;
+ipsec)
+	if [ "$EGA_TOPOLOGY" != evpn-ipsec.clab.yml ]; then
+		echo "error: EGA_SCENARIO=ipsec requires EGA_TOPOLOGY=evpn-ipsec.clab.yml" >&2
+		exit 2
+	fi
+	scenario_args=(-e "@${lab_dir}/inventory/scenarios/ipsec.yml")
+	;;
 *)
 	echo "error: unsupported EGA_SCENARIO=$scenario" >&2
 	exit 2

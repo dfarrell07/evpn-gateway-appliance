@@ -1,62 +1,66 @@
 ---
-# CLI rather than amazon.aws.ec2_vpc_vpn*, which need amazon.aws 9.0.0 while
-# galaxy.yml allows >=7.0.0.
 - name: Find project VPN connections
-  ansible.builtin.command: >
-    aws ec2 describe-vpn-connections --region {{ evpn_aws_infra_aws_region }}
-    --filters "Name=tag:Project,Values={{ evpn_aws_infra_project_name }}"
-    --query "VpnConnections[].{VpnConnectionId:VpnConnectionId,State:State}" --output json
+  amazon.aws.ec2_vpc_vpn_info:
+    region: "{{ evpn_aws_infra_aws_region }}"
+    filters:
+      "tag:Project": "{{ evpn_aws_infra_project_name }}"
   register: _evpn_aws_infra_vpn_teardown_lookup
-  changed_when: false
-  check_mode: false
+  # The module returns PSKs even though teardown only needs IDs and states.
+  no_log: true
 
 - name: Select project VPN connection IDs
   ansible.builtin.set_fact:
     _evpn_aws_infra_vpn_teardown_ids: >-
-      {{ _evpn_aws_infra_vpn_teardown_lookup.stdout | from_json | rejectattr('State', 'in', ['deleting', 'deleted']) |
-         map(attribute='VpnConnectionId') | list }}
+      {{ _evpn_aws_infra_vpn_teardown_lookup.vpn_connections | rejectattr('state', 'in', ['deleting', 'deleted']) |
+         map(attribute='vpn_connection_id') | list }}
     _evpn_aws_infra_vpn_teardown_wait_ids: >-
-      {{ _evpn_aws_infra_vpn_teardown_lookup.stdout | from_json | rejectattr('State', 'equalto', 'deleted') |
-         map(attribute='VpnConnectionId') | list }}
+      {{ _evpn_aws_infra_vpn_teardown_lookup.vpn_connections | rejectattr('state', 'equalto', 'deleted') |
+         map(attribute='vpn_connection_id') | list }}
 
+# ec2_vpc_vpn always waits for deletion; it has no wait argument.
 - name: Delete project VPN connections
-  ansible.builtin.command: >
-    aws ec2 delete-vpn-connection --region {{ evpn_aws_infra_aws_region }}
-    --vpn-connection-id {{ item }}
-  changed_when: true
+  amazon.aws.ec2_vpc_vpn:
+    region: "{{ evpn_aws_infra_aws_region }}"
+    vpn_connection_id: "{{ item }}"
+    state: absent
   loop: "{{ _evpn_aws_infra_vpn_teardown_ids }}"
+  no_log: true
 
 # Also wait for connections that were already deleting when teardown started.
 - name: Wait for project VPN connections to be deleted
-  ansible.builtin.command: >
-    aws ec2 describe-vpn-connections --region {{ evpn_aws_infra_aws_region }}
-    --filters "Name=vpn-connection-id,Values={{ item }}"
-    --query "VpnConnections[?State!='deleted'].VpnConnectionId" --output json
+  amazon.aws.ec2_vpc_vpn_info:
+    region: "{{ evpn_aws_infra_aws_region }}"
+    filters:
+      "tag:Project": "{{ evpn_aws_infra_project_name }}"
   register: _evpn_aws_infra_vpn_teardown_state
-  until: _evpn_aws_infra_vpn_teardown_state.stdout | from_json | length == 0
+  until: _evpn_aws_infra_vpn_teardown_state.vpn_connections | rejectattr('state', 'equalto', 'deleted') | list | length == 0
   retries: 60
   delay: 10
-  changed_when: false
-  check_mode: false
-  loop: "{{ _evpn_aws_infra_vpn_teardown_wait_ids }}"
+  when:
+    - not ansible_check_mode
+    - _evpn_aws_infra_vpn_teardown_wait_ids | length > 0
+  no_log: true
 
-# ec2_customer_gateway is only in community.aws; retain the declared dependencies.
-- name: Find project VPN customer gateways
-  ansible.builtin.command: >
-    aws ec2 describe-customer-gateways --region {{ evpn_aws_infra_aws_region }}
-    --filters "Name=tag:Project,Values={{ evpn_aws_infra_project_name }}"
-    --query "CustomerGateways[?State!='deleted'].CustomerGatewayId" --output json
-  register: _evpn_aws_infra_vpn_cgw_teardown_lookup
-  changed_when: false
-  check_mode: false
+- name: Remove project VPN customer gateways
+  when: tunnel.type == 'ipsec' or _evpn_aws_infra_vpn_teardown_lookup.vpn_connections | length > 0
+  block:
+    # ec2_customer_gateway is only in community.aws; retain the declared dependencies.
+    - name: Find project VPN customer gateways
+      ansible.builtin.command: >
+        aws ec2 describe-customer-gateways --region {{ evpn_aws_infra_aws_region }}
+        --filters "Name=tag:Project,Values={{ evpn_aws_infra_project_name }}"
+        --query "CustomerGateways[?State!='deleted'].CustomerGatewayId" --output json
+      register: _evpn_aws_infra_vpn_cgw_teardown_lookup
+      changed_when: false
+      check_mode: false
 
-- name: Delete project VPN customer gateways
-  ansible.builtin.command: >
-    aws ec2 delete-customer-gateway --region {{ evpn_aws_infra_aws_region }}
-    --customer-gateway-id {{ item }}
-  register: _evpn_aws_infra_vpn_cgw_teardown
-  until: _evpn_aws_infra_vpn_cgw_teardown.rc == 0
-  retries: 30
-  delay: 10
-  changed_when: true
-  loop: "{{ _evpn_aws_infra_vpn_cgw_teardown_lookup.stdout | from_json }}"
+    - name: Delete project VPN customer gateways
+      ansible.builtin.command: >
+        aws ec2 delete-customer-gateway --region {{ evpn_aws_infra_aws_region }}
+        --customer-gateway-id {{ item }}
+      register: _evpn_aws_infra_vpn_cgw_teardown
+      until: _evpn_aws_infra_vpn_cgw_teardown.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: true
+      loop: "{{ _evpn_aws_infra_vpn_cgw_teardown_lookup.stdout | from_json }}"

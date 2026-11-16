@@ -67,7 +67,7 @@ The machine running these playbooks needs:
 - **ansible-core** — declared minimum 2.16 (`meta/runtime.yml`); CI tests 2.21 on
   Python 3.12 (`Dockerfile.ci`).
 - **Collections** — the Quick start command installs this collection and resolves
-  `galaxy.yml`'s dependencies from Hub: ansible.utils, ansible.posix, amazon.aws,
+  `galaxy.yml`'s dependencies from Hub: ansible.utils, ansible.posix, amazon.aws >=9.0.0,
   containers.podman.
 - **Python** — 3.12 is the current CI-tested controller baseline. A supported
   ansible-core/Python/AAP matrix remains to be defined. Install `boto3`/`botocore`
@@ -80,8 +80,8 @@ The machine running these playbooks needs:
   `source <(aws configure export-credentials --format env)`.
   Provisioning runs locally without Ansible privilege escalation, using the
   controller account's credential provider chain. For `tunnel.type: ipsec`,
-  `deploy.yml` also needs read access to the existing project VPN, its customer
-  gateway and TGW to load the secret handoff in memory. Supplying
+  `deploy.yml` also needs read access to the existing project VPN and TGW and the
+  provisioned customer gateway IP/ASN inputs to load the secret handoff in memory. Supplying
   `evpn_onprem_appliance_ipsec` directly (for example in an emulation inventory)
   skips that lookup. The deploy health stage and `health-check.yml` additionally
   need `ec2:DescribeVpnConnections` when `evpn_aws_infra_vpn_check_telemetry` is
@@ -172,7 +172,7 @@ ownership):
   filtering) — only a defensive `maximum-prefix` backstop. Needs
   Networking to design the actual policy
   (source-audit.md §1, "No BGP policy or limits").
-- `evpn_aws_infra` requires the AWS CLI on the control node.
+- `evpn_aws_infra` provisioning and customer gateway teardown require the AWS CLI on the control node.
 - `frr_exporter`/`node_exporter` metrics endpoints are unauthenticated on
   every interface (`network: host`, no listen-address binding, no host
   firewall) — how this should be locked down in production is not yet

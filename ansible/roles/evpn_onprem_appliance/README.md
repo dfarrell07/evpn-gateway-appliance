@@ -26,16 +26,10 @@ or an equivalent dictionary through Ansible Vault; see the AWS role's
 Never log or persist the handoff. Validation and tasks consuming it use
 `no_log`; the only persistent PSK copy managed by this role is
 `/etc/ipsec.d/ega-aws.secrets` (root-owned, mode `0600`, diffs disabled).
-The automatic role argument check accepts this field as `raw`: its nested
-dictionary schema is checked with explicit assertions and generic failure
-messages under `no_log` in `tasks/ipsec.yml`. Ansible's validation action can
-expose malformed values in type errors even when `no_log: true` is set.
-Optional AWS `connection_id`, `customer_gateway_id` and `gateway` metadata is
-accepted without being used by the host configuration.
 
 The role installs Libreswan on non-bootc hosts; bootc images must already
 contain Libreswan 5.4 or later with XFRM interface support. It manages
-`/etc/ipsec.conf` (`uniqueids=no`, includes `/etc/ipsec.d/*.conf`),
+`/etc/ipsec.conf` (stock RHEL content with `uniqueids=no` added under `config setup`),
 `/etc/ipsec.d/ega-aws.conf` and the secrets file, enables/starts the `ipsec`
 service, and restarts it when these files change. The packaged
 `/etc/ipsec.secrets` must include `/etc/ipsec.d/*.secrets`. The appliance
@@ -68,11 +62,13 @@ the relay's `private_ip`, with `ebgp-multihop 4`, source
 `tunnel.onprem_ip`, and only the `l2vpn evpn` address family. Existing VNI
 blocks and the EVPN maximum-prefix limit remain in place. VXLAN traffic
 flows directly through the VPN/TGW to workload VTEPs.
+Failover relies on BGP timers `10/30` and DPD with action `clear`.
+The AWS VPN peers use no BFD because AWS VPN endpoints do not offer BFD.
 
-Teardown unloads the two owned connections and their SAs if Libreswan is
-running, removes the owned connection configuration/secrets, and rereads
-secrets. It leaves `/etc/ipsec.conf` in place to preserve the stock include
-and leaves unrelated loaded connections running.
+Teardown or switching away from IPsec unloads the two owned connections and
+their SAs if Libreswan is running, removes the owned connection configuration/secrets, and rereads
+secrets. It leaves `/etc/ipsec.conf` in place to preserve the stock crypto-policy
+and `/etc/ipsec.d/*.conf` includes and leaves unrelated loaded connections running.
 
 The host needs reachability to both AWS public endpoints (IKE/UDP 500 and
 NAT-T/UDP 4500, or ESP without NAT). This role does not configure a host

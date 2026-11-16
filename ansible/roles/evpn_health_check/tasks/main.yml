@@ -55,6 +55,10 @@
   args:
     executable: /bin/bash
   changed_when: false
+  register: _evpn_health_check_ipsec_onprem_evpn
+  until: _evpn_health_check_ipsec_onprem_evpn.rc == 0
+  retries: 12
+  delay: 5
   when:
     - "'cloud_infra' in group_names"
     - tunnel.type == 'ipsec'
@@ -67,6 +71,10 @@
     p=d['peers']['{{ tunnel.onprem_ip }}'];
     assert int(p['pfxRcd'])>0, f'pfxRcd={p[\"pfxRcd\"]}'"
   changed_when: false
+  register: _evpn_health_check_onprem_prefixes
+  until: _evpn_health_check_onprem_prefixes.rc == 0
+  retries: "{{ 12 if tunnel.type == 'ipsec' else 0 }}"
+  delay: 5
   when: "'cloud_infra' in group_names"
 
 - name: "HEALTH [infra]: EVPN prefixes relayed from workload"

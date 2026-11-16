@@ -6,6 +6,10 @@
     tasks_from: wireguard_keys
   when: tunnel.type == 'wireguard'
 
+- name: Remove AWS IPsec host configuration for transport cutover
+  ansible.builtin.include_tasks: ipsec_absent.yml
+  when: tunnel.type != 'ipsec'
+
 - name: Configure AWS IPsec tunnels
   ansible.builtin.include_tasks: ipsec.yml
   when: tunnel.type == 'ipsec'

@@ -9,10 +9,6 @@
     fail_msg: The test endpoint requires the IPsec scenario's two-tunnel handoff and AWS ASN 64512.
   no_log: true
 
-- name: Verify Libreswan is present in the node image
-  ansible.builtin.command: ipsec --version
-  changed_when: false
-
 - name: Persist forwarding and reverse-path settings for the VPN router
   ansible.builtin.copy:
     dest: /etc/sysctl.d/90-ega-aws-vpn-sim.conf

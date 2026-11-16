@@ -1,5 +1,7 @@
 ---
 # Included only for ipsec. AWS terminates the VPN; no router IKE/NAT-T ingress.
+# ec2_vpc_vpn tunnel_options accept only TunnelInsideCidr/TunnelInsideIpv6Cidr/PreSharedKey;
+# the CLI is required to pin IKE/ESP proposals, lifetimes, DPD and StartupAction.
 - name: Set VPN gateway and pinned tunnel options
   ansible.builtin.set_fact:
     # Canonical form, so route lookups match what EC2 stores (10.44.44.1/24 -> 10.44.44.0/24).

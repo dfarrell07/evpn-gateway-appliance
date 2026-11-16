@@ -42,8 +42,6 @@
           - item.inside_cidr | ansible.utils.ipv4('network/prefix') == item.inside_cidr
           - item.inside_cidr | ansible.utils.ipv4('prefix') == 30
           - item.inside_cidr | ansible.utils.ipv4('169.254.0.0/16') == item.inside_cidr
-          - item.aws_inside_ip | ansible.utils.ipv4('address') == item.aws_inside_ip
-          - item.cgw_inside_ip | ansible.utils.ipv4('address') == item.cgw_inside_ip
           - item.aws_inside_ip == item.inside_cidr | ansible.utils.ipmath(1)
           - item.cgw_inside_ip == item.inside_cidr | ansible.utils.ipmath(2)
           - item.cgw_bgp_asn | int == bgp.onprem_asn | int
