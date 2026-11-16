@@ -8,6 +8,7 @@ User=nobody
 Restart=always
 RestartSec=10
 ExecStart=/usr/bin/node_exporter \
+    --collector.textfile.directory=/var/lib/node_exporter/textfile \
     --web.listen-address=127.0.0.1:9100 \
     --no-collector.accelerator
 
