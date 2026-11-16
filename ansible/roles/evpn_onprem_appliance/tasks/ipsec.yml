@@ -1,15 +1,24 @@
 ---
+# Non-secret checks run without no_log so configuration errors stay visible.
+- name: Validate the IPsec handoff, VTEP and relay addresses
+  ansible.builtin.assert:
+    that:
+      - evpn_onprem_appliance_ipsec is defined
+      - evpn_onprem_appliance_ipsec is mapping
+      - tunnel.onprem_ip | ansible.utils.ipv4('address') == tunnel.onprem_ip
+      - >-
+        tunnel.network_cidr | default('10.44.44.0/24') | ansible.utils.ipv4('network/prefix') ==
+        tunnel.network_cidr | default('10.44.44.0/24')
+      - tunnel.onprem_ip | ansible.utils.ipv4(tunnel.network_cidr | default('10.44.44.0/24')) == tunnel.onprem_ip
+      - hostvars[infra_relay_host].private_ip | ansible.utils.ipv4('address') == hostvars[infra_relay_host].private_ip
+    fail_msg: >-
+      Set evpn_onprem_appliance_ipsec to the secret two-tunnel AWS VPN handoff, with tunnel.onprem_ip
+      inside tunnel.network_cidr and a relay private IPv4 address.
+
 # The complete handoff is secret, including loop items used only for validation or public config.
 - name: Configure the AWS Site-to-Site VPN endpoint
   no_log: true
   block:
-    - name: Validate the IPsec handoff is present
-      ansible.builtin.assert:
-        that:
-          - evpn_onprem_appliance_ipsec is defined
-          - evpn_onprem_appliance_ipsec is mapping
-        fail_msg: Set evpn_onprem_appliance_ipsec to the secret two-tunnel AWS VPN handoff.
-
     - name: Validate the IPsec customer gateway and tunnel count
       ansible.builtin.assert:
         that:
@@ -52,18 +61,12 @@
         fail_msg: The VPN handoff must contain valid AWS /30 tunnel addresses, distinct eBGP ASNs and AWS-compatible PSKs.
       loop: "{{ evpn_onprem_appliance_ipsec.tunnels }}"
 
-    - name: Validate distinct IPsec tunnels and the VTEP address
+    - name: Validate distinct IPsec tunnels
       ansible.builtin.assert:
         that:
           - evpn_onprem_appliance_ipsec.tunnels | map(attribute='inside_cidr') | unique | length == 2
           - evpn_onprem_appliance_ipsec.tunnels | map(attribute='outside_ip') | unique | length == 2
-          - tunnel.onprem_ip | ansible.utils.ipv4('address') == tunnel.onprem_ip
-          - >-
-            tunnel.network_cidr | default('10.44.44.0/24') | ansible.utils.ipv4('network/prefix') ==
-            tunnel.network_cidr | default('10.44.44.0/24')
-          - tunnel.onprem_ip | ansible.utils.ipv4(tunnel.network_cidr | default('10.44.44.0/24')) == tunnel.onprem_ip
-          - hostvars[infra_relay_host].private_ip | ansible.utils.ipv4('address') == hostvars[infra_relay_host].private_ip
-        fail_msg: Use two distinct tunnels, a VTEP in tunnel.network_cidr, and a relay private IPv4 address.
+        fail_msg: Use two distinct tunnels.
 
     - name: Install Libreswan (skipped on bootc images)
       ansible.builtin.dnf:

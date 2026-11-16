@@ -44,17 +44,13 @@ Provisioning uses the CLI because `amazon.aws.ec2_vpc_vpn` tunnel options accept
 only `TunnelInsideCidr`, `TunnelInsideIpv6Cidr` and `PreSharedKey`, so cannot pin
 the IKE/ESP proposals, lifetimes, DPD or `StartupAction`.
 
-Resources use both `Project` and `Name` tags (`<project>-vpn-cgw` and
-`<project>-vpn`) for reuse. The customer gateway also uses a project-specific
-device name to prevent AWS deduplicating gateways across projects with the
-same IP and ASN ([CLI behavior](https://docs.aws.amazon.com/cli/latest/reference/ec2/create-customer-gateway.html)).
-Duplicate matches or configuration drift fail;
-the role does not replace an existing VPN or rotate its keys. Existing keys
-are read back from AWS for handoff, including when creation keys were supplied.
-The surrounding VPC/TGW/EC2 provisioning still creates new resources on each
-run; IPsec preflight rejects any non-deleted project VPN with instructions to
-run `teardown-aws.yml` first.
-Switching transport on an existing AWS deployment requires teardown first.
+Resources carry `Project` and `Name` tags (`<project>-vpn-cgw`, `<project>-vpn`); an
+existing matching customer gateway is reused if its IP and ASN match. The customer gateway
+also uses a project-specific device name to prevent AWS deduplicating gateways across
+projects with the same IP and ASN ([CLI behavior](https://docs.aws.amazon.com/cli/latest/reference/ec2/create-customer-gateway.html)).
+Provisioning creates new VPCs and a TGW on every run, so IPsec preflight fails before
+creating anything if a project VPN already exists: run `teardown-aws.yml` first, including
+when switching transport on an existing AWS deployment.
 
 The role verifies that AWS associated the VPN attachment with, and propagated
 it to, the TGW's default route table (the role creates the TGW with default

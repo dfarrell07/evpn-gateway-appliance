@@ -42,7 +42,7 @@
   no_log: true
 
 - name: Remove project VPN customer gateways
-  when: tunnel.type == 'ipsec' or _evpn_aws_infra_vpn_teardown_lookup.vpn_connections | length > 0
+  when: (tunnel | default({})).type | default('') == 'ipsec' or _evpn_aws_infra_vpn_teardown_lookup.vpn_connections | length > 0
   block:
     # ec2_customer_gateway is only in community.aws; retain the declared dependencies.
     - name: Find project VPN customer gateways

@@ -39,15 +39,16 @@
   no_log: true
 
 - name: Find existing project VPN connections before provisioning
-  ansible.builtin.command: >
-    aws ec2 describe-vpn-connections --region {{ _evpn_aws_infra_region }}
-    --filters "Name=tag:Project,Values={{ evpn_aws_infra_project_name }}"
-    --query "VpnConnections[?State!='deleted'].VpnConnectionId" --output json
+  amazon.aws.ec2_vpc_vpn_info:
+    region: "{{ evpn_aws_infra_aws_region }}"
+    filters:
+      "tag:Project": "{{ evpn_aws_infra_project_name }}"
   register: _evpn_aws_infra_vpn_preflight_lookup
-  changed_when: false
-  check_mode: false
+  # The module returns PSKs in tunnel options and customer_gateway_configuration.
+  no_log: true
 
 - name: Require teardown before reprovisioning a project VPN
   ansible.builtin.assert:
-    that: _evpn_aws_infra_vpn_preflight_lookup.stdout | from_json | length == 0
+    that: >-
+      _evpn_aws_infra_vpn_preflight_lookup.vpn_connections | rejectattr('state', 'equalto', 'deleted') | list | length == 0
     fail_msg: A project VPN already exists; run teardown-aws.yml first before provisioning new VPCs and a TGW.

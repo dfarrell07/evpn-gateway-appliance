@@ -110,27 +110,10 @@
   changed_when: false
   check_mode: false
 
-- name: Find VPN connection by project and name
-  ansible.builtin.command: >
-    aws ec2 describe-vpn-connections --region {{ _evpn_aws_infra_region }}
-    --filters "Name=tag:Project,Values={{ evpn_aws_infra_project_name }}"
-              "Name=tag:Name,Values={{ evpn_aws_infra_project_name }}-vpn"
-    --query "VpnConnections[?State=='available' || State=='pending'].VpnConnectionId" --output json
-  register: _evpn_aws_infra_vpn_lookup
-  changed_when: false
-  check_mode: false
-  no_log: true
-
-- name: Validate unique VPN connection
-  ansible.builtin.assert:
-    that: _evpn_aws_infra_vpn_lookup.stdout | from_json | length <= 1
-    fail_msg: Multiple VPN connections have the project and name tags; reconcile them before retrying.
-
 - name: Initialize VPN creation keys
   ansible.builtin.set_fact:
     _evpn_aws_infra_vpn_keys: "{{ evpn_aws_infra_vpn_preshared_keys }}"
   no_log: true
-  when: _evpn_aws_infra_vpn_lookup.stdout | from_json | length == 0
 
 - name: Generate VPN creation keys
   ansible.builtin.set_fact:
@@ -140,7 +123,6 @@
           lookup('ansible.builtin.password', '/dev/null', length=63, chars=['ascii_letters', 'digits', '._'])] }}
   loop: "{{ range(2) | list }}"
   when:
-    - _evpn_aws_infra_vpn_lookup.stdout | from_json | length == 0
     - evpn_aws_infra_vpn_preshared_keys | length == 0
   no_log: true
 
@@ -153,7 +135,6 @@
            _evpn_aws_infra_vpn_pinned_options | combine({
              'TunnelInsideCidr': evpn_aws_infra_vpn_tunnel_inside_cidrs[1], 'PreSharedKey': _evpn_aws_infra_vpn_keys[1]})]} | to_json }}
   no_log: true
-  when: _evpn_aws_infra_vpn_lookup.stdout | from_json | length == 0
 
 - name: Create VPN connection
   ansible.builtin.command:
@@ -184,15 +165,12 @@
       - text
   register: _evpn_aws_infra_vpn_create
   changed_when: true
-  when: _evpn_aws_infra_vpn_lookup.stdout | from_json | length == 0
   no_log: true
 
 - name: Set VPN connection ID
   ansible.builtin.set_fact:
     _evpn_aws_infra_vpn_id: >-
-      {{ (_evpn_aws_infra_vpn_lookup.stdout | from_json)[0]
-         if _evpn_aws_infra_vpn_lookup.stdout | from_json | length > 0
-         else _evpn_aws_infra_vpn_create.stdout | trim }}
+      {{ _evpn_aws_infra_vpn_create.stdout | trim }}
 
 - name: Wait for VPN connection to be available and read it back
   ansible.builtin.command: >

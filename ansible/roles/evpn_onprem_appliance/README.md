@@ -33,10 +33,10 @@ contain Libreswan 5.4 or later with XFRM interface support. It manages
 `/etc/ipsec.d/ega-aws.conf` and the secrets file, enables/starts the `ipsec`
 service, and restarts it when these files change. The packaged
 `/etc/ipsec.secrets` must include `/etc/ipsec.d/*.secrets`. The appliance
-initiates `ega-aws-1` and `ega-aws-2` using IKEv2, AES-256-GCM, SHA2-256 for
-IKE, DH group 14, PFS, phase lifetimes 28800/3600 seconds, rekey margin
-270 seconds with 100 percent fuzz, DPD delay 10 seconds and retransmit timeout
-40 seconds. The `0.0.0.0/0` selectors are route-based IPsec policy only;
+initiates `ega-aws-1` and `ega-aws-2` with the tunnel profile pinned on the AWS side
+(see the `evpn_aws_infra` README), plus DPD delay 10 seconds and retransmit timeout
+40 seconds. On bootc hosts, earlier deployments keep their own copy of `/etc`,
+including the secrets file, until they are pruned. The `0.0.0.0/0` selectors are route-based IPsec policy only;
 neither BGP nor VPC routes ever carry `0.0.0.0/0` (OSD/ROSA do not support
 routing all traffic over a private connection).
 
