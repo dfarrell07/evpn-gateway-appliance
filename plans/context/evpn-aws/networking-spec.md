@@ -131,10 +131,9 @@ actually handles each packet before asserting MTU or HA.
    AWS Site-to-Site VPN underlay. Reuse the [OVN regression
    cases](prior-art.md#evpn-feature-interaction-tests)
    and bind results to the selected OCP payload and support matrix.
-8. Replace `frr_exporter` with `frr-metrics` (CORENET-7499) only after deciding how
-   the 5.x binary, which exits outside Kubernetes, runs on an appliance, and close
-   the coverage gap it opens for CORENET-7504's VNI/MAC views and VTEP/DF alerts.
-   Agree the metric source and expected labels first. Candidate tests must distinguish
+8. CORENET-7504 replaces `frr_exporter` with `frr-metrics`, which the appliance image
+   runs as `frr-metrics.service`; metallb/frr-k8s#528 adds the VNI/MAC and VTEP series
+   its views and alerts need. Candidate tests must distinguish
    missing required series from intentionally empty healthy/conditional query results;
    use the native rule-test contract in [metrics](pipeline-spec.md#metrics-corenet-74997504).
 
