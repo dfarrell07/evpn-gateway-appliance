@@ -15,10 +15,8 @@ Entry points, by how they are meant to be run:
 - `test/e2e/run_remote.sh` — the **shared CI core**: from an unprivileged local checkout it builds
   and runs a lane on a target over SSH (and, with no target, locally for convenience). Called
   directly it runs the e2e lane (backward compatible); the named wrappers below just set the lane.
-- `test/e2e/run_e2e.sh` — run the `wireguard` and `ipsec` scenarios serially through
-  `run_remote.sh`, with a fresh topology for each.
-- `test/e2e/run_molecule.sh` — select the molecule lane through `run_remote.sh`.
-  A Prow status then reads `e2e` / `molecule`. The molecule wrapper also
+- `test/e2e/run_e2e.sh` / `test/e2e/run_molecule.sh` — thin wrappers over `run_remote.sh` selecting
+  the e2e or molecule lane. A Prow status then reads `e2e` / `molecule`. The molecule wrapper also
   skips the EE build (molecule drives the role with the CI image's own ansible, not the shipped EE).
 
 All are runner-agnostic — the same scripts work under a Prow test step or a GitHub Actions
@@ -32,7 +30,7 @@ test/
   e2e/
     run.sh                run a lane locally (rootful): podman run the toolchain image, run ${EGA_ENTRYPOINT}
     run_remote.sh         shared core: against a remote target (or locally): export, ship, build, run
-    run_e2e.sh            iterate transport scenarios through the shared core
+    run_e2e.sh            wrapper: select the e2e lane (entrypoint_e2e.sh)
     run_molecule.sh       wrapper: select the molecule lane (entrypoint_molecule.sh; skips the EE build)
     entrypoint_e2e.sh     e2e in-container steps: clab deploy -> simulate -> deploy.yml -> health checks
     entrypoint_molecule.sh  molecule in-container steps: molecule test against the rootful socket
@@ -91,7 +89,7 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_TOPOLOGY` — topology file under `topology/` (default `evpn.clab.yml`).
 - `EGA_E2E_SCENARIO` — optional scenario extra-vars file name under
   `inventory/scenarios/`, without `.yml`. Empty keeps the original inventory and
-  playbook arguments. `run_e2e.sh` sets it for each scenario.
+  playbook arguments. `run_remote.sh`'s `lane.sh` sets it for each e2e scenario.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
@@ -136,41 +134,24 @@ sudo EGA_STAGE=destroy test/e2e/run.sh
 
 ## Transport scenarios
 
-Integration dependency: the shared runners must forward `EGA_E2E_SCENARIO`
-through `run_remote.sh`'s generated `lane.sh` and `run.sh`'s toolchain-container
-environment. `run_remote.sh` must also forward `EGA_TOPOLOGY`. Those runner
-changes are outside this scenario slice's file ownership. Until integrated,
-the selectors below cannot reach the entrypoint through those runners.
+For the e2e lane, `run_remote.sh` reads `EGA_E2E_SCENARIOS` (default `"wireguard ipsec"`), builds
+the images once, and its generated `lane.sh` runs `run.sh` once per scenario, passing
+`EGA_E2E_SCENARIO` and the matching topology (`evpn.clab.yml` or `evpn-ipsec.clab.yml`) and
+writing artifacts under `<artifacts>/<scenario>/`. Each run deploys, validates and destroys its
+fabric; the lane stops at the first failure. `EGA_E2E_SCENARIOS=""` runs once with the WireGuard
+defaults, as before, and a direct `run.sh` call runs one scenario.
 
-`run_e2e.sh` runs `EGA_E2E_SCENARIOS` (default `"wireguard ipsec"`) in order,
-selecting `evpn.clab.yml` or `evpn-ipsec.clab.yml`. Each full run deploys,
-validates, and destroys the fabric before the next scenario. It stops on the
-first failure. Both CI and EE images must contain these changes; the node
-image needs Libreswan 5.4 and its embedded FRR service.
-
-Run just IPsec through the existing remote build/run path (with the same image
-and SSH inputs as `run_remote.sh`):
+Run only IPsec on a remote target:
 
 ```bash
-EGA_E2E_SCENARIOS=ipsec SSH_REMOTE=user@vm SSH_OPTS="..." \
-FRR_IMAGE=<ocp-frr> NODE_EXPORTER_IMAGE=<ocp-node-exporter> \
-test/e2e/run_e2e.sh
+EGA_E2E_SCENARIOS=ipsec SSH_REMOTE=user@vm SSH_OPTS="..." test/e2e/run_e2e.sh
 ```
 
-`EGA_E2E_SCENARIO=ipsec` is also a single-scenario selector for `run_e2e.sh`.
-For already-built images on a rootful host, select both the scenario and topology
-when calling the inner runner directly:
+With images already built on a rootful host:
 
 ```bash
-sudo env EGA_E2E_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml \
-    test/e2e/run.sh
+sudo env EGA_E2E_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml test/e2e/run.sh
 ```
-
-Use the same topology with `EGA_STAGE=destroy` after an inner-runner
-`EGA_STAGE=deploy` inspection run. Direct calls to `run.sh`/`run_remote.sh`
-retain their single-run WireGuard default. An explicit `EGA_TOPOLOGY` alone
-also keeps `run_e2e.sh` on its original single-topology path. The WireGuard
-scenario file is an empty mapping, so it changes no inventory values.
 
 The IPsec scenario preserves all other `tunnel` keys while setting
 `tunnel.type: ipsec`, provides a two-tunnel handoff with clearly marked public

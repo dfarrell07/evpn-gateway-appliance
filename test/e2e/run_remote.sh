@@ -52,6 +52,9 @@ readonly CI_IMAGE="${CI_IMAGE:-containers-storage:localhost/evpn-gateway-applian
 # it), so build it unless this is the molecule lane -- derived from the entrypoint, no extra flag.
 readonly EGA_ENTRYPOINT="${EGA_ENTRYPOINT:-entrypoint_e2e.sh}"
 if [[ "${EGA_ENTRYPOINT}" == entrypoint_molecule.sh ]]; then build_ee=0; else build_ee=1; fi
+# The e2e lane runs each transport scenario in turn on the same built images (README.md,
+# "Transport scenarios"). Set EGA_E2E_SCENARIOS to choose; empty runs once with the defaults.
+if [[ "${EGA_ENTRYPOINT}" == entrypoint_e2e.sh ]]; then e2e_scenarios="${EGA_E2E_SCENARIOS-wireguard ipsec}"; else e2e_scenarios=""; fi
 readonly build_ee
 
 # Pull secret for the skopeo export, used only if the file exists (public base images need
@@ -195,11 +198,29 @@ EOF
 # lane.sh: run the selected lane (repo-default image tags, so no EGA_* image overrides). Pin the
 # artifact dir so we know where to collect from; run.sh makes it world-readable on exit. Pass the
 # entrypoint through so run.sh runs the e2e or the molecule in-container script.
+# Each e2e scenario gets its own artifact dir; no scenarios runs the lane once, as before.
 cat > "${WORK}/lane.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 cd /tmp/ega/build
-EGA_ARTIFACT_DIR="${lane_artifacts}" EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" bash test/e2e/run.sh
+export EGA_ENTRYPOINT="${EGA_ENTRYPOINT}"
+lane_artifacts="${lane_artifacts}"
+scenarios="${e2e_scenarios}"
+EOF
+cat >> "${WORK}/lane.sh" <<'EOF'
+if [ -z "${scenarios}" ]; then
+	EGA_ARTIFACT_DIR="${lane_artifacts}" exec bash test/e2e/run.sh
+fi
+for scenario in ${scenarios}; do
+	case "${scenario}" in
+		wireguard) topology=evpn.clab.yml ;;
+		ipsec) topology=evpn-ipsec.clab.yml ;;
+		*) echo "lane: unknown e2e scenario: ${scenario}" >&2; exit 1 ;;
+	esac
+	echo ">> e2e scenario: ${scenario}"
+	EGA_ARTIFACT_DIR="${lane_artifacts}/${scenario}" EGA_E2E_SCENARIO="${scenario}" \
+		EGA_TOPOLOGY="${topology}" bash test/e2e/run.sh
+done
 EOF
 
 chmod +x "${WORK}"/*.sh
