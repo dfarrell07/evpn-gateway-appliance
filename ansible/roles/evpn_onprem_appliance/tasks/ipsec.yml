@@ -67,6 +67,25 @@
     fail_msg: Use two distinct tunnels.
   no_log: true
 
+- name: Build non-secret IPsec peers for FRR
+  ansible.builtin.set_fact:
+    _evpn_onprem_appliance_ipsec_peers: >-
+      {%- set peers = [] -%}
+      {%- for t in evpn_onprem_appliance_ipsec.tunnels | sort(attribute='inside_cidr') -%}
+      {%- set _ = peers.append({'inside_cidr': t.inside_cidr, 'aws_inside_ip': t.aws_inside_ip,
+                               'cgw_inside_ip': t.cgw_inside_ip, 'aws_bgp_asn': t.aws_bgp_asn}) -%}
+      {%- endfor -%}
+      {{ peers }}
+  no_log: true
+
+- name: Verify FRR IPsec peers contain no preshared keys
+  ansible.builtin.assert:
+    that:
+      - item.secret_preshared_key not in (_evpn_onprem_appliance_ipsec_peers | to_json)
+    fail_msg: FRR IPsec peers must not contain preshared keys.
+  loop: "{{ evpn_onprem_appliance_ipsec.tunnels }}"
+  no_log: true
+
 - name: Install Libreswan (skipped on bootc images)
   ansible.builtin.dnf:
     name: libreswan

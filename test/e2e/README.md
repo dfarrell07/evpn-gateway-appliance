@@ -130,11 +130,17 @@ sudo EGA_STAGE=destroy test/e2e/run.sh
 
 ## Transport scenarios
 
-The default remains the base WireGuard scenario. With images built on a rootful host,
-run the two-tunnel IPsec scenario with its public test-only handoff:
+The default lane remains the base WireGuard scenario. Run both transports with
+the two-tunnel IPsec scenario's public test-only handoff:
 
 ```bash
-sudo env EGA_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml test/e2e/run.sh
+EGA_SCENARIOS=base:evpn.clab.yml,ipsec:evpn-ipsec.clab.yml test/e2e/run_remote.sh
+```
+
+To run IPsec alone:
+
+```bash
+EGA_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml test/e2e/run_remote.sh
 ```
 
 The TGW node runs Libreswan responders and FRR to emulate the AWS VPN endpoint;

@@ -1,9 +1,14 @@
 ---
 # Health checks run on all hosts, but tasks are conditional on group membership.
 
+- name: Gather service facts for IPsec checks
+  ansible.builtin.service_facts:
+  when: tunnel.type == 'ipsec'
+
 - name: Set the FRR vtysh command for IPsec checks
   ansible.builtin.set_fact:
-    _evpn_health_check_vtysh: podman exec frr vtysh
+    _evpn_health_check_vtysh: "{{ 'vtysh' if 'frr.service' in ansible_facts.services else 'podman exec frr vtysh' }}"
+  when: tunnel.type == 'ipsec'
 
 # ═══════════════════════════════════════════════════════════════
 # Common checks (all hosts)

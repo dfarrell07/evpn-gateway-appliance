@@ -18,6 +18,10 @@ appliance VTEP address, `tunnel.network_cidr` to the network advertised to AWS
 Set `infra_relay_host` to the relay inventory hostname with a `private_ip` host
 variable. `tunnel.cloud_ip` and `tunnel.port` are used only by WireGuard.
 
+IPsec assumes one relay (`hostvars[infra_relay_host]`); the appliance activates IPv4
+unicast only on the two AWS inside peers (with prefix lists) and L2VPN EVPN only on
+the relay address, and a multi-relay model must preserve these per-peer families.
+
 Supply `evpn_onprem_appliance_ipsec` from the secret `evpn_aws_infra_vpn` handoff
 or an equivalent dictionary through Ansible Vault; see the AWS role's
 [returned facts](../evpn_aws_infra/README.md#returned-facts) and this role's

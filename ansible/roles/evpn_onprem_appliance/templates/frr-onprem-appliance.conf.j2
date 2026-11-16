@@ -28,7 +28,7 @@ router bgp {{ bgp.onprem_asn }}
  no bgp default ipv4-unicast
  !
 {% if tunnel.type == 'ipsec' %}
-{% for t in evpn_onprem_appliance_ipsec.tunnels | sort(attribute='inside_cidr') %}
+{% for t in _evpn_onprem_appliance_ipsec_peers %}
  neighbor {{ t.aws_inside_ip }} remote-as {{ t.aws_bgp_asn }}
  neighbor {{ t.aws_inside_ip }} description aws-vpn-{{ loop.index }}
  neighbor {{ t.aws_inside_ip }} update-source {{ t.cgw_inside_ip }}
@@ -46,7 +46,7 @@ router bgp {{ bgp.onprem_asn }}
  address-family ipv4 unicast
   network {{ tunnel.network_cidr | default('10.44.44.0/24') }}
 {% if tunnel.type == 'ipsec' %}
-{% for t in evpn_onprem_appliance_ipsec.tunnels | sort(attribute='inside_cidr') %}
+{% for t in _evpn_onprem_appliance_ipsec_peers %}
   neighbor {{ t.aws_inside_ip }} activate
   neighbor {{ t.aws_inside_ip }} prefix-list EGA-AWS-OUT out
   neighbor {{ t.aws_inside_ip }} prefix-list EGA-AWS-IN in

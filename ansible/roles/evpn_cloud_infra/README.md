@@ -11,6 +11,10 @@ in `l2vpn evpn`; AWS/TGW provides the underlay route to the appliance.
 VXLAN travels directly between the appliance and workload VTEP through the
 VPN/TGW, outside the relay. WireGuard keeps its existing IPv4/EVPN peering.
 
+IPsec assumes one relay (`hostvars[infra_relay_host]`); the appliance activates IPv4
+unicast only on the two AWS inside peers (with prefix lists) and L2VPN EVPN only on
+the relay address, and a multi-relay model must preserve these per-peer families.
+
 This role also owns `tasks/wireguard_keys.yml`, shared with
 `evpn_onprem_appliance` via `include_role` (not a hardcoded path — see that
 role's comment for why).

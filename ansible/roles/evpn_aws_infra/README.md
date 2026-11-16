@@ -26,8 +26,7 @@ Route Server ASN when both share a TGW.
 | `evpn_aws_infra_vpn_customer_gateway_asn` | `65044` | Customer gateway BGP ASN; source inventory maps `bgp.onprem_asn` explicitly. Keep it distinct from the TGW's Amazon-side ASN and any VPC Route Server ASN reachable through the TGW, or BGP drops the routes as AS-path loops. |
 | `evpn_aws_infra_vpn_tunnel_inside_cidrs` | `[169.254.10.0/30, 169.254.11.0/30]` | Exactly two distinct canonical /30 networks in `169.254.0.0/16`, excluding AWS reserved ranges. |
 
-AWS generates both 32-character PSKs using ASCII letters, digits, periods and
-underscores. Keys are handled with `no_log`, kept in memory, and never
+AWS generates both PSKs (32 alphanumeric characters by default). Keys are handled with `no_log`, kept in memory, and never
 written to files by the role. Do not debug or persist the secret output fact.
 VPN describe permissions must allow returning the standard preshared keys.
 Keep AWS CLI client-side history disabled: `cli_history=enabled` records
