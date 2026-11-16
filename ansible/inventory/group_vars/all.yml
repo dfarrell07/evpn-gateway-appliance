@@ -61,7 +61,8 @@ stretches:
 
 # ── Monitoring ────────────────────────────────────────────────
 monitoring:
-  frr_exporter: true
+  # frr_exporter is unset: frr-metrics.service stays as it is (the appliance image ships it
+  # enabled). true requires that unit (generic hosts lack it); false stops it.
   node_exporter: true
 
 # ── FRR container image ──────────────────────────────────────
