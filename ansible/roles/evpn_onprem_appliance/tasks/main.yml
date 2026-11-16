@@ -6,6 +6,10 @@
     tasks_from: wireguard_keys
   when: tunnel.type == 'wireguard'
 
+- name: Configure AWS IPsec tunnels
+  ansible.builtin.include_tasks: ipsec.yml
+  when: tunnel.type == 'ipsec'
+
 - name: Install packages (skipped on bootc images)
   ansible.builtin.dnf:
     name: >-
@@ -86,6 +90,8 @@
     content: "service integrated-vtysh-config\n"
 
 - name: Deploy FRR config (on-prem VTEP)
+  # The IPsec handoff iterated by the template contains PSKs, even though FRR uses only addresses and ASNs.
+  no_log: "{{ tunnel.type == 'ipsec' }}"
   ansible.builtin.template:
     src: frr-onprem-appliance.conf.j2
     dest: /etc/frr/frr.conf
