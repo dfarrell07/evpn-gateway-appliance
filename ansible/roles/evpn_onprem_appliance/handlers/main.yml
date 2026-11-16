@@ -1,4 +1,29 @@
 ---
+# Only /etc/ipsec.conf needs a pluto restart; it reloads every connection.
+- name: Restart IPsec
+  ansible.builtin.systemd:
+    name: ipsec
+    state: restarted
+  register: _evpn_onprem_appliance_ipsec_restarted
+
+# Connection or key changes replace the two appliance tunnels one at a time, so the other tunnel
+# and unrelated Libreswan connections stay up. Skipped when the restart above already reloaded them.
+- name: Replace AWS IPsec connections
+  ansible.builtin.shell: |
+    set -eu
+    ipsec rereadsecrets
+    for c in ega-aws-1 ega-aws-2; do
+      ipsec replace "$c"
+      ipsec up --asynchronous "$c"
+      # Give each tunnel up to 60 s before touching the next; the health check reports a tunnel that stays down.
+      for _ in $(seq 12); do
+        case "$(ipsec trafficstatus)" in *"\"$c\""*) break ;; esac
+        sleep 5
+      done
+    done
+  changed_when: true
+  when: _evpn_onprem_appliance_ipsec_restarted is not defined
+
 - name: Restart WireGuard
   ansible.builtin.systemd:
     name: wg-quick@wg0

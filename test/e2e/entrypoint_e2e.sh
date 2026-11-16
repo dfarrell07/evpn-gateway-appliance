@@ -10,10 +10,10 @@
 set -euo pipefail
 
 stage="${EGA_STAGE:-full}"
+scenario="${EGA_SCENARIO:-base}"
 : "${EGA_NODE_IMAGE:?}"
 : "${EGA_RUNTIME_SOCK:?}"
 : "${EGA_EE_IMAGE:?}"
-EGA_TOPOLOGY="${EGA_TOPOLOGY:-evpn.clab.yml}"
 EGA_WORK_DIR="${EGA_WORK_DIR:-/tmp/ega/work}"
 
 self_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -21,6 +21,24 @@ self_dir="$(cd "$(dirname "$0")" && pwd)"
 # containerlab talks to the mounted host socket; podman is its runtime.
 export DOCKER_HOST="unix://${EGA_RUNTIME_SOCK}"
 export CONTAINERLAB_RUNTIME="podman"
+
+case "$scenario" in
+	base)
+		EGA_TOPOLOGY="${EGA_TOPOLOGY:-evpn.clab.yml}"
+		;;
+	ipsec)
+		# The ipsec overlay needs the topology with the simulated AWS VPN endpoint.
+		EGA_TOPOLOGY="${EGA_TOPOLOGY:-evpn-ipsec.clab.yml}"
+		if [ "$EGA_TOPOLOGY" != "evpn-ipsec.clab.yml" ]; then
+			echo "error: EGA_SCENARIO=ipsec requires EGA_TOPOLOGY=evpn-ipsec.clab.yml" >&2
+			exit 2
+		fi
+		;;
+	*)
+		echo "error: unsupported EGA_SCENARIO=$scenario" >&2
+		exit 2
+		;;
+esac
 
 src_topo="${self_dir}/topology/${EGA_TOPOLOGY}"
 
@@ -32,6 +50,11 @@ mkdir -p "$lab_dir"
 cp "$src_topo" "$lab_dir/"
 topo="${lab_dir}/$(basename "$src_topo")"
 cd "$lab_dir"
+
+scenario_args=()
+case "$scenario" in
+ipsec) scenario_args=(-e "@${lab_dir}/inventory/scenarios/ipsec.yml") ;;
+esac
 
 if [ "$stage" = "destroy" ]; then
 	echo ">> containerlab destroy: $topo"
@@ -95,6 +118,7 @@ ee_playbook() {
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
 		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" \
+			"${scenario_args[@]}" \
 			"$pb" \
 			-u root --private-key "$ssh_key"
 }
