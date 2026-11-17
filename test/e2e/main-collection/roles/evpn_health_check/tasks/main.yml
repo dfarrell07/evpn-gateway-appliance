@@ -1,0 +1,149 @@
+---
+# Health checks run on all hosts, but tasks are conditional on group membership.
+
+# ═══════════════════════════════════════════════════════════════
+# Common checks (all hosts)
+# ═══════════════════════════════════════════════════════════════
+- name: "HEALTH: FRR container is running"
+  ansible.builtin.command: podman ps --format '{{ '{{' }}.Names{{ '}}' }}' --filter name=frr
+  register: _frr_ps
+  changed_when: false
+  failed_when: "'frr' not in _frr_ps.stdout"
+
+# ═══════════════════════════════════════════════════════════════
+# Infra relay checks
+# ═══════════════════════════════════════════════════════════════
+- name: "HEALTH [infra]: WireGuard interface is up"
+  ansible.builtin.command: wg show wg0
+  register: _wg_show
+  changed_when: false
+  failed_when: "'latest handshake' not in _wg_show.stdout"
+  when:
+    - "'cloud_infra' in group_names"
+    - tunnel.type == 'wireguard'
+
+- name: "HEALTH [infra]: BGP session to workload is Established"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['ipv4Unicast']['peers']['{{ hostvars[workload_vtep_host].private_ip }}'];
+    assert p['state']=='Established', f'state={p[\"state\"]}'"
+  changed_when: false
+  when: "'cloud_infra' in group_names"
+
+- name: "HEALTH [infra]: BGP session to on-prem is Established"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['ipv4Unicast']['peers']['{{ tunnel.onprem_ip }}'];
+    assert p['state']=='Established', f'state={p[\"state\"]}'"
+  changed_when: false
+  when: "'cloud_infra' in group_names"
+
+- name: "HEALTH [infra]: EVPN prefixes relayed from on-prem"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp l2vpn evpn summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['peers']['{{ tunnel.onprem_ip }}'];
+    assert int(p['pfxRcd'])>0, f'pfxRcd={p[\"pfxRcd\"]}'"
+  changed_when: false
+  when: "'cloud_infra' in group_names"
+
+- name: "HEALTH [infra]: EVPN prefixes relayed from workload"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp l2vpn evpn summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['peers']['{{ hostvars[workload_vtep_host].private_ip }}'];
+    assert int(p['pfxRcd'])>0, f'pfxRcd={p[\"pfxRcd\"]}'"
+  changed_when: false
+  when: "'cloud_infra' in group_names"
+
+- name: "HEALTH [infra]: No VXLAN interfaces on relay"
+  ansible.builtin.command: ip -o link show type vxlan
+  register: _vxlan_ifaces
+  changed_when: false
+  failed_when: _vxlan_ifaces.rc != 0 or _vxlan_ifaces.stdout_lines | length > 0
+  when: "'cloud_infra' in group_names"
+
+# ═══════════════════════════════════════════════════════════════
+# Workload VTEP checks
+# ═══════════════════════════════════════════════════════════════
+- name: "HEALTH [workload]: BGP session to infra is Established"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['ipv4Unicast']['peers']['{{ hostvars[infra_relay_host].private_ip }}'];
+    assert p['state']=='Established', f'state={p[\"state\"]}'"
+  changed_when: false
+  when: "'cloud_workload' in group_names"
+
+- name: "HEALTH [workload]: remote VTEP present per VNI"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
+    grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
+  register: _remote_vtep
+  changed_when: false
+  failed_when: _remote_vtep.stdout == ""
+  loop: "{{ stretches }}"
+  loop_control:
+    label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
+  when: "'cloud_workload' in group_names"
+
+- name: "HEALTH [workload]: Ping on-prem gateway"
+  ansible.builtin.command: ping -c 2 -W 3 -I {{ item.cloud_gateway }} {{ item.onprem_gateway }}
+  register: _ping
+  changed_when: false
+  failed_when: _ping.rc != 0
+  loop: "{{ stretches }}"
+  loop_control:
+    label: "{{ item.cloud_gateway }} → {{ item.onprem_gateway }}"
+  when: "'cloud_workload' in group_names"
+
+# ═══════════════════════════════════════════════════════════════
+# On-prem appliance checks
+# ═══════════════════════════════════════════════════════════════
+- name: "HEALTH [onprem]: WireGuard interface is up"
+  ansible.builtin.command: wg show wg0
+  register: _wg_show
+  changed_when: false
+  failed_when: "'latest handshake' not in _wg_show.stdout"
+  when:
+    - "'onprem_appliances' in group_names"
+    - tunnel.type == 'wireguard'
+
+- name: "HEALTH [onprem]: BGP session to infra is Established"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show bgp summary json" |
+    python3 -c "import sys,json; d=json.load(sys.stdin);
+    p=d['ipv4Unicast']['peers']['{{ tunnel.cloud_ip }}'];
+    assert p['state']=='Established', f'state={p[\"state\"]}'"
+  changed_when: false
+  when: "'onprem_appliances' in group_names"
+
+- name: "HEALTH [onprem]: remote VTEP present per VNI"
+  ansible.builtin.shell: >
+    set -o pipefail;
+    podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
+    grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
+  register: _remote_vtep
+  changed_when: false
+  failed_when: _remote_vtep.stdout == ""
+  loop: "{{ stretches }}"
+  loop_control:
+    label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
+  when: "'onprem_appliances' in group_names"
+
+- name: "HEALTH [onprem]: Ping cloud gateway"
+  ansible.builtin.command: ping -c 2 -W 3 {{ item.cloud_gateway }}
+  changed_when: false
+  loop: "{{ stretches }}"
+  loop_control:
+    label: "→ {{ item.cloud_gateway }}"
+  when: "'onprem_appliances' in group_names"

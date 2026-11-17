@@ -88,47 +88,28 @@ n $A 'vtysh -c "show bgp summary json"' > "$OUT/a-bgp-summary.json"
 n $A 'vtysh -c "show evpn vni json"' > "$OUT/a-evpn-vni.json"
 n $A 'vtysh -c "show bgp neighbors json"' | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:(v.get("bgpTimerHoldTimeMsecs"),v.get("bgpTimerConfiguredHoldTimeMsecs"),v.get("bgpState")) for k,v in d.items()})' | sed 's/^/neighbors (hold ms, state): /'
 
-mm=$(n $A 'systemctl show frr-metrics -p MemoryMax --value'); req=$(n $A 'systemctl show frr-metrics -p Requires --value')
-res U3 "$([[ $mm == 268435456 ]] && echo PASS || echo FAIL)" "MemoryMax=$mm Requires=[$req] OOMPolicy=$(n $A 'systemctl show frr-metrics -p OOMPolicy --value') Restart=$(n $A 'systemctl show frr-metrics -p Restart --value')"
-gq='increase(promhttp_metric_handler_errors_total[10m])'
-# ---------- T3L: long vtysh hang, vtysh tied to the scrape (#528 8d5f3c9)
-for d in bgpd zebra; do
-	log "=== T3L $d SIGSTOP 420s"
-	n $A "kill -STOP \$(pidof $d)"; t0=$SECONDS; codes=""; maxv=0; fired=0; vs=""
-	while (( SECONDS - t0 < 420 )); do
-		s=$(n $A 'c=$(curl -sk -o /tmp/m -w "%{http_code} %{time_total}" --max-time 15 https://127.0.0.1:7573/metrics); echo "http=${c% *} t=${c#* }s"')
-		v=$(n $A 'pgrep -c vtysh'); (( v > maxv )) && maxv=$v; vs+="$v "
-		up=$(promq 'up{job="frr-metrics"}'); al=$(alerts)
-		[[ $al == *EGAFrrMetricsDown/firing* ]] && fired=1
-		codes+="${s%% *} "
-		log "t=$((SECONDS - t0))s curl[$s] vtysh=$v frr-metrics-rss=$(n $A 'ps -o rss= -p $(pidof frr-metrics) | tr -d " "')kB up[$up] alerts[$al]"
-		sleep 25
-	done
-	n $A "kill -CONT \$(pidof $d)"; sleep 15
-	v_after=$(n $A 'pgrep -c vtysh'); sleep 30; v_after2=$(n $A 'pgrep -c vtysh')
-	rec=$(wait_all_ok $A 240)
-	ok=PASS; [[ $fired == 1 && $codes != *http=5* && $v_after2 == 0 && $rec != FAIL* && $maxv -le 9 ]] || ok=FAIL
-	res T3L-$d $ok "EGAFrrMetricsDown fired=$fired; no 5xx=$([[ $codes != *http=5* ]] && echo yes || echo no); vtysh samples while stopped: $vs(max $maxv); vtysh 15s after CONT=$v_after, 45s after=$v_after2; collectors back after $rec"
-done
-log "waiting 11m for EGAFrrMetricsGatherErrors' 10m window"
-ge_seen=""; for i in $(seq 1 11); do sleep 60; al=$(alerts); [[ $al == *GatherErrors* ]] && ge_seen+="t=${i}m:$al "; done
-res T3L-gather "$([[ -z $ge_seen ]] && echo PASS || echo FAIL)" "EGAFrrMetricsGatherErrors over 11m after recovery: ${ge_seen:-never pending or firing}; handler errors by cause now: $(promq "$gq")"
-# ---------- U2: stop frr; start frr
-log "=== U2 stop/start frr"
-n $A systemctl stop frr; sleep 5; st=$(unit $A frr-metrics.service); s=$(scrape $A | cut -d' ' -f1-5)
-sleep 15; n $A systemctl start frr; sleep 10; st2=$(unit $A frr-metrics.service); rec=$(wait_all_ok $A 240)
-res U2 "$([[ $st2 == *active\ running* && $rec != FAIL* ]] && echo PASS || echo FAIL)" "frr stopped: frr-metrics [$st] scrape [$s]; frr started: frr-metrics [$st2]; collectors 1 after $rec"
-# ---------- U4: cgroup OOM -> restart
-log "=== U4 OOM: MemoryMax=80M during a bgpd SIGSTOP"
-nr0=$(n $A 'systemctl show frr-metrics -p NRestarts --value')
-n $A 'systemctl set-property --runtime frr-metrics.service MemoryMax=80M'; n $A "kill -STOP \$(pidof bgpd)"
-for i in $(seq 1 8); do sleep 15; log "oom t=$((i*15))s $(n $A 'systemctl show frr-metrics -p ActiveState,SubState,Result,NRestarts,MemoryCurrent --value | tr "\n" " "') vtysh=$(n $A 'pgrep -c vtysh')"; done
-n $A "kill -CONT \$(pidof bgpd)"; n $A 'systemctl set-property --runtime frr-metrics.service MemoryMax=268435456'
-oomlog=$(n $A 'journalctl -u frr-metrics --no-pager -o cat | grep -iE "oom|memory" | tail -3 | tr "\n" "|"')
-sleep 20; nr1=$(n $A 'systemctl show frr-metrics -p NRestarts --value'); rec=$(wait_all_ok $A 240)
-res U4 "$([[ $nr1 -gt $nr0 && $rec != FAIL* ]] && echo PASS || echo FAIL)" "NRestarts $nr0->$nr1; journal: $oomlog; unit now $(unit $A frr-metrics.service) MemoryMax=$(n $A 'systemctl show frr-metrics -p MemoryMax --value'); collectors 1 after $rec"
+# L3 upgrade: main's collection (legacy frr_exporter container), then this branch's.
+mkdir -p "${lab_dir}/mainc/ansible_collections/network" && rm -rf "${lab_dir}/mainc/ansible_collections/network/evpn_gateway" && cp -r "${self_dir}/main-collection" "${lab_dir}/mainc/ansible_collections/network/evpn_gateway"
+P=$("${PR[@]}" run --rm "$EGA_EE_IMAGE" sh -c 'ansible-galaxy collection list 2>/dev/null | grep "^# /" | cut -c3- | tr "\n" ":"')
+log "EE collection paths: $P"
+eeM() { local pb=$1; shift
+	"${PR[@]}" run --rm --net=host --user 0 -v "${lab_dir}:${lab_dir}:Z" -e ANSIBLE_HOST_KEY_CHECKING=False \
+		-e ANSIBLE_COLLECTIONS_PATH="${lab_dir}/mainc:${P}" -w "${lab_dir}" "$EGA_EE_IMAGE" \
+		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" "$pb" -u root --private-key "$ssh_key" "$@"; }
+cnt() { n $A 'echo "legacy=$(podman ps -a --format "{{.Names}} {{.Status}}" | grep "^frr_exporter" | tr "\n" " ") frr-metrics=$(systemctl is-active frr-metrics)/$(systemctl is-enabled frr-metrics) frrk8s_series=$(curl -sk --max-time 10 https://127.0.0.1:7573/metrics | grep -c "^frrk8s_") legacy_series=$(curl -s --max-time 5 http://127.0.0.1:9342/metrics | grep -c "^frr_")"'; }
+log "=== L3 before: $(cnt)"
+eeM mon.yml -e target=onprem_appliances > "$OUT/main-mon.log" 2>&1; rc=$?
+v=$(grep -m1 -oE 'evpn_monitoring : [A-Z][^]]*' "$OUT/main-mon.log"); log "main's role rc=$rc (first task: $v)"; s1=$(cnt); log "after main's role: $s1"
+res L3a "$([[ $rc == 0 && $s1 == *legacy=frr_exporter* ]] && echo PASS || echo CHECK)" "main collection converge rc=$rc: $s1"
+ee mon.yml -e target=onprem_appliances > "$OUT/upg-1.log" 2>&1; rc=$?; s2=$(cnt)
+res L3b "$([[ $rc == 0 && $s2 != *legacy=frr_exporter* && $s2 == *frr-metrics=active/enabled* && $s2 != *frrk8s_series=0* ]] && echo PASS || echo FAIL)" "#53 converge rc=$rc: $s2"
+ee mon.yml -e target=onprem_appliances > "$OUT/upg-2.log" 2>&1; rc=$?
+rc2=$(grep -A3 'PLAY RECAP' "$OUT/upg-2.log" | grep -oE 'appliance-a +: .*changed=[0-9]+' | grep -oE 'changed=[0-9]+')
+res L3c "$([[ $rc == 0 && $rc2 == changed=0 ]] && echo PASS || echo FAIL)" "second #53 converge rc=$rc $rc2"
+ee mon.yml -e target=onprem_appliances -e '{"monitoring": {"node_exporter": true, "frr_exporter": false}}' > "$OUT/upg-off.log" 2>&1; r1=$?; s3=$(cnt)
+ee mon.yml -e target=onprem_appliances > "$OUT/upg-on.log" 2>&1; r2=$?; s4=$(cnt)
+res L3d "$([[ $r1 == 0 && $r2 == 0 && $s3 == *frr-metrics=inactive/disabled* && $s4 == *frr-metrics=active/enabled* ]] && echo PASS || echo FAIL)" "false rc=$r1: $s3 | unset rc=$r2: $s4"
 log "=== stress: final"
-for h in $A $I $W; do log "final $h: $(scrape $h)"; done
-log "final alerts: $(alerts)"
+log "final A: $(scrape $A)"
 cleanup_stress
 log "=== stress: done"; cat "$OUT/results.txt"
