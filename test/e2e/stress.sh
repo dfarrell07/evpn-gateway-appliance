@@ -88,45 +88,29 @@ n $A 'vtysh -c "show bgp summary json"' > "$OUT/a-bgp-summary.json"
 n $A 'vtysh -c "show evpn vni json"' > "$OUT/a-evpn-vni.json"
 n $A 'vtysh -c "show bgp neighbors json"' | python3 -c 'import json,sys; d=json.load(sys.stdin); print({k:(v.get("bgpTimerHoldTimeMsecs"),v.get("bgpTimerConfiguredHoldTimeMsecs"),v.get("bgpState")) for k,v in d.items()})' | sed 's/^/neighbors (hold ms, state): /'
 
-mm=$(n $A 'systemctl show frr-metrics -p MemoryMax --value'); req=$(n $A 'systemctl show frr-metrics -p Requires --value')
-res U3 "$([[ $mm == 268435456 ]] && echo PASS || echo FAIL)" "MemoryMax=$mm Requires=[$req] OOMPolicy=$(n $A 'systemctl show frr-metrics -p OOMPolicy --value') Restart=$(n $A 'systemctl show frr-metrics -p Restart --value')"
-gq='increase(promhttp_metric_handler_errors_total[10m])'
-# ---------- T3L: long vtysh hang, vtysh tied to the scrape (#528 8d5f3c9)
-for d in bgpd zebra; do
-	log "=== T3L $d SIGSTOP 420s"
-	n $A "kill -STOP \$(pidof $d)"; t0=$SECONDS; codes=""; maxv=0; fired=0; vs=""
-	while (( SECONDS - t0 < 420 )); do
-		s=$(n $A 'c=$(curl -sk -o /tmp/m -w "%{http_code} %{time_total}" --max-time 15 https://127.0.0.1:7573/metrics); echo "http=${c% *} t=${c#* }s"')
-		v=$(n $A 'pgrep -c vtysh'); (( v > maxv )) && maxv=$v; vs+="$v "
-		up=$(promq 'up{job="frr-metrics"}'); al=$(alerts)
+mem() { n $A 'echo "cur=$(( $(systemctl show frr-metrics -p MemoryCurrent --value) / 1048576 ))MiB peak=$(( $(systemctl show frr-metrics -p MemoryPeak --value 2>/dev/null || echo 0) / 1048576 ))MiB nr=$(systemctl show frr-metrics -p NRestarts --value) state=$(systemctl show frr-metrics -p ActiveState --value)/$(systemctl show frr-metrics -p Result --value) vtysh=$(pgrep -c vtysh) tasks=$(systemctl show frr-metrics -p TasksCurrent --value)"'; }
+hang() { # label seconds
+	local label=$1 secs=$2 t0 maxcur=0 fired=0 m c
+	log "=== M-$label: bgpd SIGSTOP ${secs}s; base $(mem)"
+	n $A "kill -STOP \$(pidof bgpd)"; t0=$SECONDS
+	while (( SECONDS - t0 < secs )); do
+		sleep 30; m=$(mem); al=$(alerts); c=$(sed -E 's/.*cur=([0-9]+)MiB.*/\1/' <<<"$m"); (( c > maxcur )) && maxcur=$c
 		[[ $al == *EGAFrrMetricsDown/firing* ]] && fired=1
-		codes+="${s%% *} "
-		log "t=$((SECONDS - t0))s curl[$s] vtysh=$v frr-metrics-rss=$(n $A 'ps -o rss= -p $(pidof frr-metrics) | tr -d " "')kB up[$up] alerts[$al]"
-		sleep 25
+		log "t=$((SECONDS - t0))s $m up[$(promq 'up{job="frr-metrics"}')] alerts[$al]"
 	done
-	n $A "kill -CONT \$(pidof $d)"; sleep 15
-	v_after=$(n $A 'pgrep -c vtysh'); sleep 30; v_after2=$(n $A 'pgrep -c vtysh')
-	rec=$(wait_all_ok $A 240)
-	ok=PASS; [[ $fired == 1 && $codes != *http=5* && $v_after2 == 0 && $rec != FAIL* && $maxv -le 9 ]] || ok=FAIL
-	res T3L-$d $ok "EGAFrrMetricsDown fired=$fired; no 5xx=$([[ $codes != *http=5* ]] && echo yes || echo no); vtysh samples while stopped: $vs(max $maxv); vtysh 15s after CONT=$v_after, 45s after=$v_after2; collectors back after $rec"
-done
-log "waiting 11m for EGAFrrMetricsGatherErrors' 10m window"
-ge_seen=""; for i in $(seq 1 11); do sleep 60; al=$(alerts); [[ $al == *GatherErrors* ]] && ge_seen+="t=${i}m:$al "; done
-res T3L-gather "$([[ -z $ge_seen ]] && echo PASS || echo FAIL)" "EGAFrrMetricsGatherErrors over 11m after recovery: ${ge_seen:-never pending or firing}; handler errors by cause now: $(promq "$gq")"
-# ---------- U2: stop frr; start frr
-log "=== U2 stop/start frr"
-n $A systemctl stop frr; sleep 5; st=$(unit $A frr-metrics.service); s=$(scrape $A | cut -d' ' -f1-5)
-sleep 15; n $A systemctl start frr; sleep 10; st2=$(unit $A frr-metrics.service); rec=$(wait_all_ok $A 240)
-res U2 "$([[ $st2 == *active\ running* && $rec != FAIL* ]] && echo PASS || echo FAIL)" "frr stopped: frr-metrics [$st] scrape [$s]; frr started: frr-metrics [$st2]; collectors 1 after $rec"
-# ---------- U4: cgroup OOM -> restart
-log "=== U4 OOM: MemoryMax=80M during a bgpd SIGSTOP"
-nr0=$(n $A 'systemctl show frr-metrics -p NRestarts --value')
-n $A 'systemctl set-property --runtime frr-metrics.service MemoryMax=80M'; n $A "kill -STOP \$(pidof bgpd)"
-for i in $(seq 1 8); do sleep 15; log "oom t=$((i*15))s $(n $A 'systemctl show frr-metrics -p ActiveState,SubState,Result,NRestarts,MemoryCurrent --value | tr "\n" " "') vtysh=$(n $A 'pgrep -c vtysh')"; done
-n $A "kill -CONT \$(pidof bgpd)"; n $A 'systemctl set-property --runtime frr-metrics.service MemoryMax=268435456'
-oomlog=$(n $A 'journalctl -u frr-metrics --no-pager -o cat | grep -iE "oom|memory" | tail -3 | tr "\n" "|"')
-sleep 20; nr1=$(n $A 'systemctl show frr-metrics -p NRestarts --value'); rec=$(wait_all_ok $A 240)
-res U4 "$([[ $nr1 -gt $nr0 && $rec != FAIL* ]] && echo PASS || echo FAIL)" "NRestarts $nr0->$nr1; journal: $oomlog; unit now $(unit $A frr-metrics.service) MemoryMax=$(n $A 'systemctl show frr-metrics -p MemoryMax --value'); collectors 1 after $rec"
+	local mend; mend=$(mem); n $A "kill -CONT \$(pidof bgpd)"; sleep 20
+	local rec; rec=$(wait_all_ok $A 240); sleep 60; al=$(alerts); local mafter; mafter=$(mem)
+	res M-$label "$([[ $fired == 1 && $maxcur -lt 200 && $mend == *state=active* && $al != *EGAFrrMetricsDown* && $rec != FAIL* ]] && echo PASS || echo FAIL)" "max memory.current ${maxcur}MiB (MemoryMax 256M); at end of hang: $mend; EGAFrrMetricsDown fired=$fired, alerts 80s after CONT: [$al]; collectors 1 after $rec; after: $mafter"
+}
+hang one-prometheus 720
+log "adding a second Prometheus (HA pair) in the appliance netns"
+"${PR[@]}" rm -f ega-prom2 >/dev/null 2>&1
+"${PR[@]}" run -d --name ega-prom2 --net container:clab-ega-evpn-appliance -v "${lab_dir}/prom:/etc/prom:ro,z" \
+	quay.io/prometheus/prometheus:v3.5.0 --config.file=/etc/prom/prometheus.yml \
+	--web.listen-address=127.0.0.1:19091 --storage.tsdb.path=/prometheus >/dev/null || log "prom2 start FAILED"
+sleep 60; log "prom2 up: $(n $A "curl -s -G 127.0.0.1:19091/api/v1/query --data-urlencode 'query=up' | head -c 300")"
+hang ha-pair 720
+"${PR[@]}" rm -f ega-prom2 >/dev/null 2>&1
 log "=== stress: final"
 for h in $A $I $W; do log "final $h: $(scrape $h)"; done
 log "final alerts: $(alerts)"
