@@ -1,11 +1,13 @@
 [Unit]
 Description=FRR metrics
 After=frr.service
-Requires=frr.service
 
 [Service]
 Restart=always
 RestartSec=10
+# Caps the exporter and the vtysh calls that pile up while an FRR daemon hangs; an
+# OOM kill restarts the exporter and clears them.
+MemoryMax=256M
 ExecStart=/usr/bin/frr-metrics \
     --disable-metrics-auth \
     --metrics-bind-address=127.0.0.1 \
