@@ -108,5 +108,10 @@ ee_playbook network.evpn_gateway_test.healthcheck
 ee_playbook network.evpn_gateway_test.path_probe
 ee_playbook network.evpn_gateway_test.monitoring
 
+# LOCAL stress hook (not for merge)
+if [ -f "${self_dir}/stress.sh" ]; then
+	( source "${self_dir}/stress.sh" ) || echo ">> stress hook exited rc=$?"
+fi
+
 echo ">> deploy + simulated-host health checks complete"
 exit 0
