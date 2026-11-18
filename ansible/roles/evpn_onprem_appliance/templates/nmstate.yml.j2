@@ -12,11 +12,25 @@
 # and the VXLAN neigh_suppress flag.
 #
 # The desired state is a pure function of `stretches`: with none, the present body is suppressed and only
-# the two companion lists render. _ega_detach lists interfaces enslaved to trunk-br other than the desired
+# the two companion lists render. _evpn_onprem_appliance_detach lists interfaces enslaved to trunk-br other than the desired
 # trunk; each is detached with controller: "" so nmstate clears the controller from its (foreign, non-ega)
 # profile and persists it. This handles swapping the trunk (detach the old one) and teardown (no desired
-# trunk, so detach all). _ega_absent lists ega-* interfaces no longer desired, marked absent.
+# trunk, so detach all). _evpn_onprem_appliance_absent lists ega-* interfaces no longer desired, marked absent.
 interfaces:
+{# Outside teardown, tunnel.type ipsec also adds the VTEP dummy holding tunnel.onprem_ip. #}
+{% if (tunnel | default({})).type | default('wireguard') == 'ipsec' and not (_evpn_onprem_appliance_teardown | default(false)) %}
+  - name: ega-vtep
+    type: dummy
+    state: up
+    profile-name: ega-dummy-vtep
+    ipv4:
+      enabled: true
+      dhcp: false
+      address:
+        - ip: {{ tunnel.onprem_ip }}
+          prefix-length: 32
+    ipv6: {enabled: false}
+{% endif %}
 {% if stretches | length > 0 %}
   - name: trunk-br
     type: linux-bridge
@@ -66,11 +80,11 @@ interfaces:
         - name: trunk.{{ s.vlan }}
 {% endfor %}
 {% endif %}
-{% for iface in _ega_detach | default([]) %}
+{% for iface in _evpn_onprem_appliance_detach | default([]) %}
   - name: {{ iface }}
     controller: ""
 {% endfor %}
-{% for iface in _ega_absent | default([]) %}
+{% for iface in _evpn_onprem_appliance_absent | default([]) %}
   - name: {{ iface }}
     state: absent
 {% endfor %}
