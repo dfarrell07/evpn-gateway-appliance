@@ -145,9 +145,9 @@ Use the linked feature/epic for current contacts and
 ## Transport context
 
 - Intended AWS transport: **Direct Connect** or **Site-to-Site VPN**
-  (WireGuard = dev/test only). The current source implements WireGuard and the Site-to-Site VPN
-  (`ipsec`); Direct Connect remains blocking implementation work under
-  CORENET-7498's live acceptance criteria.
+  (WireGuard = dev/test only). The current source implements WireGuard, the Site-to-Site VPN
+  (`ipsec`) and Direct Connect, the last two not yet qualified on real AWS under CORENET-7498's live
+  acceptance criteria.
 - On-prem appliances and cloud infrastructure relays have different roles;
   record the actual packet path for each supported transport. Do not transfer
   the WireGuard lab relay's forwarding behavior to the production VPN topology.

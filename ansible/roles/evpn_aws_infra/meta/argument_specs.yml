@@ -57,6 +57,14 @@ argument_specs:
         elements: str
         default: [169.254.10.0/30, 169.254.11.0/30]
         description: Two distinct canonical /30 networks in 169.254.0.0/16, excluding AWS reserved tunnel ranges.
+      evpn_aws_infra_dx_gateway_id:
+        type: str
+        default: ""
+        description: >-
+          Existing Direct Connect gateway ID, required when tunnel.type is direct-connect. Its transit VIFs must
+          use MTU 8500, with at least one available and BGP up. The role associates it with its TGW, allowing the
+          VPC CIDRs. Teardown deletes the project TGWs' Direct Connect associations and never changes the gateway
+          or VIFs.
       tunnel:
         type: dict
         required: true
@@ -70,7 +78,7 @@ argument_specs:
           type:
             type: str
             required: true
-            choices: [wireguard, ipsec]
+            choices: [wireguard, ipsec, direct-connect]
             description: Transport type. Determines which transport-specific security-group rules are applied.
           port:
             type: int
@@ -79,6 +87,9 @@ argument_specs:
             type: str
             default: 10.44.44.0/24
             description: CIDR covering the tunnel addresses (onprem_ip and cloud_ip). Allowed through the security groups and routed over the transit gateway.
+          next_hop:
+            type: str
+            description: Direct Connect only; the customer router's address on the appliance's uplink. Not used by this role.
           onprem_ip:
             type: str
             description: Tunnel address of the on-prem appliance. Part of the shared playbook configuration model; not used by this role.
@@ -88,4 +99,4 @@ argument_specs:
           mtu_mode:
             type: str
             choices: [safe, unsafe]
-            description: Intended underlay MTU regime. Part of the shared playbook configuration model; not used by this role.
+            description: Intended underlay MTU regime. direct-connect requires safe (the default) and 8500-byte transit VIFs until CORENET-7709.
