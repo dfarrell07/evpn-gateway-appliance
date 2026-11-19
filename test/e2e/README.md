@@ -159,6 +159,13 @@ handoff. It does not prove IKE/ESP proposal compatibility with AWS (the simulato
 the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
 limits.
 
+`dx` runs the Direct Connect transport. Its inventory links the `emulated` inventory and
+adds `group_vars/all/tunnel.yml`, and its playbooks rerun the read-only preflight after
+the deploy, then run the appliance teardown and check that no FRR static routes remain. A
+plain routed 8500-byte link from the appliance to the TGW node stands in for the customer
+router, transit VIF and DX gateway, in `safe` MTU mode. It does not prove the AWS Direct
+Connect checks, VIF BGP, MD5, route limits or failover.
+
 ## run_remote.sh — remote target (or local, no target)
 
 ### Execution model

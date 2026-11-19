@@ -82,7 +82,7 @@ and check the sessions in FRR by their local address and interface. Other series
 ## EGABgpSessionDown
 
 A BGP peer has not been Established for 1m. On the appliance the relay peer runs over the
-WireGuard tunnel; losing it withdraws every stretch's EVPN routes. The alert clears once the
+transport; losing it withdraws every stretch's EVPN routes. The alert clears once the
 session is back, or 4m after its series stops, when EGAFrrCollectorFailed or EGAFrrMetricsDown
 takes over.
 
@@ -93,9 +93,12 @@ takes over.
 - A last error naming the maximum-prefix limit (`bgp.max_prefix`, default 1000) means the peer
   sent too many EVPN routes. EGA sets no restart timer, so the session stays down: fix the
   advertisements or raise the limit, then `clear bgp vrf VRF PEER`.
-- For the appliance's relay peer, `wg show wg0`: a `latest handshake` older than about 3
-  minutes means the tunnel is down. Check the underlay route and UDP reachability to the
-  WireGuard endpoint, then `ping` the peer address over the tunnel.
+- For the appliance's relay peer over WireGuard, `wg show wg0`: a `latest handshake` older
+  than about 3 minutes means the tunnel is down. Check the underlay route and UDP reachability
+  to the WireGuard endpoint, then `ping` the peer address over the tunnel.
+- Over IPsec or Direct Connect, `ip route get PEER from VTEP` (`tunnel.onprem_ip`) must leave
+  through an IPsec tunnel or, for Direct Connect, `tunnel.next_hop` on the uplink; then check
+  the tunnels or the customer router and VIF.
 
 Otherwise fix the tunnel or underlay; BGP re-establishes on its own once the peer is reachable.
 
@@ -141,8 +144,7 @@ host's VNIs or MACs.
 no OPEN has been sent for about 10m (the rule's window), so it outlasts the fix.
 
 - `show bgp vrf VRF neighbors PEER` for the last reset reason and error.
-- For the appliance's relay peer, `wg show wg0` and the underlay path, as for
-  EGABgpSessionDown.
+- For the appliance's relay peer, the transport and underlay path, as for EGABgpSessionDown.
 - A maximum-prefix shutdown with a restart timer, mismatched timers, MTU problems or packet loss
   on the path can each cause repeated resets; with BFD, loss resets the session through BFD and
   EGABfdPeerFlapping fires too.
