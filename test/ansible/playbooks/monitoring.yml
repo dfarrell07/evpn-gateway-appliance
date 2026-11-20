@@ -1,0 +1,7 @@
+---
+- name: Check frr-metrics and the monitoring switch
+  hosts: onprem_appliances:cloud_infra:cloud_workload
+  become: true
+  gather_facts: false
+  roles:
+    - network.evpn_gateway_test.evpn_monitoring_check

@@ -8,7 +8,8 @@ ConditionPathExists=/etc/frr/frr.conf
 Restart=always
 RuntimeDirectory=frr
 RuntimeDirectoryMode=0777
-ExecStartPre=-/usr/bin/podman rm -f frr
+# --depend: frr-metrics joins this container, and podman won't remove a crashed FRR it still joins.
+ExecStartPre=-/usr/bin/podman rm -f --depend frr
 # FRR installs its own capability set at startup and exits if that fails, so grant
 # its daemons' set plus what watchfrr needs to own the vty sockets.
 ExecStart=/usr/bin/podman run --pull=never --name frr --rm \
@@ -20,6 +21,8 @@ ExecStart=/usr/bin/podman run --pull=never --name frr --rm \
     --security-opt=no-new-privileges \
     -v /etc/frr:/etc/frr:Z -v /var/run/frr:/var/run/frr:Z frr:embedded
 ExecStop=/usr/bin/podman stop frr
+# podman run exits 143 when podman stop ends the container's init.
+SuccessExitStatus=143
 
 [Install]
 WantedBy=multi-user.target

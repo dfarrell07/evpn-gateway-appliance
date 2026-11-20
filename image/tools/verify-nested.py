@@ -55,7 +55,7 @@ def main() -> None:
             "localhost/evpn-appliance-rhel10:nested-ci",
             "--",
             "--no-collector.accelerator",
-            "/etc/systemd/system/node-exporter.service",
+            "/usr/lib/systemd/system/node-exporter.service",
         ],
         cwd=ROOT,
         stdout=subprocess.DEVNULL,

@@ -6,8 +6,8 @@ evidence that the sections below link to.
 
 ## Source baseline and repository boundaries
 
-Merged EGA #6 (2026-10-23) embeds FRR and node-exporter; `frr-metrics.service` is
-not installed ([revisions checked](https://github.com/openshift/evpn-gateway-appliance/blob/a7739d046379655fa628808ccb72d971cc0cc4c3/plans/context/evpn-aws/frr-metrics-details.md#source-baseline-and-repository-boundaries)).
+Merged EGA #6 (2026-10-23) embeds FRR and node-exporter but not
+`frr-metrics.service` ([revisions checked](https://github.com/openshift/evpn-gateway-appliance/blob/a7739d046379655fa628808ccb72d971cc0cc4c3/plans/context/evpn-aws/frr-metrics-details.md#source-baseline-and-repository-boundaries)).
 
 The prototype's relay check on EVPN `pfxRcd` maps to #528's per-family accepted-prefix gauge:
 FRR uses the same count for summary `pfxRcd` and neighbor `acceptedPrefixCounter`
@@ -15,24 +15,23 @@ FRR uses the same count for summary `pfxRcd` and neighbor `acceptedPrefixCounter
 
 ## Runtime shape of `frr-metrics`
 
-`frr-metrics.service` ([#53](https://github.com/openshift/evpn-gateway-appliance/pull/53), open) runs the
-pinned `frr-rhel9` image's own `/frr-metrics` as a second container from the embedded FRR image,
-serving HTTP on `127.0.0.1:7573` ([4.22 exporter](https://github.com/openshift/evpn-gateway-appliance/blob/a7739d046379655fa628808ccb72d971cc0cc4c3/plans/context/evpn-aws/frr-metrics-details.md#interim-exporter-from-the-embedded-422-image)).
+`frr-metrics.service` ([#53](https://github.com/openshift/evpn-gateway-appliance/pull/53)) runs the
+embedded FRR image's own `/frr-metrics` as a second container with `--disable-metrics-auth`,
+serving HTTPS on `127.0.0.1:7573` with a self-signed certificate it generates at start. The flag
+needs an FRR build carrying openshift/frr#149; the 4.22 exporter rejects it
+([4.22 exporter](https://github.com/openshift/evpn-gateway-appliance/blob/a7739d046379655fa628808ccb72d971cc0cc4c3/plans/context/evpn-aws/frr-metrics-details.md#interim-exporter-from-the-embedded-422-image)).
 It shares `/var/run/frr` with the FRR container and runs as `frr` with no capabilities, confined
-as `container_t`. Both containers run at the fixed MCS level `s0:c700,c701,c702`, and FRR's `:Z`
-mounts relabel `/etc/frr` and `/var/run/frr` to it on every start, so the exporter can reach FRR's
-configuration and vtysh sockets. Ordinary confined containers get podman's default random
-two-category levels, which can never cover these three, so they cannot; a container explicitly given
-a covering level, or run unconfined, can. FRR's level in turn covers three of podman's random
-pairs, so a container that draws one of them (about 3 in 523,776) is exposed to what FRR's mounts
-and host network namespace reach.
+as `container_t`. It joins FRR's IPC namespace (`--ipc=container:frr`), so podman gives it FRR's
+SELinux label, whose random MCS level FRR's `:Z` mounts carry, and it can reach FRR's
+configuration and vtysh sockets; other confined containers get their own levels and cannot.
 It reads FRR through the vtysh sockets, so it can change daemon configuration; CORENET-7704
 reviews its privileges and access path.
 
 ## Proposed units, ownership and e2e checks
 
-[#53](https://github.com/openshift/evpn-gateway-appliance/pull/53) (open) rewrites and installs the unused `frr-metrics.service`, and its e2e
-covers the switch. FRR crash and reboot on RHEL 10 with SELinux enforcing is not yet tested.
+[#53](https://github.com/openshift/evpn-gateway-appliance/pull/53) installs `frr-metrics.service`; its e2e
+covers the switch, an FRR crash and the restart with FRR. Reboot and SELinux-enforcing RHEL 10 are
+not yet tested.
 
 ## Scrape-path evidence
 
