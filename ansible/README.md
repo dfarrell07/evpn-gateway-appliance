@@ -23,7 +23,7 @@ roles/
 ├── evpn_onprem_appliance/          On-prem: VLAN trunk, VXLAN, FRR VTEP
 ├── evpn_cloud_infra/               Infra VPC: WireGuard server, FRR relay
 ├── evpn_aws_infra/                 AWS provisioning (VPCs, TGW, EC2, security groups)
-├── evpn_monitoring/                frr_exporter + node_exporter
+├── evpn_monitoring/                frr-metrics + node_exporter
 └── evpn_health_check/              Read-only validation suite
 playbooks/
 ├── deploy.yml                      Deploy the relay and the on-prem appliance
@@ -132,7 +132,6 @@ specifically:
   runtime. FRR uses the appliance's `frr-container.service` and embedded image.
 - `evpn_aws_infra` no longer opens SSH/WireGuard to `0.0.0.0/0`
   unconditionally; it requires an explicit admin CIDR.
-- Pinned the `frr_exporter`/`node_exporter` image tags instead of `:latest`.
 - Added a defensive EVPN `maximum-prefix` to the FRR templates.
 - Replaced hardcoded `hostvars['infra-router']`/`hostvars['workload-router']`
   lookups (and static `hostname` lines) with the explicit `infra_relay_host`
@@ -170,13 +169,10 @@ ownership):
   Networking to design the actual policy
   (source-audit.md §1, "No BGP policy or limits").
 - `evpn_aws_infra` requires the AWS CLI on the control node.
-- `frr_exporter`/`node_exporter` metrics endpoints are unauthenticated on
-  every interface (`network: host`, no listen-address binding, no host
-  firewall) — how this should be locked down in production is not yet
-  decided.
-- `frr_exporter`/`node_exporter` use community container images that Red Hat
-  does not build or security-track; supportable replacements are part of the
-  runtime payload work (source-audit.md §2).
+- The image's exporters bind loopback and are unauthenticated; scraping them from another
+  host is not supported yet.
+- Hosts without the appliance image, such as `provision-aws.yml`'s CentOS cloud routers,
+  run no exporters.
 - Collection shape (layout) and publication channel are unresolved.
 - The router AMI is selected by a "latest CentOS Stream 10" lookup, not a
   pinned release identity; upstream builds are rolling and get deregistered,

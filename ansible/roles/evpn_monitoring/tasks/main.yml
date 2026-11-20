@@ -1,76 +1,54 @@
 ---
-# On bootc images: services are baked in, just ensure started.
-# On non-bootc: deploy containers directly with shared /var/run/frr.
-#
-# KNOWN OPEN ITEM: both exporters use network: host with no listen-address
-# binding or host firewall, so metrics are unauthenticated on every interface
-# (source-audit.md §1).
+# The switches mask or unmask the appliance image's exporter units. Hosts without them, such as
+# provision-aws.yml's CentOS routers, are skipped.
+- name: Gather service facts for the exporter units
+  ansible.builtin.service_facts:
+  when: ansible_facts.services is not defined
 
-- name: Ensure /var/run/frr exists on host
-  ansible.builtin.file:
-    path: /var/run/frr
-    state: directory
-    mode: "0775"
-  when: monitoring.frr_exporter | default(false)
+- name: Read the exporter switches
+  ansible.builtin.set_fact:
+    _evpn_monitoring_units:
+      - unit: frr-metrics.service
+        wanted: "{{ monitoring.frr_exporter | default(true) | bool }}"
+      - unit: node-exporter.service
+        wanted: "{{ monitoring.node_exporter | default(true) | bool }}"
 
-# ── frr_exporter ───────────────────────────────────────────────
-- name: Start frr-exporter via systemd (bootc image)
-  ansible.builtin.systemd:
-    name: frr-exporter.service
-    state: started
-    enabled: true
+# Stop before masking: a masked unit loses its SuccessExitStatus, so stopping it then leaves it failed.
+- name: Stop the exporter units that are off
+  ansible.builtin.systemd_service:
+    name: "{{ item.unit }}"
+    state: stopped
+  loop: "{{ _evpn_monitoring_units }}"
+  loop_control:
+    label: "{{ item.unit }}"
   when:
-    - monitoring.frr_exporter | default(false)
-    - ansible_facts.services is defined
-    - "'frr-exporter.service' in ansible_facts.services"
-  register: _evpn_monitoring_frr_exp_systemd
+    - item.unit in ansible_facts.services
+    - not item.wanted
 
-- name: Deploy frr_exporter via podman (non-bootc)
-  containers.podman.podman_container:
-    name: frr_exporter
-    image: "{{ evpn_monitoring_frr_exporter_image }}"
-    state: started
-    restart_policy: always
-    network: host
-    command: >
-      --collector.bgpl2vpn
-      --collector.bfd
-      --frr.vtysh
-      --frr.vtysh.path=/usr/bin/vtysh
-    volumes:
-      - /etc/frr:/etc/frr:ro
-      - /var/run/frr:/var/run/frr:ro
-  when:
-    - monitoring.frr_exporter | default(false)
-    - _evpn_monitoring_frr_exp_systemd is skipped
+- name: Mask or unmask the exporter units
+  ansible.builtin.systemd_service:
+    name: "{{ item.unit }}"
+    masked: "{{ not item.wanted }}"
+    state: "{{ item.wanted | ternary('started', omit) }}"
+  loop: "{{ _evpn_monitoring_units }}"
+  loop_control:
+    label: "{{ item.unit }}"
+  when: item.unit in ansible_facts.services
 
-# ── node_exporter ──────────────────────────────────────────────
-- name: Start node-exporter via systemd (bootc image)
-  ansible.builtin.systemd:
-    name: node-exporter.service
-    state: started
-    enabled: true
+# Per-neighbor series need a configured peer, so don't wait for them. On images with
+# metallb/frr-k8s#528, the BGP collector's scrape_success at 0 means a vtysh read or parse failed.
+- name: Wait for frr-metrics to answer
+  ansible.builtin.uri:
+    url: http://127.0.0.1:7573/metrics
+    return_content: true
+    timeout: 10
+  register: _evpn_monitoring_frr_metrics
+  until:
+    - _evpn_monitoring_frr_metrics.status == 200
+    - _evpn_monitoring_frr_metrics.content is not search('(?m)^frrk8s_scrape_success\\{[^}]*collector="bgp"[^}]*\\} 0$')
+  retries: 12
+  delay: 5
   when:
-    - monitoring.node_exporter | default(false)
-    - ansible_facts.services is defined
-    - "'node-exporter.service' in ansible_facts.services"
-  register: _evpn_monitoring_node_exp_systemd
-
-- name: Deploy node_exporter via podman (non-bootc)
-  containers.podman.podman_container:
-    name: node_exporter
-    image: "{{ evpn_monitoring_node_exporter_image }}"
-    state: started
-    restart_policy: always
-    network: host
-    volumes:
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
-      - /:/rootfs:ro
-    command: >
-      --path.procfs=/host/proc
-      --path.sysfs=/host/sys
-      --path.rootfs=/rootfs
-  when:
-    - monitoring.node_exporter | default(false)
-    - _evpn_monitoring_node_exp_systemd is skipped
+    - monitoring.frr_exporter | default(true) | bool
+    - "'frr-metrics.service' in ansible_facts.services"
+    - not ansible_check_mode

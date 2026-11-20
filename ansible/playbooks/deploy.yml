@@ -6,7 +6,7 @@
   hosts: cloud_infra
   become: true
   pre_tasks:
-    # Monitoring uses ansible_facts.services to select its runtime.
+    # Monitoring uses ansible_facts.services to skip hosts without the image's units.
     - name: Gather service facts
       ansible.builtin.service_facts:
   roles:

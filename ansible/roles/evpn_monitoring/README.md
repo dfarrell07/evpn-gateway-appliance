@@ -1,22 +1,14 @@
 # evpn_monitoring
 
-Deploys `frr_exporter` and `node_exporter` for Prometheus scraping: uses the
-bootc image's baked-in systemd units when present, otherwise runs them
-directly via Podman.
+Turns the appliance image's exporters on or off: `monitoring.frr_exporter` and
+`monitoring.node_exporter`, unset or true, unmask and start `frr-metrics.service` and
+`node-exporter.service`; false stops and masks them. With FRR metrics on, the role waits until
+`http://127.0.0.1:7573/metrics` answers without a failed BGP collector. Hosts without the units,
+such as `provision-aws.yml`'s CentOS routers, are skipped.
 
-See [`meta/argument_specs.yml`](meta/argument_specs.yml) for the full input
-schema (`monitoring.frr_exporter`, `monitoring.node_exporter`, and the
-pinned image variables).
+See [`meta/argument_specs.yml`](meta/argument_specs.yml) for the input schema.
 
 ## Known limitations (tracked, not fixed by this role)
 
-- Both exporters run with `network: host` and neither sets a listen
-  address, so their metrics endpoints are reachable unauthenticated on
-  every interface, and no role in this collection configures a host
-  firewall to restrict inbound access (source-audit.md §1; see the comment
-  in `tasks/main.yml`). How this should be locked down in production is
-  not yet decided.
-- These remain community images (`tynany/frr_exporter`,
-  `prometheus/node-exporter`) pending the payload decision in
-  kickoff-decisions.md #10 on moving to Red Hat-built `frr-rhel9` /
-  `frr-metrics` content; this role only pins the tags it uses today.
+- Both exporters bind loopback and are unauthenticated, so any local process can read them;
+  scraping them from another host is not supported yet.
