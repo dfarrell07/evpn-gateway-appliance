@@ -32,6 +32,11 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 - The FRR templates set no inbound/outbound route policy beyond a
   defensive `maximum-prefix`; see the comment at the top of
   `templates/frr-onprem-appliance.conf.j2`.
+- All-active multihoming is enabled with `multihoming.enabled`, a shared
+  `es_id`/`es_sys_mac`, and `bond_interfaces`. It requires two appliances and
+  an upstream LACP-capable Ethernet Segment. The role creates persistent
+  NetworkManager bond/member connections; the default remains single-link
+  operation.
 
 ## Example
 
@@ -59,4 +64,24 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
         onprem_gateway: 10.42.1.1
         cloud_gateway: 10.42.1.2
     trunk_interface: trunk0
+```
+
+For two physical appliances, set `trunk_interface: bond0` and use the same
+multihoming identity on both hosts. The CE-facing LACP bundle spans both
+appliances, so each appliance may contribute one local bond member. The
+appliances exchange Ethernet-Segment routes through the EVPN relay; the role
+does not create a direct appliance-to-appliance BGP or BFD session. The shared
+anycast SVI MAC must be identical on both appliances:
+
+For this mode, set each host's `evpn_underlay_ip` to its relay-facing VTEP
+address; it replaces `tunnel.onprem_ip` for the multihoming datapath.
+
+```yaml
+multihoming:
+  enabled: true
+  bond_interfaces: [eno1]
+  # Numeric discriminator + shared system MAC selects FRR's Type-3 ESI form.
+  es_id: 1
+  es_sys_mac: "02:aa:bb:cc:dd:ee"
+  anycast_mac: "02:00:5e:00:00:01"
 ```
