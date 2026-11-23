@@ -23,7 +23,7 @@ roles/
 ├── evpn_onprem_appliance/          On-prem: VLAN trunk, VXLAN, FRR VTEP
 ├── evpn_cloud_infra/               Infra VPC: WireGuard server, FRR relay
 ├── evpn_aws_infra/                 AWS provisioning (VPCs, TGW, EC2, security groups)
-├── evpn_monitoring/                frr_exporter + node_exporter
+├── evpn_monitoring/                frr_exporter + node_exporter + optional overlay path probe
 └── evpn_health_check/              Read-only validation suite
 playbooks/
 ├── deploy.yml                      Deploy the relay and the on-prem appliance
