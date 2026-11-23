@@ -1,8 +1,10 @@
 # Emulated EVPN end-to-end lane (CORENET-7508)
 
 This lane deploys the on-prem appliance, relay and an emulated workload as a three-AS BGP
-EVPN fabric and validates control-plane and data-plane behavior, using the collection's
-own `playbooks/deploy.yml` as the thing under test. It is the simulated-topology gate
+EVPN fabric and validates control-plane and data-plane behavior. The base scenario uses the
+collection's `playbooks/deploy.yml`; the multihoming scenario uses a test-only relay setup
+before invoking that same production deploy path for both appliances and the workload. It is
+the simulated-topology gate
 (L7) described in `plans/context/evpn-aws/pipeline-spec.md` and `ci-bootstrap-spec.md`.
 
 This directory is the **CI lane harness** (despite the `e2e` name): it also hosts the molecule
@@ -19,6 +21,53 @@ Entry points, by how they are meant to be run:
   the e2e or molecule lane. A Prow status then reads `e2e` / `molecule`. The molecule wrapper also
   skips the EE build (molecule drives the role with the CI image's own ansible, not the shipped EE).
 
+The runner discovers every scenario under `test/e2e/scenarios/` by default. Set
+`EGA_SCENARIOS=multihoming` to run only the CORENET-7502 lane. It configures two appliances with the product role, verifies the shared Ethernet
+Segment identity, checks the requested 802.3ad bond members, and verifies VLAN traffic
+survives one appliance bond being disabled. The same test playbook is intended for later
+qualification runs; only the topology and inventory change.
+
+The remote runner can execute multiple scenarios sequentially in one provisioned lane by
+setting `EGA_SCENARIOS` to comma-separated scenario names, for example:
+
+```bash
+EGA_SCENARIOS=base,multihoming \
+  test/e2e/run_remote.sh
+```
+
+Each scenario receives its own work and artifact directory. This is the mode used by the
+shared Prow e2e job, so adding a scenario does not require another Prow job or another VM.
+
+## CORENET-7502 coverage boundary
+
+The CI topology emulates the upstream DVS/edge segment with a VLAN-aware Linux bridge
+and a VLAN trunk. The edge side terminates one 802.3ad bond with one member toward each
+appliance; each appliance contributes one link through its own single-member 802.3ad
+bond. This follows the FRR EVPN-MH test topology and models the shared edge actor without
+pretending that a plain Linux bridge implements vendor-specific MLAG.
+Both appliances run FRR EVPN-MH with the same numeric discriminator and system MAC,
+which produces the shared Type-3 ESI. The multihoming path uses one fixed-VNI VXLAN
+device per stretch, attached to the shared bridge as an access port;
+this avoids requiring the SVD-only NetworkManager/nmstate attributes. VLANs 100, 200,
+and 300 are trunked across it.
+
+The lane validates:
+
+- LACP negotiation on both single-member appliance bonds against the shared edge bond;
+- shared EVPN Ethernet Segment configuration;
+- EVPN BGP session establishment through the relay;
+- distinct appliance ASNs and relay-mediated EVPN sessions (there is no direct
+  appliance-to-appliance BGP/BFD session);
+- Type-1 EAD and Type-4 ESR route generation for the shared Ethernet Segment;
+- VLAN reachability through the shared edge;
+- cloud-side VTEP reachability across EVPN/VXLAN before and after one appliance is
+  taken out of the data path.
+
+This is CI emulation, not physical NSX DVS/MLAG qualification. It validates the EVPN-MH
+control-plane contract and a Linux LACP edge, but cannot prove NSX/DVS behavior, physical
+switch cabling failure, or vendor-specific RARP handling. Those require a separate
+qualification environment.
+
 All are runner-agnostic — the same scripts work under a Prow test step or a GitHub Actions
 VM; the runner only provides env and collects artifacts.
 
@@ -32,7 +81,7 @@ test/
     run_remote.sh         shared core: against a remote target (or locally): export, ship, build, run
     run_e2e.sh            wrapper: select the e2e lane (entrypoint_e2e.sh)
     run_molecule.sh       wrapper: select the molecule lane (entrypoint_molecule.sh; skips the EE build)
-    entrypoint_e2e.sh     e2e in-container steps: clab deploy -> simulate -> deploy.yml -> health checks
+    entrypoint_e2e.sh     e2e in-container steps: clab deploy -> scenario playbooks -> validation
     entrypoint_molecule.sh  molecule in-container steps: molecule test against the rootful socket
     topology/
       evpn.clab.yml       the emulated fabric
@@ -85,7 +134,10 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
   `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
   written here until diagnostics/JUnit capture is added (see Testing plan).
-- `EGA_TOPOLOGY` — topology file under `topology/` (default `evpn.clab.yml`).
+- `EGA_TOPOLOGY` — optional topology override; scenario definitions under `scenarios/` provide
+  the default.
+- `EGA_SCENARIOS` — comma-separated scenario names to run sequentially. When set, it takes
+  precedence over `EGA_SCENARIO`; each scenario gets isolated work and artifact directories.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
@@ -176,6 +228,9 @@ test/e2e/run_remote.sh
 
 The remote must be provisioned with `podman`, `skopeo` and `make`, `podman.socket` enabled, and
 passwordless `sudo`; the script installs nothing on it.
+
+The runner stages image exports under `/var/tmp` by default so hosts with a small `/tmp` tmpfs do
+not run out of space. Override `TMPDIR` when a different staging filesystem is required.
 
 For convenience and testing it can also run with **no target** (`SSH_REMOTE` unset), doing the
 same export/build/run entirely on this host. That path is rootful, so build into the rootful

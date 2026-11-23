@@ -9,20 +9,67 @@
 #   destroy  tear down a lab left up by `deploy`.
 set -euo pipefail
 
+self_dir="$(cd "$(dirname "$0")" && pwd)"
+
+# Select scenarios here, alongside their topology/inventory/playbook definitions.
+# The recursive invocation runs one scenario and preserves the single-scenario
+# interface used by the existing deploy/destroy stages.
+if [ "${EGA_SCENARIO_RUN:-0}" != 1 ]; then
+	requested_scenarios="${EGA_SCENARIOS:-}"
+	if [ -z "$requested_scenarios" ]; then
+		requested_scenarios="$(find "$self_dir/scenarios" -maxdepth 1 -type f -name '*.env' -printf '%f\n' \
+			| sed 's/\.env$//' | sort | paste -sd, -)"
+	fi
+	if [ -z "$requested_scenarios" ]; then
+		echo "error: no e2e scenario definitions found" >&2
+		exit 2
+	fi
+	rc=0
+	old_ifs="$IFS"
+	IFS=,
+	read -ra scenario_entries <<< "$requested_scenarios"
+	IFS="$old_ifs"
+	for entry in "${scenario_entries[@]}"; do
+		scenario_name="${entry%%:*}"
+		topology_override=""
+		if [[ "$entry" == *:* ]]; then topology_override="${entry#*:}"; fi
+		echo "========== e2e scenario: $scenario_name${topology_override:+ ($topology_override)} =========="
+		EGA_SCENARIO_RUN=1 EGA_SCENARIOS="$scenario_name" EGA_SCENARIO="$scenario_name" \
+			EGA_TOPOLOGY="$topology_override" \
+			EGA_WORK_DIR="${EGA_WORK_DIR:-/tmp/ega/work}/$scenario_name" \
+			EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR:-/tmp/ega/artifact}/$scenario_name" \
+			"$0" || rc=1
+	done
+	exit "$rc"
+fi
+
 stage="${EGA_STAGE:-full}"
+scenario="${EGA_SCENARIO:-base}"
 : "${EGA_NODE_IMAGE:?}"
 : "${EGA_RUNTIME_SOCK:?}"
 : "${EGA_EE_IMAGE:?}"
-EGA_TOPOLOGY="${EGA_TOPOLOGY:-evpn.clab.yml}"
 EGA_WORK_DIR="${EGA_WORK_DIR:-/tmp/ega/work}"
 
-self_dir="$(cd "$(dirname "$0")" && pwd)"
+scenario_file="${self_dir}/scenarios/${scenario}.env"
+if [ ! -f "$scenario_file" ]; then
+	echo "error: unknown e2e scenario: $scenario (no $scenario_file)" >&2
+	exit 2
+fi
+# Scenario definitions are repository-controlled and contain only defaults.
+# shellcheck disable=SC1090
+source "$scenario_file"
+: "${EGA_TOPOLOGY:?scenario did not define EGA_TOPOLOGY}"
+: "${EGA_INVENTORY:?scenario did not define EGA_INVENTORY}"
+: "${EGA_PLAYBOOKS:?scenario did not define EGA_PLAYBOOKS}"
 
 # containerlab talks to the mounted host socket; podman is its runtime.
 export DOCKER_HOST="unix://${EGA_RUNTIME_SOCK}"
 export CONTAINERLAB_RUNTIME="podman"
 
 src_topo="${self_dir}/topology/${EGA_TOPOLOGY}"
+lab_name="ega-${scenario}"
+
+inventory_src="${self_dir}/${EGA_INVENTORY}"
 
 # containerlab writes its lab dir (clab-<name>/) NEXT TO the topology file, and the repo
 # is mounted read-only. Stage the topology into the writable work dir and deploy from
@@ -35,7 +82,7 @@ cd "$lab_dir"
 
 if [ "$stage" = "destroy" ]; then
 	echo ">> containerlab destroy: $topo"
-	exec containerlab destroy -t "$topo" --cleanup
+	exec containerlab destroy --name "$lab_name" -t "$topo" --cleanup
 fi
 
 # ansible reaches the nodes over SSH, so generate an ephemeral keypair; the topology binds
@@ -54,17 +101,17 @@ cleanup() {
 		echo ">> stage=deploy; leaving lab up for inspection: $topo" >&2
 		return
 	fi
-	containerlab destroy -t "$topo" --cleanup || true
+	containerlab destroy --name "$lab_name" -t "$topo" --cleanup || true
 }
 trap cleanup EXIT
 
 echo ">> containerlab deploy: $topo"
-EGA_NODE_IMAGE="$EGA_NODE_IMAGE" containerlab deploy -t "$topo" --reconfigure
+EGA_NODE_IMAGE="$EGA_NODE_IMAGE" containerlab deploy --name "$lab_name" -t "$topo" --reconfigure
 
 # The nodes are still booting right after deploy (sshd starts only after host-key
 # generation), so wait for it instead of racing the boot.
 export ANSIBLE_HOST_KEY_CHECKING=False
-inv="${lab_dir}/clab-ega-evpn/ansible-inventory.yml"
+inv="${lab_dir}/clab-${lab_name}/ansible-inventory.yml"
 echo ">> waiting for SSH on all nodes"
 ansible -i "$inv" all -u root --private-key "$ssh_key" \
 	-m ansible.builtin.wait_for_connection -a 'timeout=120'
@@ -75,7 +122,7 @@ ansible -i "$inv" all -u root --private-key "$ssh_key" \
 # the work dir persists across runs, and `cp -r` into an existing dir would nest
 # (inventory/inventory/) and silently reuse the stale inventory from an earlier run.
 rm -rf "${lab_dir}/inventory"
-cp -r "${self_dir}/inventory" "${lab_dir}/inventory"
+cp -r "$inventory_src" "${lab_dir}/inventory"
 
 # Run the collection's deploy.yml from the execution environment — the same artifact AAP
 # runs. The EE carries the collection and its derived deps (wireguard-tools for the
@@ -99,12 +146,13 @@ ee_playbook() {
 			-u root --private-key "$ssh_key"
 }
 
-# Build the simulated on-prem side (trunk + fake hosts) BEFORE the product deploy so
-# the appliance role finds the trunk to build its VTEP on; deploy the product; then run
-# the simulated-host data-plane checks.
-ee_playbook network.evpn_gateway_test.simulate
-ee_playbook network.evpn_gateway.deploy
-ee_playbook network.evpn_gateway_test.healthcheck
+# Each scenario owns its playbook sequence. The multihoming sequence sets up its
+# emulated relay, invokes the collection's deploy playbook for the workload and
+# both appliances, then runs scenario-specific assertions.
+read -r -a playbooks <<< "$EGA_PLAYBOOKS"
+for playbook in "${playbooks[@]}"; do
+	ee_playbook "$playbook"
+done
 
 echo ">> deploy + simulated-host health checks complete"
 exit 0
