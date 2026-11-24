@@ -22,10 +22,9 @@ Entry points, by how they are meant to be run:
   skips the EE build (molecule drives the role with the CI image's own ansible, not the shipped EE).
 
 The runner discovers every scenario under `test/e2e/scenarios/` by default. Set
-`EGA_SCENARIOS=multihoming` to run only the CORENET-7502 lane. It configures two appliances with the product role, verifies the shared Ethernet
-Segment identity, checks the requested 802.3ad bond members, and verifies VLAN traffic
-survives one appliance bond being disabled. The same test playbook is intended for later
-qualification runs; only the topology and inventory change.
+`EGA_SCENARIOS=multihoming` to run only the CORENET-7502 scenario. It uses
+`network.evpn_gateway.deploy` to configure both appliances, the relay and the workload
+VTEP, then runs the multihoming assertions.
 
 The remote runner can execute multiple scenarios sequentially in one provisioned lane by
 setting `EGA_SCENARIOS` to comma-separated scenario names, for example:
@@ -51,22 +50,43 @@ device per stretch, attached to the shared bridge as an access port;
 this avoids requiring the SVD-only NetworkManager/nmstate attributes. VLANs 100, 200,
 and 300 are trunked across it.
 
-The lane validates:
+The lane checks the following behavior.
 
-- LACP negotiation on both single-member appliance bonds against the shared edge bond;
-- shared EVPN Ethernet Segment configuration;
-- EVPN BGP session establishment through the relay;
-- distinct appliance ASNs and relay-mediated EVPN sessions (there is no direct
-  appliance-to-appliance BGP/BFD session);
-- Type-1 EAD and Type-4 ESR route generation for the shared Ethernet Segment;
-- VLAN reachability through the shared edge;
-- cloud-side VTEP reachability across EVPN/VXLAN before and after one appliance is
-  taken out of the data path.
+- both edge links in one LACP aggregator and a shared Ethernet Segment with a common
+  anycast gateway IP/MAC;
+- live BFD between each appliance and the relay, and receipt of peer Type-1 and Type-4
+  routes over eBGP through that relay;
+- DF election with distinct preferences, DF takeover after an access or underlay link
+  is disabled, and FRR requesting access protodown after uplink loss;
+- the surviving appliance's Type-2 advertisement for the actual edge-host MAC and
+  zero-loss VXLAN traffic after convergence;
+- exactly one copy of a marked broadcast from the cloud on each stretched VLAN;
+- FRR container crash and restart, including recovery of the Ethernet Segment and
+  VXLAN reachability.
 
-This is CI emulation, not physical NSX DVS/MLAG qualification. It validates the EVPN-MH
-control-plane contract and a Linux LACP edge, but cannot prove NSX/DVS behavior, physical
-switch cabling failure, or vendor-specific RARP handling. Those require a separate
-qualification environment.
+The scenario emulates link loss by administratively disabling one veth. The VM's
+access links reject `protodown`, so the appliance can request it and still remain
+in the edge LACP bundle. In that state, the edge can send ARP and ICMP replies
+to the isolated appliance after the surviving VTEP takes over. Disabling that
+appliance's access link in the VM restored reachability. Qualification needs to
+verify that FRR withdraws and restores the access link on the appliance NIC,
+along with physical power loss, cabling, NSX/DVS behavior, and vendor-specific
+RARP handling.
+
+The pinned OpenShift 4.22 FRR 10.4.3 payload and upstream FRR 10.5.3 both
+delivered duplicate broadcasts in the VM. The upstream split-horizon draft
+delivered one broadcast copy per VLAN with either appliance as DF. A separate
+VM probe also received one marked Ethernet multicast frame per VLAN. Detaching
+the egress filter brought duplicates back in both probes. Passing the broadcast
+check with a supported appliance payload depends on shipping and qualifying
+that filter. The draft leaves unknown unicast outside its scope.
+[FRR split-horizon draft](https://github.com/FRRouting/frr/pull/23741),
+[tested revision](https://github.com/FRRouting/frr/commit/e8a7c9063b79a45c13c63cdbe8d57043e3d72684)
+
+The scenario uses distinct appliance ASNs and a single relay, following the PR review
+direction. The earlier appliance plan proposed a shared ASN with direct iBGP or
+`allowas-in`. With unique ASNs, the relay preserves the original VTEP next hops and
+neither appliance needs a direct peer session or relaxed AS-path loop checks.
 
 All are runner-agnostic — the same scripts work under a Prow test step or a GitHub Actions
 VM; the runner only provides env and collects artifacts.
@@ -131,15 +151,15 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_WORK_DIR` — host dir for the lab working files (the clab lab dir, the ephemeral SSH
   keypair, the staged inventory), mounted at the same path on host and in-container so the
   sibling node/EE containers can bind from it (default `/tmp/ega/work`).
-- `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
-  `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
-  written here until diagnostics/JUnit capture is added (see Testing plan).
-- `EGA_TOPOLOGY` — optional topology override; scenario definitions under `scenarios/` provide
-  the default.
-- `EGA_SCENARIOS` — comma-separated scenario names to run sequentially. When set, it takes
-  precedence over `EGA_SCENARIO`; each scenario gets isolated work and artifact directories.
+- `EGA_ARTIFACT_DIR` — host dir for artifacts, out of the checkout (default
+  `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). The e2e entrypoint writes
+  `<scenario>/run.log` there.
+- `EGA_SCENARIOS` — comma-separated scenario names to run sequentially. When unset, every
+  definition under `scenarios/` is discovered; each scenario gets isolated work and artifact
+  directories.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
-  for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
+  for inspection), or `destroy` (tear down a lab left up by `deploy`). Non-`full` stages
+  require exactly one explicit `EGA_SCENARIOS` entry. Default `full`.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
   unset → use the baked `/src`; the image is the artifact under test in CI).
 - `EGA_RUNTIME_SOCK` — host podman socket (default `/run/podman/podman.sock`).
@@ -173,11 +193,12 @@ inventory, `entrypoint.sh`, tests) without rebuilding the toolchain image (`sudo
 EGA_E2E_SRC="$PWD" test/e2e/run.sh`). It does **not** affect the collection: `deploy.yml` runs
 from `EGA_EE_IMAGE`, so collection edits need `make ee-image`.
 
-Leave the lab up for inspection with `EGA_STAGE=deploy`, then tear it down with
-`EGA_STAGE=destroy`:
+To inspect a lab, run the selected scenario on its rootful host with
+`EGA_STAGE=deploy`. Use the same scenario and work directory for teardown:
 
 ```bash
-sudo EGA_STAGE=destroy test/e2e/run.sh
+sudo EGA_SCENARIOS=multihoming EGA_STAGE=deploy test/e2e/run.sh
+sudo EGA_SCENARIOS=multihoming EGA_STAGE=destroy test/e2e/run.sh
 ```
 
 ## run_remote.sh — remote target (or local, no target)
@@ -289,28 +310,16 @@ mounted socket. A `conftest.py` reads the same inventory/`group_vars` the deploy
 tests and deploy can't drift.
 
 **Scenarios.** Some assertions need a different deploy config (internet vs direct underlay,
-MSS on/off, isolation model). A scenario = base `group_vars/all.yml` + a thin overlay of
-deltas (`scenarios/<name>.yml`, applied as extra-vars), plus a topology variant via
-`EGA_TOPOLOGY` when the change is topological. The same scenario file drives both the deploy
-vars and the test expectations. A full deploy costs minutes, so tests are grouped by
+MSS on/off, isolation model). A scenario definition supplies its topology, inventory, and
+playbook sequence. The same scenario definition drives both the deploy vars and the test
+expectations. A full deploy costs minutes, so tests are grouped by
 scenario: deploy once per scenario, run its tests, tear down (fresh topology each time for
 EVPN-state isolation).
 
-**Orchestration — OPEN.** The single-entrypoint contract holds either way: CI calls `run.sh`
-once; the runner only sets env + collects artifacts; scenario iteration lives in the repo,
-never in runner config. Two candidate shapes, undecided:
-
-- *Harness-driven:* `entrypoint.sh` loops scenarios (clab deploy -> `deploy.yml` ->
-  `pytest -m <scenario>` -> destroy), one JUnit per scenario. Simple, language-agnostic,
-  fabric buildable with no pytest in the loop; serial.
-- *pytest-driven:* a parametrized scenario fixture owns the fabric lifecycle (shelling small
-  reusable deploy/destroy scripts). Native per-scenario reporting, great local DX, and
-  `pytest-xdist` recovers parallelism repo-side; but the fabric lifecycle becomes a pytest
-  concern and the fixtures carry more complexity.
-
-`EGA_SCENARIO` (optional) narrows a run to one scenario for local iteration under either
-shape. Build the seam (scenario overlay + `EGA_SCENARIO` + the first `conftest.py`) with the
-first real assertion; add scenario files lazily as CORENET-7514 / the isolation decision land.
+**Orchestration.** CI calls `run.sh` once; `entrypoint_e2e.sh` discovers or iterates the
+selected scenario names and runs each scenario in an isolated work directory. `EGA_STAGE`
+is supported only for one explicitly selected scenario, which keeps deploy/destroy inspection
+unambiguous. The runner only provisions the target and collects artifacts.
 
 ## Deferred (tracked, not covered yet)
 

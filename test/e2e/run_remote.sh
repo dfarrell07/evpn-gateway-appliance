@@ -28,11 +28,9 @@
 #   REGISTRY_AUTH_FILE   pull secret for the export (default: local docker config; used only if present)
 #   ARTIFACTS    local dir the lane's artifacts are collected into (default /tmp/ega/artifact; Prow
 #                sets it). For a remote target they are copied back here off the target.
-#   EGA_TOPOLOGY, EGA_SCENARIO, EGA_SCENARIOS, EGA_STAGE
-#       topology override, scenario name/list and lifecycle stage passed through to the target.
-#       Scenario selection is coordinated by entrypoint_e2e.sh. When EGA_SCENARIOS is unset,
-#       that entrypoint discovers every definition under test/e2e/scenarios. Legacy
-#       scenario:topology entries remain accepted as topology overrides.
+#   EGA_SCENARIOS, EGA_STAGE
+#       scenario name/list and lifecycle stage passed through to the target. When
+#       EGA_SCENARIOS is unset, entrypoint_e2e.sh discovers every scenario definition.
 set -euo pipefail
 
 # Image exports are several GiB in aggregate; prefer disk-backed staging over
@@ -207,13 +205,11 @@ cat > "${WORK}/lane.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 cd /tmp/ega/build
-EGA_ARTIFACT_DIR="${lane_artifacts}" \
+EGA_ARTIFACT_DIR=$(printf '%q' "${lane_artifacts}") \
 EGA_WORK_DIR="/tmp/ega/work" \
-EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" \
-EGA_TOPOLOGY="${EGA_TOPOLOGY:-}" \
-EGA_SCENARIO="${EGA_SCENARIO:-base}" \
-EGA_SCENARIOS="${EGA_SCENARIOS:-}" \
-EGA_STAGE="${EGA_STAGE:-full}" \
+EGA_ENTRYPOINT=$(printf '%q' "${EGA_ENTRYPOINT}") \
+EGA_SCENARIOS=$(printf '%q' "${EGA_SCENARIOS:-}") \
+EGA_STAGE=$(printf '%q' "${EGA_STAGE:-full}") \
 bash test/e2e/run.sh
 EOF
 chmod +x "${WORK}"/*.sh
