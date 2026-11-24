@@ -20,6 +20,7 @@ ci_image="${EGA_E2E_IMAGE:-localhost/evpn-gateway-appliance-ci:local}"
 build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
 cp "$here/execution-environment.yml" "$build_dir/"
+cp -r "$here/deps" "$build_dir/deps"
 cp -r "$repo_root/ansible" "$build_dir/collection-src"
 cp -r "$repo_root/test/ansible" "$build_dir/test-collection-src"
 
@@ -36,6 +37,7 @@ podman run --rm --user 0 -v "$build_dir:/ee:Z" -w /ee "$ci_image" sh -c '
 # Containerfile or Dockerfile depending on version; let podman auto-detect either.
 bargs=()
 [ -n "${EGA_EE_BASE:-}" ] && bargs=(--build-arg "EE_BASE_IMAGE=${EGA_EE_BASE}")
+bargs+=(--build-arg "ANSIBLE_GALAXY_CLI_COLLECTION_OPTS=--offline")
 podman build -t "$tag" "${bargs[@]}" "$build_dir/context"
 
 # Verify the EE carries the collection + its derived deps.
