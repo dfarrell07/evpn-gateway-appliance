@@ -310,19 +310,31 @@ def main() -> None:
             if rc != 0:
                 status = rc
                 raise SystemExit(status)
-        restart = subprocess.run(
-            [
-                "podman",
-                "exec",
-                container_id,
-                "systemctl",
-                "restart",
-                "frr-container.service",
-                "node-exporter.service",
-            ],
+        # Stop and start rather than restart: a restart hides a unit that an unclean
+        # stop leaves failed.
+        container_units = [unit for unit in UNITS if unit != "payload-load.service"]
+        stop = subprocess.run(
+            ["podman", "exec", container_id, "systemctl", "stop", *container_units],
         )
-        if restart.returncode != 0:
-            status = restart.returncode
+        if stop.returncode != 0:
+            status = stop.returncode
+            raise SystemExit(status)
+        for unit in container_units:
+            state: list[str] = []
+            rc = exec_in(
+                container_id,
+                ["systemctl", "show", "-p", "ActiveState", "--value", unit],
+                stdout_capture=state,
+            )
+            if rc != 0 or state[0].strip() != "inactive":
+                print(f"{unit} did not stop cleanly", file=sys.stderr)
+                status = 1
+                raise SystemExit(status)
+        start = subprocess.run(
+            ["podman", "exec", container_id, "systemctl", "start", *container_units],
+        )
+        if start.returncode != 0:
+            status = start.returncode
             raise SystemExit(status)
         if wait_ready(container_id) != 0:
             status = 1
