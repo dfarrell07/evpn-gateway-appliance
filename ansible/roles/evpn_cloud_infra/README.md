@@ -23,20 +23,10 @@ pods on the Ansible controller into `cloud_workload`.
 
 ## Requirements
 
-- Set `private_ip` to the relay's private IPv4 address without a prefix.
-- `tunnel.onprem_ip` must be an IPv4 address without a prefix. The three BGP ASNs must be
-  distinct and in 1-4294967295.
-- `bgp.max_prefix` must be in 1-4294967295 (default `1000`).
-- For WireGuard, set a distinct IPv4 `tunnel.cloud_ip` without a prefix inside `tunnel.network_cidr`
-  (default `10.44.44.0/24`) and `tunnel.port` in 1-65535. Supply each stretch's IPv4 network CIDR
-  in `stretches[].subnet`, matching the on-prem/workload stretch list. Per-stretch VLANs, names
-  and gateways are not required by this role.
-
-## Known limitations (tracked, not fixed by this role)
-
-- The relay re-advertises every EVPN route from each peer with no
-  route-map/prefix-list/route-target filtering beyond a defensive
-  `maximum-prefix`; see `templates/frr-infra-relay.conf.j2`.
-- WireGuard key generation/loading (`tasks/wireguard_keys.yml`) only runs
-  for `tunnel.type: wireguard`; every task touching key material sets
-  `no_log: true`.
+- Configure `tunnel.onprem_ip` for a single appliance. For all-active multihoming,
+  the relay takes the two `tunnel.onprem_ip` and `bgp.onprem_asn` values from
+  `onprem_appliances` and enables BFD on both sessions. The environment provides
+  the routed transport.
+- `stretches` (only `subnet` is read) must match the on-prem/workload stretch
+  list — used to build the WireGuard server's `AllowedIPs` (wireguard
+  transport only).

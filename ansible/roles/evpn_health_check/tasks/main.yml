@@ -20,6 +20,22 @@
   changed_when: false
   failed_when: "'frr' not in _evpn_health_check_frr_ps.stdout"
 
+- name: "HEALTH [onprem]: Wait for the local Ethernet Segment and FRR startup hold-down"
+  vars:
+    _evpn_health_check_esi: >-
+      03:{{ multihoming.es_sys_mac | lower }}:{{ '%06x' | format(multihoming.es_id | int) | batch(2) | map('join') | join(':') }}
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ _evpn_health_check_esi }} json"
+  register: _evpn_health_check_es
+  changed_when: false
+  retries: 45
+  delay: 5
+  until: >-
+    _evpn_health_check_es.rc == 0 and
+    'operUp' in (_evpn_health_check_es.stdout | from_json).flags | default([])
+  when:
+    - "'onprem_appliances' in group_names"
+    - multihoming.enabled | default(false) | bool
+
 # ═══════════════════════════════════════════════════════════════
 # Infra relay checks
 # ═══════════════════════════════════════════════════════════════
