@@ -27,6 +27,14 @@ dependencies:
     package_pip: ansible-runner
   galaxy:
     collections:
+      - name: _deps/containers-podman-1.21.2.tar.gz
+        type: file
+      - name: _deps/ansible-posix-2.2.2.tar.gz
+        type: file
+      - name: _deps/amazon-aws-12.1.0.tar.gz
+        type: file
+      - name: _deps/ansible-utils-6.1.1.tar.gz
+        type: file
       # Path is relative to the build context; the tarball is staged there by
       # additional_build_files below. build.sh builds it to this stable name.
       - name: _collection/network-evpn_gateway.tar.gz
@@ -39,6 +47,8 @@ dependencies:
 # Copy the collection tarball into the build context so the galaxy install can find it
 # (ansible-builder does not auto-stage local files referenced in galaxy requirements).
 additional_build_files:
+  - src: deps
+    dest: _deps
   - src: network-evpn_gateway.tar.gz
     dest: _collection
   - src: network-evpn_gateway_test.tar.gz
