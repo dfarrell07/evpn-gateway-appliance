@@ -1,0 +1,17 @@
+tunnel: {type: ipsec, mtu_mode: unsafe, onprem_ip: 10.44.44.1, network_cidr: 10.44.44.0/28}
+stretches:
+  - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1, cloud_gateway: 10.42.1.2}
+  - {vlan: 200, name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.1, cloud_gateway: 10.42.2.2}
+evpn_onprem_appliance_ipsec:
+  customer_gateway_ip: 172.20.20.11
+  tunnels:
+    - outside_ip: 172.20.20.21
+      inside_cidr: 169.254.10.0/30
+      aws_bgp_asn: 64512
+      cgw_bgp_asn: 65044
+      secret_preshared_key: TEST_ONLY_EGA_IPSEC_A_1_0123456789abcdefghijklmnopqrstuvwxy
+    - outside_ip: 172.20.20.22
+      inside_cidr: 169.254.11.0/30
+      aws_bgp_asn: 64512
+      cgw_bgp_asn: 65044
+      secret_preshared_key: TEST_ONLY_EGA_IPSEC_A_2_0123456789abcdefghijklmnopqrstuvwxy

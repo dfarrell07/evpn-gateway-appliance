@@ -1,0 +1,7 @@
+---
+tunnel:
+  type: ipsec
+  mtu_mode: unsafe
+  onprem_ip: 10.44.44.1
+  network_cidr: 10.44.44.0/24
+evpn_aws_vpn_sim_management_ip: 172.20.20.13
