@@ -7,9 +7,12 @@
     set -o pipefail;
     podman exec frr vtysh -c "show bgp summary json" |
     python3 -c "import sys,json; d=json.load(sys.stdin);
-    p=d['ipv4Unicast']['peers']['{{ hostvars[infra_relay_host].private_ip }}'];
+    p=d['ipv4Unicast']['peers']['{{ hostvars[item].private_ip }}'];
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
+  loop: "{{ groups['cloud_infra'] | default([infra_relay_host]) }}"
+  loop_control:
+    label: "{{ hostvars[item].private_ip }}"
 
 - name: "HEALTH [workload]: remote VTEP present per VNI"
   ansible.builtin.shell: >

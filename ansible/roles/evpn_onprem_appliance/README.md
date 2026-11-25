@@ -43,6 +43,10 @@ as access ports. Each gateway SVI lives on the corresponding VLAN interface.
 Multihoming adds the appliance bond and Ethernet Segment configuration and
 uses the shared anycast SVI MAC.
 
+For relay HA, set `bgp.infra_peers` to the on-prem BGP addresses of the relays.
+Each peer needs a reachable underlay. The WireGuard client config has one
+endpoint.
+
 ## Example
 
 ```yaml
