@@ -16,29 +16,7 @@
   hosts: cloud_workload
   become: true
   tasks:
-    # As in the product teardown: stop FRR's unit, and with it frr-metrics, before removing FRR.
-    - name: Stop FRR's unit
-      ansible.builtin.systemd_service:
-        name: frr-container.service
-        state: stopped
-      register: _frr_stop
-      failed_when: _frr_stop.failed and 'Could not find' not in (_frr_stop.msg | default(''))
-
-    - name: Stop and remove FRR container
-      containers.podman.podman_container:
-        name: frr
-        state: absent
-
-    - name: Remove bridges and VXLAN interfaces
-      ansible.builtin.shell: |
-        {% for s in stretches %}
-        {% set vni = 10000 + s.vlan %}
-        ip link del br-vni{{ vni }} 2>/dev/null || true
-        ip link del vxlan{{ vni }} 2>/dev/null || true
-        {% endfor %}
-      changed_when: false
-
-    - name: Remove FRR config
-      ansible.builtin.file:
-        path: /etc/frr
-        state: absent
+    - name: Tear down the standalone workload VTEP configuration
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_cloud_workload
+        tasks_from: teardown
