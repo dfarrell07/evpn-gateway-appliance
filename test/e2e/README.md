@@ -306,9 +306,9 @@ to one nested path or a comma-separated list, for example
 `EGA_SCENARIOS=evpn_onprem_appliance/nm_networking/default,evpn_onprem_appliance/nm_networking/modify`.
 Unset or empty runs all scenarios. The Molecule lane does not use `EGA_STAGE`.
 
-The `deploy/teardown` scenario deploys the on-prem appliance, relay and standalone
-workload VTEP, then invokes the shipped appliance teardown playbook and the
-test-only workload role's teardown twice. It checks absent
+The `deploy/teardown` scenario deploys the on-prem appliance and relay, then
+invokes the shipped teardown playbook twice. An inventory-only workload peer
+supplies the relay's BGP input; no workload VTEP is deployed or torn down. It checks absent
 WireGuard and deployment networking, preservation of unrelated resources, and a
 minimal live/saved FRR configuration with stable service and BGP process identity.
 The second teardown must leave this baseline unchanged and report only FRR's
