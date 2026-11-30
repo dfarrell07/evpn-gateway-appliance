@@ -71,9 +71,10 @@ The lane checks the following behavior.
 - DF election with equal preferences and DF takeover after both forwarding
   links and FRR on appliance A are stopped;
 - the surviving appliance's Type-2 advertisement for the actual edge-host MAC and
-  zero-loss VXLAN traffic after convergence;
-- FRR container crash and restart, including recovery of the Ethernet Segment and
-  VXLAN reachability.
+  zero-loss VXLAN traffic initiated from each side after convergence;
+- recovery after the emulated outage and an abrupt FRR container restart. The edge
+  LACP bundle regains both members, the workload receives the restored appliance's
+  Type-2 route for the edge MAC, and both VTEPs become active next hops again.
 
 The default outage test leaves appliance A's management link available for
 restoration. To run the uplink-only scenario, select `EGA_SCENARIOS=multihoming`
@@ -89,9 +90,9 @@ RARP handling.
 
 The pinned OpenShift 4.22 FRR 10.4.3 payload and upstream FRR 10.5.3 both
 delivered duplicate broadcasts in the VM. The upstream split-horizon draft
-delivered one broadcast copy per VLAN with either appliance as DF. A separate
-VM probe also received one marked Ethernet multicast frame per VLAN. Detaching
-the egress filter brought duplicates back in both probes. Passing the broadcast
+delivered one broadcast copy per VLAN with either appliance as DF. The VM also
+received one marked Ethernet multicast frame per VLAN. Detaching
+the egress filter brought duplicates back in both probes. Passing the flooding
 check with a supported appliance payload depends on shipping and qualifying
 that filter. The draft leaves unknown unicast outside its scope.
 [FRR split-horizon draft](https://github.com/FRRouting/frr/pull/23741),
@@ -103,7 +104,7 @@ they came from. That requires a separate reflection probe. Uplink tracking
 observes local link state. A BGP or BFD failure with carrier still up needs
 separate validation, as does access-link withdrawal on the production NIC driver.
 
-### Local broadcast filter experiment
+### Local flooding filter experiment
 
 On a rootful VM runner, build an opt-in appliance image with a locally built FRR
 payload from the revision above. Build FRR with `--enable-splithorizon` and include
@@ -122,9 +123,9 @@ sudo env EGA_E2E_SRC="$PWD" EGA_SCENARIOS=multihoming \
     test/e2e/run.sh
 ```
 
-This runs the one-copy broadcast assertion on each stretch. Repeat with the
-stock appliance image to compare delivery counts. Same-segment reflection and
-unknown-unicast flooding require separate probes.
+This runs the one-copy broadcast and multicast assertions on each stretch. Repeat
+with the stock appliance image to reproduce duplicate delivery. Same-segment
+reflection and unknown-unicast flooding require separate probes.
 
 The scenario uses distinct appliance ASNs and a single relay, following the PR review
 direction. The earlier appliance plan proposed a shared ASN with direct iBGP or

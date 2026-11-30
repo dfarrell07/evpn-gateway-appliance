@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send one identifiable Ethernet broadcast or count copies on a VLAN."""
+"""Send one identifiable Ethernet broadcast or multicast, or count copies on a VLAN."""
 
 import argparse
 import socket
@@ -13,8 +13,10 @@ def main():
     parser.add_argument("interface")
     parser.add_argument("token")
     parser.add_argument("ready_file", nargs="?", type=Path)
+    parser.add_argument("--multicast", action="store_true")
     args = parser.parse_args()
-    broadcast = b"\xff" * 6
+    destination = bytes.fromhex("01005e010203") if args.multicast else b"\xff" * 6
+    traffic = "multicast" if args.multicast else "broadcast"
     ethertype = bytes.fromhex("88b5")
     payload = args.token.encode("ascii")
 
@@ -22,7 +24,7 @@ def main():
         packet.bind((args.interface, 0))
         if args.mode == "send":
             source = packet.getsockname()[4]
-            packet.send((broadcast + source + ethertype + payload).ljust(60, b"\0"))
+            packet.send((destination + source + ethertype + payload).ljust(60, b"\0"))
             return
 
         args.ready_file.touch()
@@ -36,12 +38,12 @@ def main():
                 break
             if (
                 address[2] != socket.PACKET_OUTGOING
-                and frame.startswith(broadcast)
+                and frame.startswith(destination)
                 and frame[12:].startswith(ethertype + payload)
             ):
                 count += 1
         if count != 1:
-            raise SystemExit(f"Expected one broadcast on {args.interface}, received {count}")
+            raise SystemExit(f"Expected one {traffic} on {args.interface}, received {count}")
 
 
 if __name__ == "__main__":

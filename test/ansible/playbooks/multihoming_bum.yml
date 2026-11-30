@@ -1,11 +1,15 @@
 ---
-- name: Verify broadcast delivery across the multihomed Ethernet Segment
+- name: Verify flooded traffic delivery across the multihomed Ethernet Segment
   hosts: cloud_workload
   become: true
   gather_facts: false
   tasks:
-    - name: Verify exactly one copy of each broadcast probe arrives at the edge
+    - name: Verify exactly one copy of each broadcast and multicast probe arrives at the edge
       ansible.builtin.include_tasks: tasks/multihoming_broadcast.yml
-      loop: "{{ stretches }}"
+      vars:
+        stretch: "{{ probe.0 }}"
+        multicast_arg: "{{ '--multicast' if probe.1 == 'multicast' else '' }}"
+      loop: "{{ stretches | product(['broadcast', 'multicast']) | list }}"
       loop_control:
-        loop_var: stretch
+        loop_var: probe
+        label: "VLAN {{ probe.0.vlan }} {{ probe.1 }}"

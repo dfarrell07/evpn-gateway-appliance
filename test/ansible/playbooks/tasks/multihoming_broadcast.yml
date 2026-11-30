@@ -1,12 +1,12 @@
 ---
-- name: Create a unique broadcast probe directory on the edge
+- name: Create a unique flooding probe directory on the edge
   ansible.builtin.tempfile:
     state: directory
     prefix: ega-broadcast-
   delegate_to: edge-host
   register: broadcast_probe
 
-- name: Send one marked broadcast from the workload and count copies at the edge
+- name: Send one marked frame from the workload and count copies at the edge
   vars:
     probe_id: "{{ broadcast_probe.path | basename }}"
   block:
@@ -20,7 +20,7 @@
     - name: Listen for the marked frame on the edge VLAN
       ansible.builtin.command: >-
         python3 {{ broadcast_probe.path }}/probe.py receive edge-br.{{ stretch.vlan }}
-        {{ probe_id }} {{ broadcast_probe.path }}/ready
+        {{ probe_id }} {{ broadcast_probe.path }}/ready {{ multicast_arg }}
       delegate_to: edge-host
       async: 35
       poll: 0
@@ -33,9 +33,9 @@
         timeout: 10
       delegate_to: edge-host
 
-    - name: Emit exactly one marked broadcast frame
+    - name: Emit exactly one marked frame
       ansible.builtin.script: >-
-        {{ playbook_dir }}/files/multihoming_broadcast.py send br-vni{{ 10000 + stretch.vlan }} {{ probe_id }}
+        {{ playbook_dir }}/files/multihoming_broadcast.py send br-vni{{ 10000 + stretch.vlan }} {{ probe_id }} {{ multicast_arg }}
       changed_when: false
 
     - name: Require exactly one copy during the receive window

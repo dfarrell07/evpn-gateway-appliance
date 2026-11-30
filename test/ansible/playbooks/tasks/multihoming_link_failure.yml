@@ -103,6 +103,13 @@
       register: failover_ping
       changed_when: false
       failed_when: failover_ping.rc != 0 or failover_ping.stdout is not search(ping_ok)
+
+    - name: Verify zero-loss VXLAN traffic initiated by the edge after convergence
+      ansible.builtin.command: ping -c 5 -W 1 -I edge-br.100 {{ workload_ip }}
+      delegate_to: edge-host
+      register: edge_failover_ping
+      changed_when: false
+      failed_when: edge_failover_ping.rc != 0 or edge_failover_ping.stdout is not search(ping_ok)
   always:
     - name: Restore the appliance links
       ansible.builtin.command: ip link set dev {{ item }} up

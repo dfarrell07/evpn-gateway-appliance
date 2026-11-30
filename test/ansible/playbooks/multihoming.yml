@@ -134,6 +134,7 @@
   gather_facts: false
   vars:
     edge_ip: 10.42.1.10
+    workload_ip: "{{ (stretches | selectattr('vlan', 'equalto', 100) | first).cloud_gateway }}"
     edge_mac: '02:00:5e:00:10:10'
     esi: '03:02:aa:bb:cc:dd:ee:00:00:01'
     failed_vtep: "{{ hostvars['appliance-a'].tunnel.onprem_ip }}"
