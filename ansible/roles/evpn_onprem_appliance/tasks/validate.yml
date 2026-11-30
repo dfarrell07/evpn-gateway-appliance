@@ -98,6 +98,17 @@
   loop_control:
     label: "{{ item }}"
 
+- name: Require a valid BGP maximum-prefix limit
+  vars:
+    _evpn_onprem_appliance_max_prefix: "{{ bgp.max_prefix | default(1000) }}"
+  ansible.builtin.assert:
+    that:
+      - _evpn_onprem_appliance_max_prefix | int >= 1
+      - _evpn_onprem_appliance_max_prefix | int <= 4294967295
+    fail_msg: >-
+      bgp.max_prefix must be between 1 and 4294967295
+      (got {{ _evpn_onprem_appliance_max_prefix | to_json }}).
+
 # Argument specs accept numeric strings without rewriting role variables. Compare numeric values.
 - name: Require three distinct eBGP ASNs
   ansible.builtin.assert:

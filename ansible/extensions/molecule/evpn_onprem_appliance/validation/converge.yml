@@ -111,6 +111,18 @@
         expect: integers between 1 and 4294967295
         vars:
           bgp: {onprem_asn: 4294967296, infra_asn: 65100, workload_asn: 65200}
+      - description: a negative BGP maximum-prefix limit
+        expect: bgp.max_prefix must be between 1 and 4294967295
+        vars:
+          bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: -1}
+      - description: a zero BGP maximum-prefix limit
+        expect: bgp.max_prefix must be between 1 and 4294967295
+        vars:
+          bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: 0}
+      - description: a BGP maximum-prefix limit above the valid range
+        expect: bgp.max_prefix must be between 1 and 4294967295
+        vars:
+          bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: 4294967296}
       - description: a stretch gateway outside its own subnet
         expect: must be a usable host inside its stretch subnet
         vars:
@@ -224,6 +236,20 @@
       loop: [1, 65535]
       loop_control:
         loop_var: _listen_port
+
+    - name: Accept BGP maximum-prefix boundaries as integers and numeric strings
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: validate
+      vars:
+        infra_relay_host: "{{ _valid.infra_relay_host }}"
+        trunk_interface: "{{ _valid.trunk_interface }}"
+        stretches: "{{ _valid.stretches }}"
+        bgp: "{{ _valid.bgp | combine({'max_prefix': _max_prefix}) }}"
+        tunnel: "{{ _valid.tunnel }}"
+      loop: [1, 4294967295, "1", "4294967295"]
+      loop_control:
+        loop_var: _max_prefix
 
     - name: Require the argument contract through both entry points
       ansible.builtin.include_tasks: ../../resources/validation/reject_contract.yml

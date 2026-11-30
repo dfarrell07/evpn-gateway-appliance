@@ -62,6 +62,10 @@ _contract_cases:
     vars:
       bgp: {onprem_asn: not-an-asn, infra_asn: 65100, workload_asn: 65200}
     expect: "'onprem_asn'.*found in 'bgp'.*cannot be converted to an int"
+  - description: a non-convertible BGP maximum-prefix limit
+    vars:
+      bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: not-a-limit}
+    expect: "'max_prefix'.*found in 'bgp'.*cannot be converted to an int"
   - description: a non-convertible WireGuard port
     vars:
       tunnel: {type: wireguard, onprem_ip: 10.44.44.1, cloud_ip: 10.44.44.2, port: not-a-port}

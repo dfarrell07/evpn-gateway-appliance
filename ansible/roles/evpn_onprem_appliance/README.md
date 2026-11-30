@@ -17,6 +17,7 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
   `onprem_gateway` inside it, excluding the network and broadcast addresses. Write the gateway
   without a prefix.
 - The three BGP ASNs must be distinct and in 1-4294967295.
+- `bgp.max_prefix` must be in 1-4294967295 (default `1000`).
 - `tunnel.onprem_ip` and `tunnel.cloud_ip` must be distinct IPv4 addresses without prefixes,
   both inside `tunnel.network_cidr` (default `10.44.44.0/24`).
 - WireGuard requires `tunnel.port` in 1-65535; other transports do not use it.

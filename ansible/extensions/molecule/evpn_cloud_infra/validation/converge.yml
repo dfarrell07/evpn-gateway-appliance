@@ -24,6 +24,18 @@
       stretches:
         - subnet: 10.42.1.0/24
     _invalid_cases:
+      - description: a malformed relay router ID
+        expect: private_ip must be a plain IPv4 address without a prefix
+        vars:
+          private_ip: not-an-address
+      - description: an IPv6 relay router ID
+        expect: private_ip must be a plain IPv4 address without a prefix
+        vars:
+          private_ip: "fd00:100::1"
+      - description: a relay router ID carrying a prefix
+        expect: private_ip must be a plain IPv4 address without a prefix
+        vars:
+          private_ip: 10.100.0.1/24
       - description: a stretch subnet with host bits set
         expect: canonical IPv4 network
         vars:
@@ -55,6 +67,18 @@
         expect: integers between 1 and 4294967295
         vars:
           bgp: {onprem_asn: 4294967296, infra_asn: 65100, workload_asn: 65200}
+      - description: a negative BGP maximum-prefix limit
+        expect: bgp.max_prefix must be between 1 and 4294967295
+        vars:
+          bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: -1}
+      - description: a zero BGP maximum-prefix limit
+        expect: bgp.max_prefix must be between 1 and 4294967295
+        vars:
+          bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: 0}
+      - description: a BGP maximum-prefix limit above the valid range
+        expect: bgp.max_prefix must be between 1 and 4294967295
+        vars:
+          bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: 4294967296}
       - description: a tunnel endpoint that is not an IPv4 address
         expect: must be a plain IPv4 address
         vars:
@@ -145,6 +169,19 @@
       loop: [1, 65535]
       loop_control:
         loop_var: _listen_port
+
+    - name: Accept BGP maximum-prefix boundaries as integers and numeric strings
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_cloud_infra
+        tasks_from: validate
+      vars:
+        private_ip: "{{ _valid.private_ip }}"
+        stretches: "{{ _valid.stretches }}"
+        bgp: "{{ _valid.bgp | combine({'max_prefix': _max_prefix}) }}"
+        tunnel: "{{ _valid.tunnel }}"
+      loop: [1, 4294967295, "1", "4294967295"]
+      loop_control:
+        loop_var: _max_prefix
 
     - name: Require the argument contract through both entry points
       ansible.builtin.include_tasks: ../../resources/validation/reject_contract.yml

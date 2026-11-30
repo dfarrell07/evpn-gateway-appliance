@@ -25,6 +25,15 @@
   loop_control:
     label: "{{ item.name | default(item.subnet | default('stretch')) }}"
 
+- name: Require a plain IPv4 address for the relay router ID
+  ansible.builtin.assert:
+    that:
+      - private_ip | ansible.utils.ipv4('address') is truthy
+      - (private_ip | ansible.utils.ipv4('address')) == private_ip
+    fail_msg: >-
+      private_ip must be a plain IPv4 address without a prefix
+      (got {{ private_ip | to_json }}): it supplies the relay's BGP router ID.
+
 - name: Require a plain IPv4 address for the on-prem tunnel endpoint
   ansible.builtin.assert:
     that:
@@ -86,6 +95,17 @@
   loop: "{{ [bgp.onprem_asn, bgp.infra_asn, bgp.workload_asn] }}"
   loop_control:
     label: "{{ item }}"
+
+- name: Require a valid BGP maximum-prefix limit
+  vars:
+    _evpn_cloud_infra_max_prefix: "{{ bgp.max_prefix | default(1000) }}"
+  ansible.builtin.assert:
+    that:
+      - _evpn_cloud_infra_max_prefix | int >= 1
+      - _evpn_cloud_infra_max_prefix | int <= 4294967295
+    fail_msg: >-
+      bgp.max_prefix must be between 1 and 4294967295
+      (got {{ _evpn_cloud_infra_max_prefix | to_json }}).
 
 # Argument specs accept numeric strings without rewriting role variables. Compare numeric values.
 - name: Require three distinct eBGP ASNs
