@@ -77,7 +77,7 @@ def main():
         for rc in (0, 1):
             env["PROBE_RC"] = str(rc)
             check("simulated-host gateway probe rc=" + str(rc),
-                  ["-v", "-i", str(inv), str(root / "test/ipsec/healthcheck.yml")],
+                  ["-v", "-i", str(inv), str(root / "test/ipsec/health_check.yml")],
                   "appliance-b -> edge", success=rc == 0)
         return bool(failed)
 
