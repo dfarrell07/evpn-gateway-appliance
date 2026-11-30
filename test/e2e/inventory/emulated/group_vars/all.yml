@@ -52,5 +52,5 @@ monitoring:
 
 # The emulated lane runs WireGuard and IPsec on purpose. Its workload is a standalone VTEP with no cluster
 # to read the MTU from, so it declares one within both budgets.
-evpn_health_check_accept_internet_mode_limits: true
-evpn_health_check_workload_mtu: 1300
+evpn_preflight_accept_internet_mode_limits: true
+evpn_preflight_workload_mtu: 1300

@@ -22,8 +22,7 @@
     # The read-only transport checks that need no appliance, before any billed resource exists.
     - name: Run the transport preflight
       ansible.builtin.include_role:
-        name: evpn_health_check
-        tasks_from: preflight
+        name: evpn_preflight
   roles:
     - role: evpn_aws_infra
       environment:

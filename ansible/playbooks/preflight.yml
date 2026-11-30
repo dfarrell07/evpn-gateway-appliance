@@ -9,5 +9,4 @@
   tasks:
     - name: Run the transport preflight
       ansible.builtin.include_role:
-        name: evpn_health_check
-        tasks_from: preflight
+        name: evpn_preflight

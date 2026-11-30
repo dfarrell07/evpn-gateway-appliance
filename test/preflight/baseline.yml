@@ -29,5 +29,5 @@
   tasks:
     - name: Run the baseline tasks
       ansible.builtin.include_role:
-        name: "{{ playbook_dir }}/../../ansible/roles/evpn_health_check"
-        tasks_from: baseline
+        name: "{{ playbook_dir }}/../../ansible/roles/evpn_onprem_appliance"
+        tasks_from: health_check_baseline
