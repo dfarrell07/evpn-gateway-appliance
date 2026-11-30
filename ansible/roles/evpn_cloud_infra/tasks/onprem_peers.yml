@@ -1,0 +1,47 @@
+---
+- name: Validate each on-prem peer from inventory
+  ansible.builtin.assert:
+    that:
+      - hostvars[item].tunnel.onprem_ip | default('') | length > 0
+      - hostvars[item].bgp.onprem_asn | default(0) | int > 0
+    fail_msg: "Set tunnel.onprem_ip and bgp.onprem_asn for {{ item }}."
+  loop: "{{ groups.get('onprem_appliances', []) }}"
+
+- name: Validate the legacy single-appliance relay input
+  ansible.builtin.assert:
+    that: tunnel.onprem_ip | default('') | length > 0
+    fail_msg: Set the relay's tunnel.onprem_ip for WireGuard or when onprem_appliances is absent.
+  when: tunnel.type == 'wireguard' or not groups.get('onprem_appliances', [])
+
+- name: Initialize the relay peer list
+  ansible.builtin.set_fact:
+    _evpn_cloud_infra_onprem_peers: []
+
+- name: Collect on-prem peer addresses and ASNs
+  ansible.builtin.set_fact:
+    _evpn_cloud_infra_onprem_peers: >-
+      {{ _evpn_cloud_infra_onprem_peers +
+         [{'name': item, 'ip': hostvars[item].tunnel.onprem_ip,
+           'asn': hostvars[item].bgp.onprem_asn, 'bfd': hostvars[item].multihoming is defined}] }}
+  loop: "{{ groups.get('onprem_appliances', []) }}"
+
+- name: Preserve the single-appliance relay inventory
+  ansible.builtin.set_fact:
+    _evpn_cloud_infra_onprem_peers:
+      - name: onprem-appliance
+        ip: "{{ tunnel.onprem_ip }}"
+        asn: "{{ bgp.onprem_asn }}"
+        bfd: false
+  when: not _evpn_cloud_infra_onprem_peers
+
+- name: Validate relay peer count and transport
+  vars:
+    _evpn_cloud_infra_mh_count: "{{ _evpn_cloud_infra_onprem_peers | selectattr('bfd') | list | length }}"
+  ansible.builtin.assert:
+    that:
+      - >-
+        (_evpn_cloud_infra_onprem_peers | length == 1 and _evpn_cloud_infra_mh_count | int == 0)
+        or (_evpn_cloud_infra_onprem_peers | length == 2 and _evpn_cloud_infra_mh_count | int == 2
+            and (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | unique | length == 2)
+            and tunnel.type != 'wireguard')
+    fail_msg: Provide one appliance or two multihoming appliances with distinct addresses and a routed transport.

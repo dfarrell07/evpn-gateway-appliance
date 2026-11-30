@@ -29,3 +29,54 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
   against actual hardware or a real tagged customer trunk (source-audit.md).
 - The role provisions WireGuard. With `ipsec` or `direct-connect`, the environment
   must already provide the routed underlay. The WireGuard mode is single-appliance.
+- The FRR templates set no inbound/outbound route policy beyond a
+  defensive `maximum-prefix`; see the comment at the top of
+  `templates/frr-onprem-appliance.conf.j2`.
+- All-active multihoming is enabled with a shared `multihoming.es_sys_mac`.
+  It requires two appliances and
+  an upstream LACP-capable Ethernet Segment. The role creates persistent
+  NetworkManager bond/member connections; the default remains single-link
+  operation.
+
+## Example
+
+```yaml
+- hosts: onprem_appliances
+  become: true
+  roles:
+    - evpn_onprem_appliance
+  vars:
+    infra_relay_host: infra-router
+    tunnel:
+      type: wireguard
+      port: 51820
+      onprem_ip: 10.44.44.1
+      cloud_ip: 10.44.44.2
+      # network_cidr: 10.44.44.0/24   # optional; defaults shown
+    bgp:
+      onprem_asn: 65044
+      infra_asn: 65100
+      workload_asn: 65200
+    stretches:
+      - vlan: 100
+        name: production
+        subnet: 10.42.1.0/24
+        onprem_gateway: 10.42.1.1
+        cloud_gateway: 10.42.1.2
+    trunk_interface: trunk0
+```
+
+For two appliances in `onprem_appliances`, set `trunk_interface` to the
+physical edge-facing port on each host and configure the same ES MAC. The role
+creates a single-member `bond0`, uses ESI discriminator 1 and sets the anycast
+SVI MAC to `02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
+
+Use direct-connect with a unique `tunnel.onprem_ip` and `bgp.onprem_asn` on
+each host. The role discovers the uplink from the route to `tunnel.cloud_ip`.
+The relay derives the appliance neighbors from inventory and enables BFD.
+
+```yaml
+trunk_interface: eno1
+multihoming:
+  es_sys_mac: "02:aa:bb:cc:dd:ee"
+```

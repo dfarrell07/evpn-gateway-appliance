@@ -40,6 +40,7 @@ ee_playbook() {
 	podman-remote --url "unix://${EGA_RUNTIME_SOCK}" run --rm --net=host --user 0 \
 		-v "${EGA_WORK_DIR}:${EGA_WORK_DIR}:Z" \
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
+		-e "EGA_MULTIHOMING_UPLINK=${EGA_MULTIHOMING_UPLINK:-}" \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \

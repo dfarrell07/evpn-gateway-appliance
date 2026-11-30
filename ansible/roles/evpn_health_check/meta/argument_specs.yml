@@ -53,9 +53,6 @@ argument_specs:
           onprem_ip:
             type: str
             description: Single-appliance peer checked on the relay. In multihoming mode, the relay checks both inventory peers.
-          underlay_interface:
-            type: str
-            description: FRR uplink interface on the appliance. Part of the shared deployment inputs.
           port:
             type: int
             description: WireGuard listen port. Part of the shared playbook configuration model; not used by this role.

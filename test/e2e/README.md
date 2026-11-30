@@ -68,15 +68,17 @@ The lane checks the following behavior.
   anycast gateway IP/MAC;
 - live BFD between each appliance and the relay, and receipt of peer Type-1 and Type-4
   routes over eBGP through that relay;
-- DF election with distinct preferences, DF takeover after an access or underlay link
-  is disabled, and FRR requesting access protodown after uplink loss;
+- DF election with equal preferences and DF takeover after both forwarding
+  links and FRR on appliance A are stopped;
 - the surviving appliance's Type-2 advertisement for the actual edge-host MAC and
   zero-loss VXLAN traffic after convergence;
-- exactly one copy of a marked broadcast from the cloud on each stretched VLAN;
 - FRR container crash and restart, including recovery of the Ethernet Segment and
   VXLAN reachability.
 
-The scenario emulates link loss by administratively disabling one veth. The VM's
+The default outage test leaves appliance A's management link available for
+restoration. To run the uplink-only scenario, select `EGA_SCENARIOS=multihoming`
+and set `EGA_MULTIHOMING_UPLINK=1` when calling `test/e2e/run.sh`.
+That scenario administratively disables the uplink veth. The VM's
 access links reject `protodown`, so the appliance can request it and still remain
 in the edge LACP bundle. In that state, the edge can send ARP and ICMP replies
 to the isolated appliance after the surviving VTEP takes over. Disabling that
@@ -94,6 +96,35 @@ check with a supported appliance payload depends on shipping and qualifying
 that filter. The draft leaves unknown unicast outside its scope.
 [FRR split-horizon draft](https://github.com/FRRouting/frr/pull/23741),
 [tested revision](https://github.com/FRRouting/frr/commit/e8a7c9063b79a45c13c63cdbe8d57043e3d72684)
+
+The one-copy probe checks filtering on the non-DF toward the edge. Local-bias
+filtering also needs to suppress frames sent back toward the Ethernet Segment
+they came from. That requires a separate reflection probe. Uplink tracking
+observes local link state. A BGP or BFD failure with carrier still up needs
+separate validation, as does access-link withdrawal on the production NIC driver.
+
+### Local broadcast filter experiment
+
+On a rootful VM runner, build an opt-in appliance image with a locally built FRR
+payload from the revision above. Build FRR with `--enable-splithorizon` and include
+libbpf in the payload. Use the VM's normal nested CI appliance image as the base
+and build the EE from this checkout.
+
+```bash
+sudo podman build --pull=never -f test/e2e/Containerfile.frr-split-horizon \
+    --build-arg APPLIANCE_IMAGE=localhost/evpn-appliance-rhel10:nested-ci \
+    --build-arg PATCHED_FRR_IMAGE=localhost/ega-frr:pr23741 \
+    -t localhost/evpn-appliance-rhel10:split-horizon-local image/rhel10
+
+sudo env EGA_E2E_SRC="$PWD" EGA_SCENARIOS=multihoming \
+    EGA_NODE_IMAGE=localhost/evpn-appliance-rhel10:split-horizon-local \
+    EGA_PLAYBOOKS='network.evpn_gateway_test.deploy_workload network.evpn_gateway.deploy network.evpn_gateway_test.multihoming_bum' \
+    test/e2e/run.sh
+```
+
+This runs the one-copy broadcast assertion on each stretch. Repeat with the
+stock appliance image to compare delivery counts. Same-segment reflection and
+unknown-unicast flooding require separate probes.
 
 The scenario uses distinct appliance ASNs and a single relay, following the PR review
 direction. The earlier appliance plan proposed a shared ASN with direct iBGP or

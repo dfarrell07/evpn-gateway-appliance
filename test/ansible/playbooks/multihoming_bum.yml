@@ -1,0 +1,11 @@
+---
+- name: Verify broadcast delivery across the multihomed Ethernet Segment
+  hosts: cloud_workload
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Verify exactly one copy of each broadcast probe arrives at the edge
+      ansible.builtin.include_tasks: tasks/multihoming_broadcast.yml
+      loop: "{{ stretches }}"
+      loop_control:
+        loop_var: stretch

@@ -19,18 +19,8 @@ router bgp {{ bgp.infra_asn }}
  neighbor {{ hostvars[host].private_ip }} description {{ host }}
  neighbor {{ hostvars[host].private_ip }} ebgp-multihop 4
 {% endfor %}
-{% set peers = namespace(entries=[]) %}
-{% for host in groups.get('onprem_appliances', []) %}
-{% set appliance = hostvars[host] %}
-{% if appliance.multihoming.enabled | default(false) | bool %}
-{% set peers.entries = peers.entries + [{'ip': appliance.tunnel.onprem_ip, 'asn': appliance.bgp.onprem_asn, 'name': host, 'bfd': true}] %}
-{% endif %}
-{% endfor %}
-{% if not peers.entries %}
-{% set peers.entries = [{'ip': tunnel.onprem_ip, 'asn': bgp.onprem_asn, 'name': 'onprem-appliance', 'bfd': false}] %}
-{% endif %}
  !
-{% for peer in peers.entries %}
+{% for peer in _evpn_cloud_infra_onprem_peers %}
  neighbor {{ peer.ip }} remote-as {{ peer.asn }}
  neighbor {{ peer.ip }} description {{ peer.name }}
 {% if peer.bfd %}
@@ -44,7 +34,7 @@ router bgp {{ bgp.infra_asn }}
   neighbor {{ hostvars[host].private_ip }} activate
   neighbor {{ hostvars[host].private_ip }} soft-reconfiguration inbound
 {% endfor %}
-{% for peer in peers.entries %}
+{% for peer in _evpn_cloud_infra_onprem_peers %}
   neighbor {{ peer.ip }} activate
   neighbor {{ peer.ip }} soft-reconfiguration inbound
 {% endfor %}
@@ -56,7 +46,7 @@ router bgp {{ bgp.infra_asn }}
   neighbor {{ hostvars[host].private_ip }} attribute-unchanged next-hop
   neighbor {{ hostvars[host].private_ip }} maximum-prefix {{ bgp.max_prefix | default(1000) }}
 {% endfor %}
-{% for peer in peers.entries %}
+{% for peer in _evpn_cloud_infra_onprem_peers %}
   neighbor {{ peer.ip }} activate
   neighbor {{ peer.ip }} attribute-unchanged next-hop
   neighbor {{ peer.ip }} maximum-prefix {{ bgp.max_prefix | default(1000) }}

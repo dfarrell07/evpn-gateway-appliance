@@ -17,7 +17,7 @@ router bgp {{ bgp.workload_asn }}
 {% set infra_host = hostvars[infra_relay_host] %}
 {% set onprem = namespace(asns=[]) %}
 {% for host in groups.get('onprem_appliances', []) %}
-{% if hostvars[host].multihoming.enabled | default(false) | bool %}
+{% if hostvars[host].multihoming is defined %}
 {% set onprem.asns = onprem.asns + [hostvars[host].bgp.onprem_asn] %}
 {% endif %}
 {% endfor %}

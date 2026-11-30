@@ -18,17 +18,15 @@
 desiredState:
   interfaces:
 {% if stretches | length > 0 %}
-{% if multihoming.enabled | default(false) | bool %}
-{% for iface in multihoming.bond_interfaces %}
-    - name: {{ iface }}
+{% if multihoming is defined %}
+    - name: {{ trunk_interface }}
       type: ethernet
       state: up
-      profile-name: ega-{{ trunk_interface }}-{{ iface }}
-{% endfor %}
-    - name: {{ trunk_interface }}
+      profile-name: ega-{{ _evpn_onprem_appliance_trunk_port }}-{{ trunk_interface }}
+    - name: {{ _evpn_onprem_appliance_trunk_port | default(trunk_interface) }}
       type: bond
       state: up
-      profile-name: ega-{{ trunk_interface }}
+      profile-name: ega-{{ _evpn_onprem_appliance_trunk_port | default(trunk_interface) }}
       ipv4: {enabled: false}
       ipv6: {enabled: false}
       link-aggregation:
@@ -40,9 +38,7 @@ desiredState:
           min_links: 1
           xmit_hash_policy: layer3+4
         port:
-{% for iface in multihoming.bond_interfaces %}
-          - {{ iface }}
-{% endfor %}
+          - {{ trunk_interface }}
 {% endif %}
     - name: trunk-br
       type: linux-bridge
@@ -54,14 +50,14 @@ desiredState:
         options:
           stp: {enabled: false}
         port:
-          - name: {{ trunk_interface }}
+          - name: {{ _evpn_onprem_appliance_trunk_port | default(trunk_interface) }}
             vlan:
               mode: trunk
               trunk-tags:
 {% for s in stretches %}
                 - id: {{ s.vlan }}
 {% endfor %}
-{% if multihoming.enabled | default(false) | bool %}
+{% if multihoming is defined %}
 {% for s in stretches %}
           - name: vxlan{{ 10000 + s.vlan }}
             vlan:
@@ -76,8 +72,8 @@ desiredState:
       state: up
       profile-name: ega-vlan-{{ s.vlan }}
       vlan: {base-iface: trunk-br, id: {{ s.vlan }}}
-{% if multihoming.enabled | default(false) | bool %}
-      mac-address: {{ multihoming.anycast_mac }}
+{% if multihoming is defined %}
+      mac-address: 02:00:5e:00:00:01
       ipv4:
         enabled: true
         dhcp: false
@@ -91,7 +87,7 @@ desiredState:
       state: up
       profile-name: ega-vxlan-{{ vni }}
       vxlan: {id: {{ vni }}, local: {{ tunnel.onprem_ip }}, destination-port: 4789, learning: false}
-{% if not (multihoming.enabled | default(false) | bool) %}
+{% if not (multihoming is defined) %}
     - name: br-vni{{ vni }}
       type: linux-bridge
       state: up

@@ -1,0 +1,14 @@
+# Local opt-in overlay for FRRouting/frr#23741. The normal appliance build
+# still embeds its supported payload.
+ARG APPLIANCE_IMAGE
+ARG PATCHED_FRR_IMAGE
+FROM ${PATCHED_FRR_IMAGE} AS patched-frr
+FROM ${APPLIANCE_IMAGE}
+ARG TARGETARCH
+COPY embed-payload.py /tmp/embed-payload.py
+RUN --mount=type=bind,from=patched-frr,source=/,target=/run/payload/frr,ro \
+    mv /usr/lib/containers-image-cache/frr /tmp/stock-frr-payload \
+    && python3 /tmp/embed-payload.py /run/payload/frr \
+        /usr/lib/containers-image-cache/frr "${TARGETARCH}" \
+        '{"User":"root","Entrypoint":["/usr/bin/tini","--"],"Cmd":["/usr/lib/frr/docker-start"]}' \
+    && rm -r /tmp/stock-frr-payload /tmp/embed-payload.py

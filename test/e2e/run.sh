@@ -17,6 +17,8 @@
 #   EGA_ARTIFACT_DIR  host dir for produced artifacts (reserved; nothing is written here yet);
 #                     out of the checkout, Prow sets this to $ARTIFACTS  [default: /tmp/ega/artifact]
 #   EGA_SCENARIOS     comma-separated scenario names; entrypoint discovers all by default
+#   EGA_PLAYBOOKS     optional playbook list for local scenarios that accept an override
+#   EGA_MULTIHOMING_UPLINK  set to 1 to exercise uplink-only loss in the multihoming playbook
 #   EGA_STAGE         full (deploy+validate+teardown) | deploy (leave up) | destroy  [default: full]
 #                     e2e deploy/destroy require one explicit EGA_SCENARIOS name
 #   EGA_E2E_SRC       bind this repo checkout over the image's baked /src for live dev of the
@@ -90,6 +92,8 @@ rc=0
 	-e "EGA_NODE_IMAGE=$EGA_NODE_IMAGE" \
 	-e "EGA_EE_IMAGE=$EGA_EE_IMAGE" \
 	-e "EGA_SCENARIOS=$EGA_SCENARIOS" \
+	-e "EGA_PLAYBOOKS=${EGA_PLAYBOOKS:-}" \
+	-e "EGA_MULTIHOMING_UPLINK=${EGA_MULTIHOMING_UPLINK:-}" \
 	-e "EGA_RUNTIME_SOCK=$EGA_RUNTIME_SOCK" \
 	-e "EGA_WORK_DIR=$EGA_WORK_DIR" \
 	-e "EGA_ARTIFACT_DIR=$EGA_ARTIFACT_DIR" \

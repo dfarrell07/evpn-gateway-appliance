@@ -1,8 +1,9 @@
 ---
-- name: Disconnect the appliance link and verify failover
+- name: Disconnect the selected appliance paths and verify failover
   block:
-    - name: Take the appliance link down
-      ansible.builtin.command: ip link set dev {{ failed_link }} down
+    - name: Take the selected appliance links down
+      ansible.builtin.command: ip link set dev {{ item }} down
+      loop: "{{ failed_links }}"
       delegate_to: appliance-a
       changed_when: true
 
@@ -16,7 +17,14 @@
       retries: 15
       delay: 1
       until: "'uplinkDown' in (uplink_state.stdout | from_json).protodownReasons | default([])"
-      when: failed_link == hostvars['appliance-a'].tunnel.underlay_interface
+      when: not (appliance_outage | bool)
+
+    - name: Stop routing on the isolated appliance
+      ansible.builtin.systemd:
+        name: frr-container.service
+        state: stopped
+      delegate_to: appliance-a
+      when: appliance_outage | bool
 
     - name: Verify the relay detects the underlay failure through BFD
       ansible.builtin.command: podman exec frr vtysh -c "show bfd peer {{ failed_vtep }} json"
@@ -25,8 +33,7 @@
       changed_when: false
       retries: 15
       delay: 1
-      until: failed_bfd.rc == 0 and (failed_bfd.stdout | from_json).status | default('') == 'down'
-      when: failed_link == hostvars['appliance-a'].tunnel.underlay_interface
+      until: failed_bfd.rc == 0 and (failed_bfd.stdout | from_json).status | default('absent') in ['down', 'absent']
 
     - name: Wait for the surviving appliance to become DF
       vars:
@@ -97,20 +104,27 @@
       changed_when: false
       failed_when: failover_ping.rc != 0 or failover_ping.stdout is not search(ping_ok)
   always:
-    - name: Restore the appliance link
-      ansible.builtin.command: ip link set dev {{ failed_link }} up
+    - name: Restore the appliance links
+      ansible.builtin.command: ip link set dev {{ item }} up
+      loop: "{{ failed_links }}"
       delegate_to: appliance-a
       changed_when: true
 
     - name: Restore the test topology's static routes after bringing the uplink back
       ansible.builtin.command: >-
-        ip route replace {{ item }} via {{ hostvars['appliance-a'].tunnel.cloud_ip }} dev {{ failed_link }}
+        ip route replace {{ item }} via {{ hostvars['appliance-a'].tunnel.cloud_ip }} dev {{ uplink_link }}
       delegate_to: appliance-a
       changed_when: true
       loop:
         - 10.200.0.0/24
         - 10.44.44.4/30
-      when: failed_link == hostvars['appliance-a'].tunnel.underlay_interface
+
+    - name: Restart routing on the restored appliance
+      ansible.builtin.systemd:
+        name: frr-container.service
+        state: started
+      delegate_to: appliance-a
+      when: appliance_outage | bool
 
 - name: Verify control and data plane recovery after link restoration
   ansible.builtin.include_tasks: multihoming_recovery.yml

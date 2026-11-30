@@ -1,4 +1,16 @@
 ---
+- name: Resolve and validate relay on-prem peers
+  ansible.builtin.include_role:
+    name: evpn_cloud_infra
+    tasks_from: onprem_peers
+  when: "'cloud_infra' in group_names"
+
+- name: Require the relay address on each appliance
+  ansible.builtin.assert:
+    that: tunnel.cloud_ip | default('') | length > 0
+    fail_msg: Set tunnel.cloud_ip on this appliance for the BGP health check.
+  when: "'onprem_appliances' in group_names"
+
 # Health checks run on all hosts, but tasks are conditional on group membership.
 
 # Resolve the workload peers when none are known yet (deploy flow or static
@@ -23,7 +35,7 @@
 - name: "HEALTH [onprem]: Wait for the local Ethernet Segment and FRR startup hold-down"
   vars:
     _evpn_health_check_esi: >-
-      03:{{ multihoming.es_sys_mac | lower }}:{{ '%06x' | format(multihoming.es_id | int) | batch(2) | map('join') | join(':') }}
+      03:{{ multihoming.es_sys_mac | lower }}:00:00:01
   ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ _evpn_health_check_esi }} json"
   register: _evpn_health_check_es
   changed_when: false
@@ -34,7 +46,7 @@
     'operUp' in (_evpn_health_check_es.stdout | from_json).flags | default([])
   when:
     - "'onprem_appliances' in group_names"
-    - multihoming.enabled | default(false) | bool
+    - multihoming is defined
 
 # ═══════════════════════════════════════════════════════════════
 # Infra relay checks
@@ -53,7 +65,9 @@
 # asserts report which peers are missing.
 - name: "HEALTH [infra]: BGP sessions are Established"
   vars:
-    _evpn_health_check_peers: "{{ [tunnel.onprem_ip] + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}"
+    _evpn_health_check_peers: >-
+      {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
+         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
   register: _evpn_health_check_bgp_summary
   until: >-
@@ -70,7 +84,9 @@
 
 - name: "HEALTH [infra]: EVPN prefixes are received"
   vars:
-    _evpn_health_check_peers: "{{ [tunnel.onprem_ip] + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}"
+    _evpn_health_check_peers: >-
+      {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
+         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
   register: _evpn_health_check_evpn_summary
   until: >-
@@ -97,22 +113,15 @@
     label: "{{ item }}"
   when: "'cloud_infra' in group_names"
 
-- name: "HEALTH [infra]: BGP session to on-prem is Established"
+- name: "HEALTH [infra]: Every on-prem peer is established and advertising EVPN prefixes"
   ansible.builtin.assert:
     that:
-      - (_evpn_health_check_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(tunnel.onprem_ip, {}).get('state', 'not found') == 'Established'
-    fail_msg: >-
-      BGP session to the on-prem appliance ({{ tunnel.onprem_ip }}) is
-      {{ (_evpn_health_check_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(tunnel.onprem_ip, {}).get('state', 'not found') }}
-  when: "'cloud_infra' in group_names"
-
-- name: "HEALTH [infra]: EVPN prefixes received from on-prem"
-  ansible.builtin.assert:
-    that:
-      - ((_evpn_health_check_evpn_summary.stdout | from_json).peers.get(tunnel.onprem_ip, {}).get('pfxRcd', 0) | int) > 0
-    fail_msg: >-
-      The relay received no EVPN prefixes from the on-prem appliance
-      ({{ tunnel.onprem_ip }})
+      - (_evpn_health_check_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(item.ip, {}).get('state') == 'Established'
+      - (_evpn_health_check_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('pfxRcd', 0) | int > 0
+    fail_msg: "On-prem peer {{ item.name }} ({{ item.ip }}) is down or has advertised no EVPN prefixes."
+  loop: "{{ _evpn_cloud_infra_onprem_peers }}"
+  loop_control:
+    label: "{{ item.name }}"
   when: "'cloud_infra' in group_names"
 
 - name: "HEALTH [infra]: EVPN prefixes received from workload peer"

@@ -2,7 +2,6 @@
 # Common values for the emulated multihoming fabric. Per-appliance underlay
 # addresses and ASNs remain in hosts.yml because they are intentionally unique.
 infra_relay_host: relay
-workload_vtep_host: workload
 bgp:
   onprem_asn: 65044
   infra_asn: 65100
