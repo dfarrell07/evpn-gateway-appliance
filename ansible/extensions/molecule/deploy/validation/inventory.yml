@@ -16,6 +16,9 @@ all:
     _valid_stretches:
       - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
     stretches: "{{ _valid_stretches }}"
+    # The transport preflight's acknowledgment and a workload MTU within the IPsec budget.
+    evpn_health_check_accept_internet_mode_limits: true
+    evpn_health_check_workload_mtu: 1300
     # A placeholder handoff, so an IPsec run does not read one from AWS; deployment never reaches its use.
     _ipsec_handoff:
       customer_gateway_ip: 192.0.2.10
