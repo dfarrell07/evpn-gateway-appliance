@@ -30,7 +30,7 @@
       register: frr_config
 
     - name: Read the negotiated bond state
-      ansible.builtin.command: cat /proc/net/bonding/bond0
+      ansible.builtin.command: cat /proc/net/bonding/ega-bond0
       register: bond_state
       changed_when: false
       retries: 15
@@ -172,12 +172,16 @@
       register: appliance_uplink_route
       changed_when: false
 
+    - name: Verify multihoming failover with only the access link down
+      ansible.builtin.include_tasks: tasks/multihoming_link_failure.yml
+      vars:
+        appliance_outage: false
+
     - name: Exercise outage of the appliance forwarding and routing paths
       ansible.builtin.include_tasks: tasks/multihoming_link_failure.yml
       vars:
-        failed_links: "{{ [access_link, uplink_link] if appliance_outage else [uplink_link] }}"
         uplink_link: "{{ (appliance_uplink_route.stdout | from_json | first).dev }}"
-        appliance_outage: "{{ lookup('ansible.builtin.env', 'EGA_MULTIHOMING_UPLINK') != '1' }}"
+        appliance_outage: true
 
     - name: Record the FRR service instance before crashing the container
       ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service

@@ -14,3 +14,5 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance
         tasks_from: nm_networking
+      vars:
+        _evpn_onprem_appliance_trunk_port: "{{ trunk_interface }}"

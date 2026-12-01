@@ -31,14 +31,14 @@
 - name: Add the multihoming bond profile name
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_desired_conns: >-
-      {{ _evpn_onprem_appliance_desired_conns + ['ega-' ~ _evpn_onprem_appliance_trunk_port | default(trunk_interface)] }}
+      {{ _evpn_onprem_appliance_desired_conns + [_evpn_onprem_appliance_trunk_port] }}
   when: multihoming is defined
 
 - name: Add multihoming bond-member profile names
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_desired_conns: >-
       {{ _evpn_onprem_appliance_desired_conns +
-         ['ega-' ~ _evpn_onprem_appliance_trunk_port ~ '-' ~ trunk_interface] }}
+         [_evpn_onprem_appliance_trunk_port ~ '-' ~ trunk_interface] }}
   when: multihoming is defined
 
 - name: Add the per-stretch profile names
@@ -78,7 +78,7 @@
          | selectattr('controller', 'defined')
          | selectattr('controller', 'equalto', 'trunk-br')
          | map(attribute='name')
-         | reject('equalto', _evpn_onprem_appliance_trunk_port | default(trunk_interface)) | list }}
+         | reject('equalto', _evpn_onprem_appliance_trunk_port) | list }}
 
 # ── Render + apply ──────────────────────────────────────────────
 - name: Ensure the state directory exists

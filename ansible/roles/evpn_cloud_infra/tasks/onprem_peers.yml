@@ -7,12 +7,6 @@
     fail_msg: "Set tunnel.onprem_ip and bgp.onprem_asn for {{ item }}."
   loop: "{{ groups.get('onprem_appliances', []) }}"
 
-- name: Validate the legacy single-appliance relay input
-  ansible.builtin.assert:
-    that: tunnel.onprem_ip | default('') | length > 0
-    fail_msg: Set the relay's tunnel.onprem_ip for WireGuard or when onprem_appliances is absent.
-  when: tunnel.type == 'wireguard' or not groups.get('onprem_appliances', [])
-
 - name: Initialize the relay peer list
   ansible.builtin.set_fact:
     _evpn_cloud_infra_onprem_peers: []
@@ -25,14 +19,16 @@
            'asn': hostvars[item].bgp.onprem_asn, 'bfd': hostvars[item].multihoming is defined}] }}
   loop: "{{ groups.get('onprem_appliances', []) }}"
 
-- name: Preserve the single-appliance relay inventory
+# A standalone relay can still be configured without appliance inventory.
+# In a fabric inventory, the appliance host vars are the source for each peer.
+- name: Use the configured peer for a standalone relay
   ansible.builtin.set_fact:
     _evpn_cloud_infra_onprem_peers:
       - name: onprem-appliance
         ip: "{{ tunnel.onprem_ip }}"
         asn: "{{ bgp.onprem_asn }}"
         bfd: false
-  when: not _evpn_cloud_infra_onprem_peers
+  when: not groups.get('onprem_appliances', [])
 
 - name: Validate relay peer count and transport
   vars:

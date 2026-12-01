@@ -68,64 +68,24 @@ The lane checks the following behavior.
   anycast gateway IP/MAC;
 - live BFD between each appliance and the relay, and receipt of peer Type-1 and Type-4
   routes over eBGP through that relay;
-- DF election with equal preferences and DF takeover after both forwarding
-  links and FRR on appliance A are stopped;
-- the surviving appliance's Type-2 advertisement for the actual edge-host MAC and
+- DF election with equal preferences and takeover after the access link alone
+  goes down. Appliance A keeps its BGP and BFD sessions with the relay and
+  withdraws its Type-1 Ethernet A-D per-ES route, leaving appliance B as the
+  sole active EVPN next hop for the edge MAC;
+- DF takeover after the appliance uplink goes down, FRR requests access
+  protodown, and the test then disconnects the access link and stops FRR;
+- the surviving appliance's Type-2 advertisement for the edge-host MAC and
   zero-loss VXLAN traffic initiated from each side after convergence;
-- recovery after the emulated outage and an abrupt FRR container restart. The edge
-  LACP bundle regains both members, the workload receives the restored appliance's
-  Type-2 route for the edge MAC, and both VTEPs become active next hops again.
+- recovery after both link failures and an abrupt FRR container restart. The
+  edge LACP bundle regains both members, the workload receives the restored
+  appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
 
-The default outage test leaves appliance A's management link available for
-restoration. To run the uplink-only scenario, select `EGA_SCENARIOS=multihoming`
-and set `EGA_MULTIHOMING_UPLINK=1` when calling `test/e2e/run.sh`.
-That scenario administratively disables the uplink veth. The VM's
-access links reject `protodown`, so the appliance can request it and still remain
-in the edge LACP bundle. In that state, the edge can send ARP and ICMP replies
-to the isolated appliance after the surviving VTEP takes over. Disabling that
-appliance's access link in the VM restored reachability. Qualification needs to
-verify that FRR withdraws and restores the access link on the appliance NIC,
-along with physical power loss, cabling, NSX/DVS behavior, and vendor-specific
-RARP handling.
-
-The pinned OpenShift 4.22 FRR 10.4.3 payload and upstream FRR 10.5.3 both
-delivered duplicate broadcasts in the VM. The upstream split-horizon draft
-delivered one broadcast copy per VLAN with either appliance as DF. The VM also
-received one marked Ethernet multicast frame per VLAN. Detaching
-the egress filter brought duplicates back in both probes. Passing the flooding
-check with a supported appliance payload depends on shipping and qualifying
-that filter. The draft leaves unknown unicast outside its scope.
-[FRR split-horizon draft](https://github.com/FRRouting/frr/pull/23741),
-[tested revision](https://github.com/FRRouting/frr/commit/e8a7c9063b79a45c13c63cdbe8d57043e3d72684)
-
-The one-copy probe checks filtering on the non-DF toward the edge. Local-bias
-filtering also needs to suppress frames sent back toward the Ethernet Segment
-they came from. That requires a separate reflection probe. Uplink tracking
-observes local link state. A BGP or BFD failure with carrier still up needs
-separate validation, as does access-link withdrawal on the production NIC driver.
-
-### Local flooding filter experiment
-
-On a rootful VM runner, build an opt-in appliance image with a locally built FRR
-payload from the revision above. Build FRR with `--enable-splithorizon` and include
-libbpf in the payload. Use the VM's normal nested CI appliance image as the base
-and build the EE from this checkout.
-
-```bash
-sudo podman build --pull=never -f test/e2e/Containerfile.frr-split-horizon \
-    --build-arg APPLIANCE_IMAGE=localhost/evpn-appliance-rhel10:nested-ci \
-    --build-arg PATCHED_FRR_IMAGE=localhost/ega-frr:pr23741 \
-    -t localhost/evpn-appliance-rhel10:split-horizon-local image/rhel10
-
-sudo env EGA_E2E_SRC="$PWD" EGA_SCENARIOS=multihoming \
-    EGA_NODE_IMAGE=localhost/evpn-appliance-rhel10:split-horizon-local \
-    EGA_PLAYBOOKS='network.evpn_gateway_test.deploy_workload network.evpn_gateway.deploy network.evpn_gateway_test.multihoming_bum' \
-    test/e2e/run.sh
-```
-
-This runs the one-copy broadcast and multicast assertions on each stretch. Repeat
-with the stock appliance image to reproduce duplicate delivery. Same-segment
-reflection and unknown-unicast flooding require separate probes.
+The outage test leaves the management link up for restoration. The lab veth
+does not enforce protodown, so the test checks FRR's request before bringing
+the access link down explicitly. Access-link withdrawal on production NICs,
+physical power loss, cable pulls, and NSX/DVS behavior need separate validation.
+Flood suppression on a supported FRR payload is also a separate qualification
+step. [Upstream FRR split-horizon work](https://github.com/FRRouting/frr/pull/23741)
 
 The scenario uses distinct appliance ASNs and a single relay, following the PR review
 direction. The earlier appliance plan proposed a shared ASN with direct iBGP or

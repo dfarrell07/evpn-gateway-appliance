@@ -68,7 +68,7 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 
 For two appliances in `onprem_appliances`, set `trunk_interface` to the
 physical edge-facing port on each host and configure the same ES MAC. The role
-creates a single-member `bond0`, uses ESI discriminator 1 and sets the anycast
+creates a single-member `ega-bond0`, uses ESI discriminator 1 and sets the anycast
 SVI MAC to `02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
 
 Use direct-connect with a unique `tunnel.onprem_ip` and `bgp.onprem_asn` on

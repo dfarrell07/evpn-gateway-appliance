@@ -12,31 +12,17 @@
   ansible.builtin.include_tasks: discover_peers.yml
   when: groups['cloud_workload'] | default([]) | length <= 0
 
-- name: Detect bootc image
-  ansible.builtin.command: bootc status --format=json
-  register: evpn_cloud_infra_bootc_status
-  changed_when: false
-  failed_when: false
-
-- name: Set bootc image fact
-  ansible.builtin.set_fact:
-    evpn_cloud_infra_bootc: "{{ evpn_cloud_infra_bootc_status.rc == 0 }}"
-
 - name: Generate/load WireGuard keys
   ansible.builtin.include_tasks: wireguard_keys.yml
   when: tunnel.type == 'wireguard'
 
 - name: Install packages (skipped on bootc images)
-  # bootc images are immutable and already carry the runtime dependencies;
-  # attempting dnf there would fail or create an unmanaged mutable layer.
   ansible.builtin.dnf:
     name: >-
       {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils']
          + (['wireguard-tools'] if tunnel.type == 'wireguard' else []) }}
     state: present
-  when:
-    - ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']
-    - not evpn_cloud_infra_bootc
+  when: ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']
 
 - name: Enable IP forwarding
   ansible.posix.sysctl:
