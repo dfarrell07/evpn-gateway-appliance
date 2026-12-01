@@ -10,7 +10,11 @@ all:
     infra_relay_host: relay-valid
     private_ip: 10.100.0.1
     trunk_interface: trunk0
-    tunnel: {type: "{{ _transport | default('direct-connect') }}", onprem_ip: 10.44.44.1, cloud_ip: 10.44.44.2}
+    tunnel:
+      type: "{{ _transport | default('direct-connect') }}"
+      onprem_ip: 10.44.44.1
+      cloud_ip: 10.44.44.2
+      next_hop: 10.99.0.1
     _valid_bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200}
     bgp: "{{ _valid_bgp }}"
     _valid_stretches:
@@ -42,12 +46,14 @@ all:
             type: "{{ _transport | default('direct-connect') }}"
             onprem_ip: 10.44.44.1
             cloud_ip: 10.44.44.2
+            next_hop: 10.99.0.1
             network_cidr: 10.44.44.0/25
         appliance-invalid:
           tunnel:
             type: "{{ _transport | default('direct-connect') }}"
             onprem_ip: 10.44.44.129
             cloud_ip: 10.44.44.130
+            next_hop: 10.99.0.1
             network_cidr: 10.44.44.128/25
           stretches: >-
             {{ [{'vlan': 4095, 'name': 'invalid', 'subnet': '10.42.1.0/24', 'onprem_gateway': '10.42.1.1'}]
