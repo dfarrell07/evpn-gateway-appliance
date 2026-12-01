@@ -1,6 +1,12 @@
 ---
 # Read-only checks for an already configured relay; no deployment tasks are run.
 
+- name: Check Direct Connect multihoming qualification
+  ansible.builtin.include_role:
+    name: evpn_onprem_appliance
+    tasks_from: check_dx_multihoming
+  when: tunnel.type == 'direct-connect'
+
 - name: Resolve relay on-prem peers
   ansible.builtin.include_tasks: onprem_peers.yml
 
@@ -25,8 +31,8 @@
 
 # One snapshot per summary; the checks below assert against it. Poll until
 # every required peer converges; a failed poll is just "not ready" — the
-# asserts report which peers are missing. With IPsec the on-prem peers are
-# EVPN-only, so they are not in the IPv4 unicast summary.
+# asserts report which peers are missing. Only WireGuard's on-prem peer is in
+# the IPv4 unicast summary; the others are EVPN-only.
 - name: "HEALTH [infra]: BGP sessions are Established"
   vars:
     _evpn_cloud_infra_health_peers: >-
@@ -104,3 +110,21 @@
   register: _evpn_cloud_infra_health_vxlan_ifaces
   changed_when: false
   failed_when: _evpn_cloud_infra_health_vxlan_ifaces.rc != 0 or _evpn_cloud_infra_health_vxlan_ifaces.stdout_lines | length > 0
+
+# The appliance's ping (health_check_direct_connect.yml) proves only the on-prem to cloud direction, since echo
+# replies leave with DF clear. Probe the cloud to on-prem direction from the relay, through the same
+# TGW and circuit as the workload's VXLAN: 1522 bytes of ICMP payload + 28 bytes of headers.
+- name: "HEALTH [infra]: Direct Connect return path carries 1550-byte packets"
+  ansible.builtin.command: ping -c 3 -W 2 -I {{ private_ip }} -M do -s 1522 {{ item }}
+  loop: >-
+    {{ groups['onprem_appliances'] | default([]) | map('extract', hostvars)
+       | map(attribute='tunnel', default=tunnel) | map(attribute='onprem_ip') | unique | list }}
+  # Every reply, as on the appliance (health_check_direct_connect.yml).
+  environment:
+    LC_ALL: C
+  changed_when: false
+  register: _evpn_cloud_infra_health_dx_return_ping
+  until: _evpn_cloud_infra_health_dx_return_ping.rc == 0 and ' 0% packet loss' in _evpn_cloud_infra_health_dx_return_ping.stdout
+  retries: 6
+  delay: 5
+  when: tunnel.type == 'direct-connect'

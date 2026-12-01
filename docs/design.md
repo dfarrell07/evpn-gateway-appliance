@@ -326,7 +326,7 @@ tunnel:
 | --- | --- | --- | --- | --- |
 | `wireguard` | Infra VPC EC2 | Appliance (wg-quick) | ~1400 inner | Dev/test |
 | `ipsec` | AWS TGW (Site-to-Site VPN) | Appliance (Libreswan) | 1399 (AWS-imposed) | Customers without DX |
-| `direct-connect` | AWS DX Gateway → TGW | Customer's DX circuit | Up to 9001 (jumbo) | Production |
+| `direct-connect` | AWS DX Gateway → TGW | Customer's DX circuit | Up to 8500 (transit VIF) | Production |
 
 **WireGuard** — terminates on the infra VPC router. Ansible generates
 keys, deploys configs, opens SG rules. Works behind NAT, zero cost.
@@ -354,9 +354,11 @@ Libreswan on the appliance with the tunnel parameters. The BGP session
 runs over the VPN tunnel inside addresses (169.254.x.x link-local),
 provided by AWS.
 
-**Direct Connect** — Ansible skips all tunnel setup and only configures
-FRR, VXLAN, and bridges. Assumes IP reachability between VTEPs already
-exists via the customer's DX circuit.
+**Direct Connect** — the customer's DX gateway and transit VIFs carry the
+underlay. Provisioning associates the existing DX gateway with the TGW;
+on the appliance, Ansible configures no tunnel, only FRR static routes to
+the VPCs through the customer router (`tunnel.next_hop`), VXLAN and
+bridges. `mtu_mode: safe` only.
 
 ### MTU Modes
 
@@ -368,7 +370,7 @@ fits depends on the underlay MTU:
 | WireGuard over internet | ~1400 | No |
 | AWS Site-to-Site VPN | 1399 | No |
 | Direct Connect (default) | 1500 | No |
-| Direct Connect (jumbo) | 9001 | Yes |
+| Direct Connect (jumbo, transit VIF) | 8500 | Yes |
 | Any underlay ≥ 1600 | ≥ 1600 | Yes |
 
 The `mtu_mode` setting controls how the appliance handles this:
@@ -434,7 +436,7 @@ Direct Connect circuit with jumbo frames from a DX partner.
 
 ```mermaid
 graph LR
-    OP["Customer On-Prem"] -- "circuit" --> DX["DX Partner PoP<br/>jumbo 9001"]
+    OP["Customer On-Prem"] -- "circuit" --> DX["DX Partner PoP<br/>jumbo 8500"]
     DX -- "Direct Connect" --> GW["AWS DX Gateway"]
     GW --> TGW["Transit Gateway"]
     TGW --> VPCs["Workload VPCs"]
@@ -626,16 +628,20 @@ The checks do not change managed-host configuration.
 - FRR container running
 - WireGuard interface up (if tunnel.type == wireguard)
 - BGP session to workload is Established
-- BGP session to on-prem is Established
+- EVPN session to each appliance is Established (also IPv4 unicast for WireGuard)
 - EVPN prefixes relayed from on-prem (pfxRcd > 0)
 - EVPN prefixes relayed from workload (pfxRcd > 0)
 - No VXLAN interfaces exist (confirms relay-only role)
+- Direct Connect carries unfragmented 1550-byte packets from the relay to every appliance VTEP
 
 **On-prem appliance:**
 
 - FRR container running
 - WireGuard interface up (if tunnel.type == wireguard)
-- BGP session to infra is Established
+- WireGuard IPv4 BGP session to the relay is Established
+- IPsec has both Child SAs and both AWS underlay BGP peers, with optional controller-side VPN telemetry
+- Direct Connect carries unfragmented 1550-byte packets to each workload VTEP, with optional controller-side DX telemetry
+- Loss and average RTT are recorded from the appliance VTEP to each workload VTEP
 - Each VNI has ≥ 1 remote VTEP
 - Local Ethernet Segment operationally up (when two appliances are configured)
 

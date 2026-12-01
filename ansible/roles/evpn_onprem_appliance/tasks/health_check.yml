@@ -1,5 +1,9 @@
 ---
 # Read-only checks for an already configured appliance; no deployment tasks are run.
+- name: Check Direct Connect multihoming qualification
+  ansible.builtin.include_tasks: check_dx_multihoming.yml
+  when: tunnel.type == 'direct-connect'
+
 # The relay discovers empty workload inventory in a full run. An appliance-only
 # run still needs those peers for the baseline.
 - name: Discover OCP frr-k8s workload peers when running without the relay
@@ -47,11 +51,15 @@
     p=d['ipv4Unicast']['peers']['{{ tunnel.cloud_ip }}'];
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
-  when: tunnel.type != 'ipsec'
+  when: tunnel.type == 'wireguard'
 
 - name: Check on-prem IPsec health
   ansible.builtin.include_tasks: health_check_ipsec.yml
   when: tunnel.type == 'ipsec'
+
+- name: Check on-prem Direct Connect health
+  ansible.builtin.include_tasks: health_check_direct_connect.yml
+  when: tunnel.type == 'direct-connect'
 
 - name: "HEALTH [onprem]: remote VTEP present per VNI"
   ansible.builtin.shell: >
@@ -67,4 +75,3 @@
 
 - name: Record the loss and RTT baseline to the workload VTEP
   ansible.builtin.include_tasks: baseline.yml
-  when: tunnel.type in ['wireguard', 'ipsec']
