@@ -3,7 +3,8 @@
 # Usage: ansible-playbook playbooks/preflight.yml
 
 - name: Check the transport before deployment
-  # Every host in the run, including under --limit; the checks only read inventory and, for an unset workload MTU, the cluster.
+  # Every host in the run, including under --limit. The checks change nothing; an unset workload MTU is read
+  # from the cluster, and direct-connect also reads the appliance's routes.
   hosts: all
   gather_facts: false
   any_errors_fatal: true

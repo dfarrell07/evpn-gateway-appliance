@@ -37,11 +37,11 @@
 
 # One snapshot per summary; the checks below assert against it. Poll until
 # every required peer converges; a failed poll is just "not ready" — the
-# asserts report which peers are missing. With IPsec the on-prem peers are
-# EVPN-only, so they are not in the IPv4 unicast summary.
+# asserts report which peers are missing. Only WireGuard's on-prem peer is in
+# the IPv4 unicast summary; the others are EVPN-only.
 - name: "HEALTH [infra]: BGP sessions are Established"
   vars:
-    _evpn_health_check_peers: "{{ ([] if tunnel.type == 'ipsec' else [tunnel.onprem_ip]) + _evpn_health_check_workload_ips }}"
+    _evpn_health_check_peers: "{{ ([tunnel.onprem_ip] if tunnel.type == 'wireguard' else []) + _evpn_health_check_workload_ips }}"
   ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
   register: _evpn_health_check_bgp_summary
   until: >-
@@ -94,7 +94,7 @@
       {{ (_evpn_health_check_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(tunnel.onprem_ip, {}).get('state', 'not found') }}
   when:
     - "'cloud_infra' in group_names"
-    - tunnel.type != 'ipsec'
+    - tunnel.type == 'wireguard'
 
 - name: "HEALTH [infra]: EVPN prefixes received from on-prem"
   ansible.builtin.assert:
@@ -127,6 +127,26 @@
   failed_when: _evpn_health_check_vxlan_ifaces.rc != 0 or _evpn_health_check_vxlan_ifaces.stdout_lines | length > 0
   when: "'cloud_infra' in group_names"
 
+# The appliance's ping (direct_connect.yml) proves only the on-prem to cloud direction, since echo
+# replies leave with DF clear. Probe the cloud to on-prem direction from the relay, through the same
+# TGW and circuit as the workload's VXLAN: 1522 bytes of ICMP payload + 28 bytes of headers.
+- name: "HEALTH [infra]: Direct Connect return path carries 1550-byte packets"
+  ansible.builtin.command: ping -c 3 -W 2 -I {{ private_ip }} -M do -s 1522 {{ item }}
+  loop: >-
+    {{ groups['onprem_appliances'] | default([]) | map('extract', hostvars)
+       | map(attribute='tunnel', default=tunnel) | map(attribute='onprem_ip') | unique | list }}
+  # Every reply, as on the appliance (direct_connect.yml).
+  environment:
+    LC_ALL: C
+  changed_when: false
+  register: _evpn_health_check_dx_return_ping
+  until: _evpn_health_check_dx_return_ping.rc == 0 and ' 0% packet loss' in _evpn_health_check_dx_return_ping.stdout
+  retries: 6
+  delay: 5
+  when:
+    - "'cloud_infra' in group_names"
+    - tunnel.type == 'direct-connect'
+
 # ═══════════════════════════════════════════════════════════════
 # On-prem appliance checks
 # ═══════════════════════════════════════════════════════════════
@@ -149,13 +169,19 @@
   changed_when: false
   when:
     - "'onprem_appliances' in group_names"
-    - tunnel.type != 'ipsec'
+    - tunnel.type == 'wireguard'
 
 - name: Check on-prem IPsec health
   ansible.builtin.include_tasks: ipsec.yml
   when:
     - "'onprem_appliances' in group_names"
     - tunnel.type == 'ipsec'
+
+- name: Check on-prem Direct Connect health
+  ansible.builtin.include_tasks: direct_connect.yml
+  when:
+    - "'onprem_appliances' in group_names"
+    - tunnel.type == 'direct-connect'
 
 - name: "HEALTH [onprem]: remote VTEP present per VNI"
   ansible.builtin.shell: >
