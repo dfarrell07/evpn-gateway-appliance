@@ -1,5 +1,5 @@
 ---
-# Verify teardown reached the empty state: no ega-* profiles, no per-stretch VNI bridges, no trunk
+# Verify teardown reached the empty state: no ega-* profiles, no per-stretch VLAN interfaces, no trunk
 # bridge, and the trunk NIC survives but is detached — released at runtime and with no lingering
 # controller reference in its keyfile. Each check captures state (failed_when:false) then asserts with a
 # readable message.
@@ -20,22 +20,22 @@
         that: "_conns.stdout_lines | select('match', '^ega-') | list | length == 0"
         fail_msg: "ega-* profiles still present: {{ _conns.stdout_lines | select('match', '^ega-') | list }}"
 
-    - name: Query each per-stretch VNI bridge
-      ansible.builtin.command: ip link show br-vni{{ 10000 + item.vlan }}
+    - name: Query each per-stretch VLAN interface
+      ansible.builtin.command: ip link show trunk.{{ item.vlan }}
       loop: "{{ stretches }}"
       loop_control:
-        label: "br-vni{{ 10000 + item.vlan }}"
+        label: "trunk.{{ item.vlan }}"
       register: _vni
       changed_when: false
       failed_when: false
 
-    - name: No per-stretch VNI bridge remains
+    - name: No per-stretch VLAN interface remains
       ansible.builtin.assert:
         that: item.rc != 0
-        fail_msg: "br-vni{{ 10000 + item.item.vlan }} is still present"
+        fail_msg: "trunk.{{ item.item.vlan }} is still present"
       loop: "{{ _vni.results }}"
       loop_control:
-        label: "br-vni{{ 10000 + item.item.vlan }}"
+        label: "trunk.{{ item.item.vlan }}"
 
     - name: Query the trunk bridge
       ansible.builtin.command: ip link show trunk-br

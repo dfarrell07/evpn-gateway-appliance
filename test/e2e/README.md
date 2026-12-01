@@ -57,7 +57,7 @@ appliance; each appliance contributes one link through its own single-member 802
 bond. This follows the FRR EVPN-MH test topology and models the shared edge actor without
 pretending that a plain Linux bridge implements vendor-specific MLAG.
 Both appliances run FRR EVPN-MH with the same numeric discriminator and system MAC,
-which produces the shared Type-3 ESI. The multihoming path uses one fixed-VNI VXLAN
+which produces the shared Type-3 ESI. Both appliance modes use one fixed-VNI VXLAN
 device per stretch, attached to the shared bridge as an access port;
 this avoids requiring the SVD-only NetworkManager/nmstate attributes. VLANs 100, 200,
 and 300 are trunked across it.

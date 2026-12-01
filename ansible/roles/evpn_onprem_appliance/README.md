@@ -38,6 +38,11 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 - The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
   pair would advertise the same ESI.
 
+Both modes attach fixed-VNI VXLAN interfaces to the shared VLAN-aware bridge
+as access ports. Each gateway SVI lives on the corresponding VLAN interface.
+Multihoming adds the appliance bond and Ethernet Segment configuration and
+uses the shared anycast SVI MAC.
+
 ## Example
 
 ```yaml
