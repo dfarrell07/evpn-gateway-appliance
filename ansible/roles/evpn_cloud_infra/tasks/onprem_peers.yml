@@ -16,10 +16,10 @@
     _evpn_cloud_infra_onprem_peers: >-
       {{ _evpn_cloud_infra_onprem_peers +
          [{'name': item, 'ip': hostvars[item].tunnel.onprem_ip,
-           'asn': hostvars[item].bgp.onprem_asn, 'bfd': hostvars[item].multihoming is defined}] }}
+           'asn': hostvars[item].bgp.onprem_asn, 'bfd': groups['onprem_appliances'] | length == 2}] }}
   loop: "{{ groups.get('onprem_appliances', []) }}"
 
-# A standalone relay can still be configured without appliance inventory.
+# A standalone relay without appliance inventory can peer with one appliance.
 # In a fabric inventory, the appliance host vars are the source for each peer.
 - name: Use the configured peer for a standalone relay
   ansible.builtin.set_fact:
@@ -31,13 +31,11 @@
   when: not groups.get('onprem_appliances', [])
 
 - name: Validate relay peer count and transport
-  vars:
-    _evpn_cloud_infra_mh_count: "{{ _evpn_cloud_infra_onprem_peers | selectattr('bfd') | list | length }}"
   ansible.builtin.assert:
     that:
       - >-
-        (_evpn_cloud_infra_onprem_peers | length == 1 and _evpn_cloud_infra_mh_count | int == 0)
-        or (_evpn_cloud_infra_onprem_peers | length == 2 and _evpn_cloud_infra_mh_count | int == 2
+        _evpn_cloud_infra_onprem_peers | length == 1
+        or (_evpn_cloud_infra_onprem_peers | length == 2
             and (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | unique | length == 2)
             and tunnel.type != 'wireguard')
     fail_msg: Provide one appliance or two multihoming appliances with distinct addresses and a routed transport.

@@ -25,7 +25,9 @@ pods on the Ansible controller into `cloud_workload`.
 
 - The relay reads the BGP peer address and ASN from each host in
   `onprem_appliances` and enables BFD for multihoming. A standalone relay
-  without that group uses its own `tunnel.onprem_ip` and `bgp.onprem_asn`.
+  without that group can peer with one appliance using the relay's configured
+  `tunnel.onprem_ip` and `bgp.onprem_asn`. A multihomed pair requires appliance
+  inventory even when only the relay is deployed.
   WireGuard uses the relay's configured `tunnel.onprem_ip` for its client peer.
 - `stretches` (only `subnet` is read) must match the on-prem/workload stretch
   list — used to build the WireGuard server's `AllowedIPs` (wireguard

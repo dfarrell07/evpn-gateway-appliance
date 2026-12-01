@@ -13,7 +13,7 @@
       delay: 2
       until:
         - "'Number of ports: 2' in edge_bond.stdout"
-        - "'Partner Mac Address: ' ~ hostvars['appliance-a'].multihoming.es_sys_mac in edge_bond.stdout"
+        - "'Partner Mac Address: 02:65:67:61:00:01' in edge_bond.stdout"
 
 - name: Validate the two deployed appliances
   hosts: onprem_appliances
@@ -60,7 +60,7 @@
     - name: Assert the appliance presents the shared LACP actor identity
       ansible.builtin.assert:
         that:
-          - "'System MAC address: 02:aa:bb:cc:dd:ee' in bond_state.stdout"
+          - "'System MAC address: 02:65:67:61:00:01' in bond_state.stdout"
         fail_msg: >-
           {{ inventory_hostname }} did not present the shared ESI/LACP actor
           system MAC on its appliance bond.
@@ -72,7 +72,7 @@
             'evpn mh es-id 1' in
             (frr_config.content | b64decode)
           - >-
-            'evpn mh es-sys-mac 02:aa:bb:cc:dd:ee' in
+            'evpn mh es-sys-mac 02:65:67:61:00:01' in
             (frr_config.content | b64decode)
         fail_msg: >-
           {{ inventory_hostname }} did not render the shared CORENET-7502
@@ -108,13 +108,13 @@
       delay: 2
       until:
         - evpn_type1.rc == 0
-        - "'03:02:aa:bb:cc:dd:ee:00:00:01' in evpn_type1.stdout"
+        - "'03:02:65:67:61:00:01:00:00:01' in evpn_type1.stdout"
       loop: "{{ stretches }}"
 
     - name: Verify Type-4 discovery and the expected DF role on each appliance
       vars:
         es: "{{ es_state.stdout | from_json }}"
-      ansible.builtin.command: podman exec frr vtysh -c "show evpn es 03:02:aa:bb:cc:dd:ee:00:00:01 json"
+      ansible.builtin.command: podman exec frr vtysh -c "show evpn es 03:02:65:67:61:00:01:00:00:01 json"
       register: es_state
       changed_when: false
       retries: 20
@@ -136,7 +136,7 @@
     edge_ip: 10.42.1.10
     workload_ip: "{{ (stretches | selectattr('vlan', 'equalto', 100) | first).cloud_gateway }}"
     edge_mac: '02:00:5e:00:10:10'
-    esi: '03:02:aa:bb:cc:dd:ee:00:00:01'
+    esi: '03:02:65:67:61:00:01:00:00:01'
     failed_vtep: "{{ hostvars['appliance-a'].tunnel.onprem_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].tunnel.onprem_ip }}"
     access_link: "{{ hostvars['appliance-a'].trunk_interface }}"

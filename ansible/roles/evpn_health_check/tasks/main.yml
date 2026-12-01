@@ -28,8 +28,7 @@
 
 - name: "HEALTH [onprem]: Wait for the local Ethernet Segment and FRR startup hold-down"
   vars:
-    _evpn_health_check_esi: >-
-      03:{{ multihoming.es_sys_mac | lower }}:00:00:01
+    _evpn_health_check_esi: "03:02:65:67:61:00:01:00:00:01"
   ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ _evpn_health_check_esi }} json"
   register: _evpn_health_check_es
   changed_when: false
@@ -40,7 +39,7 @@
     'operUp' in (_evpn_health_check_es.stdout | from_json).flags | default([])
   when:
     - "'onprem_appliances' in group_names"
-    - multihoming is defined
+    - groups.get('onprem_appliances', []) | length == 2
 
 # ═══════════════════════════════════════════════════════════════
 # Infra relay checks

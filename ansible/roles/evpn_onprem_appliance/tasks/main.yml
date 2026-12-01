@@ -1,11 +1,16 @@
 ---
+- name: Validate the number of on-prem appliances
+  ansible.builtin.assert:
+    that: groups.get('onprem_appliances', []) | length in [1, 2]
+    fail_msg: Define one appliance or one appliance pair in onprem_appliances.
+
 - name: Select the interface attached to the trunk bridge
   ansible.builtin.set_fact:
-    _evpn_onprem_appliance_trunk_port: "{{ 'ega-bond0' if multihoming is defined else trunk_interface }}"
+    _evpn_onprem_appliance_trunk_port: "{{ 'ega-bond0' if _evpn_onprem_appliance_multihoming else trunk_interface }}"
 
 - name: Validate all-active multihoming configuration
   ansible.builtin.include_tasks: multihoming.yml
-  when: multihoming is defined
+  when: _evpn_onprem_appliance_multihoming
 
 - name: Generate/load WireGuard keys
   # include_role (not a playbook_dir-relative path) so this resolves correctly once installed from a collection (ci-bootstrap-spec.md, "Cross-role include").
@@ -55,7 +60,7 @@
 
 - name: Validate the configured multihoming bond
   ansible.builtin.include_tasks: multihoming_validate.yml
-  when: multihoming is defined
+  when: _evpn_onprem_appliance_multihoming
 
 # ── FRR ────────────────────────────────────────────────────────
 - name: Reconcile FRR configuration

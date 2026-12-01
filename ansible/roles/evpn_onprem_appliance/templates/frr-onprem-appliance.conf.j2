@@ -7,14 +7,14 @@ hostname {{ inventory_hostname }}
 log syslog informational
 no ipv6 forwarding
 !
-{% if multihoming is defined %}
+{% if _evpn_onprem_appliance_multihoming %}
 interface {{ _evpn_onprem_appliance_trunk_port }}
  evpn mh es-id 1
- evpn mh es-sys-mac {{ multihoming.es_sys_mac }}
+ evpn mh es-sys-mac {{ _evpn_onprem_appliance_es_sys_mac }}
 exit
 !
 {% endif %}
-{% if multihoming is defined %}
+{% if _evpn_onprem_appliance_multihoming %}
 interface {{ _evpn_onprem_appliance_uplink }}
  evpn mh uplink
 exit
@@ -29,7 +29,7 @@ router bgp {{ bgp.onprem_asn }}
  !
  neighbor {{ tunnel.cloud_ip }} remote-as {{ bgp.infra_asn }}
  neighbor {{ tunnel.cloud_ip }} description infra-relay
-{% if multihoming is defined %}
+{% if _evpn_onprem_appliance_multihoming %}
  neighbor {{ tunnel.cloud_ip }} bfd
 {% endif %}
  !
@@ -48,7 +48,7 @@ router bgp {{ bgp.onprem_asn }}
   vni {{ vni }}
    rd {{ tunnel.onprem_ip }}:{{ vni }}
    route-target import {{ bgp.onprem_asn }}:{{ vni }}
-{% if multihoming is defined %}
+{% if _evpn_onprem_appliance_multihoming %}
    route-target import {{ hostvars[_evpn_onprem_appliance_mh_peer_name].bgp.onprem_asn }}:{{ vni }}
 {% endif %}
    route-target import {{ bgp.workload_asn }}:{{ vni }}

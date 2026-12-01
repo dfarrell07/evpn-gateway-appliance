@@ -17,7 +17,7 @@
 # trunk, so detach all). _evpn_onprem_appliance_absent lists ega-* interfaces no longer desired, marked absent.
 interfaces:
 {% if stretches | length > 0 %}
-{% if multihoming is defined %}
+{% if _evpn_onprem_appliance_multihoming %}
   - name: {{ trunk_interface }}
     type: ethernet
     state: up
@@ -31,7 +31,7 @@ interfaces:
     link-aggregation:
       mode: 802.3ad
       options:
-        ad_actor_system: {{ multihoming.es_sys_mac }}
+        ad_actor_system: {{ _evpn_onprem_appliance_es_sys_mac }}
         lacp_rate: fast
         miimon: 100
         min_links: 1
@@ -56,7 +56,7 @@ interfaces:
 {% for s in stretches %}
               - id: {{ s.vlan }}
 {% endfor %}
-{% if multihoming is defined %}
+{% if _evpn_onprem_appliance_multihoming %}
 {% for s in stretches %}
         - name: vxlan{{ 10000 + s.vlan }}
           vlan:
@@ -71,7 +71,7 @@ interfaces:
     state: up
     profile-name: ega-vlan-{{ s.vlan }}
     vlan: {base-iface: trunk-br, id: {{ s.vlan }}}
-{% if multihoming is defined %}
+{% if _evpn_onprem_appliance_multihoming %}
     mac-address: 02:00:5e:00:00:01
     ipv4:
       enabled: true
@@ -86,7 +86,7 @@ interfaces:
     state: up
     profile-name: ega-vxlan-{{ vni }}
     vxlan: {id: {{ vni }}, local: {{ tunnel.onprem_ip }}, destination-port: 4789, learning: false}
-{% if not (multihoming is defined) %}
+{% if not _evpn_onprem_appliance_multihoming %}
   - name: br-vni{{ vni }}
     type: linux-bridge
     state: up

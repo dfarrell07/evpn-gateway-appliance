@@ -32,20 +32,20 @@
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_desired_conns: >-
       {{ _evpn_onprem_appliance_desired_conns + [_evpn_onprem_appliance_trunk_port] }}
-  when: multihoming is defined
+  when: _evpn_onprem_appliance_multihoming
 
 - name: Add multihoming bond-member profile names
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_desired_conns: >-
       {{ _evpn_onprem_appliance_desired_conns +
          [_evpn_onprem_appliance_trunk_port ~ '-' ~ trunk_interface] }}
-  when: multihoming is defined
+  when: _evpn_onprem_appliance_multihoming
 
 - name: Add the per-stretch profile names
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_desired_conns: >-
       {{ _evpn_onprem_appliance_desired_conns +
-         (['ega-vxlan-' ~ (10000 + item.vlan)] if multihoming is defined else
+         (['ega-vxlan-' ~ (10000 + item.vlan)] if _evpn_onprem_appliance_multihoming else
           ['ega-bridge-vni' ~ (10000 + item.vlan), 'ega-vxlan-' ~ (10000 + item.vlan)]) +
          ['ega-vlan-' ~ item.vlan] }}
   loop: "{{ stretches }}"

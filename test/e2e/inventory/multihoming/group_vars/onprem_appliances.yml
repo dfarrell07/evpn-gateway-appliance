@@ -1,4 +1,2 @@
 ---
 trunk_interface: eth1
-multihoming:
-  es_sys_mac: "02:aa:bb:cc:dd:ee"

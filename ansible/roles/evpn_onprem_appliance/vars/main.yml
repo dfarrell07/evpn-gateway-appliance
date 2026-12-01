@@ -1,0 +1,3 @@
+---
+_evpn_onprem_appliance_multihoming: "{{ groups.get('onprem_appliances', []) | length == 2 }}"
+_evpn_onprem_appliance_es_sys_mac: "02:65:67:61:00:01"

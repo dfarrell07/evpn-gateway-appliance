@@ -32,11 +32,11 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 - The FRR templates set no inbound/outbound route policy beyond a
   defensive `maximum-prefix`; see the comment at the top of
   `templates/frr-onprem-appliance.conf.j2`.
-- All-active multihoming is enabled with a shared `multihoming.es_sys_mac`.
-  It requires two appliances and
-  an upstream LACP-capable Ethernet Segment. The role creates persistent
-  NetworkManager bond/member connections; the default remains single-link
-  operation.
+- One appliance in `onprem_appliances` uses single-link mode. Two appliances
+  use all-active multihoming and require an upstream LACP-capable Ethernet
+  Segment. The role creates persistent NetworkManager bond and member profiles.
+- The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
+  pair would advertise the same ESI.
 
 ## Example
 
@@ -67,16 +67,11 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 ```
 
 For two appliances in `onprem_appliances`, set `trunk_interface` to the
-physical edge-facing port on each host and configure the same ES MAC. The role
-creates a single-member `ega-bond0`, uses ESI discriminator 1 and sets the anycast
-SVI MAC to `02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
+physical edge-facing port on each host. The role creates a single-member
+`ega-bond0` with the ES system MAC `02:65:67:61:00:01` and discriminator 1,
+yielding ESI `03:02:65:67:61:00:01:00:00:01`. The anycast SVI MAC is
+`02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
 
 Use direct-connect with a unique `tunnel.onprem_ip` and `bgp.onprem_asn` on
 each host. The role discovers the uplink from the route to `tunnel.cloud_ip`.
 The relay derives the appliance neighbors from inventory and enables BFD.
-
-```yaml
-trunk_interface: eno1
-multihoming:
-  es_sys_mac: "02:aa:bb:cc:dd:ee"
-```

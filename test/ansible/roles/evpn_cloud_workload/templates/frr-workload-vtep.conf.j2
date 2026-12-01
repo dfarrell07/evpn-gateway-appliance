@@ -15,12 +15,8 @@ router bgp {{ bgp.workload_asn }}
  no bgp default ipv4-unicast
  !
 {% set infra_host = hostvars[infra_relay_host] %}
-{% set onprem = namespace(asns=[]) %}
-{% for host in groups.get('onprem_appliances', []) %}
-{% if hostvars[host].multihoming is defined %}
-{% set onprem.asns = onprem.asns + [hostvars[host].bgp.onprem_asn] %}
-{% endif %}
-{% endfor %}
+{% set onprem_hosts = groups.get('onprem_appliances', []) %}
+{% set onprem_asns = onprem_hosts | map('extract', hostvars, ['bgp', 'onprem_asn']) | list if onprem_hosts | length == 2 else [bgp.onprem_asn] %}
  neighbor {{ infra_host.private_ip }} remote-as {{ bgp.infra_asn }}
  neighbor {{ infra_host.private_ip }} description infra-relay
  neighbor {{ infra_host.private_ip }} ebgp-multihop 4
@@ -40,7 +36,7 @@ router bgp {{ bgp.workload_asn }}
   vni {{ vni }}
    rd {{ private_ip }}:{{ vni }}
    route-target import {{ bgp.workload_asn }}:{{ vni }}
-{% for asn in onprem.asns | default([bgp.onprem_asn], true) | unique | sort %}
+{% for asn in onprem_asns | unique | sort %}
    route-target import {{ asn }}:{{ vni }}
 {% endfor %}
    route-target export {{ bgp.workload_asn }}:{{ vni }}

@@ -4,32 +4,26 @@
     that:
       - tunnel.type != 'wireguard'
       - stretches | length > 0
-      - groups.get('onprem_appliances', []) | length == 2
       - trunk_interface != _evpn_onprem_appliance_trunk_port
-      - multihoming.es_sys_mac is defined
-      - multihoming.es_sys_mac is match('^[0-9A-Fa-f][26AaEe](:[0-9A-Fa-f]{2}){5}$')
-      - multihoming.es_sys_mac | lower != '02:00:5e:00:00:01'
     fail_msg: >-
       Multihoming requires two appliances, a routed transport, at least
-      one stretch, a physical trunk and a locally administered ES MAC distinct
-      from the shared anycast MAC.
+      one stretch and a physical trunk.
 
 - name: Find the other appliance in inventory
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_mh_peer_name: "{{ groups['onprem_appliances'] | reject('equalto', inventory_hostname) | first }}"
 
-- name: Validate matching Ethernet Segment and distinct routed identities
+- name: Validate distinct routed identities
   vars:
     _evpn_onprem_appliance_mh_peer: "{{ hostvars[_evpn_onprem_appliance_mh_peer_name] }}"
   ansible.builtin.assert:
     that:
-      - _evpn_onprem_appliance_mh_peer.multihoming.es_sys_mac | default('') | lower == multihoming.es_sys_mac | lower
       - _evpn_onprem_appliance_mh_peer.tunnel.onprem_ip | default('') | length > 0
       - _evpn_onprem_appliance_mh_peer.tunnel.onprem_ip != tunnel.onprem_ip
       - _evpn_onprem_appliance_mh_peer.bgp.onprem_asn | default(0) | int > 0
       - _evpn_onprem_appliance_mh_peer.bgp.onprem_asn | int != bgp.onprem_asn | int
       - bgp.onprem_asn | int not in [bgp.infra_asn | int, bgp.workload_asn | int]
-    fail_msg: Both appliances must share an Ethernet Segment MAC and have distinct VTEP addresses and ASNs.
+    fail_msg: The appliances must have distinct VTEP addresses and ASNs.
 
 - name: Discover the EVPN underlay route before applying network changes
   ansible.builtin.command:

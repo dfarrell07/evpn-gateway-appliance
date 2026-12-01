@@ -102,14 +102,6 @@ argument_specs:
         description: >-
           Name of the tagged VLAN trunk interface to attach. The role enslaves it
           to the trunk bridge and builds a per-stretch VLAN sub-interface on it.
-      multihoming:
-        type: dict
-        description: All-active EVPN multihoming configuration. Omit for a single appliance.
-        options:
-          es_sys_mac:
-            type: str
-            required: true
-            description: Shared locally administered Ethernet Segment system MAC.
       bgp:
         type: dict
         required: true
