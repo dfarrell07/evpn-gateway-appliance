@@ -1,13 +1,15 @@
 ---
-# Tear down everything main.yml deploys, in reverse: the FRR container, the WireGuard tunnel, the
-# on-prem networking and the FRR config. The service stops ignore errors so a partial deploy still
-# tears down cleanly.
+# Tear down everything main.yml deploys, in reverse: the FRR container, the WireGuard tunnel or AWS
+# IPsec connections, the on-prem networking and the FRR config. The service stops ignore errors so a
+# partial deploy still tears down cleanly.
 # Stop FRR through its unit: frr-metrics joins FRR's container, so podman won't remove FRR while it
 # runs, and the unit would restart a container removed under it. BindsTo stops frr-metrics too.
-- name: Stop FRR's unit
+# Disable it as well, so the bootc image does not start FRR again on the next boot.
+- name: Stop and disable FRR's unit
   ansible.builtin.systemd_service:
     name: frr-container.service
     state: stopped
+    enabled: false
   register: _evpn_onprem_appliance_frr_stop
   failed_when: _evpn_onprem_appliance_frr_stop.failed and 'Could not find' not in (_evpn_onprem_appliance_frr_stop.msg | default(''))
 
@@ -23,6 +25,9 @@
     enabled: false
   register: _evpn_onprem_appliance_wg_stop
   failed_when: _evpn_onprem_appliance_wg_stop.failed and 'Could not find' not in (_evpn_onprem_appliance_wg_stop.msg | default(''))
+
+- name: Remove AWS IPsec host configuration
+  ansible.builtin.include_tasks: ipsec_absent.yml
 
 # Tear down the on-prem networking declaratively, mirroring deploy: render the template with no stretches
 # and apply it. _evpn_onprem_appliance_absent is every ega-* interface we own (marked absent); _evpn_onprem_appliance_detach is every
@@ -57,6 +62,7 @@
     mode: "0600"
   vars:
     stretches: []
+    _evpn_onprem_appliance_teardown: true
   when: _evpn_onprem_appliance_absent | length > 0 or _evpn_onprem_appliance_detach | length > 0
 
 - name: Apply the teardown nmstate desired state

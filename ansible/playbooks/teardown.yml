@@ -15,11 +15,13 @@
   hosts: cloud_infra
   become: true
   tasks:
-    # As in the on-prem teardown: stop FRR's unit, and with it frr-metrics, before removing FRR.
-    - name: Stop FRR's unit
+    # As in the on-prem teardown: stop FRR's unit, and with it frr-metrics, before removing FRR. Disable it too so
+    # the bootc image does not start FRR again on the next boot.
+    - name: Stop and disable FRR's unit
       ansible.builtin.systemd_service:
         name: frr-container.service
         state: stopped
+        enabled: false
       register: _frr_stop
       failed_when: _frr_stop.failed and 'Could not find' not in (_frr_stop.msg | default(''))
 
