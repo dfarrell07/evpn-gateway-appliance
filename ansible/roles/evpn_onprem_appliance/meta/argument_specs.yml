@@ -179,6 +179,41 @@ argument_specs:
     short_description: Check the running appliance without deploying or changing its configuration.
     description:
       - Checks FRR, the relay BGP session, remote VTEPs per VNI, Ethernet Segment readiness for a multihomed pair, and the selected transport.
+      - For WireGuard and IPsec, measures packet loss and RTT to each workload VTEP. Direct Connect runs the common checks.
       - For IPsec, requires both Child SAs and AWS underlay BGP peers and optionally checks AWS VPN telemetry.
       - Requires the same complete role inputs as main, even where the checks consume only a subset.
     options: *role_options
+  transport_preflight:
+    short_description: Read-only transport checks that block provisioning and deployment.
+    description:
+      - Run by provision-aws.yml before it creates anything, and by playbooks/preflight.yml, which deploy.yml imports first.
+    options:
+      # Provisioning runs this on localhost, where per-appliance addresses (host_vars) are undefined.
+      tunnel:
+        type: dict
+        required: true
+        description: Transport configuration; the preflight checks only its type.
+        options:
+          type:
+            type: str
+            required: true
+            choices: [wireguard, ipsec, direct-connect]
+            description: >-
+              Transport type. The read-only preflight skips all checks for Direct Connect until CORENET-7708.
+              Common post-deploy health checks still run.
+          cloud_ip: {type: str, description: Not checked by the preflight.}
+          onprem_ip: {type: str, description: Not checked by the preflight.}
+          port: {type: int, description: Not checked by the preflight.}
+          network_cidr: {type: str, description: Not checked by the preflight.}
+          mtu_mode: {type: str, choices: [safe, unsafe], description: Not checked by the preflight.}
+      evpn_onprem_appliance_accept_internet_mode_limits:
+        type: bool
+        default: false
+        description: Accept the internet-mode transports' limits, which the preflight lists; required for wireguard and ipsec.
+      evpn_onprem_appliance_workload_mtu:
+        type: int
+        default: 0
+        description: >-
+          The workload (CUDN and on-premises VLAN) IP MTU, which the transport preflight requires to fit the transport's
+          budget (vars/main.yml). 0, the default, reads the largest of the stretches' CUDN mtu (else the cluster's
+          clusterNetworkMTU) on the controller, and fails if the cluster cannot be read.

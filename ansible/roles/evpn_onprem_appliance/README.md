@@ -102,7 +102,7 @@ Use `tasks_from: health_check` to check an already configured appliance
 without running deployment tasks. It checks the FRR container, the relay
 BGP session, a remote VTEP for each stretch's VNI (`10000 + vlan`), and
 WireGuard handshake presence when selected. With two appliances, it also
-requires the local Ethernet Segment to be operationally up. It does not ping workloads.
+requires the local Ethernet Segment to be operationally up.
 
 For IPsec, the appliance requires both Libreswan Child SAs and both AWS underlay BGP
 peers. By default, `evpn_onprem_appliance_vpn_telemetry` also runs the AWS role's
@@ -117,13 +117,35 @@ checks consume only a subset. See the `health_check` entry in
 The public `network.evpn_gateway.health_check` playbook runs these checks
 against `onprem_appliances` and the relay checks against `cloud_infra`.
 
+Without a relay in the play and with no listed workload peers, the appliance uses
+the relay role's controller-side frr-k8s discovery. The controller needs cluster access.
+
+For WireGuard and IPsec, the appliance health checks also report loss and average RTT over 20
+pings from `tunnel.onprem_ip` to each `cloud_workload` peer, and keep them in the run's
+statistics (`set_stats`, AAP job artifacts); total loss to any peer, or no peer to measure, fails.
+
+## Transport preflight (`tasks_from: transport_preflight`)
+
+`provision-aws.yml` and `deploy.yml` run these read-only checks before any
+change:
+
+- WireGuard and IPsec require `evpn_onprem_appliance_accept_internet_mode_limits:
+  true`; the failure lists their limits.
+- The workload IP MTU must fit the transport's budget: `evpn_onprem_appliance_workload_mtu`, or when it is
+  unset (0), the largest of the stretches' CUDN `mtu` (else the cluster's `clusterNetworkMTU`), read on the
+  controller.
+
+Direct Connect remains accepted for the multihoming lab. The read-only preflight skips all checks for
+Direct Connect until CORENET-7708. Common post-deploy health checks still run.
+
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
   the Molecule lane against a veth stand-in trunk; it is not yet validated
   against actual hardware or a real tagged customer trunk (source-audit.md).
-- This role configures WireGuard and IPsec endpoints; `direct-connect` selects an
-  externally configured underlay.
+- This role configures WireGuard and IPsec endpoints; `direct-connect` uses an
+  externally configured routed underlay. Its transport preflight is deferred;
+  only the common health checks run until Direct Connect support is added.
 - WireGuard and EVPN have no inbound/outbound route policy beyond a
   defensive EVPN `maximum-prefix`; IPsec underlay IPv4 has the VPC/VTEP prefix
   lists described above. See the comment at the top of

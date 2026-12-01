@@ -1,5 +1,15 @@
 ---
 # Read-only checks for an already configured appliance; no deployment tasks are run.
+# The relay discovers empty workload inventory in a full run. An appliance-only
+# run still needs those peers for the baseline.
+- name: Discover OCP frr-k8s workload peers when running without the relay
+  ansible.builtin.include_role:
+    name: evpn_cloud_infra
+    tasks_from: discover_peers
+  when:
+    - ansible_play_hosts_all | intersect(groups['cloud_infra'] | default([])) | length == 0
+    - groups['cloud_workload'] | default([]) | length == 0
+
 - name: "HEALTH: FRR container is running"
   ansible.builtin.command: podman ps --format '{{ '{{' }}.Names{{ '}}' }}' --filter name=^frr$
   register: _evpn_onprem_appliance_health_frr_ps
@@ -54,3 +64,7 @@
   loop: "{{ stretches }}"
   loop_control:
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
+
+- name: Record the loss and RTT baseline to the workload VTEP
+  ansible.builtin.include_tasks: baseline.yml
+  when: tunnel.type in ['wireguard', 'ipsec']
