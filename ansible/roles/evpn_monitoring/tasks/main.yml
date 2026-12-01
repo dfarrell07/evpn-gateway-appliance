@@ -39,7 +39,9 @@
 # metallb/frr-k8s#528, the BGP collector's scrape_success at 0 means a vtysh read or parse failed.
 - name: Wait for frr-metrics to answer
   ansible.builtin.uri:
-    url: http://127.0.0.1:7573/metrics
+    url: https://127.0.0.1:7573/metrics
+    # Self-signed on loopback; the exporter generates its certificate at start.
+    validate_certs: false
     return_content: true
     timeout: 10
   register: _evpn_monitoring_frr_metrics

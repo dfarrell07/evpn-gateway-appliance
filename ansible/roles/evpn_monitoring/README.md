@@ -3,7 +3,7 @@
 Turns the appliance image's exporters on or off: `monitoring.frr_exporter` and
 `monitoring.node_exporter`, unset or true, unmask and start `frr-metrics.service` and
 `node-exporter.service`; false stops and masks them. With FRR metrics on, the role waits until
-`http://127.0.0.1:7573/metrics` answers without a failed BGP collector. Hosts without the units,
+`https://127.0.0.1:7573/metrics` (self-signed) answers without a failed BGP collector. Hosts without the units,
 such as `provision-aws.yml`'s CentOS routers, are skipped.
 
 See [`meta/argument_specs.yml`](meta/argument_specs.yml) for the input schema.
