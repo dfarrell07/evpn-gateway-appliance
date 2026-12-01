@@ -1,6 +1,8 @@
 ---
 # Synthetic multi-host inventory for deploy validation. The SSH plugin can be initialized
 # for controller-side assertions, but /bin/false prevents any connection if deployment is reached.
+# _transport (extra var) selects the shared transport; each appliance has its own tunnel network,
+# as IPsec requires, inside the shared one the relay and the implicit localhost use.
 all:
   vars:
     ansible_connection: ssh
@@ -8,12 +10,20 @@ all:
     infra_relay_host: relay-valid
     private_ip: 10.100.0.1
     trunk_interface: trunk0
-    tunnel: {type: direct-connect, onprem_ip: 10.44.44.1, cloud_ip: 10.44.44.2}
+    tunnel: {type: "{{ _transport | default('direct-connect') }}", onprem_ip: 10.44.44.1, cloud_ip: 10.44.44.2}
     _valid_bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200}
     bgp: "{{ _valid_bgp }}"
     _valid_stretches:
       - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
     stretches: "{{ _valid_stretches }}"
+    # A placeholder handoff, so an IPsec run does not read one from AWS; deployment never reaches its use.
+    _ipsec_handoff:
+      customer_gateway_ip: 192.0.2.10
+      tunnels:
+        - {outside_ip: 198.51.100.1, inside_cidr: 169.254.10.0/30, aws_bgp_asn: 64512, cgw_bgp_asn: 65044,
+           secret_preshared_key: placeholderplaceholder1}
+        - {outside_ip: 198.51.100.2, inside_cidr: 169.254.10.4/30, aws_bgp_asn: 64512, cgw_bgp_asn: 65044,
+           secret_preshared_key: placeholderplaceholder2}
   children:
     cloud_infra:
       hosts:
@@ -21,12 +31,26 @@ all:
         relay-invalid:
           bgp: "{{ _valid_bgp | combine({'onprem_asn': 0} if _invalid_group == 'cloud_infra' else {}) }}"
     onprem_appliances:
+      vars:
+        evpn_onprem_appliance_ipsec: "{{ _ipsec_handoff }}"
       hosts:
-        appliance-valid: {}
+        appliance-valid:
+          tunnel:
+            type: "{{ _transport | default('direct-connect') }}"
+            onprem_ip: 10.44.44.1
+            cloud_ip: 10.44.44.2
+            network_cidr: 10.44.44.0/25
         appliance-invalid:
+          tunnel:
+            type: "{{ _transport | default('direct-connect') }}"
+            onprem_ip: 10.44.44.129
+            cloud_ip: 10.44.44.130
+            network_cidr: 10.44.44.128/25
+          # Its own gateway on the shared stretch, except in the gateway case, which reuses appliance-valid's.
           stretches: >-
             {{ [{'vlan': 4095, 'name': 'invalid', 'subnet': '10.42.1.0/24', 'onprem_gateway': '10.42.1.1'}]
-               if _invalid_group == 'onprem_appliances' else _valid_stretches }}
+               if _invalid_group == 'onprem_appliances' else _valid_stretches if _invalid_group == 'gateway'
+               else [_valid_stretches[0] | combine({'onprem_gateway': '10.42.1.3'})] }}
     cloud_workload:
       hosts:
         workload: {}

@@ -1,0 +1,11 @@
+---
+tunnel:
+  type: ipsec
+  mtu_mode: unsafe
+  onprem_ip: 10.44.44.1
+  network_cidr: 10.44.44.0/24
+
+# simulate.yml adds this host in memory only.
+evpn_aws_vpn_sim_management_ip: 172.20.20.13
+# No AWS in emulation.
+evpn_health_check_vpn_telemetry: false
