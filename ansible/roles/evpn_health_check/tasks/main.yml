@@ -166,3 +166,7 @@
   loop_control:
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
   when: "'onprem_appliances' in group_names"
+
+- name: Record the loss and RTT baseline to the workload VTEP
+  ansible.builtin.include_tasks: baseline.yml
+  when: "'onprem_appliances' in group_names"
