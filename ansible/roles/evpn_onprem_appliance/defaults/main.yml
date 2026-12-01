@@ -1,3 +1,5 @@
 ---
 # AWS tunnel telemetry needs AWS credentials on the controller; emulated labs set it false.
 evpn_onprem_appliance_vpn_telemetry: "{{ tunnel.type == 'ipsec' }}"
+evpn_onprem_appliance_accept_internet_mode_limits: false
+evpn_onprem_appliance_workload_mtu: 0

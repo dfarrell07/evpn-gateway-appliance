@@ -30,6 +30,7 @@ playbooks/
 ├── deploy.yml                      Deploy the relay and the on-prem appliance
 ├── validate_inputs.yml             Check appliance and relay inputs without deploying
 ├── health_check.yml                Validation only
+├── preflight.yml                   Read-only transport checks (deploy.yml runs them first)
 ├── provision-aws.yml               Provision AWS infra, update inventory
 ├── teardown.yml                    Remove appliance/relay/VTEP configuration
 └── teardown-aws.yml                Destroy AWS infrastructure (irreversible)
@@ -164,7 +165,8 @@ ansible-playbook -i /path/to/inventory network.evpn_gateway.health_check --limit
 The playbook targets only `cloud_infra` and `onprem_appliances`. Relay checks
 use peers' `private_ip` values from `cloud_workload`, or discover frr-k8s pods
 using the controller's kubeconfig when that group is empty. Workload hosts
-are not contacted over SSH.
+are not contacted over SSH. In an appliance-only run with no listed workload peers,
+the appliance invokes the same discovery on the controller.
 
 Each role's `health_check` entry point shares its complete `main` argument
 spec. Reuse the deployment inventory and variables, including inputs the
@@ -173,9 +175,10 @@ input contract.
 
 See the [relay](roles/evpn_cloud_infra/README.md#health-checks) and
 [appliance](roles/evpn_onprem_appliance/README.md#health-checks) requirements.
-Production checks cover FRR, BGP/EVPN and the selected WireGuard or IPsec transport; they
-do not test workload reachability or VLAN isolation. Those checks belong to
-the test collection. Call this playbook or use the owning role's `tasks_from: health_check`.
+Production checks cover FRR, BGP/EVPN and the selected transport. For WireGuard
+and IPsec, the appliance measures loss and RTT to each workload VTEP. The test
+collection owns the simulated-host connectivity and VLAN isolation tests.
+Call this playbook or use the owning role's `tasks_from: health_check`.
 
 ## Required variables
 
@@ -189,6 +192,11 @@ ones (`tunnel`, `bgp`, `stretches`) are normally set once in
   (disposable labs only). See that role's README.
 - **`evpn_aws_infra_aws_region`** — cross-check it matches the region you intend to
   provision in.
+- **`evpn_onprem_appliance_workload_mtu`** (WireGuard and IPsec): your CUDN/VLAN IP MTU. Unset (0), the
+  preflight reads it from the cluster on the control node, as peer discovery does, and fails if it cannot.
+- **`evpn_onprem_appliance_accept_internet_mode_limits`** must be `true` for WireGuard or
+  IPsec. Set both in `group_vars/all.yml`, which provisioning reads on the control node. See the
+  [`evpn_onprem_appliance` README](roles/evpn_onprem_appliance/README.md#transport-preflight-tasks_from-transport_preflight).
 
 ## Input validation
 
