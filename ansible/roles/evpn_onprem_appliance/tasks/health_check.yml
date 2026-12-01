@@ -37,6 +37,11 @@
     p=d['ipv4Unicast']['peers']['{{ tunnel.cloud_ip }}'];
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
+  when: tunnel.type != 'ipsec'
+
+- name: Check on-prem IPsec health
+  ansible.builtin.include_tasks: health_check_ipsec.yml
+  when: tunnel.type == 'ipsec'
 
 - name: "HEALTH [onprem]: remote VTEP present per VNI"
   ansible.builtin.shell: >

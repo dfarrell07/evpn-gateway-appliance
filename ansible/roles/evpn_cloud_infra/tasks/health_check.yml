@@ -25,12 +25,13 @@
 
 # One snapshot per summary; the checks below assert against it. Poll until
 # every required peer converges; a failed poll is just "not ready" — the
-# asserts report which peers are missing.
+# asserts report which peers are missing. With IPsec the on-prem peers are
+# EVPN-only, so they are not in the IPv4 unicast summary.
 - name: "HEALTH [infra]: BGP sessions are Established"
   vars:
     _evpn_cloud_infra_health_peers: >-
-      {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
-         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
+      {{ ((_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list) if tunnel.type == 'wireguard' else [])
+         + _evpn_cloud_infra_health_workload_ips }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
   register: _evpn_cloud_infra_health_bgp_summary
   until: >-
@@ -47,8 +48,7 @@
 - name: "HEALTH [infra]: EVPN prefixes are received"
   vars:
     _evpn_cloud_infra_health_peers: >-
-      {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
-         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
+      {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list) + _evpn_cloud_infra_health_workload_ips }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
   register: _evpn_cloud_infra_health_evpn_summary
   until: >-
@@ -78,7 +78,10 @@
 - name: "HEALTH [infra]: Every on-prem peer is established and advertising EVPN prefixes"
   ansible.builtin.assert:
     that:
-      - (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(item.ip, {}).get('state') == 'Established'
+      - >-
+        tunnel.type != 'wireguard' or
+        (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(item.ip, {}).get('state') == 'Established'
+      - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('state') == 'Established'
       - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('pfxRcd', 0) | int > 0
     fail_msg: "On-prem peer {{ item.name }} ({{ item.ip }}) is down or has advertised no EVPN prefixes."
   loop: "{{ _evpn_cloud_infra_onprem_peers }}"

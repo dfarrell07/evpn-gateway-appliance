@@ -1,9 +1,13 @@
 # evpn_cloud_infra
 
-Configures the cloud-side EVPN relay: terminates the transport from the
-on-prem appliance and configures FRR as a route relay (not a VTEP) between
-the on-prem appliance and the workload-side VTEPs, preserving VTEP IPs
-end-to-end via `next-hop-unchanged`.
+Configures the cloud-side EVPN relay: terminates WireGuard from the
+on-prem appliance (with `ipsec`, the AWS VPN ends at the TGW instead) and
+configures FRR as a route relay (not a VTEP) between the on-prem appliance
+and the workload-side VTEPs, preserving VTEP IPs end-to-end via
+`attribute-unchanged next-hop`.
+
+For `tunnel.type: ipsec`, AWS terminates the VPN: the relay peers only in `l2vpn evpn` with each
+`onprem_appliances` host's `tunnel.onprem_ip`, and VXLAN goes directly between VTEPs through the TGW.
 
 This role also owns `tasks/wireguard_keys.yml`, shared with
 `evpn_onprem_appliance` via `include_role` (not a hardcoded path — see that
@@ -27,6 +31,8 @@ Use `tasks_from: health_check` to check an already configured relay without
 running deployment tasks. It checks the FRR container, BGP sessions and
 received EVPN prefixes from the appliance and every workload peer, absence
 of VXLAN interfaces, and WireGuard handshake presence when selected.
+For IPsec, each appliance peers with the relay in EVPN only. Every appliance
+must establish that session and advertise EVPN prefixes.
 
 Health checks share the complete `main` argument spec: supply the normal relay
 deployment inputs, including `private_ip`, `tunnel`, `bgp`, and `stretches`,
