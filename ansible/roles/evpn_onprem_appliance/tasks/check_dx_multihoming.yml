@@ -1,0 +1,6 @@
+---
+- name: Refuse unqualified DX multihoming with AWS telemetry
+  ansible.builtin.assert:
+    that: groups.get('onprem_appliances', []) | length < 2
+    fail_msg: DX multihoming with AWS telemetry is not yet qualified.
+  when: evpn_onprem_appliance_dx_telemetry is ansible.builtin.truthy(convert_bool=true)

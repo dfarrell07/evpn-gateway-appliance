@@ -96,6 +96,50 @@ without; inner TCP MSS 1348 for IPv4, 1328 for IPv6, at 1388); AWS VPN does not 
 ([VPN quotas](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)). There is no
 MTU/MSS/DF control yet.
 
+## AWS Direct Connect (`tunnel.type: direct-connect`)
+
+Not yet qualified on a real circuit. The customer's network
+carries the underlay: a customer router terminates the transit VIF's BGP session
+(AWS requires MD5, which FIPS-mode kernels disable), routes
+`tunnel.network_cidr` to the appliance and advertises it over the VIF; every hop
+from the appliance to the VIF carries 1550-byte packets unfragmented. Set
+`tunnel.next_hop` to that router's address on the appliance's uplink: FRR routes
+`infra_vpc_cidr` and `workload_vpc_cidr` to it, naming the uplink that reaches
+it; when the uplink loses carrier, FRR withdraws them and, as for IPsec, policy rules
+drop VPC traffic rather than let it take another route (with carrier but no address, such
+as after its NetworkManager connection goes down, the traffic is lost on the uplink). Add no
+other routes or policy routing for those CIDRs (kernel, NetworkManager or
+another daemon); the preflight refuses any route in the main table that FRR did
+not install, so run `teardown.yml` before switching from another transport. As
+for IPsec, a change to a VPC CIDR, `tunnel.onprem_ip` or `tunnel.network_cidr`
+also needs `teardown.yml` first, since nmstate keeps the old policy rules, and a
+prefix change needs AWS reprovisioning too. The role does not configure the
+uplink, which must not be `trunk_interface`: give it an address on
+`tunnel.next_hop`'s subnet, outside `tunnel.network_cidr` and the VPC CIDRs, and
+an MTU of at least 1550. The role resolves the directly connected `tunnel.next_hop`
+to select the same uplink before and after deployment, for both Ethernet Segment
+tracking and FRR static routes. No bootstrap route to the relay is needed; the VTEP
+source is added later on the dummy interface. DX multihoming tracks that interface's
+link state; a remote circuit or router failure with local carrier up does not protodown
+the access side. EVPN BFD detects peer loss but does not change uplink state. It sets `net.ipv4.conf.all.arp_announce` to 2, so
+ARP requests on the uplink carry the uplink's address rather than the VTEP's
+(teardown or another transport restores the host's own value). The key is host-wide
+because a per-device one would not follow a renamed or replaced uplink. It
+configures no tunnel and no underlay BGP. As with
+IPsec, nmstate owns `ega-vtep` (`tunnel.onprem_ip/32`), and the EVPN neighbor is
+the relay's `private_ip`, with source `tunnel.onprem_ip` and only the `l2vpn
+evpn` address family; both ends use `ebgp-multihop 255`, since the customer's
+routed path has an unknown hop count. `tunnel.cloud_ip` and `tunnel.port` are
+not used. One appliance is supported by the transport implementation; the emulated
+multihoming lane also exercises a pair with distinct VTEPs and ASNs in the shared
+`tunnel.network_cidr`, each with its own `tunnel.next_hop`. Active-active forwarding
+on a real DX circuit remains unqualified (CORENET-7502). AWS provisioning and telemetry
+refuse a pair; the emulated lane sets `evpn_onprem_appliance_dx_telemetry: false`. VXLAN and
+the EVPN BGP session cross the customer network and the circuit unencrypted and
+unauthenticated. MACsec on the customer's dedicated connection covers only
+the cross-connect, not the appliance's link to the router; for encryption between
+the appliance and the TGW, use the IPsec transport.
+
 ## Health checks
 
 Use `tasks_from: health_check` to check an already configured appliance
@@ -107,6 +151,13 @@ requires the local Ethernet Segment to be operationally up.
 For IPsec, the appliance requires both Libreswan Child SAs and both AWS underlay BGP
 peers. By default, `evpn_onprem_appliance_vpn_telemetry` also runs the AWS role's
 [`vpn_status`](../evpn_aws_infra/README.md#read-only-vpn-status-tasks_from-vpn_status) on the controller.
+
+For `tunnel.type: direct-connect`, the appliance pings each workload VTEP from
+`tunnel.onprem_ip` unfragmented at 1550 bytes, and the relay pings each appliance's
+`tunnel.onprem_ip` the same way from its `private_ip`, so both directions must carry 1550 bytes.
+`evpn_onprem_appliance_dx_telemetry` (default true for `direct-connect`) also runs the AWS role's
+[`dx_status`](../evpn_aws_infra/README.md#read-only-direct-connect-checks-tasks_from-dx_status)
+entry point on the controller.
 
 Health checks share the complete `main` argument spec: supply the normal
 appliance deployment inputs, including `infra_relay_host`, `trunk_interface`,
@@ -120,7 +171,7 @@ against `onprem_appliances` and the relay checks against `cloud_infra`.
 Without a relay in the play and with no listed workload peers, the appliance uses
 the relay role's controller-side frr-k8s discovery. The controller needs cluster access.
 
-For WireGuard and IPsec, the appliance health checks also report loss and average RTT over 20
+The appliance health checks also report loss and average RTT over 20
 pings from `tunnel.onprem_ip` to each `cloud_workload` peer, and keep them in the run's
 statistics (`set_stats`, AAP job artifacts); total loss to any peer, or no peer to measure, fails.
 
@@ -133,19 +184,26 @@ change:
   true`; the failure lists their limits.
 - The workload IP MTU must fit the transport's budget: `evpn_onprem_appliance_workload_mtu`, or when it is
   unset (0), the largest of the stretches' CUDN `mtu` (else the cluster's `clusterNetworkMTU`), read on the
-  controller.
-
-Direct Connect remains accepted for the multihoming lab. The read-only preflight skips all checks for
-Direct Connect until CORENET-7708. Common post-deploy health checks still run.
+  controller
+  (Direct Connect: 1500, the `safe` mode contract).
+- For `direct-connect`: one appliance or a multihoming pair with distinct VTEPs
+  inside the shared `tunnel.network_cidr` and per-appliance `tunnel.next_hop`.
+  A pair requires `evpn_onprem_appliance_dx_telemetry: false` for emulation: AWS status
+  currently checks only one VTEP's TGW route. Active-active on real DX remains
+  unqualified (CORENET-7502). Require `tunnel.mtu_mode: safe`, `tunnel.onprem_ip` inside
+  `tunnel.network_cidr`, which must lie outside the VPC CIDRs, and
+  `tunnel.next_hop` outside it and the VPC CIDRs, as are the stretch subnets;
+  `evpn_aws_infra_infra_vpc_cidr` and `evpn_aws_infra_workload_vpc_cidr`, when
+  set, equal to `infra_vpc_cidr` and
+  `workload_vpc_cidr`; on the appliance, `tunnel.next_hop` reached
+  without a gateway on a directly connected uplink (not the trunk) of at least
+  1550 bytes, and no routes within the VPC CIDRs except FRR's.
 
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
   the Molecule lane against a veth stand-in trunk; it is not yet validated
   against actual hardware or a real tagged customer trunk (source-audit.md).
-- This role configures WireGuard and IPsec endpoints; `direct-connect` uses an
-  externally configured routed underlay. Its transport preflight is deferred;
-  only the common health checks run until Direct Connect support is added.
 - WireGuard and EVPN have no inbound/outbound route policy beyond a
   defensive EVPN `maximum-prefix`; IPsec underlay IPv4 has the VPC/VTEP prefix
   lists described above. See the comment at the top of
@@ -205,5 +263,8 @@ yielding ESI `03:02:65:67:61:00:01:00:00:01`. The anycast SVI MAC is
 `02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
 
 Use direct-connect with a unique `tunnel.onprem_ip` and `bgp.onprem_asn` on
-each host. The role discovers the uplink from the route to `tunnel.cloud_ip`.
+each host. The role selects the DX uplink from the directly connected `tunnel.next_hop`.
+WireGuard retains its lookup toward `tunnel.cloud_ip` from `tunnel.onprem_ip`, as before;
+it tracks the selected interface's state, not handshake age, so loss of the remote peer
+with that interface up does not protodown the access side.
 The relay derives the appliance neighbors from inventory and enables BFD.
