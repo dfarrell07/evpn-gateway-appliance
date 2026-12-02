@@ -17,6 +17,13 @@ argument_specs:
         type: str
         default: app=frr-k8s
         description: Label selector matching frr-k8s pods.
+      wg_key_cache_dir:
+        type: path
+        description: >-
+          Controller directory that caches the WireGuard keys as keys.yml (mode 0700, file 0600). Defaults to
+          .wg-keys beside the playbooks' directory, inside the installed collection when the playbooks run from it.
+          Set it to deployment-specific persistent storage outside the collection so a replaced collection or
+          execution environment keeps the cache. Without a cache the keys are read from the hosts' wg0.conf.
       private_ip:
         type: str
         required: true
