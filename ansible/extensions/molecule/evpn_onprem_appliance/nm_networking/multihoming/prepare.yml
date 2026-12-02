@@ -1,0 +1,9 @@
+---
+- name: Present the appliance trunk and VTEP address
+  hosts: ega-molecule
+  gather_facts: false
+  vars_files:
+    - ../resources/deploy_vars.yml
+  tasks:
+    - name: Prepare the emulated appliance
+      ansible.builtin.include_tasks: ../resources/present_environment.yml

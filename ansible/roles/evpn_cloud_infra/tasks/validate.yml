@@ -115,3 +115,30 @@
       bgp.onprem_asn, bgp.infra_asn and bgp.workload_asn must all differ: the relay sits between
       two eBGP peers, and an equal ASN makes a session iBGP or invalid (got
       {{ [bgp.onprem_asn, bgp.infra_asn, bgp.workload_asn] | join(', ') }}).
+
+- name: Validate each on-prem peer from inventory
+  vars:
+    _evpn_cloud_infra_peer_ip: "{{ hostvars[item].tunnel.onprem_ip | default('') }}"
+    _evpn_cloud_infra_peer_asn: "{{ hostvars[item].bgp.onprem_asn | default(0) | int }}"
+  ansible.builtin.assert:
+    that:
+      - _evpn_cloud_infra_peer_ip | ansible.utils.ipv4('address') is truthy
+      - (_evpn_cloud_infra_peer_ip | ansible.utils.ipv4('address')) == _evpn_cloud_infra_peer_ip
+      - _evpn_cloud_infra_peer_asn | int >= 1
+      - _evpn_cloud_infra_peer_asn | int <= 4294967295
+      - _evpn_cloud_infra_peer_asn | int not in [bgp.infra_asn | int, bgp.workload_asn | int]
+    fail_msg: "Set a valid tunnel.onprem_ip and a distinct bgp.onprem_asn for {{ item }}."
+  loop: "{{ groups.get('onprem_appliances', []) }}"
+
+- name: Limit relay inventory to one appliance pair on a routed transport
+  vars:
+    _evpn_cloud_infra_appliances: "{{ groups.get('onprem_appliances', []) }}"
+  ansible.builtin.assert:
+    that:
+      - _evpn_cloud_infra_appliances | length <= 2
+      - >-
+        _evpn_cloud_infra_appliances | length < 2 or
+        (tunnel.type != 'wireguard'
+         and _evpn_cloud_infra_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | unique | length == 2
+         and _evpn_cloud_infra_appliances | map('extract', hostvars, ['bgp', 'onprem_asn']) | map('int') | unique | length == 2)
+    fail_msg: Provide one appliance or two multihoming appliances with distinct addresses and ASNs on a routed transport.

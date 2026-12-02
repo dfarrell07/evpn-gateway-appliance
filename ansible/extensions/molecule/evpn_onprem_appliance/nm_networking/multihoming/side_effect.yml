@@ -1,0 +1,16 @@
+---
+- name: Apply the product teardown tasks
+  ansible.builtin.import_playbook: ../teardown/side_effect.yml
+
+- name: Verify that role-owned profiles are gone and the physical trunk survives
+  ansible.builtin.import_playbook: ../teardown/verify.yml
+
+- name: Verify the bond interface was removed
+  hosts: ega-molecule
+  gather_facts: false
+  tasks:
+    - name: Probe for the removed bond interface
+      ansible.builtin.command: ip link show trunk-bond1
+      register: _bond
+      changed_when: false
+      failed_when: _bond.rc != 1

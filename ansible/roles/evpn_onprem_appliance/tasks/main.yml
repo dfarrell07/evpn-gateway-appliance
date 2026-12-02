@@ -1,15 +1,9 @@
 ---
-- name: Validate the number of on-prem appliances
-  ansible.builtin.assert:
-    that: groups.get('onprem_appliances', []) | length in [1, 2]
-    fail_msg: Define one appliance or one appliance pair in onprem_appliances.
+- name: Validate the on-prem appliance inputs
+  ansible.builtin.include_tasks: validate.yml
 
-- name: Select the interface attached to the trunk bridge
-  ansible.builtin.set_fact:
-    _evpn_onprem_appliance_trunk_port: "{{ 'ega-bond0' if _evpn_onprem_appliance_multihoming else trunk_interface }}"
-
-- name: Validate all-active multihoming configuration
-  ansible.builtin.include_tasks: multihoming.yml
+- name: Check the multihoming uplink before changing the appliance
+  ansible.builtin.include_tasks: preflight.yml
   when: _evpn_onprem_appliance_multihoming
 
 - name: Generate/load WireGuard keys
@@ -57,10 +51,6 @@
 # ── On-prem networking (nmstate) ────────────────────────────────
 - name: Configure on-prem networking
   ansible.builtin.include_tasks: nm_networking.yml
-
-- name: Validate the configured multihoming bond
-  ansible.builtin.include_tasks: multihoming_validate.yml
-  when: _evpn_onprem_appliance_multihoming
 
 # ── FRR ────────────────────────────────────────────────────────
 - name: Reconcile FRR configuration

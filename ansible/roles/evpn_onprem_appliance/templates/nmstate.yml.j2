@@ -21,7 +21,7 @@ interfaces:
   - name: {{ trunk_interface }}
     type: ethernet
     state: up
-    profile-name: {{ _evpn_onprem_appliance_trunk_port }}-{{ trunk_interface }}
+    profile-name: {{ _evpn_onprem_appliance_bond_profile }}-{{ trunk_interface }}
   - name: {{ _evpn_onprem_appliance_trunk_port }}
     type: bond
     state: up

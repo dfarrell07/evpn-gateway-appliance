@@ -73,7 +73,7 @@ uses the shared anycast SVI MAC.
 
 For two appliances in `onprem_appliances`, set `trunk_interface` to the
 physical edge-facing port on each host. The role creates a single-member
-`ega-bond0` with the ES system MAC `02:65:67:61:00:01` and discriminator 1,
+`trunk-bond1` with the ES system MAC `02:65:67:61:00:01` and discriminator 1,
 yielding ESI `03:02:65:67:61:00:01:00:00:01`. The anycast SVI MAC is
 `02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
 

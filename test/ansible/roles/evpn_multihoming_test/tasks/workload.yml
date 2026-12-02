@@ -1,0 +1,66 @@
+---
+- name: Verify the baseline VXLAN path and learn the edge MAC
+  ansible.builtin.command: ping -c 5 -W 1 -I br-vni10100 {{ edge_ip }}
+  register: baseline_ping
+  changed_when: false
+  retries: 10
+  delay: 2
+  until: baseline_ping.rc == 0 and baseline_ping.stdout is search(ping_ok)
+
+- name: Verify both appliances know the same edge MAC on the Ethernet Segment
+  vars:
+    mac: "{{ (appliance_mac.stdout | from_json).get(edge_mac, {}) }}"
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn mac vni 10100 mac {{ edge_mac }} json"
+  delegate_to: "{{ item }}"
+  register: appliance_mac
+  changed_when: false
+  retries: 15
+  delay: 2
+  until:
+    - mac.type | default('') == 'local'
+    - mac.esi | default('') == esi
+    - not (mac.isDuplicate | default(true) | bool)
+  loop: "{{ groups['onprem_appliances'] }}"
+
+- name: Discover the appliance uplink used by the lab
+  ansible.builtin.command:
+    argv: [ip, -j, route, get, "{{ hostvars['appliance-a'].tunnel.cloud_ip }}"]
+  delegate_to: appliance-a
+  register: appliance_uplink_route
+  changed_when: false
+
+- name: Verify multihoming failover with only the access link down
+  ansible.builtin.include_tasks: multihoming_link_failure.yml
+  vars:
+    appliance_outage: false
+
+- name: Exercise outage of the appliance forwarding and routing paths
+  ansible.builtin.include_tasks: multihoming_link_failure.yml
+  vars:
+    uplink_link: "{{ (appliance_uplink_route.stdout | from_json | first).dev }}"
+    appliance_outage: true
+
+- name: Record the FRR service instance before crashing the container
+  ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
+  delegate_to: appliance-a
+  register: frr_before
+  changed_when: false
+
+- name: Kill the running FRR container abruptly
+  ansible.builtin.command: podman kill --signal KILL frr
+  delegate_to: appliance-a
+  changed_when: true
+
+- name: Wait for systemd to bring up a new FRR service instance
+  ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
+  delegate_to: appliance-a
+  register: frr_after
+  changed_when: false
+  retries: 20
+  delay: 2
+  until:
+    - frr_after.stdout | length == 32
+    - frr_after.stdout != frr_before.stdout
+
+- name: Verify the recovered appliance's EVPN path and traffic
+  ansible.builtin.include_tasks: multihoming_recovery.yml

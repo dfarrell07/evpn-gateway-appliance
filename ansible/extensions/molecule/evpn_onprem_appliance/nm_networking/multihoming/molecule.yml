@@ -1,0 +1,17 @@
+---
+provisioner:
+  playbooks:
+    prepare: prepare.yml
+    converge: converge.yml
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - converge
+    - verify
+    - side_effect
+    - destroy

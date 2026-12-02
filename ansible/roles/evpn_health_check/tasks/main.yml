@@ -1,5 +1,5 @@
 ---
-- name: Resolve and validate relay on-prem peers
+- name: Resolve relay on-prem peers
   ansible.builtin.include_role:
     name: evpn_cloud_infra
     tasks_from: onprem_peers
@@ -26,17 +26,21 @@
   changed_when: false
   failed_when: "'frr' not in _evpn_health_check_frr_ps.stdout"
 
-- name: "HEALTH [onprem]: Wait for the local Ethernet Segment and FRR startup hold-down"
+- name: "HEALTH [onprem]: Ethernet Segment is operationally up"
   vars:
-    _evpn_health_check_esi: "03:02:65:67:61:00:01:00:00:01"
-  ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ _evpn_health_check_esi }} json"
+    _evpn_health_check_local_segments: >-
+      {{ (_evpn_health_check_es.stdout | from_json)
+         | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'local') | list }}
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn es detail json"
   register: _evpn_health_check_es
   changed_when: false
   retries: 45
   delay: 5
   until: >-
     _evpn_health_check_es.rc == 0 and
-    'operUp' in (_evpn_health_check_es.stdout | from_json).flags | default([])
+    _evpn_health_check_es.stdout is match('^\s*\[') and
+    _evpn_health_check_local_segments | length > 0 and
+    (_evpn_health_check_local_segments | rejectattr('flags', 'contains', 'operUp') | list | length == 0)
   when:
     - "'onprem_appliances' in group_names"
     - groups.get('onprem_appliances', []) | length == 2

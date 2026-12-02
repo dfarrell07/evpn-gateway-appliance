@@ -1,0 +1,25 @@
+---
+- name: Verify the live multihoming bond and bridge
+  hosts: ega-molecule
+  gather_facts: false
+  vars_files:
+    - ../resources/deploy_vars.yml
+  tasks:
+    - name: Read the live NetworkManager state
+      ansible.builtin.command: nmstatectl show --json
+      register: _network
+      changed_when: false
+
+    - name: Assert the product-owned LACP bond and anycast SVI
+      vars:
+        _interfaces: "{{ (_network.stdout | from_json).interfaces }}"
+        _bond: "{{ _interfaces | selectattr('name', 'equalto', 'trunk-bond1') | first }}"
+        _svi: "{{ _interfaces | selectattr('name', 'equalto', 'trunk.100') | first }}"
+      ansible.builtin.assert:
+        that:
+          - _bond['profile-name'] == 'ega-bond-trunk1'
+          - _bond.controller == 'trunk-br'
+          - _bond['link-aggregation'].mode == '802.3ad'
+          - _bond['link-aggregation'].port == [trunk_interface]
+          - _bond['link-aggregation'].options.ad_actor_system | lower == '02:65:67:61:00:01'
+          - _svi['mac-address'] | lower == '02:00:5e:00:00:01'
