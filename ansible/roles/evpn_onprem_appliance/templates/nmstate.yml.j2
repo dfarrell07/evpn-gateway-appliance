@@ -25,7 +25,7 @@ interfaces:
   - name: {{ _evpn_onprem_appliance_trunk_port }}
     type: bond
     state: up
-    profile-name: {{ _evpn_onprem_appliance_trunk_port }}
+    profile-name: {{ _evpn_onprem_appliance_bond_profile }}
     ipv4: {enabled: false}
     ipv6: {enabled: false}
     link-aggregation:

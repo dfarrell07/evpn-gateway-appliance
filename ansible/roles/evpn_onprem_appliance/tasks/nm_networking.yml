@@ -31,7 +31,7 @@
 - name: Add the multihoming bond profile name
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_desired_conns: >-
-      {{ _evpn_onprem_appliance_desired_conns + [_evpn_onprem_appliance_trunk_port] }}
+      {{ _evpn_onprem_appliance_desired_conns + [_evpn_onprem_appliance_bond_profile] }}
   when: _evpn_onprem_appliance_multihoming
 
 - name: Add multihoming bond-member profile names

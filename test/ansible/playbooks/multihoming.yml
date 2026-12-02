@@ -29,6 +29,14 @@
         src: /etc/frr/frr.conf
       register: frr_config
 
+    - name: Verify nmstate reports the role-owned bond profile
+      ansible.builtin.command: nmstatectl show --json ega-bond0
+      register: bond_network_state
+      changed_when: false
+      failed_when: >-
+        bond_network_state.rc != 0 or
+        ((bond_network_state.stdout | from_json).interfaces | first)['profile-name'] | default('') != 'ega-bond-access'
+
     - name: Read the negotiated bond state
       ansible.builtin.command: cat /proc/net/bonding/ega-bond0
       register: bond_state

@@ -1,3 +1,5 @@
 ---
 _evpn_onprem_appliance_multihoming: "{{ groups.get('onprem_appliances', []) | length == 2 }}"
 _evpn_onprem_appliance_es_sys_mac: "02:65:67:61:00:01"
+# nmstate omits profile-name on readback when it matches the interface name.
+_evpn_onprem_appliance_bond_profile: ega-bond-access
