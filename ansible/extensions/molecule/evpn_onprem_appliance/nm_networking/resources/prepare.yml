@@ -13,6 +13,18 @@
     - name: Present the appliance boot environment (NM, tunnel addr, trunk NIC)
       ansible.builtin.include_tasks: present_environment.yml
 
+    - name: Enable global forwarding as the role's main entry point does (persisted for the reboot proxy)
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-ip-forward.conf
+        mode: "0644"
+        content: |
+          net.ipv4.ip_forward = 1
+          net.ipv4.conf.all.forwarding = 1
+
+    - name: Apply the forwarding sysctl now
+      ansible.builtin.command: sysctl -p /etc/sysctl.d/99-ip-forward.conf
+      changed_when: true
+
     - name: Plant a pre-existing profile on the trunk NIC (converge must adopt it in place, not replace it)
       ansible.builtin.shell: |
         set -e

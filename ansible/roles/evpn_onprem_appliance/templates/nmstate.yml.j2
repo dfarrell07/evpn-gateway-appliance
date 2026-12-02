@@ -54,6 +54,7 @@ interfaces:
     ipv4:
       enabled: true
       dhcp: false
+      forwarding: false
       address:
         - ip: {{ s.onprem_gateway }}
           prefix-length: {{ s.subnet | ansible.utils.ipaddr('prefix') }}
