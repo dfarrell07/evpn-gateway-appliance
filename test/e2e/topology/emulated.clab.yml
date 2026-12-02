@@ -40,26 +40,22 @@ topology:
       mgmt-ipv4: 172.20.20.11
     relay:
       mgmt-ipv4: 172.20.20.12
+      binds:
+        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       # infra-VPC side toward the TGW; reach the workload VPC through it.
       exec:
-        # NM can start after these execs and flush the static addresses; pin the
-        # data interfaces unmanaged in config NM reads at start (and now, if up).
-        - bash -c 'mkdir -p /etc/NetworkManager/conf.d && printf "[device]\nmatch-device=interface-name:eth1\nmanaged=0\n" > /etc/NetworkManager/conf.d/unmanaged-data.conf'
-        - bash -c 'nmcli dev set eth1 managed no 2>/dev/null || true'
         - ip addr add 10.100.0.1/24 dev eth1
         - ip link set eth1 up
         - ip route replace 10.200.0.0/16 via 10.100.0.2
     tgw:
       mgmt-ipv4: 172.20.20.13
+      binds:
+        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       # Transit Gateway: routes between the infra and workload VPCs, and to the onprem VTEP
       # via the relay. Not deployed by the collection; a plain forwarding router.
       exec:
         - sysctl -w net.ipv4.ip_forward=1
         - sysctl -w net.ipv4.conf.all.forwarding=1
-        # NM can start after these execs and flush the static addresses; pin the
-        # data interfaces unmanaged in config NM reads at start (and now, if up).
-        - bash -c 'mkdir -p /etc/NetworkManager/conf.d && printf "[device]\nmatch-device=interface-name:eth1,interface-name:eth2\nmanaged=0\n" > /etc/NetworkManager/conf.d/unmanaged-data.conf'
-        - bash -c 'nmcli dev set eth1 managed no 2>/dev/null || true; nmcli dev set eth2 managed no 2>/dev/null || true'
         - ip addr add 10.100.0.2/24 dev eth1
         - ip link set eth1 up
         - ip addr add 10.200.0.2/24 dev eth2
@@ -67,12 +63,10 @@ topology:
         - ip route replace 10.44.44.0/24 via 10.100.0.1
     workload:
       mgmt-ipv4: 172.20.20.14
+      binds:
+        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       # workload-VPC side toward the TGW; reach the onprem VTEP + infra VPC through it.
       exec:
-        # NM can start after these execs and flush the static addresses; pin the
-        # data interfaces unmanaged in config NM reads at start (and now, if up).
-        - bash -c 'mkdir -p /etc/NetworkManager/conf.d && printf "[device]\nmatch-device=interface-name:eth1\nmanaged=0\n" > /etc/NetworkManager/conf.d/unmanaged-data.conf'
-        - bash -c 'nmcli dev set eth1 managed no 2>/dev/null || true'
         - ip addr add 10.200.0.1/24 dev eth1
         - ip link set eth1 up
         - ip route replace 10.44.44.0/24 via 10.200.0.2
