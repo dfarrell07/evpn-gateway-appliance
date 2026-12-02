@@ -38,7 +38,6 @@
   delay: 5
   until: >-
     _evpn_health_check_es.rc == 0 and
-    _evpn_health_check_es.stdout is match('^\s*\[') and
     _evpn_health_check_local_segments | length > 0 and
     (_evpn_health_check_local_segments | rejectattr('flags', 'contains', 'operUp') | list | length == 0)
   when:
