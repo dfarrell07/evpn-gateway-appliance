@@ -68,4 +68,17 @@ against `cloud_infra` and the appliance checks against `onprem_appliances`.
   `maximum-prefix`; see `templates/frr-infra-relay.conf.j2`.
 - WireGuard key generation/loading (`tasks/wireguard_keys.yml`) only runs
   for `tunnel.type: wireguard`; every task touching key material sets
-  `no_log: true`.
+  `no_log: true`. The controller cache is `keys.yml` in `wg_key_cache_dir`, by default
+  `.wg-keys` beside the inventory (beside the playbooks' directory when the inventory is a host
+  list), so a deployment keeps its own key pair outside the installed collection. Git-ignore it if the
+  inventory is in a repository. Set `wg_key_cache_dir` for every host to use another absolute
+  directory; the role owns it and creates it with mode 0700. In an execution environment it must be
+  persistent storage. A cache left at the old default, `ansible/.wg-keys`, is not read: copy it to
+  the new directory to keep it. Without the cache, as in an
+  execution environment, it reuses the private keys in `/etc/wireguard/wg0.conf`
+  on the `cloud_infra` hosts and each appliance's `infra_relay_host` (server) and
+  the `onprem_appliances` hosts (client), and generates only a missing one. Every
+  one of those hosts must then be reachable, and a deployed relay needs its
+  appliance in the inventory.
+  Only `onprem_appliances` hosts whose `tunnel.type` is `wireguard` count. To rotate the keys,
+  remove the cached `keys.yml` and `/etc/wireguard/wg0.conf` on those hosts, then rerun.
