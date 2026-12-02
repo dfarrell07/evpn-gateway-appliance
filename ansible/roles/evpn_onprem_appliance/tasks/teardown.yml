@@ -1,8 +1,10 @@
 ---
-# Tear down everything main.yml deploys, in reverse: the FRR / exporter containers, the WireGuard
-# tunnel or AWS IPsec connections, the on-prem networking and the FRR config. The container/service
-# stops ignore errors so a partial deploy still tears down cleanly.
-# On the bootc image systemd runs FRR with Restart=always; stop it first, or it relaunches the container removed next.
+# Tear down everything main.yml deploys, in reverse: the FRR container, the WireGuard tunnel or AWS
+# IPsec connections, the on-prem networking and the FRR config. The service stops ignore errors so a
+# partial deploy still tears down cleanly.
+# Stop FRR through its unit: frr-metrics joins FRR's container, so podman won't remove FRR while it
+# runs, and the unit (Restart=always) would restart a container removed under it. BindsTo stops
+# frr-metrics too.
 - name: Stop and disable the FRR service (bootc image)
   ansible.builtin.systemd:
     name: frr-container.service
@@ -36,16 +38,6 @@
 
 - name: Undo the Direct Connect ARP setting
   ansible.builtin.include_tasks: dx_arp_clear.yml
-
-- name: Stop and remove frr_exporter container
-  containers.podman.podman_container:
-    name: frr_exporter
-    state: absent
-
-- name: Stop and remove node_exporter container
-  containers.podman.podman_container:
-    name: node_exporter
-    state: absent
 
 - name: Stop WireGuard
   ansible.builtin.systemd:

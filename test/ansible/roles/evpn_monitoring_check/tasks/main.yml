@@ -1,0 +1,106 @@
+---
+- name: Check turning frr-metrics off stops and masks it
+  block:
+    - name: Turn frr-metrics off while it runs
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_monitoring
+      vars:
+        monitoring:
+          frr_exporter: false
+
+    - name: Read the frr-metrics unit
+      ansible.builtin.systemd:
+        name: frr-metrics.service
+      register: _evpn_monitoring_check_unit
+
+    - name: Check frr-metrics is stopped and masked
+      ansible.builtin.assert:
+        that:
+          - _evpn_monitoring_check_unit.status.UnitFileState | default('missing') == 'masked'
+          - _evpn_monitoring_check_unit.status.ActiveState | default('missing') == 'inactive'
+        fail_msg: >-
+          frr-metrics is {{ _evpn_monitoring_check_unit.status.UnitFileState | default('missing') }} and
+          {{ _evpn_monitoring_check_unit.status.ActiveState | default('missing') }}/{{ _evpn_monitoring_check_unit.status.SubState | default('missing') }},
+          result {{ _evpn_monitoring_check_unit.status.Result | default('missing') }}, exit {{ _evpn_monitoring_check_unit.status.ExecMainStatus | default('missing') }}
+        quiet: true
+  always:
+    - name: Turn frr-metrics back on with the switch unset
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_monitoring
+      vars:
+        monitoring: {}
+
+# Boot and later FRR starts bring frr-metrics back only through its WantedBy link.
+- name: Check unmasking left frr-metrics enabled
+  ansible.builtin.command: systemctl is-enabled frr-metrics.service
+  register: _evpn_monitoring_check_enabled
+  changed_when: false
+  failed_when: _evpn_monitoring_check_enabled.stdout != 'enabled'
+
+# FRR comes back with a new /run/frr and container, and frr-metrics restarts with it.
+- name: Kill the FRR container
+  ansible.builtin.command: podman kill frr
+  changed_when: true
+
+- name: Wait for frr-metrics to report an Established BGP session and, on a VTEP, received prefixes
+  ansible.builtin.uri:
+    url: https://127.0.0.1:7573/metrics
+    validate_certs: false
+    return_content: true
+    timeout: 10
+  register: _evpn_monitoring_check_metrics
+  until:
+    - _evpn_monitoring_check_metrics.status == 200
+    - _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_session_up\\{[^}]*peer="[^"]+"[^}]*vrf="[^"]+"[^}]*\\} 1$')
+    - >-
+      'cloud_infra' in group_names or
+      _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_received_prefixes_total\\{[^}]*\\} [1-9]')
+  retries: 36
+  delay: 5
+
+# frr-metrics stays confined (not label=disable): joining FRR's IPC namespace gives it FRR's label.
+- name: Read the SELinux mode
+  ansible.builtin.command: getenforce
+  register: _evpn_monitoring_check_selinux
+  changed_when: false
+
+- name: Read the FRR and frr-metrics containers
+  ansible.builtin.command: podman inspect frr frr-metrics
+  register: _evpn_monitoring_check_containers
+  changed_when: false
+
+- name: Check frr-metrics runs confined with FRR's SELinux label
+  vars:
+    _evpn_monitoring_check_labels: >-
+      {{ _evpn_monitoring_check_containers.stdout | from_json | map(attribute='ProcessLabel') | list }}
+  ansible.builtin.assert:
+    that:
+      - _evpn_monitoring_check_labels | unique | length == 1
+      - >-
+        _evpn_monitoring_check_labels[0] is search(':container_t:') or
+        (_evpn_monitoring_check_selinux.stdout == 'Disabled' and _evpn_monitoring_check_labels[0] == '')
+    fail_msg: "SELinux {{ _evpn_monitoring_check_selinux.stdout }}; FRR and frr-metrics labels: {{ _evpn_monitoring_check_labels }}"
+    success_msg: "SELinux {{ _evpn_monitoring_check_selinux.stdout }}; FRR and frr-metrics labels: {{ _evpn_monitoring_check_labels }}"
+
+# Only this direction: the topology does not produce every listed series. EVPN series become
+# required once the pinned image carries metallb/frr-k8s#528 (frr-metrics-plan.md, chunk A).
+- name: Check every frrk8s_ family frr-metrics serves is in monitoring/frrk8s-metrics.txt
+  vars:
+    _evpn_monitoring_check_listed: >-
+      {{ lookup('ansible.builtin.file', 'frrk8s-metrics.txt').splitlines()
+         | map('trim') | reject('match', '#') | select | list }}
+    _evpn_monitoring_check_unlisted: >-
+      {{ _evpn_monitoring_check_metrics.content | regex_findall('(?m)^# TYPE (frrk8s_\w+) ')
+         | unique | difference(_evpn_monitoring_check_listed) }}
+  ansible.builtin.assert:
+    that: _evpn_monitoring_check_unlisted | length == 0
+    fail_msg: "frr-metrics serves families missing from monitoring/frrk8s-metrics.txt: {{ _evpn_monitoring_check_unlisted }}"
+    quiet: true
+
+- name: Check frr-metrics listens on loopback only
+  ansible.builtin.command: ss -Hltn 'sport = :7573'
+  register: _evpn_monitoring_check_listen
+  changed_when: false
+  failed_when: >-
+    _evpn_monitoring_check_listen.stdout_lines | length == 0 or
+    _evpn_monitoring_check_listen.stdout_lines | reject('search', ' 127[.]0[.]0[.]1:7573 ') | list | length > 0

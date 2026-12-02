@@ -175,8 +175,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   A](pipeline-spec.md#runtime-payload-corenet-7505), the Red Hat–built `frr-rhel9` image
   (2026-10-01). Merged #6 embeds the OCP 4.22 image under `frr-container.service`,
   leaving its metrics unit unused; #16 is closed ([source audit](source-audit.md)). #53 runs
-  `frr-metrics` confined at FRR's fixed MCS level, not with `label=disable`
-  ([runtime shape](frr-metrics-details.md#runtime-shape-of-frr-metrics)).
+  `frr-metrics` confined with FRR's SELinux label by joining its IPC namespace, not with
+  `label=disable` ([runtime shape](frr-metrics-details.md#runtime-shape-of-frr-metrics)).
   Merged source does not approve the payload. Record owner/date approval
   before treating it as finalized. `openshift4/frr-rhel9` is published;
   `openshift5/frr-rhel9`, which the 5.1 target needs, was not in Pyxis on 2026-10-01. Still open:

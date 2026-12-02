@@ -15,7 +15,8 @@
   hosts: cloud_infra
   become: true
   tasks:
-    # On the bootc image systemd runs FRR with Restart=always; stop it first, or it relaunches the container removed next.
+    # On the bootc image systemd runs FRR with Restart=always, and frr-metrics, bound to it, joins FRR's
+    # container; stop the unit first, or it relaunches the container removed next.
     - name: Stop and disable the FRR service (bootc image)
       ansible.builtin.systemd:
         name: frr-container.service
