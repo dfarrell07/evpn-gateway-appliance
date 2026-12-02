@@ -68,4 +68,11 @@ against `cloud_infra` and the appliance checks against `onprem_appliances`.
   `maximum-prefix`; see `templates/frr-infra-relay.conf.j2`.
 - WireGuard key generation/loading (`tasks/wireguard_keys.yml`) only runs
   for `tunnel.type: wireguard`; every task touching key material sets
-  `no_log: true`.
+  `no_log: true`. Without the controller cache (`.wg-keys/keys.yml`), as in an
+  execution environment, it reuses the private keys in `/etc/wireguard/wg0.conf`
+  on the `cloud_infra` hosts and each appliance's `infra_relay_host` (server) and
+  the `onprem_appliances` hosts (client), and generates only a missing one. Every
+  one of those hosts must then be reachable, and a deployed relay needs its
+  appliance in the inventory.
+  Only `onprem_appliances` hosts whose `tunnel.type` is `wireguard` count. To rotate the keys,
+  remove `.wg-keys/keys.yml` and `/etc/wireguard/wg0.conf` on those hosts, then rerun.
