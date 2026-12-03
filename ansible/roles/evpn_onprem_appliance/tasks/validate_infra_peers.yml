@@ -1,0 +1,11 @@
+---
+- name: Require a non-empty list of plain IPv4 relay addresses
+  ansible.builtin.assert:
+    that:
+      - bgp.infra_peers is sequence
+      - bgp.infra_peers is not string
+      - bgp.infra_peers is not mapping
+      - bgp.infra_peers | length > 0
+      - bgp.infra_peers | map('ansible.utils.ipv4', 'address') | list == bgp.infra_peers
+    fail_msg: bgp.infra_peers must be a non-empty list of plain IPv4 relay addresses when set.
+  when: bgp.infra_peers is defined

@@ -33,9 +33,10 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
   defensive `maximum-prefix`; see the comment at the top of
   `templates/frr-onprem-appliance.conf.j2`.
 
-For relay HA, set `bgp.infra_peers` to the on-prem BGP addresses of the relays.
-Each peer needs a reachable underlay. The WireGuard client config has one
-endpoint.
+For relay HA, set `bgp.infra_peers` to a non-empty list of on-prem IPv4 BGP addresses.
+If omitted, the appliance peers with `tunnel.cloud_ip`. When more than one relay
+is configured, the appliance allows eBGP multihop and two equal-cost paths.
+Each peer needs a reachable underlay. The WireGuard client config has one endpoint.
 
 ## Example
 

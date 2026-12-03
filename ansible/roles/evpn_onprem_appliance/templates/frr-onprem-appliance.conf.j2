@@ -18,12 +18,16 @@ router bgp {{ bgp.onprem_asn }}
 {% for peer in infra_peers %}
  neighbor {{ peer }} remote-as {{ bgp.infra_asn }}
  neighbor {{ peer }} description infra-relay
+{% if infra_peers | length > 1 %}
  neighbor {{ peer }} ebgp-multihop 4
+{% endif %}
 {% endfor %}
  !
  address-family ipv4 unicast
   network {{ tunnel.network_cidr | default('10.44.44.0/24') }}
+{% if infra_peers | length > 1 %}
   maximum-paths 2
+{% endif %}
 {% for peer in infra_peers %}
   neighbor {{ peer }} activate
   neighbor {{ peer }} soft-reconfiguration inbound

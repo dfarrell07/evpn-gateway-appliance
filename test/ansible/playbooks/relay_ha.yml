@@ -10,6 +10,7 @@
     vtep_peers:
       - "{{ tunnel.onprem_ip }}"
       - "{{ hostvars[workload_vtep_host].private_ip }}"
+    onprem_vtep_host: "{{ groups['onprem_appliances'] | first }}"
     surviving_relay: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
   tasks:
     - name: Exercise one relay outage
@@ -32,20 +33,36 @@
           delay: 2
           changed_when: false
 
-        - name: Require zero packet loss from each simulated on-prem host to the cloud gateway
+        - name: Wait for both VTEPs to receive EVPN prefixes through their one remaining session
+          ansible.builtin.command:
+            argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
+          delegate_to: "{{ item }}"
+          vars:
+            established_peers: >-
+              {{ (vtep_bgp.stdout | from_json).get('peers', {}).values()
+                 | selectattr('state', 'equalto', 'Established') | list }}
+          register: vtep_bgp
+          loop: "{{ [onprem_vtep_host, workload_vtep_host] }}"
+          until:
+            - vtep_bgp.rc == 0
+            - established_peers | length == 1
+            - established_peers[0].pfxRcd | default(0) | int > 0
+          retries: 10
+          delay: 2
+          changed_when: false
+
+        - name: Require zero packet loss from each simulated on-prem host after convergence
           ansible.builtin.command:
             argv: [ip, netns, exec, "vm-{{ item.name }}", ping, -c, "5", -W, "1", "{{ item.cloud_gateway }}"]
-          delegate_to: "{{ groups['onprem_appliances'] | first }}"
+          delegate_to: "{{ onprem_vtep_host }}"
           loop: "{{ stretches }}"
           loop_control:
             label: "{{ item.name }}"
           register: onprem_ping
-          until: onprem_ping.rc == 0 and onprem_ping.stdout is search(zero_loss)
-          retries: 5
-          delay: 2
+          failed_when: onprem_ping.rc != 0 or onprem_ping.stdout is not search(zero_loss)
           changed_when: false
 
-        - name: Require zero packet loss from the workload to each on-prem gateway
+        - name: Require zero packet loss from the workload to each on-prem gateway after convergence
           ansible.builtin.command:
             argv: [ping, -c, "5", -W, "1", "{{ item.onprem_gateway }}"]
           delegate_to: "{{ workload_vtep_host }}"
@@ -53,9 +70,7 @@
           loop_control:
             label: "{{ item.name }}"
           register: cloud_ping
-          until: cloud_ping.rc == 0 and cloud_ping.stdout is search(zero_loss)
-          retries: 5
-          delay: 2
+          failed_when: cloud_ping.rc != 0 or cloud_ping.stdout is not search(zero_loss)
           changed_when: false
       always:
         - name: Restore FRR on the selected relay

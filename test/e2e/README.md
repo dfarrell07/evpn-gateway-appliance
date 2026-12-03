@@ -45,10 +45,12 @@ After SSH is ready, the setup playbook waits for NetworkManager to release the t
 interfaces and checks connectivity from each relay to both VTEPs. The production
 deployment and baseline health checks run before the outage test.
 
-The test stops FRR on each relay in turn. It verifies that the other relay still
-receives EVPN prefixes from both VTEPs and checks every VLAN in both directions.
-FRR is restored and its EVPN prefixes must return before the next outage. The
-underlay continues to forward during this test of BGP relay availability.
+The test stops FRR on each relay in turn and waits for both VTEPs to receive EVPN
+prefixes through their surviving session. The surviving relay must also receive
+prefixes from both VTEPs. Once those control-plane checks pass, the test sends five
+pings once per VLAN and direction and requires all five replies. This measures
+traffic after convergence. FRR is restored and its EVPN prefixes must return
+before the next outage. The underlay continues forwarding throughout.
 
 ```bash
 sudo EGA_SCENARIOS=relay-ha test/e2e/run.sh
