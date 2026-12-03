@@ -1,0 +1,126 @@
+---
+- name: Check bidirectional ICMP and UDP
+  block:
+    - name: Wait for ICMP convergence from the on-prem host
+      ansible.builtin.command:
+        argv:
+          - ip
+          - netns
+          - exec
+          - "vm-{{ _evpn_kind_l2_endpoint.stretch }}"
+          - ping
+          - -n
+          - -c
+          - '1'
+          - -W
+          - '1'
+          - -w
+          - '2'
+          - "{{ _evpn_kind_l2_endpoint.ip }}"
+      delegate_to: "{{ _evpn_kind_l2_appliance }}"
+      become: true
+      environment:
+        LC_ALL: C
+      register: _evpn_kind_l2_ping_ready
+      changed_when: false
+      until: >-
+        _evpn_kind_l2_ping_ready.rc == 0
+        and _evpn_kind_l2_ping_ready.stdout is search('1 packets transmitted, 1 (packets )?received, 0(\.0+)?% packet loss')
+      retries: 30
+      delay: 2
+
+    - name: Wait for ICMP convergence from the pod
+      kubernetes.core.k8s_exec:
+        namespace: "{{ _evpn_kind_l2_endpoint.namespace }}"
+        pod: "{{ _evpn_kind_l2_endpoint.pod }}"
+        container: agnhost
+        command: "env LC_ALL=C ping -n -c 1 -W 1 -w 2 {{ _evpn_kind_l2_endpoint.host_ip }}"
+      register: _evpn_kind_l2_ping_ready
+      changed_when: false
+      until: >-
+        _evpn_kind_l2_ping_ready.rc | default(1) == 0
+        and _evpn_kind_l2_ping_ready.stdout is search('1 packets transmitted, 1 (packets )?received, 0(\.0+)?% packet loss')
+      retries: 30
+      delay: 2
+
+    - name: Require a fresh three-packet sample with zero loss from the on-prem host
+      ansible.builtin.command:
+        argv:
+          - ip
+          - netns
+          - exec
+          - "vm-{{ _evpn_kind_l2_endpoint.stretch }}"
+          - ping
+          - -n
+          - -c
+          - '3'
+          - -W
+          - '1'
+          - -w
+          - '5'
+          - "{{ _evpn_kind_l2_endpoint.ip }}"
+      delegate_to: "{{ _evpn_kind_l2_appliance }}"
+      become: true
+      environment:
+        LC_ALL: C
+      register: _evpn_kind_l2_ping_sample
+      changed_when: false
+      failed_when: >-
+        _evpn_kind_l2_ping_sample.rc != 0
+        or _evpn_kind_l2_ping_sample.stdout is not search('3 packets transmitted, 3 (packets )?received, 0(\.0+)?% packet loss')
+
+    - name: Require a fresh three-packet sample with zero loss from the pod
+      kubernetes.core.k8s_exec:
+        namespace: "{{ _evpn_kind_l2_endpoint.namespace }}"
+        pod: "{{ _evpn_kind_l2_endpoint.pod }}"
+        container: agnhost
+        command: "env LC_ALL=C ping -n -c 3 -W 1 -w 5 {{ _evpn_kind_l2_endpoint.host_ip }}"
+      register: _evpn_kind_l2_ping_sample
+      changed_when: false
+      failed_when: >-
+        _evpn_kind_l2_ping_sample.rc | default(1) != 0
+        or _evpn_kind_l2_ping_sample.stdout is not search('3 packets transmitted, 3 (packets )?received, 0(\.0+)?% packet loss')
+
+    - name: Require a UDP nonce echoed by the pod to the on-prem host
+      ansible.builtin.command:
+        argv:
+          - ip
+          - netns
+          - exec
+          - "vm-{{ _evpn_kind_l2_endpoint.stretch }}"
+          - python3
+          - -c
+          - |
+            import socket
+            import sys
+            import uuid
+
+            nonce = uuid.uuid4().hex.encode()
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                client.settimeout(3)
+                client.connect((sys.argv[1], 8081))
+                client.send(b"echo " + nonce)
+                reply = client.recv(2048)
+                if reply != nonce:
+                    sys.exit(f"UDP echo mismatch: expected {nonce!r}, received {reply!r}")
+            print("UDP nonce echoed: " + nonce.decode())
+          - "{{ _evpn_kind_l2_endpoint.ip }}"
+      delegate_to: "{{ _evpn_kind_l2_appliance }}"
+      become: true
+      register: _evpn_kind_l2_udp
+      changed_when: false
+
+    - name: "7508 point 4 - L2 per VNI verified"
+      ansible.builtin.debug:
+        msg: >-
+          {{ _evpn_kind_l2_appliance }} VNI {{ _evpn_kind_l2_endpoint.vni }}:
+          vm-{{ _evpn_kind_l2_endpoint.stretch }} <-> {{ _evpn_kind_l2_endpoint.namespace }}/{{ _evpn_kind_l2_endpoint.pod }}
+          ICMP 3/3 each way, 0% loss; {{ _evpn_kind_l2_udp.stdout }}.
+  rescue:
+    - name: Report the failed L2 probe
+      ansible.builtin.debug:
+        var: ansible_failed_result
+
+    - name: Fail the L2 check
+      ansible.builtin.fail:
+        msg: "L2 check failed for {{ _evpn_kind_l2_appliance }} VNI {{ _evpn_kind_l2_endpoint.vni }}; last probe shown above."

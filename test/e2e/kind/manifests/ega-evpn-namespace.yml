@@ -4,4 +4,14 @@ metadata:
   name: ega-evpn
   labels:
     ega-lane: e2e
+    ega-stretch: production
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ega-evpn-staging
+  labels:
+    ega-lane: e2e
+    ega-stretch: staging
     k8s.ovn.org/primary-user-defined-network: ""

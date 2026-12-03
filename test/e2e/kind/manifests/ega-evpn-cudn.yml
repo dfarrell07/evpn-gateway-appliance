@@ -1,4 +1,5 @@
-# Primary L2 CUDN on the stretch subnet. VNI 10100 matches VLAN 100 on the appliance.
+# Primary L2 CUDNs on the stretch subnets. VNI = 10000 + VLAN.
+# Leave routeTarget unset so FRR derives the workload ASN:VNI target.
 apiVersion: k8s.ovn.org/v1
 kind: ClusterUserDefinedNetwork
 metadata:
@@ -8,7 +9,7 @@ metadata:
 spec:
   namespaceSelector:
     matchLabels:
-      ega-lane: e2e
+      ega-stretch: production
   network:
     topology: Layer2
     layer2:
@@ -18,6 +19,8 @@ spec:
         - 10.42.1.0/24
       reservedSubnets:
         - 10.42.1.1/32
+        - 10.42.1.10/32
+        - 10.42.1.99/32  # isolation's on-link probe source
       infrastructureSubnets:
         - 10.42.1.240/28
       defaultGatewayIPs:
@@ -27,3 +30,33 @@ spec:
       vtep: ega-vtep
       macVRF:
         vni: 10100
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: ega-evpn-staging
+  labels:
+    evpn: enabled
+spec:
+  namespaceSelector:
+    matchLabels:
+      ega-stretch: staging
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      subnets:
+        - 10.42.2.0/24
+      reservedSubnets:
+        - 10.42.2.1/32
+        - 10.42.2.10/32
+        - 10.42.2.99/32  # isolation's on-link probe source
+      infrastructureSubnets:
+        - 10.42.2.240/28
+      defaultGatewayIPs:
+        - 10.42.2.254
+    transport: EVPN
+    evpn:
+      vtep: ega-vtep
+      macVRF:
+        vni: 10200

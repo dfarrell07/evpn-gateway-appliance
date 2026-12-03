@@ -1,0 +1,66 @@
+---
+- name: Require the kind fabric and probe inputs
+  ansible.builtin.assert:
+    that:
+      - groups.get('onprem_appliances', []) | length > 0
+      - groups.get('cloud_infra', []) | length > 0
+      - stretches | default([]) | length >= 2
+      - kind_probes | default([]) | length == stretches | length
+      - kind_probes | map(attribute='stretch') | sort == stretches | map(attribute='name') | sort
+      - kind_probes | map(attribute='cudn') | unique | length == stretches | length
+      - kind_probes | map(attribute='namespace') | unique | length == stretches | length
+    fail_msg: The kind checks require appliances, relays and one named probe per stretch.
+
+- name: Read the kind nodes
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+    label_selectors:
+      - kubernetes.io/hostname in (ega-kind-control-plane,ega-kind-worker,ega-kind-worker2)
+  register: _evpn_kind_routes_nodes_info
+
+- name: Read the running frr-k8s pods
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: "{{ frr_kubernetes_namespace }}"
+    label_selectors:
+      - "{{ frr_kubernetes_label }}"
+    field_selectors:
+      - status.phase=Running
+  register: _evpn_kind_routes_frr_info
+
+- name: Record the frr-k8s nodes and start the probe list
+  ansible.builtin.set_fact:
+    _evpn_kind_routes_nodes: "{{ _evpn_kind_routes_nodes_info.resources }}"
+    _evpn_kind_routes_frr_pods: "{{ _evpn_kind_routes_frr_info.resources }}"
+    _evpn_kind_routes_probes: []
+
+- name: Require a speaker on every kind node
+  ansible.builtin.assert:
+    that:
+      - _evpn_kind_routes_nodes | length == 3
+      - _evpn_kind_routes_frr_pods | length == _evpn_kind_routes_nodes | length
+      - _evpn_kind_routes_frr_pods | map(attribute='spec.nodeName') | sort == _evpn_kind_routes_nodes | map(attribute='metadata.name') | sort
+    fail_msg: >-
+      Expected three kind nodes with one running frr-k8s speaker each.
+      Nodes: {{ _evpn_kind_routes_nodes | map(attribute='metadata.name') | list }};
+      speakers: {{ _evpn_kind_routes_frr_pods | map(attribute='metadata.name') | list }}.
+
+- name: Read each named probe on its CUDN
+  ansible.builtin.include_tasks: probe.yml
+  loop: "{{ kind_probes }}"
+  loop_control:
+    loop_var: _evpn_kind_routes_probe
+    label: "{{ _evpn_kind_routes_probe.namespace }}/{{ _evpn_kind_routes_probe.pod }}"
+
+- name: Check routes for each appliance and VNI
+  ansible.builtin.include_tasks: routes.yml
+  loop: "{{ groups['onprem_appliances'] | product(_evpn_kind_routes_probes) | list }}"
+  loop_control:
+    loop_var: _evpn_kind_routes_route
+    label: "{{ _evpn_kind_routes_route.0 }} VNI {{ _evpn_kind_routes_route.1.vni }}"
+  vars:
+    _evpn_kind_routes_appliance: "{{ _evpn_kind_routes_route.0 }}"
+    _evpn_kind_routes_endpoint: "{{ _evpn_kind_routes_route.1 }}"
+    _evpn_kind_routes_vtep: "{{ hostvars[_evpn_kind_routes_appliance].tunnel.onprem_ip }}"

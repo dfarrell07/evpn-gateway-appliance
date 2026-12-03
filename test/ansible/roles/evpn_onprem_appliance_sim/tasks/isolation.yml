@@ -1,0 +1,24 @@
+---
+# Stretch isolation. Each probe expects ping's "no reply" exit code 1, not any failure, and the
+# controls first prove every target host answers on its own stretch, so a broken fixture cannot
+# pass as isolation.
+- name: "ISOLATION [onprem-sim]: Each simulated VM answers on its own stretch"
+  ansible.builtin.command: >
+    ping -c 2 -W 3 {{ item.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(10) }}
+  changed_when: false
+  loop: "{{ stretches }}"
+  loop_control:
+    label: "→ vm-{{ item.name }}"
+
+- name: "ISOLATION [onprem-sim]: Require two stretches to probe between"
+  ansible.builtin.assert:
+    that: stretches | length >= 2
+    fail_msg: Stretch isolation needs at least two stretches in the inventory
+
+- name: "ISOLATION [onprem-sim]: No L2 path between stretches, both ways"
+  ansible.builtin.include_tasks: isolation_onlink.yml
+  loop: "{{ stretches | product(stretches) | list }}"
+  when: _pair.0.name != _pair.1.name
+  loop_control:
+    label: "vm-{{ _pair.0.name }} → vm-{{ _pair.1.name }}"
+    loop_var: _pair

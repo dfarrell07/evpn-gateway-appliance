@@ -24,7 +24,22 @@ stretches:
     name: production
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
-    cloud_gateway: 10.42.1.2
+    cloud_gateway: 10.42.1.254
+  - vlan: 200
+    name: staging
+    subnet: 10.42.2.0/24
+    onprem_gateway: 10.42.2.1
+    cloud_gateway: 10.42.2.254
+
+kind_probes:
+  - stretch: production
+    cudn: ega-evpn-production
+    namespace: ega-evpn
+    pod: ega-probe-production
+  - stretch: staging
+    cudn: ega-evpn-staging
+    namespace: ega-evpn-staging
+    pod: ega-probe-staging
 
 monitoring:
   # Both exporters run from systemd units in the appliance image.
