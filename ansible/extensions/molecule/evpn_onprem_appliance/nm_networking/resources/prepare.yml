@@ -13,6 +13,9 @@
     - name: Present the appliance boot environment (NM, tunnel addr, trunk NIC)
       ansible.builtin.include_tasks: present_environment.yml
 
+    - name: Plant the unrelated nftables fixture
+      ansible.builtin.include_tasks: prepare_foreign_nftables.yml
+
     - name: Enable global forwarding as the role's main entry point does (persisted for the reboot proxy)
       ansible.builtin.copy:
         dest: /etc/sysctl.d/99-ip-forward.conf

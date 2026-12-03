@@ -24,14 +24,19 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 
 ## Stretch isolation
 
-The appliance bridges each stretch to its VNI but does not route between stretches: each
-stretch SVI (`br-vni<VNI>`) has IPv4 forwarding off, so nothing that arrives on a stretch is
-routed to another stretch, the tunnel or the appliance's other interfaces. `onprem_gateway`
-still answers ARP and ping, and hosts reach the cloud side of their own stretch. Hosts that use
-`onprem_gateway` as their default route lose off-subnet reach through the appliance. Global
-IPv4 forwarding stays on for the transport. This stops routing only: a host on one stretch can
-still reach the appliance's own addresses, including other stretches' SVIs and its services;
-blocking those needs a filter.
+The appliance bridges each stretch to its VNI with IPv4 forwarding off on its SVI
+(`trunk.<vlan>`). Its gateway still answers ARP and ping, and hosts reach their own stretch's
+cloud side through L2 bridging. Using `onprem_gateway` as a default route gives no off-subnet
+reach through the appliance; global forwarding stays on for the transport.
+
+The role owns `table inet ega_isolation`. On stretch SVI ingress, it allows
+ping and replies (including related ICMP errors) to appliance-originated traffic, addressed
+to that stretch's gateway; it drops other local delivery and inter-stretch forwarding.
+Other interfaces retain their existing access; this does not complete CORENET-7704.
+
+The role atomically loads `/etc/nftables/ega-isolation.nft`; `/etc/sysconfig/nftables.conf`
+includes it at boot before NetworkManager. It refuses running or enabled firewalld.
+Never reload/restart `nftables.service`: RHEL's reload flushes the whole ruleset.
 
 ## Known limitations (tracked, not fixed by this role)
 

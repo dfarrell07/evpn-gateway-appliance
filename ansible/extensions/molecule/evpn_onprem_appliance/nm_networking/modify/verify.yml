@@ -75,3 +75,6 @@
 
     - name: Stretch SVIs do not forward while global forwarding stays on
       ansible.builtin.include_tasks: ../resources/verify_forwarding.yml
+
+    - name: Isolation rules contain only config-B interfaces and gateway addresses
+      ansible.builtin.include_tasks: ../resources/verify_isolation.yml

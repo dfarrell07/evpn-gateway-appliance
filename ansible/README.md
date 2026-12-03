@@ -193,10 +193,9 @@ ownership):
   mode or from Galaxy in online mode and discovers installed roles. Builder introspection
   lists Python/system dependencies;
   it does not install or exercise them.
-- Stretch isolation stops routing only: the appliance routes nothing between
-  stretches, but a host on one stretch can still reach the appliance's own
-  addresses, including other stretches' SVIs (`evpn_onprem_appliance` README,
-  "Stretch isolation").
+- Stretch hosts can access only their own gateway address locally, for ping and replies
+  to appliance-originated traffic; other local delivery and inter-stretch routing are
+  blocked (see [Stretch isolation](roles/evpn_onprem_appliance/README.md#stretch-isolation)).
 
 ## Feedback and contributing
 

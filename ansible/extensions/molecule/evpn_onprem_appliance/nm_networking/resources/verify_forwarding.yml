@@ -12,17 +12,17 @@
     fail_msg: "net.ipv4.conf.all.forwarding is {{ _fwd_all.stdout }}, expected 1"
 
 - name: Query forwarding on each stretch SVI
-  ansible.builtin.command: sysctl -n net.ipv4.conf.br-vni{{ 10000 + item.vlan }}.forwarding
+  ansible.builtin.command: cat /proc/sys/net/ipv4/conf/trunk.{{ item.vlan }}/forwarding
   loop: "{{ stretches }}"
   loop_control:
-    label: "br-vni{{ 10000 + item.vlan }}"
+    label: "trunk.{{ item.vlan }}"
   register: _fwd_svi
   changed_when: false
 
 - name: No stretch SVI forwards
   ansible.builtin.assert:
     that: item.stdout | trim == "0"
-    fail_msg: "br-vni{{ 10000 + item.item.vlan }} forwarding is {{ item.stdout }}, expected 0"
+    fail_msg: "trunk.{{ item.item.vlan }} forwarding is {{ item.stdout }}, expected 0"
   loop: "{{ _fwd_svi.results }}"
   loop_control:
-    label: "br-vni{{ 10000 + item.item.vlan }}"
+    label: "trunk.{{ item.item.vlan }}"

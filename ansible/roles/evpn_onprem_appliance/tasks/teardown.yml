@@ -72,6 +72,10 @@
     - 90-ega-neigh-suppress
     - 90-ega-trunk-vlans
 
+# Keep isolation in place until the stretch interfaces have been removed.
+- name: Remove stretch isolation
+  ansible.builtin.include_tasks: isolation_teardown.yml
+
 - name: Remove FRR config
   ansible.builtin.file:
     path: /etc/frr
