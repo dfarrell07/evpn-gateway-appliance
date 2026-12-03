@@ -5,7 +5,7 @@
 # profile name (ega-*). The trunk itself is NOT owned: we attach it to the vlan-aware trunk
 # bridge as a trunk port. Each fixed-VNI VXLAN is an access port on the shared bridge,
 # and each gateway SVI is a VLAN sub-interface of that bridge. In multihoming mode the
-# role owns the bond profile and configures the shared anycast MAC.
+# role owns the bond profile. Every gateway SVI carries the anycast MAC.
 #
 # Two things nmstate cannot express, handled by dispatchers: trunk-br's own VLAN membership
 # and the VXLAN neigh_suppress flag.
@@ -69,9 +69,9 @@ interfaces:
     state: up
     profile-name: ega-vlan-{{ s.vlan }}
     vlan: {base-iface: trunk-br, id: {{ s.vlan }}}
-{% if _evpn_onprem_appliance_multihoming %}
+    # One gateway MAC in every mode: a bridge port change can't re-MAC the gateway, and a single appliance can
+    # become a multihoming pair without hosts relearning it.
     mac-address: 02:00:5e:00:00:01
-{% endif %}
     ipv4:
       enabled: true
       dhcp: false

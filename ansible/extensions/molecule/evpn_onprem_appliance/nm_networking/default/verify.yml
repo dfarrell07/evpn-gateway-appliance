@@ -39,6 +39,22 @@
       loop_control:
         label: "trunk.{{ item.item.vlan }}"
 
+    - name: Query each gateway SVI's MAC
+      ansible.builtin.command: cat /sys/class/net/trunk.{{ item.vlan }}/address
+      loop: "{{ stretches }}"
+      loop_control:
+        label: "trunk.{{ item.vlan }}"
+      register: _svi_mac
+      changed_when: false
+
+    - name: Each gateway SVI carries the anycast MAC
+      ansible.builtin.assert:
+        that: item.stdout | trim | lower == '02:00:5e:00:00:01'
+        fail_msg: "trunk.{{ item.item.vlan }} has MAC {{ item.stdout }}, expected 02:00:5e:00:00:01"
+      loop: "{{ _svi_mac.results }}"
+      loop_control:
+        label: "trunk.{{ item.item.vlan }}"
+
     - name: Query trunk-br self VLAN membership
       ansible.builtin.command: bridge vlan show dev trunk-br
       register: _selfvlan

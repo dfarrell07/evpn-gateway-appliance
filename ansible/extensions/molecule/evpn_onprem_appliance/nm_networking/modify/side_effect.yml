@@ -2,14 +2,53 @@
 # Apply config B over the already-converged baseline — the reconcile's MODIFY path. Runs the same
 # networking reconcile the product uses (tasks_from: nm_networking), just with the modified stretches
 # (config B); verify then asserts it converged to B (added/removed/changed), including the trunk-br
-# self-VLANs.
+# self-VLANs. Seed unchanged SVI 200 with a legacy single-appliance MAC first, so this also
+# exercises an upgrade of an active SVI rather than only creation from the current template.
 - name: Side effect — re-converge with the modified config (config B)
   hosts: all
   gather_facts: false
   vars_files:
     - ../resources/modify_vars.yml
   tasks:
+    - name: Give the existing SVI a legacy MAC and activate it
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - nmcli connection modify ega-vlan-200 802-3-ethernet.cloned-mac-address 02:00:5e:00:00:02
+        - nmcli connection up ega-vlan-200
+      changed_when: true
+
+    - name: Query the legacy SVI's active MAC
+      ansible.builtin.command: cat /sys/class/net/trunk.200/address
+      register: _legacy_svi_mac
+      changed_when: false
+
+    - name: The upgrade starts with a different active MAC
+      ansible.builtin.assert:
+        that: _legacy_svi_mac.stdout | trim | lower == '02:00:5e:00:00:02'
+
+    - name: Remember the existing SVI profile's UUID
+      ansible.builtin.command: nmcli -g connection.uuid connection show ega-vlan-200
+      register: _legacy_svi_uuid
+      changed_when: false
+
     - name: Apply the on-prem networking reconcile with the modified config
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance
         tasks_from: nm_networking
+
+    - name: Query the upgraded SVI's active MAC
+      ansible.builtin.command: cat /sys/class/net/trunk.200/address
+      register: _upgraded_svi_mac
+      changed_when: false
+
+    - name: Query the upgraded SVI profile's UUID and MAC
+      ansible.builtin.command: nmcli --escape no -g connection.uuid,802-3-ethernet.cloned-mac-address connection show ega-vlan-200
+      register: _upgraded_svi_profile
+      changed_when: false
+
+    - name: Upgrade applies the anycast MAC live and preserves the SVI profile
+      ansible.builtin.assert:
+        that:
+          - _upgraded_svi_mac.stdout | trim | lower == '02:00:5e:00:00:01'
+          - _upgraded_svi_profile.stdout_lines[0] == _legacy_svi_uuid.stdout
+          - _upgraded_svi_profile.stdout_lines[1] | lower == '02:00:5e:00:00:01'

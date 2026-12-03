@@ -40,8 +40,11 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 
 Both modes attach fixed-VNI VXLAN interfaces to the shared VLAN-aware bridge
 as access ports. Each gateway SVI lives on the corresponding VLAN interface.
-Multihoming adds the appliance bond and Ethernet Segment configuration and
-uses the shared anycast SVI MAC.
+Every gateway SVI uses the anycast MAC `02:00:5e:00:00:01`, so the gateway
+keeps its MAC across bridge port changes and when a single appliance becomes a
+multihoming pair. Deploy one gateway (a single appliance or one pair) per VLAN
+or broadcast domain: two gateways there would share this MAC. Multihoming adds
+the appliance bond and Ethernet Segment configuration.
 
 ## Example
 
