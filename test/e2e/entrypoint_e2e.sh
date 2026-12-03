@@ -36,10 +36,21 @@ export CONTAINERLAB_RUNTIME="podman"
 # the work dir at the same path here and on the host so the EE can bind the staged files.
 ee_playbook() {
 	local pb="$1"
+	local -a junit=()
+	# JUnit records task results, so exclude product deploys and test playbooks that deploy (deploy_*).
+	if [[ "$pb" == network.evpn_gateway_test.* && "$pb" != network.evpn_gateway_test.deploy_* ]]; then
+		junit=(-e ANSIBLE_CALLBACKS_ENABLED=ansible.builtin.junit
+			-e "JUNIT_OUTPUT_DIR=${EGA_ARTIFACT_DIR}/junit"
+			-e JUNIT_TASK_CLASS=true
+			-e JUNIT_INCLUDE_SETUP_TASKS_IN_REPORT=false
+			-e JUNIT_HIDE_TASK_ARGUMENTS=true)
+	fi
 	echo ">> ansible-playbook ${pb} (via execution environment: $EGA_EE_IMAGE)"
 	podman-remote --url "unix://${EGA_RUNTIME_SOCK}" run --rm --net=host --user 0 \
 		-v "${EGA_WORK_DIR}:${EGA_WORK_DIR}:Z" \
+		-v "${EGA_ARTIFACT_DIR}:${EGA_ARTIFACT_DIR}:Z" \
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
+		"${junit[@]}" \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
@@ -106,6 +117,8 @@ run_scenario() (
 		cleanup
 		exit 0
 	fi
+	# One JUnit report per playbook run; drop a previous local run's reports.
+	rm -rf "${EGA_ARTIFACT_DIR}/junit"
 	# Cleanup preserves the scenario's status when it failed; a cleanup failure
 	# after a successful scenario fails the scenario.
 	trap 'rc=$?; cleanup || [ "$rc" -ne 0 ] || rc=1; exit "$rc"' EXIT

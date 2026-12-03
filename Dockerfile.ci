@@ -76,11 +76,10 @@ RUN tmp="$(mktemp -d)" && \
 # One image runs both the static checks and the e2e lane (no separate Dockerfile.e2e):
 # the delta is small and the heavy bits (FRR, iproute, VXLAN) live in the node images,
 # not here. containerlab + the podman client drive the VM's runtime over a mounted
-# socket; pytest/testinfra assert against the nodes. ansible-core and the collection
-# deps above are reused.
+# socket. ansible-core and the collection deps above are reused.
 #
-# podman-remote: ansible's podman connection + testinfra's podman backend reach the
-# mounted host socket. openssh-clients: ansible reaches the nodes over SSH, and test/e2e/
+# podman-remote: ansible's podman connection reaches the mounted host socket.
+# openssh-clients: ansible reaches the nodes over SSH, and test/e2e/
 # run_remote.sh (which runs in this image on Prow) scp/ssh's to the VM. skopeo: run_remote.sh
 # exports the base images to tarballs. iproute/iputils/tcpdump/nmap-ncat: dataplane probes.
 RUN dnf install -y podman-remote skopeo openssh-clients iproute iputils tcpdump nmap-ncat && dnf clean all
@@ -88,17 +87,10 @@ RUN dnf install -y podman-remote skopeo openssh-clients iproute iputils tcpdump 
 # containerlab, pinned. 0.81.1 is the latest release as of 2026-10-19.
 RUN bash -c "$(curl -fsSL https://get.containerlab.dev)" -- -v 0.81.1
 
-# Python test toolchain. testinfra pinned to latest (10.2.2, 2026-10-19); pytest pinned
-# conservatively for broad testinfra compatibility. molecule drives the role suite
-# (test/e2e/entrypoint_molecule.sh); 26.9.0 is the release paired with ansible-core 2.21.x. The molecule
-# lane uses the `podman` driver (molecule-plugins) against the mounted rootful socket via podman-remote
-# (MOLECULE_PODMAN_EXECUTABLE + CONTAINER_HOST). netaddr: the roles' ansible.utils.ipaddr filter renders
-# on the controller (this image, not the instance), so the molecule lane needs it here; baked at build
-# (not pulled at lane runtime) because the lanes must run disconnected. Pinned for a reproducible image —
-# the EE derives the same dep unpinned from ansible.utils. The static checks don't exercise it.
+# Molecule drives the role suite over the mounted rootful socket via podman-remote.
+# 26.9.0 pairs with ansible-core 2.21.x. netaddr supplies the roles' ansible.utils.ipaddr
+# filter on this controller; bake it in so the lane can run disconnected.
 RUN pip install --no-cache-dir \
-        pytest==8.3.4 \
-        pytest-testinfra==10.2.2 \
         molecule==26.9.0 \
         molecule-plugins[podman]==26.11.0 \
         netaddr==1.3.0

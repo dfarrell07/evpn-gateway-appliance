@@ -13,6 +13,7 @@
   # (native) peers never persist into this playbook's inventory, so the group
   # is exactly "SSH-reachable workload hosts".
   hosts: cloud_workload
+  gather_facts: false
   become: true
   tasks:
     - name: Run workload VTEP health checks
@@ -22,6 +23,7 @@
 
 - name: Simulated on-prem health checks
   hosts: onprem_appliances
+  gather_facts: false
   become: true
   tasks:
     - name: Run simulated-VM health checks

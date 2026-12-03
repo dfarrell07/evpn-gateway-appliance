@@ -82,8 +82,8 @@ ansible/
 ### Execution model
 
 Everything runs on a host with a real kernel (veth, netns, VXLAN, netfilter), under rootful
-podman. The CI image (`Dockerfile.ci`) carries the toolchain — containerlab, Ansible,
-pytest, testinfra — so the same image runs the static checks and this lane, the host
+podman. The CI image (`Dockerfile.ci`) carries the toolchain — containerlab and Ansible —
+so the same image runs the static checks and this lane, the host
 installs nothing, and tool versions are pinned in one place. containerlab runs from that
 image against the host's podman socket, so the node containers are siblings on the host
 runtime and get the host kernel.
@@ -109,9 +109,8 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_WORK_DIR` — host dir for the lab working files (the clab lab dir, the ephemeral SSH
   keypair, the staged inventory), mounted at the same path on host and in-container so the
   sibling node/EE containers can bind from it (default `/tmp/ega/work`).
-- `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
-  `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
-  written here until diagnostics/JUnit capture is added (see Testing plan).
+- `EGA_ARTIFACT_DIR` — host dir for produced artifacts, out of the checkout (default
+  `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`): each scenario's JUnit reports (see Testing).
 - `EGA_SCENARIOS` — comma-separated scenario names, e.g. `emulated,other`; defaults to all
   `scenarios/*.env` definitions. A single name is supported through the same interface.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
@@ -189,7 +188,7 @@ host, which is then the rootful one.
 - `ARTIFACTS` — local dir the lane's artifacts are collected into (default `/tmp/ega/artifact`;
   Prow sets it). For a remote target they are copied back off the target into it (even on failure);
   `run.sh` makes the artifact dir world-readable on exit so the SSH user can collect it without
-  `sudo`. Empty for now — see `EGA_ARTIFACT_DIR` under `run.sh` and the Testing plan.
+  `sudo`. See `EGA_ARTIFACT_DIR` under `run.sh`.
 
 ### Usage
 
@@ -254,34 +253,20 @@ Unset or empty runs all scenarios. The Molecule lane does not use `EGA_STAGE`.
 ## Status
 
 Deploy + the collection's health check pass end to end: three-AS eBGP, Type-2/3 exchange,
-and bidirectional L2 reachability across the fabric. Still to add: explicit pytest
-assertions (Type-2/3, BUM, isolation) and the Prow/CI job wiring (cross-repo).
+and bidirectional L2 reachability across the fabric. Still to add: the assertions below and
+under Deferred.
 
-## Testing plan (not yet built)
+## Testing
 
-**What goes where.** The collection's `evpn_health_check` role stays the *product's* own
-"is this deploy healthy" self-check (eBGP Established, expected Type-2/3 routes, stretched
-L2 pings); it ships and runs in AAP too. `pytest` (`test/e2e/tests/`) is the CI gate for
-what shouldn't live in a shipped health check: negative/isolation tests, independent
-verification (don't grade a deploy by replaying its own health check), harness-only probes
-(tcpdump/scapy, MSS/MTU), and JUnit evidence mapped to the Jira criteria. pytest runs in the
-toolchain (not the EE), against the live fabric, via testinfra's podman backend over the
-mounted socket. A `conftest.py` reads the same inventory/`group_vars` the deploy used so
-tests and deploy can't drift.
+Setup, faults and assertions are `network.evpn_gateway_test` roles with thin playbooks, listed
+in each scenario's `EGA_PLAYBOOKS` after the deploy. The shipped `evpn_health_check` stays the
+product's own self-check. A new check joins an existing scenario unless it needs a topology or
+deploy configuration that none has, because each scenario pays a full deploy.
 
-**Scenarios.** Some assertions need a different deploy config (internet vs direct underlay,
-MSS on/off, isolation model). A scenario = base `group_vars/all.yml` + a thin overlay of
-deltas (`scenarios/<name>.yml`, applied as extra-vars), plus a topology variant selected
-by its `scenarios/<name>.env` definition. The same scenario file drives both the deploy
-vars and the test expectations. A full deploy costs minutes, so tests are grouped by
-scenario: deploy once per scenario, run its tests, tear down (fresh topology each time for
-EVPN-state isolation).
-
-**Orchestration.** CI calls `run.sh` once; the runner only sets env and collects artifacts.
-`entrypoint_e2e.sh` calls `run_scenario` for every selected `scenarios/<name>.env`, with a
-fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=emulated` narrows a run
-for local iteration without a separate single-scenario interface. Add scenario definitions
-as new assertions land; pytest fixtures and per-scenario JUnit evidence remain future work.
+Each test-collection playbook except those named `deploy_*` writes an `ansible.builtin.junit`
+report to `EGA_ARTIFACT_DIR/<scenario>/junit/` for Prow, with task arguments hidden and
+gathered facts omitted. Product deploys, and test playbooks that run one, are not reported;
+test tasks that handle secrets set `no_log`.
 
 ## Deferred (tracked, not covered yet)
 
@@ -289,7 +274,7 @@ as new assertions land; pytest fixtures and per-scenario JUnit evidence remain f
   tasks today; the assertions land under CORENET-7514, which implements the clamp. This
   lane provides the internet-mode (WireGuard) topology hook.
 - VNI isolation: the appliance currently routes between tenant subnets; the isolation
-  test will be authored as `xfail` pending an isolation-model decision.
+  check waits on the isolation-model decision.
 - `frr_exporter` + metrics: the image ships no `frr-exporter` Quadlet (would hit the podman
   fallback), so it's off here and its metrics validation is deferred to CORENET-7504.
   `node_exporter` is enabled (it has a matching Quadlet).
