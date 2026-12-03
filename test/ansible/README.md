@@ -22,8 +22,10 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 
 | Role | Purpose |
 | --- | --- |
-| `evpn_onprem_appliance_sim` | Simulate the on-prem customer side the appliance attaches to: a VLAN trunk bridge, per-stretch VLAN sub-interfaces, and a network namespace per stretch acting as an on-prem host. `tasks/healthcheck.yml` asserts those hosts can reach the cloud gateway. |
+| `evpn_onprem_appliance_sim` | Simulate the on-prem customer side the appliance attaches to: a VLAN trunk bridge, per-stretch VLAN sub-interfaces, and a network namespace per stretch acting as an on-prem host. `tasks/healthcheck.yml` asserts those hosts can reach the cloud gateway; `tasks/isolation.yml` asserts no stretch reaches another at L2. |
 | `evpn_cloud_workload` | Standalone workload VTEP for the emulated scenario. |
+| `evpn_kind_routes` | Named pod discovery and specific Type-2/3 FRR JSON checks for every kind VNI. |
+| `evpn_kind_l2` | Zero-loss ICMP both ways and a UDP nonce echo per VNI after convergence. |
 
 ## Playbooks
 
@@ -32,4 +34,6 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | `network.evpn_gateway_test.simulate` | before `network.evpn_gateway.deploy` | build the simulated on-prem environment |
 | `network.evpn_gateway_test.deploy_workload` | before `network.evpn_gateway.deploy` | deploy the standalone workload VTEP |
 | `network.evpn_gateway_test.healthcheck` | after the deploy | simulated-host data-plane checks; with a standalone VTEP in cloud_workload, also its workload-side checks |
+| `network.evpn_gateway_test.kind_check` | after the kind deploy | CORENET-7508 points 3 and 4 across all stretches; route discovery and L2 checks in one process |
+| `network.evpn_gateway_test.isolation` | after the deploy | stretch isolation probes between the simulated hosts; needs two stretches |
 | `network.evpn_gateway_test.teardown` | on cleanup (non-clab runs) | remove the simulated on-prem environment and the standalone VTEP |

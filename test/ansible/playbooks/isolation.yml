@@ -1,0 +1,21 @@
+---
+# Stretch isolation probes from the simulated on-prem hosts. Run after the deploy in any
+# scenario with at least two stretches.
+
+- name: Require on-prem appliances to probe from
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require an on-prem appliance
+      ansible.builtin.assert:
+        that: groups['onprem_appliances'] | default([]) | length > 0
+        fail_msg: No host in onprem_appliances, so no isolation probe would run
+
+- name: Stretch isolation
+  hosts: onprem_appliances
+  become: true
+  tasks:
+    - name: Run the isolation probes
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: isolation

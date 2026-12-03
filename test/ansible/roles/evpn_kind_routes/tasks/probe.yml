@@ -1,0 +1,58 @@
+---
+- name: Read the named CUDN
+  kubernetes.core.k8s_info:
+    api_version: k8s.ovn.org/v1
+    kind: ClusterUserDefinedNetwork
+    name: "{{ _evpn_kind_routes_probe.cudn }}"
+  register: _evpn_kind_routes_cudn
+
+- name: Require the named CUDN
+  ansible.builtin.assert:
+    that: _evpn_kind_routes_cudn.resources | length == 1
+    fail_msg: "Missing CUDN {{ _evpn_kind_routes_probe.cudn }}: {{ _evpn_kind_routes_cudn }}"
+
+- name: Wait for the named probe pod to be Ready
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: "{{ _evpn_kind_routes_probe.namespace }}"
+    name: "{{ _evpn_kind_routes_probe.pod }}"
+  register: _evpn_kind_routes_pod
+  until: >-
+    _evpn_kind_routes_pod.resources | default([]) | length == 1
+    and (_evpn_kind_routes_pod.resources | first).get('status', {}).get('conditions', [])
+    | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | list | length == 1
+  retries: 30
+  delay: 2
+
+- name: Read the known network annotation and stretch
+  ansible.builtin.set_fact:
+    _evpn_kind_routes_networks: "{{ (_evpn_kind_routes_pod.resources | first).metadata.annotations['k8s.ovn.org/pod-networks'] | from_json }}"
+    _evpn_kind_routes_network_name: "{{ _evpn_kind_routes_probe.namespace }}/{{ _evpn_kind_routes_probe.cudn }}"
+    _evpn_kind_routes_stretch: "{{ stretches | selectattr('name', 'equalto', _evpn_kind_routes_probe.stretch) | first }}"
+
+- name: Require the expected primary network and VNI
+  ansible.builtin.assert:
+    that:
+      - _evpn_kind_routes_network_name in _evpn_kind_routes_networks
+      - _evpn_kind_routes_networks[_evpn_kind_routes_network_name].role == 'primary'
+      - _evpn_kind_routes_networks[_evpn_kind_routes_network_name].ip_addresses | length > 0
+      - _evpn_kind_routes_networks[_evpn_kind_routes_network_name].ip_addresses | ansible.utils.ipv4('address') | length == 1
+      - _evpn_kind_routes_networks[_evpn_kind_routes_network_name].ip_addresses | ansible.utils.ipaddr(_evpn_kind_routes_stretch.subnet) | length > 0
+      - _evpn_kind_routes_networks[_evpn_kind_routes_network_name].mac_address | length > 0
+      - (_evpn_kind_routes_cudn.resources | first).spec.network.evpn.macVRF.vni | int == 10000 + _evpn_kind_routes_stretch.vlan | int
+      - (_evpn_kind_routes_cudn.resources | first).spec.network.layer2.subnets == [_evpn_kind_routes_stretch.subnet]
+    fail_msg: >-
+      {{ _evpn_kind_routes_probe.namespace }}/{{ _evpn_kind_routes_probe.pod }} must use {{ _evpn_kind_routes_probe.cudn }}
+      on stretch {{ _evpn_kind_routes_probe.stretch }}: {{ _evpn_kind_routes_networks }}.
+
+- name: Record the probe MAC and IPv4 address by network name
+  ansible.builtin.set_fact:
+    _evpn_kind_routes_probes: >-
+      {{ _evpn_kind_routes_probes + [_evpn_kind_routes_probe | combine({
+        'vni': 10000 + _evpn_kind_routes_stretch.vlan | int,
+        'ip': _evpn_kind_routes_networks[_evpn_kind_routes_network_name].ip_addresses | ansible.utils.ipv4('address') | first,
+        'mac': _evpn_kind_routes_networks[_evpn_kind_routes_network_name].mac_address,
+        'host_gateway': _evpn_kind_routes_stretch.onprem_gateway,
+        'host_ip': _evpn_kind_routes_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(10)
+      })] }}
