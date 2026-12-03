@@ -19,12 +19,14 @@ RUN dnf install -y git && dnf clean all && \
     git config --system --add safe.directory '*'
 
 # Pinned lint/build toolchain (the Ansible tools match the collection's CI pins). jmespath
-# applies --query in the fake AWS CLI of `make check-ansible-direct-connect`.
+# applies --query in the fake AWS CLI of `make check-ansible-direct-connect`; boto3 (the EE's
+# version) backs the amazon.aws modules that `make check-ansible-vpn` runs against a fake EC2.
 RUN pip install --no-cache-dir \
         ansible-core==2.21.4 \
         ansible-lint==26.8.0 \
         yamllint==1.38.0 \
         ansible-builder==3.1.1 \
+        boto3==1.43.117 \
         ruff==0.17.0 \
         shellcheck-py==0.11.0.1 \
         hadolint-py==v2.15.1.2 \

@@ -1,0 +1,14 @@
+---
+- name: Run the selected product VPN tasks
+  ansible.builtin.include_role:
+    name: network.evpn_gateway.evpn_aws_infra
+    tasks_from: "{{ _step }}"
+  loop: "{{ steps }}"
+  loop_control:
+    loop_var: _step
+
+- name: Check both tunnels and keys reached the in-memory handoff
+  ansible.builtin.assert:
+    that: evpn_aws_infra_vpn == expected_handoff
+  when: expected_handoff is defined
+  no_log: true

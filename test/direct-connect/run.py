@@ -18,6 +18,9 @@ import tempfile
 import yaml
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from aws_fake import APIError, fake_aws, isolated_env  # noqa: E402
+
 KEY = "TEST-ONLY-bgp-md5-key"
 DXGW = "5f0e6c1e-1b1a-4c2a-9a55-0123456789ab"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +29,7 @@ ANSIBLE = os.path.join(HERE, "..", "..", "ansible")
 
 def fake_host(name, argv):
     """The appliance's `ip` and `cat`: only the reads the preflight and deploy make, answered from the case's state."""
-    with open(os.environ["DX_STUB_STATE"]) as f:
+    with open(os.path.join(os.environ["AWS_FAKE_DIR"], "state.json")) as f:
         st = json.load(f)["host"]
     if name == "cat":
         if not argv[0].startswith("/sys/class/net/"):
@@ -52,24 +55,14 @@ def fake_host(name, argv):
     return 0
 
 
-def fake_aws(argv):
-    with open(os.environ["DX_STUB_LOG"], "a") as log:
-        log.write(json.dumps(argv) + "\n")
-    import jmespath
-
-    opts = {argv[i]: argv[i + 1] for i in range(2, len(argv) - 1) if argv[i].startswith("--")}
-    with open(os.environ["DX_STUB_STATE"]) as f:
-        st = json.load(f)
+def aws_request(st, call, opts):
+    argv = call["argv"]
+    opts = {"--" + k: v[0] for k, v in opts.items()}
     gw = opts.get("--direct-connect-gateway-id")
     cmd = argv[1]
 
     def fail(code, message):
-        """Exit as the CLI does on an AWS error, keeping the state."""
-        with open(os.environ["DX_STUB_STATE"], "w") as f:
-            json.dump(st, f)
-        print("\nAn error occurred (%s) when calling the %s operation: %s" % (
-            code, "".join(w.title() for w in cmd.split("-")), message), file=sys.stderr)
-        sys.exit(254)
+        raise APIError(code, message)
 
     # errors[cmd] lists what its next calls fail with (None: the call succeeds).
     errors = st.get("errors", {}).get(cmd)
@@ -133,8 +126,6 @@ def fake_aws(argv):
         # AWS refuses to delete an association still being created; it is associated by the next call.
         if a["associationState"] != "associated":
             a["associationState"] = "associated"
-            with open(os.environ["DX_STUB_STATE"], "w") as f:
-                json.dump(st, f)
             fail("DirectConnectClientException", "The association is in state associating")
         a["associationState"] = "disassociating"
         out = {"directConnectGatewayAssociation": a}
@@ -181,12 +172,7 @@ def fake_aws(argv):
         out = {"Reservations": [{"Instances": [{"NetworkInterfaces": [{"NetworkInterfaceId": "eni-0001"}]}]}]}
     else:
         sys.exit("fake aws: refusing %s %s" % (argv[0], cmd))
-    with open(os.environ["DX_STUB_STATE"], "w") as f:
-        json.dump(st, f)
-    out = jmespath.search(opts["--query"], out) if "--query" in opts else out
-    if opts.get("--output") == "text":  # the CLI prints a list's items tab-separated
-        out = "\t".join(map(str, out)) if isinstance(out, list) else out
-    print(out if opts.get("--output") == "text" else json.dumps(out))
+    return out
 
 
 def vif(vid, region="us-west-2", **kw):
@@ -378,13 +364,8 @@ def run(tmp, steps, st, extra=None, write=False, args=(), play="play.yml"):
     with open(state, "w") as f:
         json.dump(st, f)
     open(log, "w").close()
-    # Past the fake CLI, the amazon.aws modules must not reach real AWS: no caller AWS_* settings, dead endpoints.
-    env = dict({k: v for k, v in os.environ.items() if not k.startswith("AWS_")},
-               PATH=tmp + os.pathsep + os.environ["PATH"], DX_STUB_STATE=state, DX_STUB_LOG=log,
-               ANSIBLE_NOCOLOR="1", ANSIBLE_LOCALHOST_WARNING="false", ANSIBLE_INVENTORY_UNPARSED_WARNING="false",
-               ANSIBLE_ROLES_PATH=os.path.join(ANSIBLE, "roles"), AWS_URL="http://127.0.0.1:9",
-               AWS_ENDPOINT_URL="http://127.0.0.1:9", AWS_CONFIG_FILE=os.devnull, AWS_SHARED_CREDENTIALS_FILE=os.devnull,
-               AWS_ACCESS_KEY_ID="testing", AWS_SECRET_ACCESS_KEY="testing")
+    env = isolated_env(tmp)
+    env["ANSIBLE_ROLES_PATH"] = os.path.join(ANSIBLE, "roles")
     if write:
         env["DX_STUB_WRITE"] = "1"
     # The preflight requires a declared workload MTU; 1300 fits every transport.
@@ -392,7 +373,7 @@ def run(tmp, steps, st, extra=None, write=False, args=(), play="play.yml"):
     p = subprocess.run(["ansible-playbook", "-v", os.path.join(HERE, play), "-e", json.dumps(extra), *args],
                        env=env, capture_output=True, text=True)
     with open(log) as f, open(state) as g:
-        return p, [json.loads(line) for line in f], json.load(g)
+        return p, [json.loads(line)["argv"] for line in f], json.load(g)
 
 
 def mutations(calls):
@@ -778,4 +759,4 @@ if __name__ == "__main__":
     if NAME == "ping":  # The health check's 1550-byte ping; its path is the e2e lane's to prove.
         print("3 packets transmitted, 3 received, 0% packet loss, time 2003ms")
         sys.exit(0)
-    sys.exit(fake_aws(sys.argv[1:]) if NAME == "aws" else main())
+    sys.exit(fake_aws(sys.argv[1:], aws_request) if NAME == "aws" else main())
