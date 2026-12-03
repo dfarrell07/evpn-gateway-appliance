@@ -123,6 +123,10 @@
         expect: bgp.max_prefix must be between 1 and 4294967295
         vars:
           bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, max_prefix: 4294967296}
+      - description: an explicitly empty BGP relay list
+        expect: bgp.infra_peers must be a non-empty list of plain IPv4 relay addresses
+        vars:
+          bgp: {onprem_asn: 65044, infra_asn: 65100, workload_asn: 65200, infra_peers: []}
       - description: a stretch gateway outside its own subnet
         expect: must be a usable host inside its stretch subnet
         vars:

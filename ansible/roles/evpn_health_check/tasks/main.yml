@@ -20,6 +20,12 @@
 # ═══════════════════════════════════════════════════════════════
 # Common checks (all hosts)
 # ═══════════════════════════════════════════════════════════════
+- name: Validate on-prem relay peers before running health checks
+  ansible.builtin.include_role:
+    name: evpn_onprem_appliance
+    tasks_from: validate_infra_peers
+  when: "'onprem_appliances' in group_names"
+
 - name: "HEALTH: FRR container is running"
   ansible.builtin.command: podman ps --format '{{ '{{' }}.Names{{ '}}' }}' --filter name=^frr$
   register: _evpn_health_check_frr_ps
