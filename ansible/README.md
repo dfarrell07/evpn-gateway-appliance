@@ -138,7 +138,7 @@ Segments that stretch the same VLAN still share it in the cloud, so give each ap
 
 For Direct Connect, list the appliance under `onprem_appliances` in `inventory/hosts.yml` (other host settings in
 `host_vars/`), and set `tunnel.type: direct-connect`, `tunnel.mtu_mode: safe`, `tunnel.next_hop`,
-`evpn_aws_infra_dx_gateway_id` and `evpn_health_check_workload_mtu` in `group_vars/all.yml`, before provisioning. Direct Connect supports one appliance;
+`evpn_aws_infra_dx_gateway_id` and `evpn_health_check_workload_mtu` in `group_vars/all.yml`, before provisioning. Direct Connect supports one appliance, or one multihoming pair;
 the appliance and customer-router requirements are in the [`evpn_onprem_appliance`
 README](roles/evpn_onprem_appliance/README.md#aws-direct-connect-tunneltype-direct-connect). To tear down, run
 `teardown.yml` before `teardown-aws.yml`.

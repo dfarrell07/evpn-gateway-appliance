@@ -110,7 +110,8 @@ IPsec, nmstate owns `ega-vtep` (`tunnel.onprem_ip/32`), and the EVPN neighbor is
 the relay's `private_ip`, with source `tunnel.onprem_ip` and only the `l2vpn
 evpn` address family; both ends use `ebgp-multihop 255`, since the customer's
 routed path has an unknown hop count. `tunnel.cloud_ip` and `tunnel.port` are
-not used. It serves one appliance without multihoming. VXLAN and
+not used. It serves one appliance, or with `multihoming.enabled` one pair, each
+with its own VTEP, ASN and `tunnel.next_hop` in the shared `tunnel.network_cidr`. VXLAN and
 the EVPN BGP session cross the customer network and the circuit unencrypted and
 unauthenticated. MACsec on the customer's dedicated connection covers only
 the cross-connect, not the appliance's link to the router; for encryption between

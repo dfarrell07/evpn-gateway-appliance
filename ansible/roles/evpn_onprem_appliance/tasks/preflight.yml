@@ -1,7 +1,7 @@
 ---
 - name: Discover the EVPN underlay route before applying network changes
   ansible.builtin.command:
-    argv: [ip, -j, route, get, "{{ tunnel.cloud_ip }}", from, "{{ tunnel.onprem_ip }}"]
+    argv: [ip, -j, route, get, "{{ tunnel.next_hop }}"]
   register: _evpn_onprem_appliance_underlay_route
   changed_when: false
   check_mode: false
@@ -16,7 +16,7 @@
     that:
       - _evpn_onprem_appliance_route.dev | default('') | length > 0
       - _evpn_onprem_appliance_route.dev not in ['lo', trunk_interface, _evpn_onprem_appliance_trunk_port]
-    fail_msg: "Cannot identify a distinct uplink from {{ tunnel.onprem_ip }} to {{ tunnel.cloud_ip }}."
+    fail_msg: "Cannot identify a distinct uplink toward tunnel.next_hop {{ tunnel.next_hop }}."
 
 - name: Remember the discovered EVPN uplink
   ansible.builtin.set_fact:

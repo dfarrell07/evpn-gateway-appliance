@@ -83,30 +83,40 @@
     _evpn_health_check_dx_stretch_subnets: >-
       {{ stretches | default([], true) | selectattr('subnet', 'defined') | map(attribute='subnet') | ansible.utils.ipv4 }}
   block:
-    # Direct Connect uses the one VTEP address (tunnel.onprem_ip) and one relay peering to it, which the relay and
-    # AWS take from the shared settings, so the appliance must not override them. Provisioning runs this on
-    # localhost too, before any appliance is reachable.
-    - name: "PREFLIGHT: Require one appliance without multihoming for Direct Connect"
-      ansible.builtin.assert:
-        that:
-          - _evpn_health_check_dx_appliances | length <= 1
-          - not (multihoming.enabled | default(false) | bool)
-          - >-
-            _evpn_health_check_dx_appliances | map(attribute='tunnel', default=tunnel) | map(attribute='onprem_ip')
-            | reject('equalto', tunnel.onprem_ip) | list | length == 0
-          - >-
-            _evpn_health_check_dx_appliances | map(attribute='tunnel', default=tunnel) | map(attribute='network_cidr', default='10.44.44.0/24')
-            | reject('equalto', _evpn_health_check_dx_cidr) | list | length == 0
-          - >-
-            bgp is not defined or
-            _evpn_health_check_dx_appliances | map(attribute='bgp', default=bgp) | map(attribute='onprem_asn') | map('int')
-            | reject('equalto', bgp.onprem_asn | int) | list | length == 0
-        fail_msg: >-
-          tunnel.type direct-connect supports one on-premises appliance, without multihoming, using the shared
-          tunnel.onprem_ip, tunnel.network_cidr and bgp.onprem_asn (found {{ _evpn_health_check_dx_appliances | length }}
-          appliances, shared {{ tunnel.onprem_ip }} in {{ _evpn_health_check_dx_cidr }}).
+    # Direct Connect uses one VTEP address (tunnel.onprem_ip) and one relay peering to it, which the relay and
+    # AWS take from the shared settings, so a single appliance must not override them. A multihoming pair is the
+    # one exception: each appliance has its own VTEP and ASN in the shared tunnel.network_cidr, which AWS routes as
+    # a whole. Provisioning runs this on localhost too, before any appliance is reachable.
+    - name: "PREFLIGHT: Require one appliance, or one multihoming pair, for Direct Connect"
       vars:
         _evpn_health_check_dx_appliances: "{{ groups['onprem_appliances'] | default([]) | map('extract', hostvars) | list }}"
+        _evpn_health_check_dx_vteps: >-
+          {{ _evpn_health_check_dx_appliances | map(attribute='tunnel', default=tunnel) | map(attribute='onprem_ip') | list }}
+        _evpn_health_check_dx_cidrs: >-
+          {{ _evpn_health_check_dx_appliances | map(attribute='tunnel', default=tunnel)
+             | map(attribute='network_cidr', default='10.44.44.0/24') | list }}
+        _evpn_health_check_dx_asns: >-
+          {{ (_evpn_health_check_dx_appliances | map(attribute='bgp', default=bgp) | map(attribute='onprem_asn') | map('int') | list)
+             if bgp is defined else [] }}
+        _evpn_health_check_dx_pair: "{{ multihoming.enabled | default(false) | bool }}"
+      ansible.builtin.assert:
+        that:
+          - >-
+            _evpn_health_check_dx_appliances | length == 2 if _evpn_health_check_dx_pair
+            else _evpn_health_check_dx_appliances | length <= 1
+          - _evpn_health_check_dx_cidrs | reject('equalto', _evpn_health_check_dx_cidr) | list | length == 0
+          - >-
+            (_evpn_health_check_dx_vteps | unique | length == 2
+             and _evpn_health_check_dx_vteps | select('ansible.utils.in_network', _evpn_health_check_dx_cidr) | list | length == 2
+             and (bgp is not defined or _evpn_health_check_dx_asns | unique | length == 2))
+            if _evpn_health_check_dx_pair else
+            (_evpn_health_check_dx_vteps | reject('equalto', tunnel.onprem_ip) | list | length == 0
+             and _evpn_health_check_dx_asns | reject('equalto', bgp.onprem_asn | default(0) | int) | list | length == 0)
+        fail_msg: >-
+          tunnel.type direct-connect supports one on-premises appliance using the shared tunnel.onprem_ip,
+          tunnel.network_cidr and bgp.onprem_asn, or, with multihoming.enabled, exactly two appliances with distinct
+          VTEPs and ASNs in the shared tunnel.network_cidr (found {{ _evpn_health_check_dx_appliances | length }}
+          appliances with VTEPs {{ _evpn_health_check_dx_vteps | join(', ') }} in {{ _evpn_health_check_dx_cidrs | unique | join(', ') }}).
 
     # network_in_network is false for a malformed network, which would pass the overlap checks below.
     - name: "PREFLIGHT: Require the VPC CIDRs to be IPv4 networks"

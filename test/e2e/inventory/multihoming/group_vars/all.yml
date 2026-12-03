@@ -2,8 +2,18 @@
 # Common values for the emulated multihoming fabric. Per-appliance underlay
 # addresses and ASNs remain in hosts.yml because they are intentionally unique.
 infra_relay_host: relay
+# Every host reads the transport, as the preflight does; appliance-b overrides it with its own VTEP and next hop.
+tunnel:
+  type: direct-connect
+  mtu_mode: safe
+  onprem_ip: 10.44.44.1
+  network_cidr: 10.44.44.0/24
+  next_hop: 10.99.0.1
 multihoming:
   enabled: true
+# No AWS in emulation; the standalone workload VTEP has no cluster to read its MTU from.
+evpn_health_check_dx_telemetry: false
+evpn_health_check_workload_mtu: 1500
 bgp:
   onprem_asn: 65044
   infra_asn: 65100

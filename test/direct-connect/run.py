@@ -597,17 +597,29 @@ DEPLOY = [
     ("two direct-connect appliances", ["direct-connect", "direct-connect"], ONE),
     ("wireguard appliance listed before a direct-connect one", ["wireguard", "direct-connect"], ONE),
     ("two wireguard appliances", ["wireguard", "wireguard"], None),
-    # The appliance role's own input check refuses this before the transport preflight.
+    # The appliance role's own input checks refuse these before the transport preflight.
     ("direct-connect with multihoming", ["direct-connect"], "requires exactly two appliances", True),
+    # A multihoming pair: distinct VTEPs and ASNs in one shared tunnel.network_cidr.
+    ("direct-connect multihoming pair", ["direct-connect"] * 2, None, True, "pair"),
+    ("three direct-connect appliances with multihoming", ["direct-connect"] * 3, "at most two appliances", True, "pair"),
+    ("direct-connect multihoming pair sharing a VTEP", ["direct-connect"] * 2, "distinct VTEP addresses", True,
+     "shared-vtep"),
 ]
 
 
-def deploy_job(name, types, want, multihoming=False):
+def deploy_job(name, types, want, multihoming=False, layout=None):
+    """layout: None, one /25 per appliance; "pair", a VTEP and ASN each in a shared /24; "shared-vtep", as "pair"
+    but both on one VTEP."""
     def job(tmp):
         tunnels = {"wireguard": {"port": 51820}, "direct-connect": {"next_hop": "10.99.0.1"}, "ipsec": {}}
         hosts = {"appliance-%d" % i: {"tunnel": dict(tunnels[t], type=t, mtu_mode="safe", onprem_ip="10.44.44.%d" % (
             1 + 128 * i), network_cidr="10.44.44.%d/25" % (128 * i), **(
                 {"cloud_ip": "10.44.44.%d" % (2 + 128 * i)} if t == "wireguard" else {}))} for i, t in enumerate(types)}
+        if layout:
+            for i, h in enumerate(hosts.values()):
+                h["tunnel"].update(onprem_ip="10.44.44.%d" % (1 if layout == "shared-vtep" else 1 + 4 * i),
+                                   network_cidr="10.44.44.0/24")
+                h["bgp"] = {"onprem_asn": 65044 + i, "infra_asn": 65100, "workload_asn": 65200}
         inventory = os.path.join(tmp, "hosts.json")
         with open(inventory, "w") as f:
             # become always fails, so a deploy past the checks stops there.

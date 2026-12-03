@@ -45,8 +45,9 @@ change:
   unset (0), the largest of the stretches' CUDN `mtu` (else the cluster's `clusterNetworkMTU`), read on the
   controller
   (Direct Connect: 1500, the `safe` mode contract).
-- For `direct-connect`: at most one host in `onprem_appliances` and no
-  `multihoming.enabled`; `tunnel.mtu_mode: safe`, `tunnel.onprem_ip` inside
+- For `direct-connect`: at most one host in `onprem_appliances`, or with
+  `multihoming.enabled` exactly two with distinct VTEPs and ASNs in the shared
+  `tunnel.network_cidr`; `tunnel.mtu_mode: safe`, `tunnel.onprem_ip` inside
   `tunnel.network_cidr`, which must lie outside the VPC CIDRs, and
   `tunnel.next_hop` outside it and the VPC CIDRs, as are the stretch subnets;
   `evpn_aws_infra_infra_vpc_cidr` and `evpn_aws_infra_workload_vpc_cidr`, when
