@@ -10,6 +10,11 @@
     src: /etc/frr/frr.conf
   register: saved_config
 
+- name: Read the desired FRR configuration
+  ansible.builtin.slurp:
+    src: /etc/frr/desired/frr.conf
+  register: desired_config
+
 - name: Read the FRR systemd invocation
   ansible.builtin.command:
     argv: [systemctl, show, -p, InvocationID, --value, frr-container.service]
@@ -29,6 +34,7 @@
     that:
       - description_line in running_config.stdout_lines | map('trim')
       - description_line in (saved_config.content | b64decode).splitlines() | map('trim')
+      - not (verify_saved_candidate | default(true)) or saved_config.content == desired_config.content
       - frr_invocation.stdout | length > 0
       - bgpd_pid.stdout | int > 0
       - frr_invocation.stdout == (original_invocation | default(frr_invocation.stdout))

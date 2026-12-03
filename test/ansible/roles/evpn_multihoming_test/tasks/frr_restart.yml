@@ -1,0 +1,25 @@
+---
+- name: Record the FRR service instance before crashing the container
+  ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
+  delegate_to: "{{ restored_appliance }}"
+  register: frr_before
+  changed_when: false
+
+- name: Kill the running FRR container abruptly
+  ansible.builtin.command: podman kill --signal KILL frr
+  delegate_to: "{{ restored_appliance }}"
+  changed_when: true
+
+- name: Wait for systemd to bring up a new FRR service instance
+  ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
+  delegate_to: "{{ restored_appliance }}"
+  register: frr_after
+  changed_when: false
+  retries: 20
+  delay: 2
+  until:
+    - frr_after.stdout | length == 32
+    - frr_after.stdout != frr_before.stdout
+
+- name: Verify the recovered appliance's EVPN path and traffic
+  ansible.builtin.include_tasks: multihoming_recovery.yml

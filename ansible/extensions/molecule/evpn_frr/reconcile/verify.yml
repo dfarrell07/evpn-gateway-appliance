@@ -88,6 +88,7 @@
       ansible.builtin.include_tasks: assert_state.yml
       vars:
         expected_description: updated
+        verify_saved_candidate: false
 
     - name: Verify the rejected candidate changed neither configuration
       ansible.builtin.assert:
@@ -97,7 +98,7 @@
 
     - name: Exercise reload failure and retry
       block:
-        - name: Inject one reload failure before applying any changes
+        - name: Inject one reload failure after applying live changes
           ansible.builtin.command:
             argv: [podman, exec, -i, frr, sh, -se]
             stdin: |
@@ -107,6 +108,7 @@
               #!/bin/sh
               if [ "$1" = --reload ] && [ ! -e /tmp/ega-molecule-reload-failed ]; then
                 touch /tmp/ega-molecule-reload-failed
+                /usr/lib/frr/frr-reload.py.molecule-real "$@" || exit "$?"
                 exit 42
               fi
               exec /usr/lib/frr/frr-reload.py.molecule-real "$@"
@@ -129,8 +131,17 @@
             - name: Require the injected reload failure
               ansible.builtin.assert:
                 that:
-                  - ansible_failed_task.name == 'Reload and save the desired FRR configuration'
+                  - ansible_failed_task.name == 'Reload the desired FRR configuration'
                   - ansible_failed_result.rc | default(0) == 42
+
+        - name: Read the startup file after the failed reload
+          ansible.builtin.slurp:
+            src: /etc/frr/frr.conf
+          register: failed_reload_saved
+
+        - name: Verify a failed reload left the previous startup file untouched
+          ansible.builtin.assert:
+            that: failed_reload_saved.content == previous_saved
 
         - name: Retry the identical candidate
           ansible.builtin.include_role:

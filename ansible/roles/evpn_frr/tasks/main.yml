@@ -17,9 +17,12 @@
 
 - name: Enable integrated FRR configuration
   ansible.builtin.copy:
-    dest: /etc/frr/vtysh.conf
+    dest: "{{ item }}"
     content: "service integrated-vtysh-config\n"
     mode: "0644"
+  loop:
+    - /etc/frr/vtysh.conf
+    - /etc/frr/desired/vtysh.conf
 
 - name: Seed a minimal startup configuration if it is missing
   ansible.builtin.copy:
@@ -57,9 +60,40 @@
     argv: [podman, exec, frr, /usr/lib/frr/frr-reload.py, --test, /etc/frr/desired/frr.conf]
   changed_when: false
 
-# FRR owns the live delta and the startup file. Always apply so a retry can
-# reconcile partial changes even when the desired file is unchanged.
-- name: Reload and save the desired FRR configuration
+# Always apply so retries reconcile partial changes even with an unchanged candidate.
+# Matching confdir/frr.conf to the candidate prevents FRR's implicit "write" too.
+- name: Reload the desired FRR configuration
   ansible.builtin.command:
-    argv: [podman, exec, frr, /usr/lib/frr/frr-reload.py, --reload, --overwrite, /etc/frr/desired/frr.conf]
+    argv: [podman, exec, frr, /usr/lib/frr/frr-reload.py, --reload, --confdir, /etc/frr/desired, /etc/frr/desired/frr.conf]
   changed_when: true
+
+- name: Read the container's FRR ownership
+  ansible.builtin.command:
+    argv: [podman, exec, frr, getent, passwd, frr]
+  register: _evpn_frr_user
+  changed_when: false
+
+- name: Read the private FRR bind mount label
+  ansible.builtin.command:
+    argv: [stat, --format=%C, /etc/frr]
+  register: _evpn_frr_label
+  changed_when: false
+  failed_when: _evpn_frr_label.rc != 0 and _evpn_frr_label.stdout != '?'
+
+# Preserve the :Z mount's full context, including MCS categories; restorecon would
+# reset it to the host policy. Without a label, stat returns "?" with a nonzero rc.
+- name: Save the desired startup configuration after a successful reload
+  vars:
+    _evpn_frr_secontext: "{{ _evpn_frr_label.stdout.split(':', 3) if _evpn_frr_label.stdout != '?' else [] }}"
+  ansible.builtin.copy:
+    src: /etc/frr/desired/frr.conf
+    dest: /etc/frr/frr.conf
+    remote_src: true
+    owner: "{{ _evpn_frr_user.stdout.split(':')[2] }}"
+    group: "{{ _evpn_frr_user.stdout.split(':')[3] }}"
+    mode: "0644"
+    seuser: "{{ _evpn_frr_secontext[0] | default(omit) }}"
+    serole: "{{ _evpn_frr_secontext[1] | default(omit) }}"
+    setype: "{{ _evpn_frr_secontext[2] | default(omit) }}"
+    selevel: "{{ _evpn_frr_secontext[3] | default(omit) }}"
+  when: not ansible_check_mode

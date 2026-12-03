@@ -1,9 +1,15 @@
 ---
-- name: Wait for the restored appliance to rejoin the segment and win DF
+- name: Verify the restored appliance's import route targets
+  ansible.builtin.include_role:
+    name: network.evpn_gateway_test.evpn_frr_check
+  vars:
+    evpn_frr_check_host: "{{ restored_appliance | default('appliance-a') }}"
+
+- name: Wait for the restored appliance to rejoin the segment with its expected DF role
   vars:
     segment: "{{ restored_es.stdout | from_json }}"
   ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ esi }} json"
-  delegate_to: appliance-a
+  delegate_to: "{{ restored_appliance | default('appliance-a') }}"
   register: restored_es
   changed_when: false
   # FRR's default access-port startup hold-down is 180 seconds.
@@ -12,7 +18,9 @@
   until:
     - restored_es.rc == 0
     - "'operUp' in segment.flags | default([])"
-    - "'df' in segment.flags | default([])"
+    - >-
+      ('df' if restored_appliance | default('appliance-a') == 'appliance-a' else 'nonDF')
+      in segment.flags | default([])
     - surviving_vtep in (segment.vteps | default([]) | map(attribute='vtep') | list)
 
 - name: Verify the workload learns the restored appliance's Ethernet A-D route

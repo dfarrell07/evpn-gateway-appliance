@@ -1,0 +1,32 @@
+---
+- name: Require stretches to verify on the target host
+  vars:
+    _evpn_frr_check_host: "{{ evpn_frr_check_host | default(inventory_hostname) }}"
+  ansible.builtin.assert:
+    that: hostvars[_evpn_frr_check_host].stretches | length > 0
+    fail_msg: "No stretches configured for {{ _evpn_frr_check_host }}."
+
+- name: Verify each VNI has exactly the configured import route targets after FRR recovery
+  vars:
+    _evpn_frr_check_host: "{{ evpn_frr_check_host | default(inventory_hostname) }}"
+    _evpn_frr_check_onprem_hosts: "{{ groups.get('onprem_appliances', []) }}"
+    _evpn_frr_check_asns: >-
+      {{ ((_evpn_frr_check_onprem_hosts | map('extract', hostvars, ['bgp', 'onprem_asn']) | list)
+          if _evpn_frr_check_onprem_hosts else [hostvars[_evpn_frr_check_host].bgp.onprem_asn])
+         + [hostvars[_evpn_frr_check_host].bgp.workload_asn] }}
+    _evpn_frr_check_expected: >-
+      {{ _evpn_frr_check_asns | map('int') | map('string')
+         | map('regex_replace', '$', ':' ~ (10000 + item.vlan)) | unique | sort }}
+  ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn vni {{ 10000 + item.vlan }} json"
+  delegate_to: "{{ _evpn_frr_check_host }}"
+  register: _evpn_frr_check_vni
+  changed_when: false
+  retries: 20
+  delay: 2
+  until:
+    - _evpn_frr_check_vni.rc == 0
+    - _evpn_frr_check_vni.stdout is match('^\s*\{')
+    - (_evpn_frr_check_vni.stdout | from_json).importRts | default([]) | unique | sort == _evpn_frr_check_expected
+  loop: "{{ hostvars[_evpn_frr_check_host].stretches }}"
+  loop_control:
+    label: "{{ _evpn_frr_check_host }} VNI {{ 10000 + item.vlan }}"

@@ -61,6 +61,11 @@
   retries: 36
   delay: 5
 
+- name: Verify VTEP import route targets after the FRR container recovers
+  ansible.builtin.include_role:
+    name: network.evpn_gateway_test.evpn_frr_check
+  when: "'cloud_infra' not in group_names"
+
 # frr-metrics stays confined (not label=disable): joining FRR's IPC namespace gives it FRR's label.
 - name: Read the SELinux mode
   ansible.builtin.command: getenforce

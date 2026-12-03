@@ -35,8 +35,10 @@ router bgp {{ bgp.workload_asn }}
 {% set vni = 10000 + s.vlan %}
   vni {{ vni }}
    rd {{ private_ip }}:{{ vni }}
-   route-target import {{ bgp.workload_asn }}:{{ vni }}
-{% for asn in onprem_asns | map('int') | unique | sort %}
+{# Put any import equal to FRR's auto RT (low 16 bits of the local AS:VNI) last so all survive startup. #}
+{% set auto_rt_asn = (bgp.workload_asn | int) % 65536 %}
+{% set import_asns = [bgp.workload_asn | int] + (onprem_asns | map('int') | unique | sort | list) %}
+{% for asn in (import_asns | reject('equalto', auto_rt_asn) | list) + (import_asns | select('equalto', auto_rt_asn) | list) %}
    route-target import {{ asn }}:{{ vni }}
 {% endfor %}
    route-target export {{ bgp.workload_asn }}:{{ vni }}
