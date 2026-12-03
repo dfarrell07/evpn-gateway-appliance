@@ -22,7 +22,7 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 
 | Role | Purpose |
 | --- | --- |
-| `evpn_onprem_appliance_sim` | Simulate the on-prem customer side the appliance attaches to: a VLAN trunk bridge, per-stretch VLAN sub-interfaces, and a network namespace per stretch acting as an on-prem host. `tasks/healthcheck.yml` asserts those hosts can reach the cloud gateway; `tasks/isolation.yml` asserts no stretch reaches another at L2. |
+| `evpn_onprem_appliance_sim` | Simulate the on-prem customer side the appliance attaches to: a VLAN trunk bridge, per-stretch VLAN sub-interfaces, and a network namespace per stretch acting as an on-prem host. `tasks/healthcheck.yml` asserts those hosts can reach the cloud gateway; `tasks/isolation.yml` asserts no stretch reaches another, routed or at L2. |
 | `evpn_cloud_workload` | Standalone workload VTEP for the emulated scenario. |
 | `evpn_kind_routes` | Named pod discovery and specific Type-2/3 FRR JSON checks for every kind VNI. |
 | `evpn_kind_l2` | Zero-loss ICMP both ways and a UDP nonce echo per VNI after convergence. |

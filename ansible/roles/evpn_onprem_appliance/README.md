@@ -22,6 +22,17 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
   both inside `tunnel.network_cidr` (default `10.44.44.0/24`).
 - WireGuard requires `tunnel.port` in 1-65535; other transports do not use it.
 
+## Stretch isolation
+
+The appliance bridges each stretch to its VNI but does not route between stretches: each
+stretch SVI (`br-vni<VNI>`) has IPv4 forwarding off, so nothing that arrives on a stretch is
+routed to another stretch, the tunnel or the appliance's other interfaces. `onprem_gateway`
+still answers ARP and ping, and hosts reach the cloud side of their own stretch. Hosts that use
+`onprem_gateway` as their default route lose off-subnet reach through the appliance. Global
+IPv4 forwarding stays on for the transport. This stops routing only: a host on one stretch can
+still reach the appliance's own addresses, including other stretches' SVIs and its services;
+blocking those needs a filter.
+
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
