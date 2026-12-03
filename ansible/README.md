@@ -193,12 +193,10 @@ ownership):
   mode or from Galaxy in online mode and discovers installed roles. Builder introspection
   lists Python/system dependencies;
   it does not install or exercise them.
-- The appliance does not enforce inter-tenant (VNI/VLAN) data-plane isolation:
-  with a VLAN-per-subnet layout, `ip_forward` plus a per-VNI SVI gateway in the
-  global routing table means it routes between tenant subnets. The health-check
-  "VLAN isolation" assertion is disabled pending a decision on the intended
-  model (VRF-per-tenant or a forwarding filter, or accepting inter-tenant
-  routing). CORENET-7508 calls for L2/VNI isolation testing in integration CI.
+- Stretch isolation stops routing only: the appliance routes nothing between
+  stretches, but a host on one stretch can still reach the appliance's own
+  addresses, including other stretches' SVIs (`evpn_onprem_appliance` README,
+  "Stretch isolation").
 
 ## Feedback and contributing
 

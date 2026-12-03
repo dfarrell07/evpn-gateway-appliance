@@ -72,3 +72,6 @@
       ansible.builtin.assert:
         that: "(removed_vlan | string) not in _selfvlan.stdout.split()"
         fail_msg: "trunk-br still has stale self-VLAN {{ removed_vlan }} after removal: {{ _selfvlan.stdout }}"
+
+    - name: Stretch SVIs do not forward while global forwarding stays on
+      ansible.builtin.include_tasks: ../resources/verify_forwarding.yml

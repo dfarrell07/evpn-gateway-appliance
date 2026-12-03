@@ -75,6 +75,8 @@ interfaces:
     ipv4:
       enabled: true
       dhcp: false
+      # Stretch isolation: nothing received on a stretch is routed (README, "Stretch isolation").
+      forwarding: false
       address:
         - ip: {{ s.onprem_gateway }}
           prefix-length: {{ s.subnet | ansible.utils.ipaddr('prefix') }}
