@@ -196,7 +196,7 @@ func verifySerialHealth(output, first, second string) error {
 	if err := json.Unmarshal([]byte(output), &report); err != nil {
 		return fmt.Errorf("read upgrade task events: %w", err)
 	}
-	var reboot, healthy, handoff, handoffBGP, firstStage, stage time.Time
+	var reboot, healthy, handoff, handoffBGP, recheckBGP, firstStage, stage, secondReboot time.Time
 	copies := make(map[string]time.Time)
 	var postBootBGP bool
 	for _, play := range report.Plays {
@@ -221,9 +221,16 @@ func verifySerialHealth(output, first, second string) error {
 						healthy = interval.End
 						postBootBGP = postBootBGP || strings.Contains(event.Task.Name, "BGP session")
 					} else if strings.Contains(event.Task.Name, "BGP session") {
-						handoffBGP = interval.End
+						if handoffBGP.IsZero() {
+							handoffBGP = interval.End
+						} else if recheckBGP.IsZero() && !stage.IsZero() && interval.Start.After(stage) {
+							recheckBGP = interval.End
+						}
 					}
 				}
+			}
+			if r, ok := event.Hosts[second]; ok && r.Rebooted && secondReboot.IsZero() {
+				secondReboot = interval.Start
 			}
 			for host, result := range event.Hosts {
 				var argv []string
@@ -244,6 +251,9 @@ func verifySerialHealth(output, first, second string) error {
 	}
 	if !postBootBGP || !healthy.Before(handoff) || handoffBGP.IsZero() || !handoffBGP.Before(stage) {
 		return fmt.Errorf("%s did not pass both post-boot and handoff BGP checks before %s staged its image", first, second)
+	}
+	if recheckBGP.IsZero() || !recheckBGP.Before(secondReboot) {
+		return fmt.Errorf("%s did not pass a BGP recheck after %s staged and before it rebooted", first, second)
 	}
 	return nil
 }

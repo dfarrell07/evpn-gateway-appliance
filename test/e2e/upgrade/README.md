@@ -55,7 +55,8 @@ go run ./test/e2e/upgrade/main.go -inventory "$LAB_INVENTORY" \
 The healthy scenario checks the local OCI source, running digest and one fresh boot per peer.
 Ansible's task events must show both peers verified their copies before the first image switch.
 They must show separate post-reboot and handoff BGP checks on the first peer
-before the second peer starts staging its image. The rollback scenario
+before the second peer starts staging its image, and a BGP recheck on the first peer after
+the second peer stages and before it reboots. The rollback scenario
 requires the playbook to fail after verifying recovery. It checks two fresh boots on the first
 peer, the test image's FRR marker in the intervening boot, the restored running digest, the
 failed candidate in the rollback slot, and the unchanged boot ID and digests on the second

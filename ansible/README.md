@@ -161,7 +161,9 @@ Keep console access available if an image fails to boot or breaks management acc
 4. Check the play result. Every peer in the group must pass preflight. In inventory
    name order, the playbook checks the other peers' fabric health before staging
    the next peer. A failed check stops the rollout before that peer's boot
-   selection changes. The check cannot prevent a later loss of forwarding.
+   selection changes. After staging, the playbook checks them again just before the
+   reboot; if a peer fails or is unreachable, it cancels the staged deployment as
+   below and stops. The checks cannot prevent a later loss of forwarding.
    The playbook reboots the selected peer, verifies the booted platform digest,
    and runs the fabric health checks before proceeding. If a
    health check fails, the playbook attempts to boot the previous image and

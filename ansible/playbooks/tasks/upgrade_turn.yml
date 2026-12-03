@@ -22,6 +22,50 @@
           - _evpn_upgrade_status.rollbackQueued is false
         fail_msg: Boot state changed since preflight. Inspect this appliance before continuing.
 
+    - name: Stage this peer's next boot
+      ansible.builtin.include_tasks: upgrade_stage.yml
+      when: _evpn_upgrade_needed
+
+# Staging can take minutes. If a serving peer fails meanwhile, rebooting this peer would take down both paths.
+- name: Recheck the serving peers after staging, immediately before the reboot
+  when:
+    - inventory_hostname != _evpn_turn
+    - hostvars[_evpn_turn]._evpn_upgrade_needed
+  block:
+    - name: Clear this peer's previous recheck result
+      ansible.builtin.set_fact:
+        _evpn_upgrade_serving_healthy: false
+
+    - name: Recheck fabric health on this serving peer
+      ansible.builtin.include_role:
+        name: evpn_health_check
+
+    - name: Record that this peer still serves
+      ansible.builtin.set_fact:
+        _evpn_upgrade_serving_healthy: true
+
+  rescue:
+    - name: Leave the staged peer to cancel its pending boot
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} failed its recheck; {{ _evpn_turn }} will cancel its staged deployment."
+
+- name: Reboot only if every serving peer still passes
+  when:
+    - inventory_hostname == _evpn_turn
+    - _evpn_upgrade_needed
+  vars:
+    # A peer that became unreachable has left the play and is counted as failed.
+    _evpn_upgrade_unhealthy: >-
+      {{ groups['evpn_upgrade_peers'] | difference([inventory_hostname])
+         | difference(ansible_play_hosts | map('extract', hostvars) | selectattr('_evpn_upgrade_serving_healthy', 'defined')
+                      | selectattr('_evpn_upgrade_serving_healthy') | map(attribute='inventory_hostname') | list) }}
+  block:
+    - name: Cancel the staged deployment when a serving peer failed its recheck
+      ansible.builtin.include_tasks: upgrade_cancel.yml
+      vars:
+        _evpn_upgrade_cancel_reason: >-
+          Serving peers {{ _evpn_upgrade_unhealthy | join(', ') }} failed the health recheck before {{ inventory_hostname }} rebooted.
+      when: _evpn_upgrade_unhealthy | length > 0
+
     - name: Activate and validate this peer
       ansible.builtin.include_tasks: upgrade_peer.yml
-      when: _evpn_upgrade_needed

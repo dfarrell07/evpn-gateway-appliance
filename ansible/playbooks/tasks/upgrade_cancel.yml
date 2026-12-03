@@ -1,7 +1,7 @@
 ---
 - name: Inspect and cancel only this rollout's pending OSTree deployment
   block:
-    - name: Read the current boot selection after the staging failure
+    - name: Read the current boot selection before cancelling
       ansible.builtin.import_tasks: upgrade_status.yml
 
     - name: Require the original boot and a known next boot order
@@ -45,12 +45,13 @@
     - name: Report the observed slots when the next boot cannot be verified
       ansible.builtin.fail:
         msg: >-
-          Do not reboot {{ inventory_hostname }}. Cannot verify safe cancellation after staging failed.
+          Do not reboot {{ inventory_hostname }}. Cannot verify safe cancellation of the staged deployment.
           Inspect bootc status at the console before continuing.
           Last bootc status: {{ _evpn_upgrade_bootc.stdout | default('unavailable', true) }}.
 
 - name: Stop after confirming the original image is still selected
   ansible.builtin.fail:
     msg: >-
-      Staging failed on {{ inventory_hostname }}. The original image {{ _evpn_upgrade_previous.image.imageDigest }}
+      {{ _evpn_upgrade_cancel_reason | default('Staging failed on ' ~ inventory_hostname ~ '.') }}
+      The original image {{ _evpn_upgrade_previous.image.imageDigest }}
       remains selected, with no pending boot. No further peers will be upgraded.
