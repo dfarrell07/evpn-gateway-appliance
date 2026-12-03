@@ -1,11 +1,14 @@
 ---
 tunnel:
   type: direct-connect
-  mtu_mode: unsafe
+  mtu_mode: safe
   onprem_ip: 10.44.44.1
-  cloud_ip: 10.44.44.2
   network_cidr: 10.44.44.0/24
-  port: 51820
+  next_hop: 10.99.0.1
+
+# No AWS in emulation; the standalone workload VTEP has no cluster to read its MTU from.
+evpn_health_check_dx_telemetry: false
+evpn_health_check_workload_mtu: 1500
 
 infra_relay_host: relay-a
 workload_vtep_host: workload-router
@@ -18,9 +21,10 @@ bgp:
   onprem_asn: 65044
   infra_asn: 65100
   workload_asn: 65200
+  # Each relay's private_ip, as Direct Connect peers.
   infra_peers:
-    - 10.44.44.2
-    - 10.44.44.3
+    - 10.100.1.1
+    - 10.100.2.1
 
 stretches:
   - vlan: 100

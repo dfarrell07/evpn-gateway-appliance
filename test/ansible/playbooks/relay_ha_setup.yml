@@ -30,29 +30,8 @@
 
     - name: Install the underlay routes
       ansible.builtin.command:
-        argv: >-
-          {{ ['ip', 'route', 'replace', item.prefix, 'via', item.via]
-             + (['metric', item.metric | string] if item.metric is defined else []) }}
+        argv: [ip, route, replace, "{{ item.prefix }}", via, "{{ item.via }}"]
       loop: "{{ relay_ha_routes | default([]) }}"
-      changed_when: true
-
-- name: Connect both relays to the appliance's underlay segment
-  hosts: relay_ha_switch
-  become: true
-  gather_facts: false
-  tasks:
-    - name: Create the shared underlay bridge
-      ansible.builtin.command: ip link add br-underlay type bridge
-      changed_when: true
-
-    - name: Attach the test interfaces to the bridge
-      ansible.builtin.command:
-        argv: [ip, link, set, dev, "{{ item }}", master, br-underlay]
-      loop: "{{ relay_ha_ports }}"
-      changed_when: true
-
-    - name: Bring up the underlay bridge
-      ansible.builtin.command: ip link set dev br-underlay up
       changed_when: true
 
 - name: Enable forwarding on the simulated transit gateway
@@ -66,17 +45,16 @@
         value: "1"
         sysctl_set: true
 
-- name: Verify each relay can reach both VTEPs before deployment
+- name: Verify each relay can reach the workload VTEP before deployment
   hosts: cloud_infra
   become: true
   gather_facts: false
   tasks:
-    - name: Ping the VTEP underlay addresses
+    # The appliance has no route to the relays until the deploy installs FRR's Direct Connect routes and creates its
+    # VTEP; the deploy's health check proves that path.
+    - name: Ping the workload VTEP
       ansible.builtin.command:
-        argv: [ping, -c, "1", -W, "1", "{{ item }}"]
-      loop:
-        - "{{ tunnel.onprem_ip }}"
-        - "{{ hostvars[workload_vtep_host].private_ip }}"
+        argv: [ping, -c, "1", -W, "1", "{{ hostvars[workload_vtep_host].private_ip }}"]
       register: reachable_vtep
       until: reachable_vtep.rc == 0
       retries: 10

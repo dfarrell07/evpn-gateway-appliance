@@ -1,10 +1,8 @@
 ---
-# CORENET-7503 local validation topology.
+# CORENET-7503 relay HA on Direct Connect.
 #
-# Two relays share an on-prem L3 segment and have independent routed links to the
-# simulated TGW.  The transport is direct-connect for this lab: it exercises the
-# relay BGP fan-out and ECMP behavior without claiming that the current single-
-# endpoint WireGuard transport is HA.
+# A routed 8500-byte link from the appliance to the TGW stands in for the customer router, transit VIF and DX
+# gateway. Two relays in the infra VPC have independent links to the TGW and carry only the EVPN control plane.
 name: ega-relay-ha
 
 mgmt:
@@ -25,8 +23,6 @@ topology:
   nodes:
     appliance:
       mgmt-ipv4: 172.20.20.11
-    underlay-switch:
-      mgmt-ipv4: 172.20.20.16
     relay-a:
       mgmt-ipv4: 172.20.20.12
     relay-b:
@@ -35,10 +31,13 @@ topology:
       mgmt-ipv4: 172.20.20.13
     workload:
       mgmt-ipv4: 172.20.20.14
+  # Jumbo frames on every link of the safe-mode path, as on transit VIFs and in AWS.
   links:
-    - endpoints: ["appliance:eth1", "underlay-switch:eth1"]
-    - endpoints: ["relay-a:eth1", "underlay-switch:eth2"]
-    - endpoints: ["relay-b:eth1", "underlay-switch:eth3"]
+    - endpoints: ["appliance:eth1", "tgw:eth4"]
+      mtu: 8500
     - endpoints: ["relay-a:eth2", "tgw:eth1"]
+      mtu: 8500
     - endpoints: ["relay-b:eth2", "tgw:eth3"]
+      mtu: 8500
     - endpoints: ["tgw:eth2", "workload:eth1"]
+      mtu: 8500

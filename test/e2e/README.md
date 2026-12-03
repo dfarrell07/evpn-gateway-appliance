@@ -40,15 +40,18 @@ multi-scenario runs must use the default `full` lifecycle.
 
 ## CORENET-7503 relay HA
 
-The `relay-ha` scenario uses two BGP relays on a shared appliance-side underlay.
-After SSH is ready, the setup playbook waits for NetworkManager to release the test
-interfaces and checks connectivity from each relay to both VTEPs. The production
-deployment and baseline health checks run before the outage test.
+The `relay-ha` scenario runs the Direct Connect transport with two BGP relays in the
+infra VPC: a routed 8500-byte link from the appliance to the TGW stands in for the
+circuit, as in `dx`, and VXLAN goes from the appliance to the workload through the
+TGW, never through a relay. After SSH is ready, the setup playbook waits for
+NetworkManager to release the test interfaces and checks connectivity from each relay
+to the workload VTEP; the deploy's health checks prove the appliance's path. The production deployment, the
+Direct Connect preflight and baseline health checks run before the outage test.
 
 The test stops FRR on each relay in turn. It verifies that the other relay still
 receives EVPN prefixes from both VTEPs and checks every VLAN in both directions.
 FRR is restored and its EVPN prefixes must return before the next outage. The
-underlay continues to forward during this test of BGP relay availability.
+relays carry no traffic, so this tests only BGP relay availability.
 
 ```bash
 sudo EGA_SCENARIOS=relay-ha test/e2e/run.sh
