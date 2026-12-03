@@ -1,0 +1,51 @@
+---
+- name: Wait for the exact per-VNI import and export policy
+  ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: poll_route}
+  vars:
+    _evpn_kind_vni_appliance: "{{ _evpn_kind_vni_target in groups['onprem_appliances'] }}"
+    _evpn_kind_vni_workload_rt: "{{ _evpn_kind_routes_workload_asn }}:{{ _evpn_kind_vni_endpoint.vni }}"
+    _evpn_kind_vni_onprem_rt: >-
+      {{ hostvars[_evpn_kind_vni_target].bgp.onprem_asn if _evpn_kind_vni_appliance else bgp.onprem_asn
+      }}:{{ _evpn_kind_vni_endpoint.vni }}
+    _evpn_kind_vni_imports: >-
+      {{ [_evpn_kind_vni_workload_rt, _evpn_kind_vni_onprem_rt] | unique | sort
+        if _evpn_kind_vni_appliance else [_evpn_kind_vni_workload_rt] }}
+    _evpn_kind_vni_exports: "{{ [_evpn_kind_vni_onprem_rt if _evpn_kind_vni_appliance else _evpn_kind_vni_workload_rt] }}"
+    _evpn_kind_routes_appliance: "{{ _evpn_kind_vni_target if _evpn_kind_vni_target in groups['onprem_appliances'] else '' }}"
+    _evpn_kind_routes_pod_name: "{{ '' if _evpn_kind_vni_target in groups['onprem_appliances'] else _evpn_kind_vni_target }}"
+    _evpn_kind_routes_command: "show bgp l2vpn evpn vni {{ _evpn_kind_vni_endpoint.vni }} json"
+    _evpn_kind_routes_condition: >-
+      {{ _evpn_kind_routes_success
+        and _evpn_kind_routes_json.get('vni') == _evpn_kind_vni_endpoint.vni | int
+        and _evpn_kind_routes_json.get('importRts', []) | sort == _evpn_kind_vni_imports
+        and _evpn_kind_routes_json.get('exportRts', []) | sort == _evpn_kind_vni_exports
+        and _evpn_kind_routes_json.get('inKernel', false) | bool
+        and (not _evpn_kind_vni_record_imets | default(false) or _evpn_kind_vni_target in groups['onprem_appliances']
+          or (_evpn_kind_routes_json.get('rd', '') | length > 0 and _evpn_kind_routes_json.get('originatorIp', '') | length > 0)) }}
+
+- name: Record each node's day-2 RD and IMET originator before deletion
+  ansible.builtin.set_fact:
+    _evpn_kind_vni_imets: >-
+      {{ _evpn_kind_vni_imets + [{'rd': (_evpn_kind_routes_query.stdout | from_json).rd,
+        'ip': (_evpn_kind_routes_query.stdout | from_json).originatorIp}] }}
+  when:
+    - _evpn_kind_vni_record_imets | default(false)
+    - _evpn_kind_vni_target not in groups['onprem_appliances']
+
+- name: Require the own pod MAC and fail immediately on a foreign MAC
+  ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: poll_route}
+  when: _evpn_kind_vni_endpoint.mac is defined
+  vars:
+    _evpn_kind_vni_foreign_macs: >-
+      {{ (_evpn_kind_vni_probes + _evpn_kind_routes_host_macs)
+        | rejectattr('vni', 'equalto', _evpn_kind_vni_endpoint.vni) | map(attribute='mac') | list }}
+    _evpn_kind_routes_appliance: "{{ _evpn_kind_vni_target if _evpn_kind_vni_target in groups['onprem_appliances'] else '' }}"
+    _evpn_kind_routes_pod_name: "{{ '' if _evpn_kind_vni_target in groups['onprem_appliances'] else _evpn_kind_vni_target }}"
+    _evpn_kind_routes_command: "show evpn mac vni {{ _evpn_kind_vni_endpoint.vni }} json"
+    _evpn_kind_routes_condition: >-
+      {{ _evpn_kind_routes_success
+        and _evpn_kind_routes_json.get('macs') is mapping
+        and _evpn_kind_vni_endpoint.mac in _evpn_kind_routes_json.macs }}
+    _evpn_kind_routes_reject: >-
+      {{ _evpn_kind_routes_success and _evpn_kind_routes_json.get('macs') is mapping
+        and _evpn_kind_routes_json.macs.keys() | intersect(_evpn_kind_vni_foreign_macs) | length > 0 }}

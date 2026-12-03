@@ -306,6 +306,12 @@ to one nested path or a comma-separated list, for example
 `EGA_SCENARIOS=evpn_onprem_appliance/nm_networking/default,evpn_onprem_appliance/nm_networking/modify`.
 Unset or empty runs all scenarios. The Molecule lane does not use `EGA_STAGE`.
 
+`deploy_day2_add` adds a CUDN/stretch after isolation; `kind_day2_add` checks control-plane convergence.
+`deploy_day2_remove` records route identities beside the kubeconfig, deletes the CUDN and restores inventory stretches;
+`kind_day2_remove` reads those identities and checks route withdrawal. The four-playbook cycle runs twice to catch stale state on re-creation.
+`kind_recheck` then checks the original stretches' pod MAC-only Type-2 routes with exact RT/VNI
+at the appliance and every frr-k8s node, followed by the L2 probes. The initial `kind_check` still checks MAC/IP.
+
 ## Status
 
 Deploy + the collection's health check pass end to end: three-AS eBGP, Type-2/3 exchange,

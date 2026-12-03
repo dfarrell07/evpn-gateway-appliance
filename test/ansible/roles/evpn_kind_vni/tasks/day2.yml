@@ -1,0 +1,49 @@
+---
+# Each playbook is a separate process; removal records and proves presence again.
+- name: Discover the original kind probes and speakers
+  ansible.builtin.include_role:
+    name: network.evpn_gateway_test.evpn_kind_routes
+  vars:
+    _evpn_kind_routes_check: false
+
+- name: Require the original VNIs and prepare query targets
+  ansible.builtin.import_tasks: main.yml
+
+- name: Discover the day-2 probe with the existing annotation checks
+  ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: probe}
+  vars:
+    stretches: "{{ [kind_day2_stretch] }}"
+    _evpn_kind_routes_probe: {stretch: day2, cudn: ega-evpn-day2, namespace: ega-evpn-day2, pod: ega-probe-day2}
+
+- name: Record the day-2 endpoint and start the per-node IMET list
+  ansible.builtin.set_fact:
+    _evpn_kind_vni_day2_probe: "{{ _evpn_kind_routes_probes | selectattr('cudn', 'equalto', 'ega-evpn-day2') | first }}"
+    _evpn_kind_vni_imets: []
+
+- name: Require the new VNI's RTs and record each node's RD and originator
+  ansible.builtin.include_tasks: vni.yml
+  loop: "{{ _evpn_kind_vni_targets }}"
+  loop_control:
+    loop_var: _evpn_kind_vni_target
+  vars:
+    _evpn_kind_vni_endpoint: {vni: "{{ _evpn_kind_vni_day2_probe.vni }}"}
+    _evpn_kind_vni_record_imets: true
+
+- name: Require each node's day-2 IMET on every speaker before traffic
+  ansible.builtin.include_tasks: imet.yml
+  vars:
+    _evpn_kind_vni_present: true
+
+- name: Stimulate the pod's MAC and IP advertisement
+  kubernetes.core.k8s_exec:
+    namespace: ega-evpn-day2
+    pod: ega-probe-day2
+    container: agnhost
+    command: "ping -n -c 1 -W 1 -w 2 {{ kind_day2_stretch.cloud_gateway }}"
+  changed_when: false
+  failed_when: false  # The Type-2 poll below is the assertion.
+
+- name: Require MAC/IP and MAC-only Type-2 presence on every speaker before deletion
+  ansible.builtin.include_tasks: type2.yml
+  vars:
+    _evpn_kind_vni_present: true

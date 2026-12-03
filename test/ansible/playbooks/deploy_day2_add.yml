@@ -1,0 +1,22 @@
+---
+- name: Prepare the day-2 CUDN and pod
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    # A direct stretches self-reference in import vars recurses during templating.
+    - name: Snapshot the inventory stretches before the play-scoped override
+      ansible.builtin.set_fact:
+        _evpn_kind_vni_original_stretches: "{{ stretches }}"
+
+    # Deploy's health check needs remote VTEPs for every stretch.
+    - name: Create the day-2 network and probe from the staged manifest
+      kubernetes.core.k8s:
+        state: present
+        src: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') | dirname }}/ega-evpn-day2.yml"
+        wait: true
+        wait_timeout: 180
+
+- name: Deploy the additional stretch
+  ansible.builtin.import_playbook: network.evpn_gateway.deploy
+  vars:
+    stretches: "{{ hostvars['localhost']._evpn_kind_vni_original_stretches + [kind_day2_stretch] }}"

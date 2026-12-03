@@ -1,7 +1,8 @@
 ---
-- name: Check kind EVPN routes and L2 per VNI
+- name: Check kind EVPN routes, L2 and VNI separation
   hosts: localhost
   gather_facts: false
   roles:
     - network.evpn_gateway_test.evpn_kind_routes
     - network.evpn_gateway_test.evpn_kind_l2
+    - network.evpn_gateway_test.evpn_kind_vni

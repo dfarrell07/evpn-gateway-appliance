@@ -42,12 +42,37 @@
       register: _evpn_kind_routes_host_mac
       changed_when: false
 
-    - name: Wait for the pod MAC/IP Type-2 at the appliance
+    - name: Record the simulated host MAC for VNI separation checks
+      ansible.builtin.set_fact:
+        _evpn_kind_routes_host_macs: >-
+          {{ _evpn_kind_routes_host_macs + [{'vni': _evpn_kind_routes_endpoint.vni, 'mac': _evpn_kind_routes_host_mac.stdout}] }}
+
+    - name: Wait for the pod MAC/IP Type-2 at the appliance and every frr-k8s node
+      when: not evpn_kind_routes_mac_only | default(false)
       ansible.builtin.include_tasks: poll_route.yml
+      loop: "{{ [''] + (_evpn_kind_routes_frr_pods | map(attribute='metadata.name') | list) }}"
+      loop_control:
+        loop_var: _evpn_kind_routes_pod_name
       vars:
+        _evpn_kind_routes_rts: ["RT:{{ _evpn_kind_routes_workload_asn }}:{{ _evpn_kind_routes_endpoint.vni }}"]
         _evpn_kind_routes_command: >-
           show bgp l2vpn evpn route vni {{ _evpn_kind_routes_endpoint.vni }}
           mac {{ _evpn_kind_routes_endpoint.mac }} ip {{ _evpn_kind_routes_endpoint.ip }} json
+        _evpn_kind_routes_type: 2
+        _evpn_kind_routes_mac: "{{ _evpn_kind_routes_endpoint.mac }}"
+        _evpn_kind_routes_ip: "{{ _evpn_kind_routes_endpoint.ip }}"
+
+    # The per-VNI table does not key a MAC-only route by `mac` alone; read the global RIB as the day-2 checks do.
+    - name: Wait for the pod MAC-only Type-2 at the appliance and every frr-k8s node
+      when: evpn_kind_routes_mac_only | default(false)
+      ansible.builtin.include_tasks: poll_route.yml
+      loop: "{{ [''] + (_evpn_kind_routes_frr_pods | map(attribute='metadata.name') | list) }}"
+      loop_control:
+        loop_var: _evpn_kind_routes_pod_name
+      vars:
+        _evpn_kind_routes_rts: ["RT:{{ _evpn_kind_routes_workload_asn }}:{{ _evpn_kind_routes_endpoint.vni }}"]
+        _evpn_kind_routes_prefix: "[2]:[0]:[48]:[{{ _evpn_kind_routes_endpoint.mac }}]"
+        _evpn_kind_routes_command: show bgp l2vpn evpn route rd all mac {{ _evpn_kind_routes_endpoint.mac }} json
         _evpn_kind_routes_type: 2
         _evpn_kind_routes_mac: "{{ _evpn_kind_routes_endpoint.mac }}"
         _evpn_kind_routes_ip: "{{ _evpn_kind_routes_endpoint.ip }}"
@@ -60,6 +85,7 @@
         label: "{{ _evpn_kind_routes_speaker.spec.nodeName }} VNI {{ _evpn_kind_routes_endpoint.vni }} {{ _evpn_kind_routes_endpoint.host_ip }}"
       vars:
         _evpn_kind_routes_pod_name: "{{ _evpn_kind_routes_speaker.metadata.name }}"
+        _evpn_kind_routes_rts: ["RT:{{ hostvars[_evpn_kind_routes_appliance].bgp.onprem_asn }}:{{ _evpn_kind_routes_endpoint.vni }}"]
         _evpn_kind_routes_command: >-
           show bgp l2vpn evpn route vni {{ _evpn_kind_routes_endpoint.vni }}
           mac {{ _evpn_kind_routes_host_mac.stdout }} ip {{ _evpn_kind_routes_endpoint.host_ip }} json
@@ -68,6 +94,7 @@
         _evpn_kind_routes_ip: "{{ _evpn_kind_routes_endpoint.host_ip }}"
 
     - name: "7508 point 3 - Type-2/3 routes verified"
+      when: not evpn_kind_routes_mac_only | default(false)
       ansible.builtin.debug:
         msg: >-
           {{ _evpn_kind_routes_appliance }} VNI {{ _evpn_kind_routes_endpoint.vni }}:

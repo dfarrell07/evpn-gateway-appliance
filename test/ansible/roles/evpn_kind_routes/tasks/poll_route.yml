@@ -1,26 +1,51 @@
 ---
-- name: Wait for the specific route to have a valid path
+- name: Poll FRR for the route or supplied JSON condition
   vars:
-    _evpn_kind_routes_matches: >-
+    _evpn_kind_routes_json: "{{ _evpn_kind_routes_query.stdout | from_json }}"
+    _evpn_kind_routes_success: >-
       {{ _evpn_kind_routes_query.rc | default(1) == 0
         and _evpn_kind_routes_query.stdout | default('') is match('^\s*\{')
-        and (_evpn_kind_routes_query.stdout | from_json).get('routeType') == _evpn_kind_routes_type
-        and (_evpn_kind_routes_query.stdout | from_json).get('ip') == _evpn_kind_routes_ip
-        and (_evpn_kind_routes_type == 3
-          or (_evpn_kind_routes_query.stdout | from_json).get('mac') == _evpn_kind_routes_mac)
-        and (_evpn_kind_routes_query.stdout | from_json).get('paths', []) | flatten
-        | selectattr('valid', 'defined') | selectattr('valid') | list | length > 0 }}
+        and _evpn_kind_routes_json is mapping }}
+    _evpn_kind_routes_paths: >-
+      {{ (_evpn_kind_routes_json.get('paths', []) if _evpn_kind_routes_prefix is not defined else
+        _evpn_kind_routes_json | dict2items | selectattr('value', 'mapping') | map(attribute='value')
+        | map('dict2items') | flatten | selectattr('key', 'equalto', _evpn_kind_routes_prefix) | map(attribute='value.paths'))
+        | flatten | selectattr('valid', 'defined') | selectattr('valid') | list }}
+    _evpn_kind_routes_type2_paths: >-
+      {{ _evpn_kind_routes_paths | selectattr('vni', 'defined')
+        | selectattr('vni', 'equalto', _evpn_kind_routes_endpoint.vni | string) | list }}
+    _evpn_kind_routes_matches: "{{ _evpn_kind_routes_condition if _evpn_kind_routes_condition is defined else _evpn_kind_routes_route_matches }}"
+    _evpn_kind_routes_route_matches: >-
+      {{ _evpn_kind_routes_success and
+        ((_evpn_kind_routes_present | default(true)
+          and (_evpn_kind_routes_prefix is defined or
+            (_evpn_kind_routes_json.get('routeType') == _evpn_kind_routes_type
+              and _evpn_kind_routes_json.get('ip') == _evpn_kind_routes_ip
+              and (_evpn_kind_routes_type == 3 or _evpn_kind_routes_json.get('mac') == _evpn_kind_routes_mac)))
+          and _evpn_kind_routes_paths | length > 0
+          and (_evpn_kind_routes_type == 3 or _evpn_kind_routes_type2_paths | length == _evpn_kind_routes_paths | length)
+          and (_evpn_kind_routes_type == 3
+            or _evpn_kind_routes_paths | selectattr('extendedCommunity.string', 'defined')
+            | map(attribute='extendedCommunity.string') | map('split') | map('select', 'match', '^RT:')
+            | map('unique') | map('sort') | select('equalto', _evpn_kind_routes_rts | sort)
+            | list | length == _evpn_kind_routes_paths | length))
+        or (not _evpn_kind_routes_present | default(true)
+          and _evpn_kind_routes_json.get('numPrefix') == 0 and _evpn_kind_routes_json.get('numPaths') == 0
+          and _evpn_kind_routes_json.keys() | sort == ['numPaths', 'numPrefix'])) }}
   block:
     - name: Poll FRR on the appliance
       ansible.builtin.command:
         argv: [podman, exec, frr, vtysh, -c, "{{ _evpn_kind_routes_command }}"]
-      delegate_to: "{{ _evpn_kind_routes_appliance }}"
+      delegate_to: "{{ _evpn_kind_routes_appliance | default('localhost', true) }}"
       become: true
       when: _evpn_kind_routes_pod_name | default('') | length == 0
       register: _evpn_kind_routes_query
       changed_when: false
-      until: _evpn_kind_routes_matches
-      retries: 30
+      failed_when: >-
+        not _evpn_kind_routes_success or not _evpn_kind_routes_matches
+        or _evpn_kind_routes_reject | default(false)
+      until: _evpn_kind_routes_matches or _evpn_kind_routes_reject | default(false)
+      retries: "{{ _evpn_kind_routes_retries | default(30) }}"
       delay: 2
 
     - name: Poll FRR in the frr-k8s container
@@ -32,6 +57,9 @@
       when: _evpn_kind_routes_pod_name | default('') | length > 0
       register: _evpn_kind_routes_query
       changed_when: false
-      until: _evpn_kind_routes_matches
-      retries: 30
+      failed_when: >-
+        not _evpn_kind_routes_success or not _evpn_kind_routes_matches
+        or _evpn_kind_routes_reject | default(false)
+      until: _evpn_kind_routes_matches or _evpn_kind_routes_reject | default(false)
+      retries: "{{ _evpn_kind_routes_retries | default(30) }}"
       delay: 2

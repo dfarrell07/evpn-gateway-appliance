@@ -1,0 +1,7 @@
+---
+- name: Check day-2 control-plane convergence
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the day-2 VNI and routes
+      ansible.builtin.import_role: {name: network.evpn_gateway_test.evpn_kind_vni, tasks_from: day2}

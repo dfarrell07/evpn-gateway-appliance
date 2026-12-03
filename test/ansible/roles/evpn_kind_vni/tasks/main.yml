@@ -1,0 +1,15 @@
+---
+- name: Record the original probes and query targets
+  ansible.builtin.set_fact:
+    _evpn_kind_vni_probes: >-
+      {{ _evpn_kind_routes_probes | selectattr('stretch', 'in', stretches | map(attribute='name') | list) | list }}
+    _evpn_kind_vni_targets: "{{ groups['onprem_appliances'] + (_evpn_kind_routes_frr_pods | map(attribute='metadata.name') | list) }}"
+
+- name: Check RT policy and MAC separation on each VNI and speaker
+  ansible.builtin.include_tasks: vni.yml
+  loop: "{{ _evpn_kind_vni_targets | product(_evpn_kind_vni_probes) | list }}"
+  loop_control:
+    loop_var: _evpn_kind_vni_pair
+  vars:
+    _evpn_kind_vni_target: "{{ _evpn_kind_vni_pair.0 }}"
+    _evpn_kind_vni_endpoint: "{{ _evpn_kind_vni_pair.1 }}"

@@ -31,6 +31,14 @@ stretches:
     onprem_gateway: 10.42.2.1
     cloud_gateway: 10.42.2.254
 
+# Must match ega-evpn-day2.yml; probe discovery checks its subnet and VNI.
+kind_day2_stretch:
+  name: day2
+  vlan: 300
+  subnet: 10.42.3.0/24
+  onprem_gateway: 10.42.3.1
+  cloud_gateway: 10.42.3.254
+
 kind_probes:
   - stretch: production
     cudn: ega-evpn-production

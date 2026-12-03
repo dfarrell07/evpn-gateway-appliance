@@ -35,6 +35,9 @@
     _evpn_kind_routes_nodes: "{{ _evpn_kind_routes_nodes_info.resources }}"
     _evpn_kind_routes_frr_pods: "{{ _evpn_kind_routes_frr_info.resources }}"
     _evpn_kind_routes_probes: []
+    _evpn_kind_routes_host_macs: []
+    # Expected RTs come from the inventory, not from what was deployed.
+    _evpn_kind_routes_workload_asn: "{{ bgp.workload_asn }}"
 
 - name: Require a speaker on every kind node
   ansible.builtin.assert:
@@ -56,6 +59,7 @@
 
 - name: Check routes for each appliance and VNI
   ansible.builtin.include_tasks: routes.yml
+  when: _evpn_kind_routes_check | default(true)
   loop: "{{ groups['onprem_appliances'] | product(_evpn_kind_routes_probes) | list }}"
   loop_control:
     loop_var: _evpn_kind_routes_route
