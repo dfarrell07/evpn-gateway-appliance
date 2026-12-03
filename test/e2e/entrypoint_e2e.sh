@@ -80,7 +80,8 @@ run_scenario() (
 	# repo, with a distinct name and directory for each scenario (also for deploy/destroy).
 	lab_dir="${EGA_WORK_DIR}/lab"
 	mkdir -p "$lab_dir" "$EGA_ARTIFACT_DIR"
-	cp "$src_topo" "$lab_dir/"
+	# Copy the whole topology directory: topologies bind files that sit beside them.
+	cp -r "${self_dir}/topology/." "$lab_dir/"
 	topo="${lab_dir}/$(basename "$src_topo")"
 	cd "$lab_dir"
 
