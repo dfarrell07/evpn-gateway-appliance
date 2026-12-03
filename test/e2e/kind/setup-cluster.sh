@@ -73,6 +73,15 @@ if sysctl -n net.bridge.bridge-nf-call-iptables >/dev/null 2>&1; then
 	sysctl -w net.bridge.bridge-nf-call-ip6tables=0
 fi
 
+# In RHEL/CentOS 10, podman integrates natively with nft and does not create the
+# iptables compatible rule layout that containerlab expects when adding its own rules.
+# The alternative is to use `--skip-post-deploy` or to create the rules manually as we
+# do here.
+iptables -N DOCKER-USER 2>/dev/null || true
+iptables -C FORWARD -j DOCKER-USER 2>/dev/null || iptables -I FORWARD -j DOCKER-USER
+ip6tables -N DOCKER-USER 2>/dev/null || true
+ip6tables -C FORWARD -j DOCKER-USER 2>/dev/null || ip6tables -I FORWARD -j DOCKER-USER
+
 # Mark the network as this run's, so teardown removes only what it created.
 # The bridge must exist before the clab topology's host-side veth is enslaved
 # to it after the deploy.
