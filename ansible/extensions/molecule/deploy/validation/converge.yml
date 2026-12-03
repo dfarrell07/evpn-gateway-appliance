@@ -50,8 +50,7 @@
           - "{{ playbook_dir }}/inventory.yml"
           - network.evpn_gateway.deploy
           - --extra-vars
-          - >-
-            {{ {'_invalid_group': 'none', '_transport': 'ipsec'} | to_json }}
+          - "{{ {'_invalid_group': 'none', '_transport': 'ipsec'} | to_json }}"
           - --limit
           - all:!localhost
       environment:
@@ -72,3 +71,29 @@
         fail_msg: >-
           The shared IPsec selector did not pass preflight and reach the SSH safety barrier:
           {{ _shared_transport_deploy.stdout }} {{ _shared_transport_deploy.stderr }}
+
+    - name: Run IPsec deployment with two appliances sharing an onprem_gateway
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - -i
+          - "{{ playbook_dir }}/inventory.yml"
+          - network.evpn_gateway.deploy
+          - --extra-vars
+          - "{{ {'_invalid_group': 'gateway', '_transport': 'ipsec'} | to_json }}"
+      environment:
+        ANSIBLE_NOCOLOR: "1"
+        ANSIBLE_STDOUT_CALLBACK: default
+      register: _shared_gateway_deploy
+      changed_when: false
+      failed_when: false
+
+    - name: A shared onprem_gateway stopped IPsec deployment before the first deployment play
+      ansible.builtin.assert:
+        that:
+          - _shared_gateway_deploy.rc != 0
+          - (_shared_gateway_deploy.stdout ~ _shared_gateway_deploy.stderr) is search('own onprem_gateway on shared stretches')
+          - _shared_gateway_deploy.stdout is not search('PLAY \[Deploy ')
+        fail_msg: >-
+          Deployment did not refuse the shared onprem_gateway:
+          {{ _shared_gateway_deploy.stdout }} {{ _shared_gateway_deploy.stderr }}

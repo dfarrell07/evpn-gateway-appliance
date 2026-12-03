@@ -3,8 +3,8 @@
   hosts: ega-molecule
   gather_facts: false
   tasks:
-    # Only the real instance is configured. The second inventory entry selects the
-    # product's multihoming path without requiring a second running appliance.
+    # Only the real instance is configured. The second inventory entry satisfies the
+    # multihoming pair rule without requiring a second running appliance.
     - name: Group the live instance and a stand-in peer
       ansible.builtin.add_host:
         name: "{{ item }}"
@@ -16,6 +16,8 @@
   gather_facts: false
   vars_files:
     - ../resources/deploy_vars.yml
+  vars:
+    multihoming: {enabled: true}
   tasks:
     - name: Configure the on-prem network
       ansible.builtin.include_role:

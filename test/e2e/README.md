@@ -96,7 +96,7 @@ neither appliance needs a direct peer session or relaxed AS-path loop checks.
 
 ```text
 test/
-  ansible/                test-only collection (network.evpn_gateway_test): on-prem sim role + playbooks; installed into the EE
+  ansible/                test-only collection (network.evpn_gateway_test): on-prem and AWS VPN sim roles + playbooks; installed into the EE
   e2e/
     run.sh                run a lane locally (rootful): podman run the toolchain image, run ${EGA_ENTRYPOINT}
     run_remote.sh         shared core: against a remote target (or locally): export, ship, build, run
@@ -107,9 +107,11 @@ test/
     topology/
       emulated.clab.yml   the emulated fabric
       kind.clab.yml       appliance, relay, and TGW attached to the kind network bridge
+      ipsec.clab.yml      the IPsec variant (TGW as the AWS VPN endpoint)
     inventory/
       emulated/           e2e Ansible inventory + group_vars for the emulated fabric
       kind/               e2e Ansible inventory + group_vars for the kind scenario
+      ipsec/              two appliances (hosts.yml, host_vars), emulated/ group_vars plus group_vars/all/ipsec.yml
     scenarios/            *.env definitions: topology, inventory, ordered playbooks
     kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
     ee/                   execution-environment definition + build.sh (make ee-image)
@@ -212,6 +214,28 @@ then tear down that same scenario with `EGA_STAGE=destroy`:
 sudo EGA_SCENARIOS=emulated EGA_STAGE=deploy test/e2e/run.sh
 sudo EGA_SCENARIOS=emulated EGA_STAGE=destroy test/e2e/run.sh
 ```
+
+## Transport scenarios
+
+`emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
+reuses the `emulated` group_vars and adds `group_vars/all/ipsec.yml`. It has two appliances,
+each with its own VPN connection (two tunnels, its own public test-only handoff in `host_vars`),
+its own VTEP network inside the shared `tunnel.network_cidr` and its own on-prem L2 segment;
+no multihoming. Its TGW node runs Libreswan responders and FRR in place of the AWS VPN
+endpoint for both. It does not prove IKE/ESP proposal compatibility with AWS (the simulator copies
+the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
+limits, and its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
+after a tunnel is replaced or torn down. It ends with the product teardown and a check that the appliance's
+XFRM policies, states and interfaces are gone, that a rerun retries a failed removal with Libreswan stopped,
+that the removal leaves if_id 1 alone without the role's configuration, and that no FRR static routes remain. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
+playbooks so the lab stays deployed for inspection.
+
+`dx` runs the Direct Connect transport. Its inventory links the `emulated` inventory and
+adds `group_vars/all/tunnel.yml`, and its playbooks rerun the read-only preflight after
+the deploy, then run the appliance teardown and its check, which also covers undoing the ARP setting. A
+plain routed 8500-byte link from the appliance to the TGW node stands in for the customer
+router, transit VIF and DX gateway, in `safe` MTU mode. It does not prove the AWS Direct
+Connect checks, VIF BGP, MD5, route limits or failover.
 
 ## run_remote.sh — remote target (or local, no target)
 
