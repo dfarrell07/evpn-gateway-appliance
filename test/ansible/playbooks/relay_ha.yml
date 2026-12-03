@@ -12,18 +12,38 @@
       - "{{ hostvars[workload_vtep_host].private_ip }}"
     onprem_vtep_host: "{{ groups['onprem_appliances'] | first }}"
     surviving_relay: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
+    relay_ha_vni: "{{ 10000 + (stretches | first).vlan | int }}"
+    # The appliance peers with the relays' shared-underlay addresses; the
+    # workload peers with their private IPs. These are different sessions.
+    relay_ha_vteps:
+      - host: "{{ onprem_vtep_host }}"
+        remote: "{{ vtep_peers[1] }}"
+        peers: "{{ bgp.infra_peers }}"
+        survivor: >-
+          {{ hostvars[surviving_relay].relay_ha_addresses | selectattr('dev', 'equalto', 'eth1')
+             | map(attribute='cidr') | first | split('/') | first }}
+      - host: "{{ workload_vtep_host }}"
+        remote: "{{ vtep_peers[0] }}"
+        peers: "{{ groups['cloud_infra'] | map('extract', hostvars, 'private_ip') | list }}"
+        survivor: "{{ hostvars[surviving_relay].private_ip }}"
   tasks:
+    - name: Check both IMET paths before the fault
+      ansible.builtin.import_tasks: tasks/relay_ha_imet.yml
+
     - name: Exercise one relay outage
       block:
         - name: Stop FRR on the selected relay
           ansible.builtin.systemd:
             name: frr-container.service
             state: stopped
+          ignore_unreachable: true
+          register: relay_ha_stop
 
         - name: Verify the surviving relay still receives EVPN prefixes from both VTEPs
           ansible.builtin.command:
             argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
           delegate_to: "{{ surviving_relay }}"
+          ignore_unreachable: true
           register: surviving_bgp
           loop: "{{ vtep_peers }}"
           until: >-
@@ -36,25 +56,32 @@
         - name: Wait for both VTEPs to receive EVPN prefixes through their one remaining session
           ansible.builtin.command:
             argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
-          delegate_to: "{{ item }}"
+          delegate_to: "{{ item.host }}"
+          ignore_unreachable: true
           vars:
             established_peers: >-
-              {{ (vtep_bgp.stdout | from_json).get('peers', {}).values()
-                 | selectattr('state', 'equalto', 'Established') | list }}
+              {{ (vtep_bgp.stdout | from_json).get('peers', {}) | dict2items
+                 | selectattr('value.state', 'equalto', 'Established') | list }}
           register: vtep_bgp
-          loop: "{{ [onprem_vtep_host, workload_vtep_host] }}"
+          loop: "{{ relay_ha_vteps }}"
           until:
             - vtep_bgp.rc == 0
-            - established_peers | length == 1
-            - established_peers[0].pfxRcd | default(0) | int > 0
+            - established_peers | map(attribute='key') | list == [item.survivor]
+            - established_peers[0].value.pfxRcd | default(0) | int > 0
           retries: 10
           delay: 2
           changed_when: false
+
+        - name: Check the surviving IMET path during the outage
+          ansible.builtin.import_tasks: tasks/relay_ha_imet.yml
+          vars:
+            relay_ha_during_outage: true
 
         - name: Require zero packet loss from each simulated on-prem host after convergence
           ansible.builtin.command:
             argv: [ip, netns, exec, "vm-{{ item.name }}", ping, -c, "5", -W, "1", "{{ item.cloud_gateway }}"]
           delegate_to: "{{ onprem_vtep_host }}"
+          ignore_unreachable: true
           loop: "{{ stretches }}"
           loop_control:
             label: "{{ item.name }}"
@@ -66,6 +93,7 @@
           ansible.builtin.command:
             argv: [ping, -c, "5", -W, "1", "{{ item.onprem_gateway }}"]
           delegate_to: "{{ workload_vtep_host }}"
+          ignore_unreachable: true
           loop: "{{ stretches }}"
           loop_control:
             label: "{{ item.name }}"
@@ -77,15 +105,60 @@
           ansible.builtin.systemd:
             name: frr-container.service
             state: started
+          # An unreachable result bypasses until, so retry those attempts with the loop.
+          any_errors_fatal: false
+          ignore_unreachable: true
+          register: relay_ha_start
+          until: relay_ha_start is succeeded
+          retries: 5
+          delay: 2
+          loop: "{{ range(5) | list }}"
+          loop_control:
+            loop_var: restore_attempt
+            pause: 2
+            break_when: relay_ha_start is not unreachable
 
-        - name: Wait for the restored relay to receive EVPN prefixes from both VTEPs
+        - name: Confirm FRR was restored and the outage was observed
+          ansible.builtin.assert:
+            that:
+              - relay_ha_start.results | last is not unreachable
+              - relay_ha_start.results | last is succeeded
+              - relay_ha_stop is not unreachable
+              - surviving_bgp | default({}) is not unreachable
+              - vtep_bgp | default({}) is not unreachable
+              - relay_ha_paths | default({}) is not unreachable
+              - onprem_ping | default({}) is not unreachable
+              - cloud_ping | default({}) is not unreachable
+
+        - name: Poll both relay summaries together after recovery
+          ansible.builtin.include_tasks: tasks/relay_ha_recovery.yml
+          loop: "{{ range(30) | list }}"
+          loop_control:
+            loop_var: recovery_attempt
+
+        - name: Require equal positive receive counts across relays for each VTEP
+          ansible.builtin.assert:
+            that: relay_ha_counts_match
+
+        - name: Require both VTEPs to receive equal nonzero prefix counts from both restored sessions
+          # Compare both live peers in one read; simulated MACs can age out.
           ansible.builtin.command:
             argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
-          register: recovered_bgp
-          loop: "{{ vtep_peers }}"
-          until: >-
-            recovered_bgp.rc == 0 and
-            ((recovered_bgp.stdout | from_json).get('peers', {}).get(item, {}).get('pfxRcd', 0) | int) > 0
+          delegate_to: "{{ item.host }}"
+          loop: "{{ relay_ha_vteps }}"
+          vars:
+            recovered_summary: "{{ recovered_vtep_bgp.stdout | from_json }}"
+            recovered_peers: "{{ recovered_summary.get('peers', {}).values() | list }}"
+          register: recovered_vtep_bgp
+          until:
+            - recovered_vtep_bgp.rc == 0
+            - recovered_summary.get('peers', {}).keys() | sort == item.peers | sort
+            - recovered_peers | rejectattr('state', 'equalto', 'Established') | list | length == 0
+            - recovered_peers | map(attribute='pfxRcd', default=0) | min | int > 0
+            - recovered_peers | map(attribute='pfxRcd', default=0) | unique | list | length == 1
           retries: 30
           delay: 2
           changed_when: false
+
+        - name: Check both IMET paths after recovery
+          ansible.builtin.import_tasks: tasks/relay_ha_imet.yml

@@ -1,0 +1,38 @@
+---
+- name: Sample both relay summaries in one recovery attempt
+  when: not relay_ha_counts_match | default(false)
+  block:
+    - name: Wait before resampling both relays
+      ansible.builtin.pause:
+        seconds: 2
+      when: recovery_attempt > 0
+
+    - name: Read one EVPN summary from each relay
+      ansible.builtin.command:
+        argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
+      delegate_to: "{{ item }}"
+      loop: "{{ [inventory_hostname, surviving_relay] }}"
+      any_errors_fatal: false
+      ignore_unreachable: true
+      failed_when: false
+      changed_when: false
+      register: relay_ha_summaries
+
+    - name: Check whether both relays receive equal positive prefix counts for each VTEP
+      ansible.builtin.set_fact:
+        relay_ha_counts_match: >-
+          {%- set matching_peers = [] -%}
+          {%- if relay_ha_peer_tables | length == 2 -%}
+            {%- for peer in vtep_peers -%}
+              {%- set count = relay_ha_peer_tables[0].get(peer, {}).get('pfxRcd', 0) | int -%}
+              {%- if count > 0 and count == relay_ha_peer_tables[1].get(peer, {}).get('pfxRcd', 0) | int -%}
+                {%- set _ = matching_peers.append(peer) -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endif -%}
+          {{ matching_peers == vtep_peers }}
+      vars:
+        relay_ha_peer_tables: >-
+          {{ relay_ha_summaries.results | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0)
+             | map(attribute='stdout') | select('match', '(?s)^\s*\{.*\}\s*$')
+             | map('from_json') | map(attribute='peers', default={}) | list }}

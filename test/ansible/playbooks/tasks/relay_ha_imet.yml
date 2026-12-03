@@ -1,0 +1,30 @@
+---
+- name: Require valid non-stale IMET paths from the expected relays
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, "show bgp l2vpn evpn route rd {{ relay_ha_rd }} type multicast json"]
+  delegate_to: "{{ item.host }}"
+  ignore_unreachable: "{{ relay_ha_during_outage | default(false) }}"
+  loop: "{{ relay_ha_vteps }}"
+  vars:
+    relay_ha_rd: "{{ item.remote }}:{{ relay_ha_vni }}"
+    relay_ha_imet: "[3]:[0]:[32]:[{{ item.remote }}]"
+    relay_ha_route: >-
+      {{ (relay_ha_paths.stdout | from_json)
+         if relay_ha_paths.stdout | trim is match('(?s)^\{.*\}$') else {} }}
+    relay_ha_non_stale_paths: >-
+      {{ relay_ha_route.get(relay_ha_rd, {}).get(relay_ha_imet, {}).get('paths', [])
+         | flatten | rejectattr('stale', 'defined') | list }}
+    relay_ha_expected_peers: "{{ [item.survivor] if relay_ha_during_outage | default(false) else item.peers }}"
+  register: relay_ha_paths
+  until:
+    - relay_ha_paths.rc == 0
+    # FRR can mark the stopped peer's path invalid before it goes stale or disappears.
+    - >-
+      not (relay_ha_during_outage | default(false)) or
+      (relay_ha_non_stale_paths | map(attribute='peer.peerId') | unique | sort) == [item.survivor]
+    - >-
+      (relay_ha_non_stale_paths | selectattr('valid', 'defined') | selectattr('valid')
+       | map(attribute='peer.peerId') | unique | sort) == relay_ha_expected_peers | sort
+  retries: 15
+  delay: 2
+  changed_when: false
