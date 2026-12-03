@@ -45,12 +45,17 @@ After SSH is ready, the setup playbook waits for NetworkManager to release the t
 interfaces and checks connectivity from each relay to both VTEPs. The production
 deployment and baseline health checks run before the outage test.
 
-The test stops FRR on each relay in turn and waits for both VTEPs to receive EVPN
-prefixes through their surviving session. The surviving relay must also receive
+Before stopping FRR on each relay in turn, the test requires each VTEP's remote
+IMET route on the first stretch through both relay sessions. It waits for both
+VTEPs to receive EVPN prefixes through their surviving session and requires the
+remote IMET route only through that session. The surviving relay must also receive
 prefixes from both VTEPs. Once those control-plane checks pass, the test sends five
-pings once per VLAN and direction and requires all five replies. This measures
-traffic after convergence. FRR is restored and its EVPN prefixes must return
-before the next outage. The underlay continues forwarding throughout.
+pings once per VLAN and direction and requires all five replies while FRR remains
+stopped. This measures traffic after convergence; traffic probes are never retried.
+FRR is always restored. Before the next outage, both VTEPs must exchange equal,
+nonzero prefix counts with both relays in a single live summary per VTEP, and the
+remote IMET routes must again use both sessions. The underlay continues forwarding
+throughout.
 
 ```bash
 sudo EGA_SCENARIOS=relay-ha test/e2e/run.sh

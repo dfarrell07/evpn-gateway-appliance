@@ -12,7 +12,45 @@
       - "{{ hostvars[workload_vtep_host].private_ip }}"
     onprem_vtep_host: "{{ groups['onprem_appliances'] | first }}"
     surviving_relay: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
+    relay_ha_vni: "{{ 10000 + (stretches | first).vlan | int }}"
+    # The appliance peers with the relays' shared-underlay addresses; the
+    # workload peers with their private IPs. These are different sessions.
+    relay_ha_vteps:
+      - host: "{{ onprem_vtep_host }}"
+        remote: "{{ vtep_peers[1] }}"
+        peers: "{{ bgp.infra_peers }}"
+      - host: "{{ workload_vtep_host }}"
+        remote: "{{ vtep_peers[0] }}"
+        peers: "{{ groups['cloud_infra'] | map('extract', hostvars, 'private_ip') | list }}"
   tasks:
+    - name: Require the other VTEP's IMET route through both relays before the fault
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - frr
+          - vtysh
+          - -c
+          - "show bgp l2vpn evpn route rd {{ item.remote }}:{{ relay_ha_vni }} type multicast json"
+      delegate_to: "{{ item.host }}"
+      loop: "{{ relay_ha_vteps }}"
+      vars:
+        relay_ha_rd: "{{ item.remote }}:{{ relay_ha_vni }}"
+        relay_ha_imet: "[3]:[0]:[32]:[{{ item.remote }}]"
+        relay_ha_route: >-
+          {{ (relay_ha_paths.stdout | from_json)
+             if relay_ha_paths.stdout | trim is match('(?s)^\{.*\}$') else {} }}
+        relay_ha_expected_peers: >-
+          {{ item.peers }}
+      register: relay_ha_paths
+      until: >-
+        relay_ha_paths.rc == 0 and
+        (relay_ha_route.get(relay_ha_rd, {}).get(relay_ha_imet, {}).get('paths', [])
+        | flatten | map(attribute='peer.peerId') | unique | sort) == relay_ha_expected_peers | sort
+      retries: 15
+      delay: 2
+      changed_when: false
+
     - name: Exercise one relay outage
       block:
         - name: Stop FRR on the selected relay
@@ -48,6 +86,36 @@
             - established_peers | length == 1
             - established_peers[0].pfxRcd | default(0) | int > 0
           retries: 10
+          delay: 2
+          changed_when: false
+
+        - name: Require the remote IMET route only through the surviving established session
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - frr
+              - vtysh
+              - -c
+              - "show bgp l2vpn evpn route rd {{ item.remote }}:{{ relay_ha_vni }} type multicast json"
+          delegate_to: "{{ item.host }}"
+          loop: "{{ relay_ha_vteps }}"
+          vars:
+            relay_ha_rd: "{{ item.remote }}:{{ relay_ha_vni }}"
+            relay_ha_imet: "[3]:[0]:[32]:[{{ item.remote }}]"
+            relay_ha_route: >-
+              {{ (relay_ha_paths.stdout | from_json)
+                 if relay_ha_paths.stdout | trim is match('(?s)^\{.*\}$') else {} }}
+            relay_ha_expected_peers: >-
+              {{ ((vtep_bgp.results | selectattr('item', 'equalto', item.host) | first).stdout | from_json)
+                 .get('peers', {}) | dict2items | selectattr('value.state', 'equalto', 'Established')
+                 | map(attribute='key') | list }}
+          register: relay_ha_paths
+          until: >-
+            relay_ha_paths.rc == 0 and
+            (relay_ha_route.get(relay_ha_rd, {}).get(relay_ha_imet, {}).get('paths', [])
+            | flatten | map(attribute='peer.peerId') | unique | sort) == relay_ha_expected_peers | sort
+          retries: 15
           delay: 2
           changed_when: false
 
@@ -87,5 +155,55 @@
             recovered_bgp.rc == 0 and
             ((recovered_bgp.stdout | from_json).get('peers', {}).get(item, {}).get('pfxRcd', 0) | int) > 0
           retries: 30
+          delay: 2
+          changed_when: false
+
+        - name: Require both VTEPs to exchange equal nonzero prefix counts with both restored sessions
+          # Compare both live peers in one read; simulated MACs can age out.
+          ansible.builtin.command:
+            argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
+          delegate_to: "{{ item.host }}"
+          loop: "{{ relay_ha_vteps }}"
+          vars:
+            recovered_summary: "{{ recovered_vtep_bgp.stdout | from_json }}"
+            recovered_peers: "{{ recovered_summary.get('peers', {}).values() | list }}"
+          register: recovered_vtep_bgp
+          until:
+            - recovered_vtep_bgp.rc == 0
+            - recovered_summary.get('peers', {}).keys() | sort == item.peers | sort
+            - recovered_peers | rejectattr('state', 'equalto', 'Established') | list | length == 0
+            - recovered_peers | map(attribute='pfxRcd', default=0) | min | int > 0
+            - recovered_peers | map(attribute='pfxRcd', default=0) | unique | list | length == 1
+            - recovered_peers | map(attribute='pfxSnt', default=0) | min | int > 0
+            - recovered_peers | map(attribute='pfxSnt', default=0) | unique | list | length == 1
+          retries: 30
+          delay: 2
+          changed_when: false
+
+        - name: Require the remote IMET route through both relays after recovery
+          ansible.builtin.command:
+            argv:
+              - podman
+              - exec
+              - frr
+              - vtysh
+              - -c
+              - "show bgp l2vpn evpn route rd {{ item.remote }}:{{ relay_ha_vni }} type multicast json"
+          delegate_to: "{{ item.host }}"
+          loop: "{{ relay_ha_vteps }}"
+          vars:
+            relay_ha_rd: "{{ item.remote }}:{{ relay_ha_vni }}"
+            relay_ha_imet: "[3]:[0]:[32]:[{{ item.remote }}]"
+            relay_ha_route: >-
+              {{ (relay_ha_paths.stdout | from_json)
+                 if relay_ha_paths.stdout | trim is match('(?s)^\{.*\}$') else {} }}
+            relay_ha_expected_peers: >-
+              {{ item.peers }}
+          register: relay_ha_paths
+          until: >-
+            relay_ha_paths.rc == 0 and
+            (relay_ha_route.get(relay_ha_rd, {}).get(relay_ha_imet, {}).get('paths', [])
+            | flatten | map(attribute='peer.peerId') | unique | sort) == relay_ha_expected_peers | sort
+          retries: 15
           delay: 2
           changed_when: false
