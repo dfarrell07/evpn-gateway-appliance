@@ -152,6 +152,12 @@ the appliance and the TGW, use the IPsec transport.
   Segment. The role creates persistent NetworkManager bond and member profiles.
 - The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
   pair would advertise the same ESI.
+- With multihoming, a drop-in for `frr-container.service` flushes the access
+  bond's non-permanent FDB entries before FRR starts. FRR leaves the entries it
+  programs for the segment in the kernel when it stops and, on restart, would
+  read them back as plain local MACs without the ESI. While FRR restarts, the
+  flushed MACs are flooded and relearned on this appliance; the peer appliance
+  keeps carrying the segment's traffic.
 
 Both modes attach fixed-VNI VXLAN interfaces to the shared VLAN-aware bridge
 as access ports. Each gateway SVI lives on the corresponding VLAN interface.
