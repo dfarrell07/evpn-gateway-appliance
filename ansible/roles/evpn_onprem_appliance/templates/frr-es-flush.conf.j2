@@ -1,0 +1,6 @@
+# Managed by the evpn_onprem_appliance role (multihoming only); do not edit.
+# zebra leaves the FDB entries it programs for the Ethernet Segment in the kernel when it stops. On restart it reads
+# them back as plain local MACs before the segment exists and never adds the ESI, so remote VTEPs lose aliasing and
+# fast failover for those MACs. Flush the access bond's non-permanent entries before FRR starts.
+[Service]
+ExecStartPre=-/usr/sbin/bridge fdb flush dev trunk-br brport {{ _evpn_onprem_appliance_trunk_port }} nopermanent

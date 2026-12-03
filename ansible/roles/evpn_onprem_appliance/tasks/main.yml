@@ -72,6 +72,35 @@
 - name: Configure on-prem networking
   ansible.builtin.include_tasks: nm_networking.yml
 
+# ── Multihoming: FRR restarts ──────────────────────────────────
+# See templates/frr-es-flush.conf.j2: without the flush, a restart leaves some segment MACs without the ESI.
+- name: Create the FRR service drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/frr-container.service.d
+    state: directory
+    mode: "0755"
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Flush the Ethernet Segment's FDB entries before FRR starts
+  ansible.builtin.template:
+    src: frr-es-flush.conf.j2
+    dest: /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    mode: "0644"
+  register: _evpn_onprem_appliance_es_flush
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Remove the FDB flush without multihoming
+  ansible.builtin.file:
+    path: /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    state: absent
+  register: _evpn_onprem_appliance_es_flush_absent
+  when: not _evpn_onprem_appliance_multihoming
+
+- name: Reload systemd for the FRR service drop-in
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: _evpn_onprem_appliance_es_flush is changed or _evpn_onprem_appliance_es_flush_absent is changed
+
 # ── Direct Connect ─────────────────────────────────────────────
 # The static routes name the uplink, so they return after a carrier flap even when NetworkManager
 # installs the uplink's subnet route.
