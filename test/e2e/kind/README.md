@@ -6,7 +6,7 @@ Established with every kind node. The kind nodes are the unmanaged VTEP for
 the production CUDN.
 
 Select it with `EGA_SCENARIOS=kind` (or let the default discovery run it
-alongside `emulated`). `scenarios/kind.env` defines its topology
+alongside the other scenarios). `scenarios/kind.env` defines its topology
 (`topology/kind.clab.yml`), inventory (`inventory/kind/`) and playbook
 sequence. `EGA_STAGE=deploy` leaves the cluster and containerlab up;
 `EGA_STAGE=destroy` tears both down. Any other exit destroys them.

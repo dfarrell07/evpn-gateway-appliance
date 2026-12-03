@@ -27,7 +27,7 @@ order. Set `EGA_SCENARIOS` to comma-separated names to select scenarios and thei
 (a single name selects just that scenario):
 
 ```bash
-sudo EGA_SCENARIOS=emulated test/e2e/run.sh
+sudo EGA_SCENARIOS=ipsec test/e2e/run.sh
 ```
 
 Each scenario defines its topology, inventory and ordered playbook sequence. Scenarios
@@ -51,13 +51,12 @@ test/
     entrypoint_e2e.sh     iterate scenarios: clab deploy -> scenario playbooks -> teardown
     entrypoint_molecule.sh  molecule in-container steps: test selected scenarios
     topology/
-      emulated.clab.yml   the emulated fabric
       kind.clab.yml       appliance, relay, and TGW attached to the kind network bridge
       ipsec.clab.yml      the IPsec variant (TGW as the AWS VPN endpoint)
     inventory/
-      emulated/           e2e Ansible inventory + group_vars for the emulated fabric
+      fabric/             hosts and group_vars shared by the standalone-VTEP scenarios (ipsec, dx)
       kind/               e2e Ansible inventory + group_vars for the kind scenario
-      ipsec/              links emulated/ and adds group_vars/all/ipsec.yml
+      ipsec/              links fabric/ and adds group_vars/all/ipsec.yml
     scenarios/            *.env definitions: topology, inventory, ordered playbooks
     kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
     ee/                   execution-environment definition + build.sh (make ee-image)
@@ -114,7 +113,7 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
   `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
   written here until diagnostics/JUnit capture is added (see Testing plan).
-- `EGA_SCENARIOS` — comma-separated scenario names, e.g. `emulated,other`; defaults to all
+- `EGA_SCENARIOS` — comma-separated scenario names, e.g. `ipsec,dx`; defaults to all
   `scenarios/*.env` definitions. A single name is supported through the same interface.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
@@ -157,14 +156,14 @@ Explicitly select one scenario to leave its lab up for inspection with `EGA_STAG
 then tear down that same scenario with `EGA_STAGE=destroy`:
 
 ```bash
-sudo EGA_SCENARIOS=emulated EGA_STAGE=deploy test/e2e/run.sh
-sudo EGA_SCENARIOS=emulated EGA_STAGE=destroy test/e2e/run.sh
+sudo EGA_SCENARIOS=ipsec EGA_STAGE=deploy test/e2e/run.sh
+sudo EGA_SCENARIOS=ipsec EGA_STAGE=destroy test/e2e/run.sh
 ```
 
 ## Transport scenarios
 
-`emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
-links the `emulated` inventory and adds `group_vars/all/ipsec.yml`. Its TGW node runs
+`kind` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
+links the shared `fabric` inventory and adds `group_vars/all/ipsec.yml`. Its TGW node runs
 Libreswan responders and FRR in place of the AWS VPN endpoint, with a public test-only
 handoff. It does not prove IKE/ESP proposal compatibility with AWS (the simulator copies
 the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
@@ -174,7 +173,7 @@ XFRM policies, states and interfaces are gone, that a rerun retries a failed rem
 that the removal leaves if_id 1 alone without the role's configuration, and that no FRR static routes remain. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
 playbooks so the lab stays deployed for inspection.
 
-`dx` runs the Direct Connect transport. Its inventory links the `emulated` inventory and
+`dx` runs the Direct Connect transport. Its inventory links the shared `fabric` inventory and
 adds `group_vars/all/tunnel.yml`, and its playbooks rerun the read-only preflight after
 the deploy, then run the appliance teardown and its check, which also covers undoing the ARP setting. A
 plain routed 8500-byte link from the appliance to the TGW node stands in for the customer
@@ -301,7 +300,7 @@ EVPN-state isolation).
 
 **Orchestration.** CI calls `run.sh` once; the runner only sets env and collects artifacts.
 `entrypoint_e2e.sh` calls `run_scenario` for every selected `scenarios/<name>.env`, with a
-fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=emulated` narrows a run
+fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=ipsec` narrows a run
 for local iteration without a separate single-scenario interface. Add scenario definitions
 as new assertions land; pytest fixtures and per-scenario JUnit evidence remain future work.
 

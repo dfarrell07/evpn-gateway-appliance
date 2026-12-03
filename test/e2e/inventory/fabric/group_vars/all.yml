@@ -1,15 +1,8 @@
 ---
-# Shared fabric config for the emulated e2e, mirroring the collection's own
-# inventory/group_vars/all.yml. Monitoring is off for now to shrink the first-deploy
-# surface; enable once the base fabric converges.
-
-tunnel:
-  type: wireguard
-  mtu_mode: unsafe
-  onprem_ip: 10.44.44.1
-  cloud_ip: 10.44.44.2
-  network_cidr: 10.44.44.0/24
-  port: 51820
+# Fabric config shared by the scenarios with a standalone workload VTEP (ipsec, dx), mirroring
+# the collection's own inventory/group_vars/all.yml. Each scenario links this file and sets its
+# own `tunnel` in a sibling file. Monitoring is off for now to shrink the first-deploy surface;
+# enable once the base fabric converges.
 
 # Fabric peers — must match a host name in cloud_infra.
 infra_relay_host: infra-router
@@ -53,7 +46,7 @@ monitoring:
   # validation is deferred to CORENET-7504.
   frr_exporter: false
 
-# The emulated lane runs WireGuard and IPsec on purpose. Its workload is a standalone VTEP with no cluster
-# to read the MTU from, so it declares one within both budgets.
+# The ipsec scenario runs an internet-mode transport on purpose. The workload is a standalone VTEP with no
+# cluster to read the MTU from, so it declares one within the internet-mode budget.
 evpn_health_check_accept_internet_mode_limits: true
 evpn_health_check_workload_mtu: 1300

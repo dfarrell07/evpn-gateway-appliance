@@ -14,7 +14,7 @@ lives here instead.
 
 Production `deploy.yml` discovers OCP frr-k8s pods into `cloud_workload`
 when the group is empty. This collection carries the simulation path: the
-emulated scenario lists a standalone VTEP in `cloud_workload`, runs
+ipsec and dx scenarios list a standalone VTEP in `cloud_workload`, runs
 `network.evpn_gateway_test.deploy_workload`, then `network.evpn_gateway.deploy`
 (the non-empty group keeps discovery out of the way).
 
@@ -23,7 +23,7 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | Role | Purpose |
 | --- | --- |
 | `evpn_onprem_appliance_sim` | Simulate the on-prem customer side the appliance attaches to: a VLAN trunk bridge, per-stretch VLAN sub-interfaces, and a network namespace per stretch acting as an on-prem host. `tasks/healthcheck.yml` asserts those hosts can reach the cloud gateway and, for IPsec, that the appliance drops the non-VPC test prefix and advertises only `tunnel.network_cidr` (AC3); `tasks/teardown_check.yml` checks what the appliance's teardown leaves; `tasks/isolation.yml` asserts no stretch reaches another at L2. |
-| `evpn_cloud_workload` | Standalone workload VTEP for the emulated scenario. |
+| `evpn_cloud_workload` | Standalone workload VTEP for the ipsec and dx scenarios. |
 | `evpn_kind_routes` | Named pod discovery and specific Type-2/3 FRR JSON checks for every kind VNI. |
 | `evpn_kind_l2` | Zero-loss ICMP both ways and a UDP nonce echo per VNI after convergence. |
 | `evpn_aws_vpn_sim` | IPsec scenario only: two Libreswan responder connections per appliance VPN on the TGW plus FRR ASN 64512 advertising the VPC CIDRs plus the non-VPC test prefix 192.0.2.0/24 and installing the learned on-prem route. Uses the node image's FRR service. |
