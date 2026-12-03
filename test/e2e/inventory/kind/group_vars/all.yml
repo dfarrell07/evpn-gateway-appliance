@@ -27,8 +27,9 @@ stretches:
     cloud_gateway: 10.42.1.2
 
 monitoring:
+  # Both exporters run from systemd units in the appliance image.
   node_exporter: true
-  frr_exporter: false
+  frr_exporter: true
 
 
 # frr-k8s pod discovery inputs for the cloud infra role.

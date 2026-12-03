@@ -25,7 +25,8 @@ class Probe(NamedTuple):
 PROBES = (
     Probe("frr", "/usr/lib/frr/bgpd", "--version", "bgpd version"),
     Probe("frr", "/usr/lib/frr/bfdd", "--version", "bfdd version"),
-    Probe("frr", "/frr-metrics", None, None),
+    # frr-metrics.service passes --disable-metrics-auth, which older builds reject.
+    Probe("frr", "/frr-metrics", "-h", "-disable-metrics-auth"),
     Probe("node-exporter", "node_exporter", "--version", "node_exporter, version"),
 )
 
@@ -323,7 +324,8 @@ def main() -> None:
                     r"[0-9]", version
                 ):
                     print(
-                        f"unexpected version output for {probe.payload}:{probe.binary}",
+                        f"{probe.payload}:{probe.binary} {probe.version_arg} output lacks "
+                        f"{probe.version_marker!r}",
                         file=sys.stderr,
                     )
                     raise Abort(1)

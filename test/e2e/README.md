@@ -137,7 +137,8 @@ build into the rootful store and run under `sudo`:
 ```bash
 sudo make ci-image          # localhost/evpn-gateway-appliance-ci:local (Dockerfile.ci)
 sudo make ee-image          # localhost/evpn-gateway-appliance-ee:local (the EE that runs deploy.yml)
-sudo make nested-ci-appliance-image CONTAINER_AUTH_FILE="$HOME/.docker/config.json"   # the clab node image
+sudo make nested-ci-appliance-image CONTAINER_AUTH_FILE="$HOME/.docker/config.json" \
+    FRR_IMAGE=<frr image>@sha256:<digest>   # the clab node image; FRR with --disable-metrics-auth
 sudo test/e2e/run.sh
 ```
 
@@ -290,6 +291,3 @@ as new assertions land; pytest fixtures and per-scenario JUnit evidence remain f
   lane provides the internet-mode (WireGuard) topology hook.
 - VNI isolation: the appliance currently routes between tenant subnets; the isolation
   test will be authored as `xfail` pending an isolation-model decision.
-- `frr_exporter` + metrics: the image ships no `frr-exporter` Quadlet (would hit the podman
-  fallback), so it's off here and its metrics validation is deferred to CORENET-7504.
-  `node_exporter` is enabled (it has a matching Quadlet).

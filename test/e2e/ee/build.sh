@@ -21,7 +21,8 @@ build_dir="$(mktemp -d)"
 trap 'rm -rf "$build_dir"' EXIT
 cp "$here/execution-environment.yml" "$build_dir/"
 cp -r "$repo_root/ansible" "$build_dir/collection-src"
-cp -r "$repo_root/test/ansible" "$build_dir/test-collection-src"
+# -L: test roles link files they share with the rest of the repo.
+cp -rL "$repo_root/test/ansible" "$build_dir/test-collection-src"
 
 # Generate the collection tarball + EE build context with the CI image.
 podman run --rm --user 0 -v "$build_dir:/ee:Z" -w /ee "$ci_image" sh -c '
