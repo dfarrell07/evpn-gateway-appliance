@@ -1,0 +1,33 @@
+---
+# Each appliance has its own VPN connection (customer gateway, two tunnels) and its own VTEP network inside the
+# shared tunnel.network_cidr in group_vars/all/ipsec.yml, so it keeps a full copy of tunnel here.
+tunnel:
+  type: ipsec
+  mtu_mode: unsafe
+  onprem_ip: 10.44.44.129
+  network_cidr: 10.44.44.128/25
+
+# Its own L2 segment stretches the same VNIs as appliance-a's, so its gateway and test VMs take other addresses in
+# each subnet: gateway .3 (appliance-a's is .1), VMs .11 (appliance-a's are .10).
+evpn_onprem_appliance_sim_vm_host: 11
+stretches:
+  - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.3, cloud_gateway: 10.42.1.2}
+  - {vlan: 200, name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.3, cloud_gateway: 10.42.2.2}
+  - {vlan: 300, name: management, subnet: 10.42.3.0/24, onprem_gateway: 10.42.3.3, cloud_gateway: 10.42.3.2}
+
+# PUBLIC TEST-ONLY PSKs for an isolated, disposable lab. Never use these in AWS
+# or on a real customer gateway. This fixture deliberately matches the handoff
+# schema; tasks reading keys must still use no_log and suppress secret diffs.
+evpn_onprem_appliance_ipsec:
+  customer_gateway_ip: 172.20.20.15
+  tunnels:
+    - outside_ip: 172.20.20.23
+      inside_cidr: 169.254.12.0/30
+      aws_bgp_asn: 64512
+      cgw_bgp_asn: 65044
+      secret_preshared_key: TEST_ONLY_EGA_IPSEC_TUNNEL_3_0123456789abcdefghijklmnopqrstuvwxy
+    - outside_ip: 172.20.20.24
+      inside_cidr: 169.254.13.0/30
+      aws_bgp_asn: 64512
+      cgw_bgp_asn: 65044
+      secret_preshared_key: TEST_ONLY_EGA_IPSEC_TUNNEL_4_0123456789abcdefghijklmnopqrstuvwxy

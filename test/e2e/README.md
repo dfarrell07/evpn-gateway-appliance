@@ -58,20 +58,22 @@ sudo EGA_SCENARIOS=relay-ha test/e2e/run.sh
 
 ```text
 test/
-  ansible/                test-only collection (network.evpn_gateway_test): on-prem sim role + playbooks; installed into the EE
+  ansible/                test-only collection (network.evpn_gateway_test): on-prem and AWS VPN sim roles + playbooks; installed into the EE
   e2e/
     run.sh                run a lane locally (rootful): podman run the toolchain image, run ${EGA_ENTRYPOINT}
     run_remote.sh         shared core: against a remote target (or locally): export, ship, build, run
     run_e2e.sh            wrapper: select the e2e lane (entrypoint_e2e.sh)
     run_molecule.sh       wrapper: select the molecule lane (entrypoint_molecule.sh; skips the EE build)
     entrypoint_e2e.sh     iterate scenarios: clab deploy -> scenario playbooks -> teardown
-    entrypoint_molecule.sh  molecule in-container steps: molecule test against the rootful socket
+    entrypoint_molecule.sh  molecule in-container steps: test selected scenarios
     topology/
       emulated.clab.yml   the emulated fabric
       kind.clab.yml       appliance, relay, and TGW attached to the kind network bridge
+      ipsec.clab.yml      the IPsec variant (TGW as the AWS VPN endpoint)
     inventory/
       emulated/           e2e Ansible inventory + group_vars for the emulated fabric
       kind/               e2e Ansible inventory + group_vars for the kind scenario
+      ipsec/              two appliances (hosts.yml, host_vars), emulated/ group_vars plus group_vars/all/ipsec.yml
     scenarios/            *.env definitions: topology, inventory, ordered playbooks
     kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
     ee/                   execution-environment definition + build.sh (make ee-image)
@@ -85,6 +87,12 @@ ansible/
         default/          converge + ownership-reconcile + reboot
         modify/           re-converge a changed config (add/remove stretch, SVI edit)
         teardown/         converge then teardown, assert empty
+      validation/         controller-only input validation
+    evpn_cloud_infra/
+      validation/         controller-only input validation
+    deploy/
+      validation/         controller-only preflight checks
+    resources/validation/ shared input-contract test tasks
 ```
 
 ## run.sh — local, rootful
@@ -169,6 +177,28 @@ sudo EGA_SCENARIOS=emulated EGA_STAGE=deploy test/e2e/run.sh
 sudo EGA_SCENARIOS=emulated EGA_STAGE=destroy test/e2e/run.sh
 ```
 
+## Transport scenarios
+
+`emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
+reuses the `emulated` group_vars and adds `group_vars/all/ipsec.yml`. It has two appliances,
+each with its own VPN connection (two tunnels, its own public test-only handoff in `host_vars`),
+its own VTEP network inside the shared `tunnel.network_cidr` and its own on-prem L2 segment;
+no multihoming. Its TGW node runs Libreswan responders and FRR in place of the AWS VPN
+endpoint for both. It does not prove IKE/ESP proposal compatibility with AWS (the simulator copies
+the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
+limits, and its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
+after a tunnel is replaced or torn down. It ends with the product teardown and a check that the appliance's
+XFRM policies, states and interfaces are gone, that a rerun retries a failed removal with Libreswan stopped,
+that the removal leaves if_id 1 alone without the role's configuration, and that no FRR static routes remain. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
+playbooks so the lab stays deployed for inspection.
+
+`dx` runs the Direct Connect transport. Its inventory links the `emulated` inventory and
+adds `group_vars/all/tunnel.yml`, and its playbooks rerun the read-only preflight after
+the deploy, then run the appliance teardown and its check, which also covers undoing the ARP setting. A
+plain routed 8500-byte link from the appliance to the TGW node stands in for the customer
+router, transit VIF and DX gateway, in `safe` MTU mode. It does not prove the AWS Direct
+Connect checks, VIF BGP, MD5, route limits or failover.
+
 ## run_remote.sh — remote target (or local, no target)
 
 ### Execution model
@@ -234,11 +264,15 @@ sudo env FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
 The Molecule lane tests role behavior in isolation. The on-prem networking scenarios cover
 idempotence, ownership reconciliation, teardown, and persistence across reboot. The FRR scenario
 covers first startup, live configuration changes, unchanged redeploys, drift correction,
-invalid configuration, and reload retries. `run_molecule.sh` reuses the `run_remote.sh` runner
-and selects `entrypoint_molecule.sh`.
+invalid configuration, and reload retries. The validation scenarios check appliance and relay
+input contracts through both role entry points, including partial inventories and invalid values.
+A separate deploy scenario checks preflight failure handling. All three run controller-only,
+without provisioning targets.
 
-Because the role needs a real kernel (vxlan/bridge netlink) and a privileged systemd container, the
-lane cannot create its instance from the nested, rootless Prow container — same constraint as e2e.
+`run_molecule.sh` reuses `run_remote.sh` and selects `entrypoint_molecule.sh`.
+
+Because live networking needs a real kernel (vxlan/bridge netlink) and a privileged systemd container,
+the lane cannot create its instance from the nested, rootless Prow container — same constraint as e2e.
 The Molecule Podman driver runs the appliance image as a sibling container over the rootful
 Podman socket mounted in the CI image. The networking scenarios check devices, SVI IPs,
 self-VLANs, `neigh_suppress`, ownership, and teardown. The FRR scenario checks running and
@@ -252,8 +286,10 @@ FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
 test/e2e/run_molecule.sh
 ```
 
-Scenarios live under `ansible/extensions/molecule/` (see the Layout above). To run a single scenario,
-set `EGA_STAGE` to its nested path, for example `EGA_STAGE=evpn_onprem_appliance/nm_networking/default`.
+Scenarios live under `ansible/extensions/molecule/` (see the Layout above). Set `EGA_SCENARIOS`
+to one nested path or a comma-separated list, for example
+`EGA_SCENARIOS=evpn_onprem_appliance/nm_networking/default,evpn_onprem_appliance/nm_networking/modify`.
+Unset or empty runs all scenarios. The Molecule lane does not use `EGA_STAGE`.
 
 ## Status
 

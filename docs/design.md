@@ -326,7 +326,7 @@ tunnel:
 | --- | --- | --- | --- | --- |
 | `wireguard` | Infra VPC EC2 | Appliance (wg-quick) | ~1400 inner | Dev/test |
 | `ipsec` | AWS TGW (Site-to-Site VPN) | Appliance (Libreswan) | 1399 (AWS-imposed) | Customers without DX |
-| `direct-connect` | AWS DX Gateway → TGW | Customer's DX circuit | Up to 9001 (jumbo) | Production |
+| `direct-connect` | AWS DX Gateway → TGW | Customer's DX circuit | Up to 8500 (transit VIF) | Production |
 
 **WireGuard** — terminates on the infra VPC router. Ansible generates
 keys, deploys configs, opens SG rules. Works behind NAT, zero cost.
@@ -354,9 +354,11 @@ Libreswan on the appliance with the tunnel parameters. The BGP session
 runs over the VPN tunnel inside addresses (169.254.x.x link-local),
 provided by AWS.
 
-**Direct Connect** — Ansible skips all tunnel setup and only configures
-FRR, VXLAN, and bridges. Assumes IP reachability between VTEPs already
-exists via the customer's DX circuit.
+**Direct Connect** — the customer's DX gateway and transit VIFs carry the
+underlay. Provisioning associates the existing DX gateway with the TGW;
+on the appliance, Ansible configures no tunnel, only FRR static routes to
+the VPCs through the customer router (`tunnel.next_hop`), VXLAN and
+bridges. `mtu_mode: safe` only.
 
 ### MTU Modes
 
@@ -368,7 +370,7 @@ fits depends on the underlay MTU:
 | WireGuard over internet | ~1400 | No |
 | AWS Site-to-Site VPN | 1399 | No |
 | Direct Connect (default) | 1500 | No |
-| Direct Connect (jumbo) | 9001 | Yes |
+| Direct Connect (jumbo, transit VIF) | 8500 | Yes |
 | Any underlay ≥ 1600 | ≥ 1600 | Yes |
 
 The `mtu_mode` setting controls how the appliance handles this:
@@ -434,7 +436,7 @@ Direct Connect circuit with jumbo frames from a DX partner.
 
 ```mermaid
 graph LR
-    OP["Customer On-Prem"] -- "circuit" --> DX["DX Partner PoP<br/>jumbo 9001"]
+    OP["Customer On-Prem"] -- "circuit" --> DX["DX Partner PoP<br/>jumbo 8500"]
     DX -- "Direct Connect" --> GW["AWS DX Gateway"]
     GW --> TGW["Transit Gateway"]
     TGW --> VPCs["Workload VPCs"]
@@ -533,6 +535,15 @@ ansible/
     ├── evpn_monitoring/       ← frr_exporter + node_exporter
     └── evpn_health_check/     ← 16 automated checks
 ```
+
+`evpn_onprem_appliance` and `evpn_cloud_infra` check their own inputs: `meta/argument_specs.yml`
+validates types, required values and allowed choices, and `tasks/validate.yml` adds domain bounds
+and cross-field rules (VLAN/VNI, subnet, gateway, ASN and tunnel-address consistency).
+The `main` and `validate` entry points share each role's complete argument spec. `deploy.yml`
+calls `validate` in read-only plays and aborts deployment on any targeted host's validation
+failure. Each role runs the same semantic checks again before its first mutating task.
+Preflight requires that role's inputs, not a complete fabric inventory; semantic checks are
+scoped to the values the role consumes.
 
 ### Day-1: Deploy
 

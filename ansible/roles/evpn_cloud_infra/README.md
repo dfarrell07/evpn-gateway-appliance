@@ -1,9 +1,14 @@
 # evpn_cloud_infra
 
-Configures the cloud-side EVPN relay: terminates the transport from the
-on-prem appliance and configures FRR as a route relay (not a VTEP) between
-the on-prem appliance and the workload-side VTEPs, preserving VTEP IPs
-end-to-end via `next-hop-unchanged`.
+Configures the cloud-side EVPN relay: terminates WireGuard from the
+on-prem appliance (with `ipsec`, the AWS VPN ends at the TGW instead) and
+configures FRR as a route relay (not a VTEP) between the on-prem appliance
+and the workload-side VTEPs, preserving VTEP IPs end-to-end via
+`attribute-unchanged next-hop`.
+
+For `tunnel.type: ipsec`, AWS terminates the VPN; for `direct-connect`, the customer's DX path carries the
+underlay. The relay peers only in `l2vpn evpn` with each `onprem_appliances` host's `tunnel.onprem_ip`
+(`ebgp-multihop 4` for IPsec, `255` for Direct Connect), and VXLAN goes directly between VTEPs through the TGW.
 
 This role also owns `tasks/wireguard_keys.yml`, shared with
 `evpn_onprem_appliance` via `include_role` (not a hardcoded path — see that
@@ -23,9 +28,14 @@ pods on the Ansible controller into `cloud_workload`.
 
 ## Requirements
 
-- `stretches` (only `subnet` is read) must match the on-prem/workload stretch
-  list — used to build the WireGuard server's `AllowedIPs` (wireguard
-  transport only).
+- Set `private_ip` to the relay's private IPv4 address without a prefix.
+- `tunnel.onprem_ip` must be an IPv4 address without a prefix. The three BGP ASNs must be
+  distinct and in 1-4294967295.
+- `bgp.max_prefix` must be in 1-4294967295 (default `1000`).
+- For WireGuard, set a distinct IPv4 `tunnel.cloud_ip` without a prefix inside `tunnel.network_cidr`
+  (default `10.44.44.0/24`) and `tunnel.port` in 1-65535. Supply each stretch's IPv4 network CIDR
+  in `stretches[].subnet`, matching the on-prem/workload stretch list. Per-stretch VLANs, names
+  and gateways are not required by this role.
 
 ## Known limitations (tracked, not fixed by this role)
 
