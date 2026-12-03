@@ -1,0 +1,150 @@
+---
+# CORENET-7519 excess advertisement: appliance A advertises more EVPN routes than the relay's
+# maximum-prefix limit. The relay must drop only A's session, while appliance B's session and routes
+# stay up and the workload resolves the Ethernet Segment to B alone. Traffic is not asserted during
+# the outage: A keeps its access link up, so edge flows that the edge's bond hashes to A are lost
+# until A's session is cleared (no withdrawal on BGP loss).
+- name: Read the relay's BGP sessions before the excess advertisement
+  ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
+  delegate_to: relay
+  register: excess_before
+  changed_when: false
+
+- name: Require both appliance sessions up with room under the limit
+  vars:
+    peers: "{{ (excess_before.stdout | from_json).peers | default({}) }}"
+    excess_limit: "{{ hostvars['relay'].bgp.max_prefix }}"
+  ansible.builtin.assert:
+    that:
+      - peers[item].state | default('') == 'Established'
+      - peers[item].pfxRcd | default(excess_limit) | int < (excess_limit | int) // 2
+    fail_msg: "{{ item }}: {{ peers[item] | default('absent') }} (limit {{ excess_limit }})"
+  loop: "{{ [failed_vtep, surviving_vtep] }}"
+
+- name: Advertise more MAC routes from appliance A than the relay accepts
+  block:
+    # A single-homed port on A's bridge, so only A learns (and advertises) these MACs.
+    - name: Add a single-homed port carrying VLAN 100 to appliance A's bridge
+      ansible.builtin.shell: |
+        set -e
+        ip link add ega-excess type dummy
+        ip link set ega-excess master trunk-br
+        bridge vlan add vid 100 dev ega-excess
+        ip link set ega-excess up
+      delegate_to: appliance-a
+      changed_when: true
+
+    - name: Install static MACs behind that port, 10 more than the relay's limit
+      vars:
+        excess_count: "{{ hostvars['relay'].bgp.max_prefix | int + 10 }}"
+      ansible.builtin.command:
+        argv: [bridge, -batch, "-"]
+        stdin: |
+          {% for i in range(excess_count | int) %}
+          fdb add 02:ee:00:00:{{ '%02x' % (i // 256) }}:{{ '%02x' % (i % 256) }} dev ega-excess master static vlan 100
+          {% endfor %}
+      delegate_to: appliance-a
+      changed_when: true
+
+    - name: Wait for the relay to drop appliance A's session for exceeding the limit
+      vars:
+        neighbor: "{{ (excess_neighbor.stdout | from_json)[failed_vtep] | default({}) }}"
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp neighbors {{ failed_vtep }} json"
+      delegate_to: relay
+      register: excess_neighbor
+      changed_when: false
+      retries: 30
+      delay: 2
+      # 0601: BGP Cease, maximum number of prefixes reached (RFC 4486).
+      until:
+        - excess_neighbor.rc == 0
+        - neighbor.bgpState | default('') != 'Established'
+        - neighbor.lastErrorCodeSubcode | default('') == '0601'
+
+    - name: Wait for the workload to use only appliance B for the Ethernet Segment
+      vars:
+        next_hops: >-
+          {{ (excess_es.stdout | from_json).vteps | default([])
+             | selectattr('nexthopId', 'defined') | map(attribute='vtep') | list }}
+      ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ esi }} json"
+      register: excess_es
+      changed_when: false
+      retries: 20
+      delay: 2
+      until: next_hops == [surviving_vtep]
+
+    - name: Require appliance B's Type-2 route for the edge MAC at the workload
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c
+        "show bgp l2vpn evpn route rd {{ surviving_vtep }}:10100 mac {{ edge_mac }} json"
+      register: excess_mac_route
+      changed_when: false
+      failed_when: excess_mac_route.rc != 0 or surviving_vtep not in excess_mac_route.stdout
+
+    # Last, so a reset of B during the waits above cannot hide behind a later reconnect. The uptime
+    # epoch can drift by a second without a reset, so compare the connection counters instead.
+    - name: Verify appliance B's session on the relay never reset
+      vars:
+        before: "{{ (excess_before.stdout | from_json).peers[surviving_vtep] }}"
+        after: "{{ (excess_after.stdout | from_json).peers[surviving_vtep] | default({}) }}"
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
+      delegate_to: relay
+      register: excess_after
+      changed_when: false
+      failed_when: >-
+        after.state | default('') != 'Established'
+        or after.connectionsEstablished | default(-1) != before.connectionsEstablished
+        or after.connectionsDropped | default(-1) != before.connectionsDropped
+        or after.pfxRcd | default(-1) != before.pfxRcd
+  always:
+    # Delete the MACs one by one, then the port: deleting a port that still holds MACs can leave zebra holding some
+    # of them as local, still advertised, which is a separate FRR problem this check does not test.
+    - name: Remove the excess MACs from appliance A
+      vars:
+        excess_count: "{{ hostvars['relay'].bgp.max_prefix | int + 10 }}"
+      ansible.builtin.command:
+        argv: [bridge, -force, -batch, "-"]
+        stdin: |
+          {% for i in range(excess_count | int) %}
+          fdb del 02:ee:00:00:{{ '%02x' % (i // 256) }}:{{ '%02x' % (i % 256) }} dev ega-excess master vlan 100
+          {% endfor %}
+      delegate_to: appliance-a
+      register: excess_macs_del
+      changed_when: excess_macs_del.rc == 0
+      failed_when: false
+
+    # Clearing before zebra forgets the MACs lets A re-advertise them and trip the limit again.
+    # Not fatal here, so the clear below always runs; asserted after the block.
+    - name: Wait for appliance A's EVPN to forget the excess MACs
+      ansible.builtin.command: podman exec frr vtysh -c "show evpn mac vni 10100 json"
+      delegate_to: appliance-a
+      register: excess_macs
+      changed_when: false
+      ignore_errors: true
+      retries: 15
+      delay: 2
+      until: >-
+        excess_macs.rc == 0
+        and 'numMacs' in (excess_macs.stdout | from_json)
+        and (excess_macs.stdout | from_json).macs | default({}) | list | select('match', '^02:ee:') | list | length == 0
+
+    - name: Remove the excess port from appliance A
+      ansible.builtin.command: ip link del ega-excess
+      delegate_to: appliance-a
+      register: excess_cleanup
+      changed_when: excess_cleanup.rc == 0
+      failed_when: excess_cleanup.rc != 0 and 'Cannot find device' not in excess_cleanup.stderr
+
+    # maximum-prefix without a restart timer keeps the session down until an operator clears it.
+    - name: Clear appliance A's session on the relay
+      ansible.builtin.command: podman exec frr vtysh -c "clear bgp {{ failed_vtep }}"
+      delegate_to: relay
+      changed_when: true
+
+- name: Require that appliance A forgot the excess MACs before its session was cleared
+  ansible.builtin.assert:
+    that: excess_macs is succeeded
+    fail_msg: "appliance A still held excess MACs: {{ excess_macs.stdout | default('') | truncate(500) }}"
+
+- name: Verify recovery after the excess advertisement
+  ansible.builtin.include_tasks: multihoming_recovery.yml

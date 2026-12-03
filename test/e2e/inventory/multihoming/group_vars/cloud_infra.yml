@@ -1,0 +1,8 @@
+---
+# CORENET-7519 excess advertisement: a low relay limit keeps the injected route count small. Only the relay
+# gets it, so the workload's own limit does not trip on the routes the relay passes on before it acts.
+bgp:
+  onprem_asn: 65044
+  infra_asn: 65100
+  workload_asn: 65200
+  max_prefix: 100
