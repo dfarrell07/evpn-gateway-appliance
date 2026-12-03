@@ -55,8 +55,8 @@
   register: _evpn_onprem_appliance_state
   changed_when: false
 
-# nmstate round-trips profile-name, so select the interfaces it owns for us (profile-name
-# ega-*) that are no longer desired; their names become the state:absent entries.
+# Keep the selected physical trunk when it moves from the bond to trunk-br.
+# The current profile may still carry the role's bond-member name.
 - name: Build the absent interface list (our profiles no longer desired)
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_absent: >-
@@ -64,10 +64,11 @@
          | selectattr('profile-name', 'defined')
          | selectattr('profile-name', 'match', '^ega-')
          | rejectattr('profile-name', 'in', _evpn_onprem_appliance_desired_conns)
-         | map(attribute='name') | list }}
+         | map(attribute='name')
+         | reject('equalto', trunk_interface if stretches else '') | list }}
 
-# A single-link trunk is not ega-owned. Explicitly detach the previous trunk when it changes.
-# The desired bridge membership and the absent list already handle the VXLAN access ports.
+# Explicitly detach a previous trunk only if the desired state will not reattach
+# it as the bridge's trunk port or as a bond member.
 - name: Build the detach list (stale interfaces enslaved to trunk-br)
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_detach: >-
@@ -77,7 +78,8 @@
          | rejectattr('type', 'equalto', 'vxlan')
          | map(attribute='name')
          | reject('in', _evpn_onprem_appliance_absent)
-         | reject('equalto', _evpn_onprem_appliance_trunk_port) | list }}
+         | reject('equalto', _evpn_onprem_appliance_trunk_port)
+         | reject('equalto', trunk_interface if stretches else '') | list }}
 
 # ── Render + apply ──────────────────────────────────────────────
 - name: Ensure the state directory exists

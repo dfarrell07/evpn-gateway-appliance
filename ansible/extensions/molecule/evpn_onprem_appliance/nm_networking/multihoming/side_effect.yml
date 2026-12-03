@@ -1,16 +1,31 @@
 ---
+- name: Reconfigure the appliance without its multihoming peer
+  ansible.builtin.import_playbook: ../resources/converge.yml
+
+- name: Verify the physical trunk has returned to the bridge
+  hosts: ega-molecule
+  gather_facts: false
+  vars_files:
+    - ../resources/deploy_vars.yml
+  tasks:
+    - name: Read the live NetworkManager state after reducing the inventory
+      ansible.builtin.command: nmstatectl show --json
+      register: _network
+      changed_when: false
+
+    - name: Assert that the bridge uses the physical trunk and the bond is gone
+      vars:
+        _interfaces: "{{ (_network.stdout | from_json).interfaces }}"
+        _trunk: "{{ _interfaces | selectattr('name', 'equalto', trunk_interface) | first }}"
+        _bridge: "{{ _interfaces | selectattr('name', 'equalto', 'trunk-br') | first }}"
+      ansible.builtin.assert:
+        that:
+          - _trunk.controller == 'trunk-br'
+          - trunk_interface in _bridge.bridge.port | map(attribute='name') | list
+          - _interfaces | selectattr('name', 'equalto', 'trunk-bond1') | list | length == 0
+
 - name: Apply the product teardown tasks
   ansible.builtin.import_playbook: ../teardown/side_effect.yml
 
 - name: Verify that role-owned profiles are gone and the physical trunk survives
   ansible.builtin.import_playbook: ../teardown/verify.yml
-
-- name: Verify the bond interface was removed
-  hosts: ega-molecule
-  gather_facts: false
-  tasks:
-    - name: Probe for the removed bond interface
-      ansible.builtin.command: ip link show trunk-bond1
-      register: _bond
-      changed_when: false
-      failed_when: _bond.rc != 1

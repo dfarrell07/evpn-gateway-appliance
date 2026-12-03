@@ -10,6 +10,13 @@
       register: _network
       changed_when: false
 
+    # Kernel readback of the actor MAC requires privileges beyond a rootless test container.
+    # The e2e lane also checks the actor identity presented during LACP negotiation.
+    - name: Read the persisted LACP bond options
+      ansible.builtin.command: nmcli --escape no --get-values bond.options connection show ega-bond-trunk1
+      register: _bond_options
+      changed_when: false
+
     - name: Assert the product-owned LACP bond and anycast SVI
       vars:
         _interfaces: "{{ (_network.stdout | from_json).interfaces }}"
@@ -21,5 +28,5 @@
           - _bond.controller == 'trunk-br'
           - _bond['link-aggregation'].mode == '802.3ad'
           - _bond['link-aggregation'].port == [trunk_interface]
-          - _bond['link-aggregation'].options.ad_actor_system | lower == '02:65:67:61:00:01'
+          - "'ad_actor_system=02:65:67:61:00:01' in (_bond_options.stdout | lower).split(',')"
           - _svi['mac-address'] | lower == '02:00:5e:00:00:01'

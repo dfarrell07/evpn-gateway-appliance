@@ -7,3 +7,6 @@
   tasks:
     - name: Prepare the emulated appliance
       ansible.builtin.include_tasks: ../resources/present_environment.yml
+
+- name: Configure the initial single-link trunk
+  ansible.builtin.import_playbook: ../resources/converge.yml

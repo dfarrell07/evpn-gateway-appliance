@@ -98,9 +98,9 @@ These alerts do not detect:
 
 ## Appliance, VLANs and tunnels
 
-`dashboards/appliance.json` shows node-exporter scrape status; the operstate, carrier and
-carrier changes of the `vxlanN`, `br-vniN`, `trunk-br`, `trunk.N` and `wg0` devices; and the
-traffic, drops and errors of the non-bridge ones.
+`dashboards/appliance.json` shows node-exporter scrape status, device state and carrier,
+and traffic, drops and errors for the appliance's VLAN, VXLAN and WireGuard interfaces.
+The link-state panels also show the appliance's bridge, multihoming bond and optional physical trunk.
 
 The data comes from node-exporter. The bootc image runs it on `127.0.0.1:9100`, so scraping it
 from another host needs the access path from CORENET-7704. On other hosts `evpn_monitoring`
@@ -113,13 +113,13 @@ To use it:
    report a `vxlanN` or `wg0` device, so it does not list an appliance with no stretch and no
    tunnel, or a target that was down for the whole time range.
 2. Import `dashboards/appliance.json` and select the Prometheus data source, jobs and
-   instances.
+   instances. Set **Physical trunk** to the interface name from `trunk_interface` to
+   show that NIC in the link-state panels.
 
-The carrier-changes panel counts per interval, as described under FRR and EVPN. VXLAN, WireGuard
-and `br-vniN` devices report carrier whenever they are administratively up, so
-their carrier does not show path loss; trunk loss shows on `trunk-br` and `trunk.N`. Traffic
-leaves out the bridges: `br-vniN` counters miss bridged frames, and `trunk.N` already counts
-the stretch traffic that `trunk-br` delivers.
+The carrier-changes panel counts per interval, as described under FRR and EVPN.
+To diagnose access-link loss, check the physical trunk and, in multihoming mode, `trunk-bond1`.
+VXLAN ports can keep `trunk-br` and its `trunk.N` SVIs up after the access link loses carrier.
+Use the FRR and EVPN panels to diagnose remote path or peer loss.
 
 ## AWS transport
 

@@ -130,9 +130,11 @@ host's VNIs or MACs.
 
 - `show bgp l2vpn evpn neighbors PEER advertised-routes` and `show bgp l2vpn evpn route` for
   the type-2 and type-3 routes this host should send.
-- `show evpn vni` for the local VNIs: with none, there is nothing to announce. Check that each
-  stretch's `vxlanN` and `br-vniN` devices exist and are up (`ip -d link show`); if not, rerun
-  `deploy.yml`.
+- Run `show evpn vni` to check the local VNIs. On the appliance, check that each
+  `vxlanN` is attached to `trunk-br` and that its `trunk.<vlan>` SVI is up.
+  Check carrier on the configured physical trunk and, for multihoming, the `trunk-bond1`
+  bond. On a standalone workload VTEP, check `vxlanN` and `br-vniN`.
+  Use `ip -d link show` to inspect these interfaces, and rerun `deploy.yml` if configuration is missing.
 - Check outbound policy toward the peer (`show running-config`, route maps on the neighbor).
 
 ## EGABgpPeerFlapping
