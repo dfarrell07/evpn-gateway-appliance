@@ -31,8 +31,12 @@ router bgp {{ bgp.onprem_asn }}
 {% set vni = 10000 + s.vlan %}
   vni {{ vni }}
    rd {{ tunnel.onprem_ip }}:{{ vni }}
-   route-target import {{ bgp.onprem_asn }}:{{ vni }}
-   route-target import {{ bgp.workload_asn }}:{{ vni }}
+{# Put any import equal to FRR's auto RT (low 16 bits of the local AS:VNI) last so both survive startup. #}
+{% set auto_rt_asn = (bgp.onprem_asn | int) % 65536 %}
+{% set import_asns = [bgp.workload_asn | int, bgp.onprem_asn | int] %}
+{% for asn in (import_asns | reject('equalto', auto_rt_asn) | list) + (import_asns | select('equalto', auto_rt_asn) | list) %}
+   route-target import {{ asn }}:{{ vni }}
+{% endfor %}
    route-target export {{ bgp.onprem_asn }}:{{ vni }}
    advertise-svi-ip
   exit-vni
