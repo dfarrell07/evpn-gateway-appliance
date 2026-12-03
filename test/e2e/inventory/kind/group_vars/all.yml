@@ -46,6 +46,9 @@ monitoring:
   node_exporter: true
   frr_exporter: true
 
+# Workload VTEPs are frr-k8s pods, without the appliance's systemd/Podman units.
+evpn_monitoring_check_workload: false
+
 
 # frr-k8s pod discovery inputs for the cloud infra role.
 frr_kubernetes_namespace: frr-k8s-system

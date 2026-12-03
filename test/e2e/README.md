@@ -92,6 +92,11 @@ direction. The earlier appliance plan proposed a shared ASN with direct iBGP or
 `allowas-in`. With unique ASNs, the relay preserves the original VTEP next hops and
 neither appliance needs a direct peer session or relaxed AS-path loop checks.
 
+## Kind scenario
+
+After deploy, kind runs `network.evpn_gateway_test.monitoring` on the appliance and relay.
+Payloads must report L2 info and remote VTEPs for every stretch VNI; see the [check role](../ansible/roles/evpn_monitoring_check/README.md).
+
 ## Layout
 
 ```text
