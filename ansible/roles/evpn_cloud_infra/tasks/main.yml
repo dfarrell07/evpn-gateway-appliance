@@ -5,6 +5,9 @@
 - name: Validate the relay inputs
   ansible.builtin.include_tasks: validate.yml
 
+- name: Resolve the on-prem peers
+  ansible.builtin.include_tasks: onprem_peers.yml
+
 - name: Discover OCP frr-k8s workload peers
   ansible.builtin.include_tasks: discover_peers.yml
   when: groups['cloud_workload'] | default([]) | length <= 0

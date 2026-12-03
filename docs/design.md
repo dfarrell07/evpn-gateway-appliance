@@ -284,7 +284,7 @@ stretches:
 | *(nothing)* | Route distinguisher: `<vtep_ip>:<vni>` |
 | *(nothing)* | Route targets: `<asn>:<vni>` (import both sides) |
 | *(nothing)* | FRR config stanzas (Jinja2 templates) |
-| *(nothing)* | Linux interfaces: `trunk.<vlan>`, `vxlan<vni>`, `br-vni<vni>` |
+| *(nothing)* | On-prem interfaces: `trunk-br`, `trunk.<vlan>` and `vxlan<vni>`. Standalone workload interfaces: `vxlan<vni>` and `br-vni<vni>`. |
 
 ### Per-Stretch Data Plane
 
@@ -294,9 +294,9 @@ For each stretch, Ansible creates:
 
 ```mermaid
 graph LR
-    Trunk["trunk-br<br/>802.1Q vlan_filtering=1"] --> VLAN["trunk.vlan<br/>VLAN sub-interface"]
-    VLAN --> Bridge["br-vni-vni<br/>gateway: onprem_gateway"]
-    VX["vxlan-vni<br/>nolearning"] --> Bridge
+    Access["Physical trunk or trunk-bond1"] -->|"Tagged VLAN"| Trunk["trunk-br<br/>802.1Q vlan_filtering=1"]
+    Trunk --> VLAN["trunk.vlan<br/>gateway: onprem_gateway"]
+    VX["vxlan-vni<br/>nolearning"] -->|"VLAN access port"| Trunk
 ```
 
 **Cloud (workload VPC):**

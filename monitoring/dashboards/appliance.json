@@ -63,6 +63,17 @@
             "$__all"
           ]
         }
+      },
+      {
+        "name": "trunk_port",
+        "label": "Physical trunk",
+        "type": "textbox",
+        "description": "Set to the appliance's configured trunk_interface.",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
       }
     ]
   },
@@ -195,7 +206,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "node_network_info{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|br-vni[0-9]+|trunk-br|trunk[.][0-9]+|wg0\"}",
+          "expr": "node_network_info{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|trunk-br|trunk[.][0-9]+|trunk-bond[0-9]+|wg0|${trunk_port:regex}\"}",
           "format": "table",
           "instant": true,
           "range": false
@@ -234,7 +245,7 @@
       "id": 3,
       "type": "state-timeline",
       "title": "Device carrier",
-      "description": "VXLAN, WireGuard and br-vniN carrier stays up while administratively up, so trunk loss shows only on trunk-br and trunk.N.",
+      "description": "Check the selected physical trunk and trunk-bond1 for access loss. VXLAN ports can keep trunk-br and its VLAN interfaces up.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -273,7 +284,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (job, instance, device) (node_network_carrier{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|br-vni[0-9]+|trunk-br|trunk[.][0-9]+|wg0\"}) or on(job, instance, device) 0 * max by (job, instance, device) (node_network_info{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|br-vni[0-9]+|trunk-br|trunk[.][0-9]+|wg0\"})",
+          "expr": "max by (job, instance, device) (node_network_carrier{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|trunk-br|trunk[.][0-9]+|trunk-bond[0-9]+|wg0|${trunk_port:regex}\"}) or on(job, instance, device) 0 * max by (job, instance, device) (node_network_info{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|trunk-br|trunk[.][0-9]+|trunk-bond[0-9]+|wg0|${trunk_port:regex}\"})",
           "legendFormat": "{{job}}/{{instance}} {{device}}"
         }
       ],
@@ -438,7 +449,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "clamp_min(node_network_carrier_changes_total{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|br-vni[0-9]+|trunk-br|trunk[.][0-9]+|wg0\"} - node_network_carrier_changes_total{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|br-vni[0-9]+|trunk-br|trunk[.][0-9]+|wg0\"} offset $__interval, 0)",
+          "expr": "clamp_min(node_network_carrier_changes_total{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|trunk-br|trunk[.][0-9]+|trunk-bond[0-9]+|wg0|${trunk_port:regex}\"} - node_network_carrier_changes_total{job=~\"$job\", instance=~\"$instance\", device=~\"vxlan[0-9]+|trunk-br|trunk[.][0-9]+|trunk-bond[0-9]+|wg0|${trunk_port:regex}\"} offset $__interval, 0)",
           "legendFormat": "{{job}}/{{instance}} {{device}}"
         }
       ],

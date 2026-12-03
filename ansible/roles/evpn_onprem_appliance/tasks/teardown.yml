@@ -26,7 +26,7 @@
 
 # Tear down the on-prem networking declaratively, mirroring deploy: render the template with no stretches
 # and apply it. _evpn_onprem_appliance_absent is every ega-* interface we own (marked absent); _evpn_onprem_appliance_detach is every
-# interface enslaved to trunk-br (teardown has no desired trunk, so all), detached with controller: "" to
+# bridge port that survives teardown, detached with controller: "" to
 # clear the controller from the trunk's foreign profile.
 - name: Read the current network state
   ansible.builtin.command: nmstatectl show
@@ -41,13 +41,14 @@
          | selectattr('profile-name', 'match', '^ega-')
          | map(attribute='name') | list }}
 
-- name: Build the detach list (every interface enslaved to trunk-br)
+- name: Build the detach list for bridge ports that will remain
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_detach: >-
       {{ (_evpn_onprem_appliance_state.stdout | from_yaml).interfaces
          | selectattr('controller', 'defined')
          | selectattr('controller', 'equalto', 'trunk-br')
-         | map(attribute='name') | list }}
+         | map(attribute='name')
+         | reject('in', _evpn_onprem_appliance_absent) | list }}
 
 - name: Render the teardown nmstate desired state (no stretches, everything owned absent + trunk detached)
   ansible.builtin.template:

@@ -22,22 +22,22 @@
         fail_msg: "{{ trunk_interface }} is not enslaved to trunk-br: {{ _trunk.stdout or _trunk.stderr }}"
         success_msg: "{{ trunk_interface }} is enslaved to trunk-br"
 
-    - name: Query each per-stretch VNI bridge SVI address
-      ansible.builtin.command: ip -4 -o addr show br-vni{{ 10000 + item.vlan }}
+    - name: Query each per-stretch VLAN SVI address
+      ansible.builtin.command: ip -4 -o addr show trunk.{{ item.vlan }}
       loop: "{{ stretches }}"
       loop_control:
-        label: "br-vni{{ 10000 + item.vlan }}"
+        label: "trunk.{{ item.vlan }}"
       register: _svi
       changed_when: false
       failed_when: false
 
-    - name: Each VNI bridge carries its SVI gateway
+    - name: Each VLAN interface carries its SVI gateway
       ansible.builtin.assert:
         that: "item.item.onprem_gateway in item.stdout"
-        fail_msg: "br-vni{{ 10000 + item.item.vlan }} missing SVI {{ item.item.onprem_gateway }}: {{ item.stdout or item.stderr }}"
+        fail_msg: "trunk.{{ item.item.vlan }} missing SVI {{ item.item.onprem_gateway }}: {{ item.stdout or item.stderr }}"
       loop: "{{ _svi.results }}"
       loop_control:
-        label: "br-vni{{ 10000 + item.item.vlan }}"
+        label: "trunk.{{ item.item.vlan }}"
 
     - name: Query trunk-br self VLAN membership
       ansible.builtin.command: bridge vlan show dev trunk-br
@@ -62,10 +62,12 @@
       changed_when: false
       failed_when: false
 
-    - name: Each VXLAN bridge port has neigh_suppress on (dispatcher)
+    - name: Each VXLAN is attached to trunk-br with neighbor suppression
       ansible.builtin.assert:
-        that: "'neigh_suppress on' in item.stdout"
-        fail_msg: "vxlan{{ 10000 + item.item.vlan }} neigh_suppress not set: {{ item.stdout }}"
+        that:
+          - "'master trunk-br' in item.stdout"
+          - "'neigh_suppress on' in item.stdout"
+        fail_msg: "vxlan{{ 10000 + item.item.vlan }} bridge port state: {{ item.stdout }}"
       loop: "{{ _nsup.results }}"
       loop_control:
         label: "vxlan{{ 10000 + item.item.vlan }}"

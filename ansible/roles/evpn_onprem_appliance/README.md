@@ -27,11 +27,21 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
   the Molecule lane against a veth stand-in trunk; it is not yet validated
   against actual hardware or a real tagged customer trunk (source-audit.md).
-- Only WireGuard endpoints are configured by this role (development/test use).
-  `ipsec` and `direct-connect` select externally configured underlays.
+- The role provisions WireGuard. With `ipsec` or `direct-connect`, the environment
+  must already provide the routed underlay. The WireGuard mode is single-appliance.
 - The FRR templates set no inbound/outbound route policy beyond a
   defensive `maximum-prefix`; see the comment at the top of
   `templates/frr-onprem-appliance.conf.j2`.
+- One appliance in `onprem_appliances` uses single-link mode. Two appliances
+  use all-active multihoming and require an upstream LACP-capable Ethernet
+  Segment. The role creates persistent NetworkManager bond and member profiles.
+- The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
+  pair would advertise the same ESI.
+
+Both modes attach fixed-VNI VXLAN interfaces to the shared VLAN-aware bridge
+as access ports. Each gateway SVI lives on the corresponding VLAN interface.
+Multihoming adds the appliance bond and Ethernet Segment configuration and
+uses the shared anycast SVI MAC.
 
 ## Example
 
@@ -60,3 +70,13 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
         cloud_gateway: 10.42.1.2
     trunk_interface: trunk0
 ```
+
+For two appliances in `onprem_appliances`, set `trunk_interface` to the
+physical edge-facing port on each host. The role creates a single-member
+`trunk-bond1` with the ES system MAC `02:65:67:61:00:01` and discriminator 1,
+yielding ESI `03:02:65:67:61:00:01:00:00:01`. The anycast SVI MAC is
+`02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
+
+Use direct-connect with a unique `tunnel.onprem_ip` and `bgp.onprem_asn` on
+each host. The role discovers the uplink from the route to `tunnel.cloud_ip`.
+The relay derives the appliance neighbors from inventory and enables BFD.

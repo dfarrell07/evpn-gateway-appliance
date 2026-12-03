@@ -1,4 +1,10 @@
 ---
+- name: Resolve relay on-prem peers
+  ansible.builtin.include_role:
+    name: evpn_cloud_infra
+    tasks_from: onprem_peers
+  when: "'cloud_infra' in group_names"
+
 # Health checks run on all hosts, but tasks are conditional on group membership.
 
 # Resolve the workload peers when none are known yet (deploy flow or static
@@ -20,6 +26,24 @@
   changed_when: false
   failed_when: "'frr' not in _evpn_health_check_frr_ps.stdout_lines"
 
+- name: "HEALTH [onprem]: Ethernet Segment is operationally up"
+  vars:
+    _evpn_health_check_local_segments: >-
+      {{ (_evpn_health_check_es.stdout | from_json)
+         | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'local') | list }}
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn es detail json"
+  register: _evpn_health_check_es
+  changed_when: false
+  retries: 45
+  delay: 5
+  until: >-
+    _evpn_health_check_es.rc == 0 and
+    _evpn_health_check_local_segments | length > 0 and
+    (_evpn_health_check_local_segments | rejectattr('flags', 'contains', 'operUp') | list | length == 0)
+  when:
+    - "'onprem_appliances' in group_names"
+    - groups.get('onprem_appliances', []) | length == 2
+
 # ═══════════════════════════════════════════════════════════════
 # Infra relay checks
 # ═══════════════════════════════════════════════════════════════
@@ -37,7 +61,9 @@
 # asserts report which peers are missing.
 - name: "HEALTH [infra]: BGP sessions are Established"
   vars:
-    _evpn_health_check_peers: "{{ [tunnel.onprem_ip] + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}"
+    _evpn_health_check_peers: >-
+      {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
+         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
   register: _evpn_health_check_bgp_summary
   until: >-
@@ -54,7 +80,9 @@
 
 - name: "HEALTH [infra]: EVPN prefixes are received"
   vars:
-    _evpn_health_check_peers: "{{ [tunnel.onprem_ip] + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}"
+    _evpn_health_check_peers: >-
+      {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
+         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
   register: _evpn_health_check_evpn_summary
   until: >-
@@ -81,22 +109,15 @@
     label: "{{ item }}"
   when: "'cloud_infra' in group_names"
 
-- name: "HEALTH [infra]: BGP session to on-prem is Established"
+- name: "HEALTH [infra]: Every on-prem peer is established and advertising EVPN prefixes"
   ansible.builtin.assert:
     that:
-      - (_evpn_health_check_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(tunnel.onprem_ip, {}).get('state', 'not found') == 'Established'
-    fail_msg: >-
-      BGP session to the on-prem appliance ({{ tunnel.onprem_ip }}) is
-      {{ (_evpn_health_check_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(tunnel.onprem_ip, {}).get('state', 'not found') }}
-  when: "'cloud_infra' in group_names"
-
-- name: "HEALTH [infra]: EVPN prefixes received from on-prem"
-  ansible.builtin.assert:
-    that:
-      - ((_evpn_health_check_evpn_summary.stdout | from_json).peers.get(tunnel.onprem_ip, {}).get('pfxRcd', 0) | int) > 0
-    fail_msg: >-
-      The relay received no EVPN prefixes from the on-prem appliance
-      ({{ tunnel.onprem_ip }})
+      - (_evpn_health_check_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(item.ip, {}).get('state') == 'Established'
+      - (_evpn_health_check_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('pfxRcd', 0) | int > 0
+    fail_msg: "On-prem peer {{ item.name }} ({{ item.ip }}) is down or has advertised no EVPN prefixes."
+  loop: "{{ _evpn_cloud_infra_onprem_peers }}"
+  loop_control:
+    label: "{{ item.name }}"
   when: "'cloud_infra' in group_names"
 
 - name: "HEALTH [infra]: EVPN prefixes received from workload peer"

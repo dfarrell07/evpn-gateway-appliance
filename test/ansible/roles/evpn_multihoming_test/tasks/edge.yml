@@ -1,0 +1,10 @@
+---
+- name: Wait for the shared two-port aggregator
+  ansible.builtin.command: cat /proc/net/bonding/edge-bond
+  register: edge_bond
+  changed_when: false
+  retries: 20
+  delay: 2
+  until:
+    - "'Number of ports: 2' in edge_bond.stdout"
+    - "'Partner Mac Address: 02:65:67:61:00:01' in edge_bond.stdout"

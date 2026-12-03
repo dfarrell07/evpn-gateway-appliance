@@ -38,6 +38,60 @@ run, and the lane fails if any scenario fails. Both runners forward `EGA_SCENARI
 `deploy` and `destroy` require exactly one explicitly selected scenario; discovery and
 multi-scenario runs must use the default `full` lifecycle.
 
+## CORENET-7502 coverage boundary
+
+The `multihoming` scenario runs the collection's normal deploy playbook for
+both appliances, the relay, and the workload VTEP, then runs the multihoming
+assertions. Run both scenarios in the shared lane with:
+
+```bash
+EGA_SCENARIOS=emulated,multihoming test/e2e/run_remote.sh
+```
+
+For image exports on a host with a small `/tmp`, set `TMPDIR=/var/tmp` before
+invoking the remote runner.
+
+The CI topology emulates the upstream DVS/edge segment with a VLAN-aware Linux bridge
+and a VLAN trunk. The edge side terminates one 802.3ad bond with one member toward each
+appliance; each appliance contributes one link through its own single-member 802.3ad
+bond. This follows the FRR EVPN-MH test topology and models the shared edge actor without
+pretending that a plain Linux bridge implements vendor-specific MLAG.
+Both appliances run FRR EVPN-MH with the same numeric discriminator and system MAC,
+which produces the shared Type-3 ESI. Both appliance modes use one fixed-VNI VXLAN
+device per stretch, attached to the shared bridge as an access port;
+this avoids requiring the SVD-only NetworkManager/nmstate attributes. VLANs 100, 200,
+and 300 are trunked across it.
+
+The lane checks the following behavior.
+
+- both edge links in one LACP aggregator and a shared Ethernet Segment with a common
+  anycast gateway IP/MAC;
+- live BFD between each appliance and the relay, and receipt of peer Type-1 and Type-4
+  routes over eBGP through that relay;
+- DF election with equal preferences and takeover after the access link alone
+  goes down. Appliance A keeps its BGP and BFD sessions with the relay and
+  withdraws its Type-1 Ethernet A-D per-ES route, leaving appliance B as the
+  sole active EVPN next hop for the edge MAC;
+- DF takeover after the appliance uplink goes down, FRR requests access
+  protodown, and the test then disconnects the access link and stops FRR;
+- the surviving appliance's Type-2 advertisement for the edge-host MAC and
+  zero-loss VXLAN traffic initiated from each side after convergence;
+- recovery after both link failures and an abrupt FRR container restart. The
+  edge LACP bundle regains both members, the workload receives the restored
+  appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
+
+The outage test leaves the management link up for restoration. The lab veth
+does not enforce protodown, so the test checks FRR's request before bringing
+the access link down explicitly. Access-link withdrawal on production NICs,
+physical power loss, cable pulls, and NSX/DVS behavior need separate validation.
+Flood suppression on a supported FRR payload is also a separate qualification
+step. [Upstream FRR split-horizon work](https://github.com/FRRouting/frr/pull/23741)
+
+The scenario uses distinct appliance ASNs and a single relay, following the PR review
+direction. The earlier appliance plan proposed a shared ASN with direct iBGP or
+`allowas-in`. With unique ASNs, the relay preserves the original VTEP next hops and
+neither appliance needs a direct peer session or relaxed AS-path loop checks.
+
 ## Layout
 
 ```text

@@ -51,8 +51,7 @@
           - network.evpn_gateway.deploy
           - --extra-vars
           - >-
-            {{ {'_invalid_group': 'none', 'tunnel': {'type': 'ipsec', 'onprem_ip': '10.44.44.1',
-                 'cloud_ip': '10.44.44.2'}} | to_json }}
+            {{ {'_invalid_group': 'none', '_transport': 'ipsec'} | to_json }}
           - --limit
           - all:!localhost
       environment:

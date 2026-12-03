@@ -30,7 +30,10 @@ argument_specs:
           onprem_ip:
             type: str
             required: true
-            description: Tunnel address of the on-prem appliance. Used as the VTEP and BGP router-id.
+            description: >-
+              Tunnel address of the on-prem appliance. Used as the VTEP and BGP
+              router-id for both single-link and all-active multihoming
+              deployments.
           cloud_ip:
             type: str
             required: true
