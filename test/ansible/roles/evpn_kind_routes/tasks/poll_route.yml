@@ -1,0 +1,37 @@
+---
+- name: Wait for the specific route to have a valid path
+  vars:
+    _evpn_kind_routes_matches: >-
+      {{ _evpn_kind_routes_query.rc | default(1) == 0
+        and _evpn_kind_routes_query.stdout | default('') is match('^\s*\{')
+        and (_evpn_kind_routes_query.stdout | from_json).get('routeType') == _evpn_kind_routes_type
+        and (_evpn_kind_routes_query.stdout | from_json).get('ip') == _evpn_kind_routes_ip
+        and (_evpn_kind_routes_type == 3
+          or (_evpn_kind_routes_query.stdout | from_json).get('mac') == _evpn_kind_routes_mac)
+        and (_evpn_kind_routes_query.stdout | from_json).get('paths', []) | flatten
+        | selectattr('valid', 'defined') | selectattr('valid') | list | length > 0 }}
+  block:
+    - name: Poll FRR on the appliance
+      ansible.builtin.command:
+        argv: [podman, exec, frr, vtysh, -c, "{{ _evpn_kind_routes_command }}"]
+      delegate_to: "{{ _evpn_kind_routes_appliance }}"
+      become: true
+      when: _evpn_kind_routes_pod_name | default('') | length == 0
+      register: _evpn_kind_routes_query
+      changed_when: false
+      until: _evpn_kind_routes_matches
+      retries: 30
+      delay: 2
+
+    - name: Poll FRR in the frr-k8s container
+      kubernetes.core.k8s_exec:
+        namespace: "{{ frr_kubernetes_namespace }}"
+        pod: "{{ _evpn_kind_routes_pod_name }}"
+        container: frr
+        command: "vtysh -c {{ _evpn_kind_routes_command | quote }}"
+      when: _evpn_kind_routes_pod_name | default('') | length > 0
+      register: _evpn_kind_routes_query
+      changed_when: false
+      until: _evpn_kind_routes_matches
+      retries: 30
+      delay: 2

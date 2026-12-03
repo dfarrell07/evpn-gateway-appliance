@@ -1,0 +1,33 @@
+---
+# agnhost is pinned by digest in setup-cluster.sh, which loads it as :ega-pinned.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ega-probe-production
+  namespace: ega-evpn
+spec:
+  containers:
+    - name: agnhost
+      image: registry.k8s.io/e2e-test-images/agnhost:ega-pinned
+      imagePullPolicy: IfNotPresent
+      args: [netexec, --http-port=8080, --udp-port=8081]
+      readinessProbe:
+        exec:
+          command: [curl, --fail, --silent, --max-time, '1', 'http://127.0.0.1:8080/healthz']
+        periodSeconds: 2
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ega-probe-staging
+  namespace: ega-evpn-staging
+spec:
+  containers:
+    - name: agnhost
+      image: registry.k8s.io/e2e-test-images/agnhost:ega-pinned
+      imagePullPolicy: IfNotPresent
+      args: [netexec, --http-port=8080, --udp-port=8081]
+      readinessProbe:
+        exec:
+          command: [curl, --fail, --silent, --max-time, '1', 'http://127.0.0.1:8080/healthz']
+        periodSeconds: 2

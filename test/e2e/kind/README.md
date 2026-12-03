@@ -40,3 +40,11 @@ stage (see the topology header). The scenario's playbooks run
 `network.evpn_gateway_test.simulate` so the appliance gets `trunk0`, then
 `network.evpn_gateway.deploy`, which discovers the frr-k8s pods in
 `frr-k8s-system` (`frr_kubernetes_namespace` in the kind group_vars).
+
+For 7508's route and L2 checks, `manifests/ega-evpn-cudn.yml` adds a staging CUDN on VNI 10200
+beside production's 10100, each with a named agnhost pod (`manifests/ega-evpn-probes.yml`), and
+each reserves `.1` for the appliance, `.10` for the simulated host and `.99` for the isolation
+probe's on-link address. `kind_check` then polls the appliance's IMET and the on-prem hosts'
+MAC/IP Type-2 on every frr-k8s node and each pod's Type-2 at the appliance, and requires
+zero-loss ICMP both ways and a UDP nonce echo per VNI.
+`setup-cluster.sh` pins every upstream image by digest and loads each into the nodes.
