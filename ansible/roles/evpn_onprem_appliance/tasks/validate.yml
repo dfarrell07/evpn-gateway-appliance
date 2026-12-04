@@ -187,3 +187,30 @@
     fail_msg: >-
       Multihoming requires two appliances with distinct VTEP addresses and ASNs, a routed transport,
       at least one stretch, and a physical access port.
+
+# Reject a rendered import that equals the VNI's auto RT, <local ASN mod 65536>:<VNI>. FRR before
+# FRRouting/frr#22653 (10.8) deletes that value from the import list whenever it adds a new import,
+# so a later import, as in the replay of the saved configuration at restart, removes it and the appliance
+# stops importing that peer's EVPN routes. Runs after the multihoming checks, which validate the peer's
+# ASN. Remove once every supported appliance payload carries the fix.
+- name: Reject a route-target import that collides with this appliance's auto route target
+  vars:
+    _evpn_onprem_appliance_auto_rt_asn: "{{ (bgp.onprem_asn | int) % 65536 }}"
+    # The imports the template renders, without this appliance's own (harmless) ASN.
+    _evpn_onprem_appliance_peer_import_asns: >-
+      {{ (_evpn_onprem_appliance_import_asns + [bgp.workload_asn | int])
+         | reject('equalto', bgp.onprem_asn | int) | list }}
+    _evpn_onprem_appliance_rt_owner: >-
+      {{ 'bgp.workload_asn' if (bgp.workload_asn | int) == (_evpn_onprem_appliance_auto_rt_asn | int)
+         else 'another appliance' }}
+  # Without stretches the template renders no imports; skip before the assertion reads inventory peers.
+  when: stretches | length > 0
+  ansible.builtin.assert:
+    that: (_evpn_onprem_appliance_auto_rt_asn | int) not in _evpn_onprem_appliance_peer_import_asns
+    fail_msg: >-
+      bgp.onprem_asn {{ bgp.onprem_asn }} gives FRR the auto route target
+      {{ _evpn_onprem_appliance_auto_rt_asn }}:<VNI>, which collides with the import for
+      {{ _evpn_onprem_appliance_rt_owner }} {{ _evpn_onprem_appliance_auto_rt_asn }}. FRR before
+      FRRouting/frr#22653 removes that import whenever it applies a later one, such as on restart, and then
+      stops importing those routes. Choose ASNs so that no other appliance's or workload ASN equals
+      {{ bgp.onprem_asn }} modulo 65536.

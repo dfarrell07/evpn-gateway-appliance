@@ -107,6 +107,10 @@
         expect: must all differ
         vars:
           bgp: {onprem_asn: "65044", infra_asn: 65044, workload_asn: 65200}
+      - description: a four-byte ASN whose auto route target collides with the workload import
+        expect: collides with the import for bgp.workload_asn 65044\.
+        vars:
+          bgp: {onprem_asn: 4200005140, infra_asn: 65100, workload_asn: 65044}
       - description: an ASN above the four-byte range
         expect: integers between 1 and 4294967295
         vars:
@@ -251,6 +255,29 @@
       loop_control:
         loop_var: _max_prefix
 
+    - name: Accept four-byte ASNs whose route-target imports do not collide
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: validate
+      vars:
+        infra_relay_host: "{{ _valid.infra_relay_host }}"
+        trunk_interface: "{{ _valid.trunk_interface }}"
+        stretches: "{{ _valid.stretches }}"
+        # Four-byte ASNs with equal low 16 bits: FRR imports them by their full values.
+        bgp: {onprem_asn: 4200005140, infra_asn: 65100, workload_asn: 4200070676}
+        tunnel: "{{ _valid.tunnel }}"
+
+    - name: Accept a colliding ASN when no stretch renders route-target imports
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: validate
+      vars:
+        infra_relay_host: "{{ _valid.infra_relay_host }}"
+        trunk_interface: "{{ _valid.trunk_interface }}"
+        stretches: []
+        bgp: {onprem_asn: 4200005140, infra_asn: 65100, workload_asn: 65044}
+        tunnel: "{{ _valid.tunnel }}"
+
     - name: Require the argument contract through both entry points
       ansible.builtin.include_tasks: ../../resources/validation/reject_contract.yml
       vars:
@@ -265,3 +292,65 @@
       loop_control:
         loop_var: _validation_case
         label: "{{ _validation_case.0.description }} ({{ _validation_case.1 }})"
+
+# The route-target check reads the imports the template renders from the onprem_appliances group, so
+# this case builds the measured failing pair as inventory: appliance 4200005140 (auto RT 65044:<VNI>)
+# beside appliance 65044, with workload 65200.
+- name: Add an appliance pair with a colliding route-target import
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Add the appliances to onprem_appliances
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: "{{ item.groups }}"
+        bgp: {onprem_asn: "{{ item.asn }}", infra_asn: 65100, workload_asn: 65200}
+        tunnel: {type: direct-connect, onprem_ip: "{{ item.ip }}", cloud_ip: 10.44.44.2, network_cidr: 10.44.44.0/24}
+      loop:
+        - {name: rt-appliance-a, asn: 4200005140, ip: 10.44.44.1, groups: [onprem_appliances, rt_collision]}
+        - {name: rt-appliance-b, asn: 65044, ip: 10.44.44.5, groups: [onprem_appliances, rt_own_asn]}
+      loop_control:
+        label: "{{ item.name }}"
+
+- name: Reject the appliance whose auto route target collides with a rendered import
+  hosts: rt_collision
+  gather_facts: false
+  tasks:
+    - name: Reject the colliding pair
+      block:
+        - name: Validate the colliding appliance
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_onprem_appliance
+            tasks_from: validate
+          vars:
+            infra_relay_host: infra-router
+            trunk_interface: trunk0
+            stretches:
+              - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
+
+        - name: Fail when the role accepted the colliding pair
+          ansible.builtin.fail:
+            msg: The role accepted a route-target import that collides with the auto route target.
+      rescue:
+        - name: Require the route-target rejection
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_task.action == 'ansible.builtin.assert'
+              - ansible_failed_result.msg is search('collides with the import for another appliance 65044\\.')
+            fail_msg: "Expected the route-target rejection, got: {{ ansible_failed_result.msg | default('') }}"
+
+# The other appliance renders an import equal to its own auto RT, 65044:<VNI>; its own routes are local, so
+# validation accepts it.
+- name: Accept the appliance whose own ASN is among its imports
+  hosts: rt_own_asn
+  gather_facts: false
+  tasks:
+    - name: Validate the appliance with ASN 65044
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: validate
+      vars:
+        infra_relay_host: infra-router
+        trunk_interface: trunk0
+        stretches:
+          - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}

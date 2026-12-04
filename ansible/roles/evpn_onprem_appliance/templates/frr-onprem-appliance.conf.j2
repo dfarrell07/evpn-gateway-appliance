@@ -47,7 +47,7 @@ router bgp {{ bgp.onprem_asn }}
 {% set vni = 10000 + s.vlan %}
   vni {{ vni }}
    rd {{ tunnel.onprem_ip }}:{{ vni }}
-{% for asn in groups['onprem_appliances'] | map('extract', hostvars, ['bgp', 'onprem_asn']) | map('int') | unique | sort %}
+{% for asn in _evpn_onprem_appliance_import_asns %}
    route-target import {{ asn }}:{{ vni }}
 {% endfor %}
    route-target import {{ bgp.workload_asn }}:{{ vni }}

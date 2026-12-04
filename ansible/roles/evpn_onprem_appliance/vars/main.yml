@@ -5,3 +5,7 @@ _evpn_onprem_appliance_es_id: 1
 _evpn_onprem_appliance_trunk_port: "{{ 'trunk-bond' ~ _evpn_onprem_appliance_es_id if _evpn_onprem_appliance_multihoming else trunk_interface }}"
 # nmstate omits profile-name on readback when it matches the interface name.
 _evpn_onprem_appliance_bond_profile: "ega-bond-trunk{{ _evpn_onprem_appliance_es_id }}"
+# Appliance ASNs imported on every stretch VNI; the template and the route-target validation share it.
+_evpn_onprem_appliance_import_asns: >-
+  {{ groups.get('onprem_appliances', []) | map('extract', hostvars, ['bgp', 'onprem_asn'])
+     | map('int') | unique | sort | list }}
