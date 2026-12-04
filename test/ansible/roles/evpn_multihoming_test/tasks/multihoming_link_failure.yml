@@ -182,3 +182,5 @@
 
 - name: Verify control and data plane recovery after link restoration
   ansible.builtin.include_tasks: multihoming_recovery.yml
+  vars:
+    frr_restarted: "{{ appliance_outage }}"

@@ -49,6 +49,12 @@
   delay: 2
   until: edge_recovered_ping.rc == 0 and edge_recovered_ping.stdout is search(ping_ok)
 
+- name: Verify local MAC ESIs after restarting FRR
+  ansible.builtin.include_tasks: mac_esis.yml
+  vars:
+    es_mac_appliance: appliance-a
+  when: frr_restarted | bool
+
 - name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
   ansible.builtin.command: >-
     podman exec frr vtysh -c
@@ -57,7 +63,14 @@
   changed_when: false
   retries: 20
   delay: 2
-  until: restored_mac_route.rc == 0 and failed_vtep in restored_mac_route.stdout and esi in restored_mac_route.stdout
+  # Every path for the edge MAC must carry the segment's ESI; one ESI-less path means a stale single-homed MAC.
+  until: >-
+    restored_mac_route.rc == 0 and failed_vtep in restored_mac_route.stdout and
+    (restored_mac_route.stdout | from_json).paths | default([]) | flatten | length > 0 and
+    (restored_mac_route.stdout | from_json).paths | default([]) | flatten
+    | rejectattr('esi', 'defined') | list | length == 0 and
+    (restored_mac_route.stdout | from_json).paths | default([]) | flatten
+    | rejectattr('esi', 'equalto', esi) | list | length == 0
 
 - name: Verify both appliances are active next hops again
   vars:

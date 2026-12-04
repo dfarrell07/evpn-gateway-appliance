@@ -1,0 +1,66 @@
+---
+- name: Verify every local MAC on the access bond carries an ESI
+  vars:
+    appliance: "{{ es_mac_appliance | default(inventory_hostname) }}"
+  delegate_to: "{{ appliance }}"
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import json
+        import subprocess
+        import sys
+        import time
+
+        bond = sys.argv[1]
+        deadline = time.monotonic() + 30
+        zero_esi = "00:00:00:00:00:00:00:00:00:00"
+        stale = set()
+        reason = "zebra has no local, non-bypass ES"
+
+        def zebra(command):
+            return json.loads(subprocess.check_output(
+                ["podman", "exec", "frr", "vtysh", "-d", "zebra", "-c", command],
+                timeout=max(1, deadline - time.monotonic()),
+            ))
+
+        while time.monotonic() < deadline:
+            try:
+                segments = zebra("show evpn es json")
+                if isinstance(segments, list) and any(
+                    es.get("accessPort") == bond and isinstance(es.get("flags"), list)
+                    and "local" in es["flags"] and "bypass" not in es["flags"]
+                    for es in segments if isinstance(es, dict)
+                ):
+                    vnis = zebra("show evpn mac vni all detail json")
+                    if not isinstance(vnis, dict):
+                        raise ValueError("zebra returned an unexpected MAC table")
+                    # FRR 10.7 can put the integer numMacs inside "macs".
+                    local_macs = [
+                        (addr, mac) for vni in vnis.values() if isinstance(vni, dict)
+                        if isinstance(vni.get("macs"), dict)
+                        for addr, mac in vni["macs"].items()
+                        if isinstance(mac, dict) and mac.get("type") == "local"
+                        and mac.get("intf") == bond
+                    ]
+                    stale = {
+                        addr for addr, mac in local_macs if mac.get("esi") in (None, "", zero_esi)
+                    }
+                    if local_macs and not stale:
+                        print(f"{bond}: {len(local_macs)} local MACs carry an ESI")
+                        sys.exit(0)
+                    # Retry an empty table until the deadline, then fail rather than pass vacuously.
+                    reason = "local MACs still lack an ESI" if stale else "no local MACs learned on the bond"
+                else:
+                    reason = "zebra has no local, non-bypass ES"
+            except (subprocess.SubprocessError, ValueError) as error:
+                # Keep a stale-MAC finding if a late query times out at the deadline.
+                if not stale:
+                    reason = str(error)
+            time.sleep(min(1, max(0, deadline - time.monotonic())))
+
+        offenders = f" ({', '.join(sorted(stale))})" if stale else ""
+        sys.exit(f"{bond}: {reason}{offenders}")
+      - "{{ hostvars[appliance].access_bond }}"
+  changed_when: false
