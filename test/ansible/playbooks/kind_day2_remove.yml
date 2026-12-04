@@ -1,0 +1,63 @@
+---
+- name: Check withdrawal and the restored VNIs
+  hosts: localhost
+  gather_facts: false
+  vars:
+    _evpn_kind_vni_record_file: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') | dirname }}/ega-evpn-day2-routes.json"
+  tasks:
+    - name: Locate the recorded day-2 route identities
+      ansible.builtin.stat:
+        path: "{{ _evpn_kind_vni_record_file }}"
+      register: _evpn_kind_vni_record
+
+    - name: Require the recorded day-2 route identities
+      ansible.builtin.assert:
+        that: _evpn_kind_vni_record.stat.exists
+        fail_msg: "Missing {{ _evpn_kind_vni_record_file }}; run deploy_day2_remove before kind_day2_remove."
+
+    - name: Read the recorded day-2 route identities
+      ansible.builtin.include_vars:
+        file: "{{ _evpn_kind_vni_record_file }}"
+
+    # Consume the record, so a later cycle can never check against this one's identities.
+    - name: Remove the consumed day-2 route record
+      ansible.builtin.file:
+        path: "{{ _evpn_kind_vni_record_file }}"
+        state: absent
+
+    - name: Discover the original kind probes and speakers
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_kind_routes
+      vars:
+        _evpn_kind_routes_check: false
+
+    - name: Prepare query targets for the withdrawal checks
+      ansible.builtin.set_fact:
+        _evpn_kind_vni_targets: "{{ groups['onprem_appliances'] + (_evpn_kind_routes_frr_pods | map(attribute='metadata.name') | list) }}"
+
+    - name: Require the day-2 VNI absent from every speaker's complete table
+      ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: poll_route}
+      loop: "{{ _evpn_kind_vni_targets }}"
+      loop_control:
+        loop_var: _evpn_kind_vni_target
+      vars:
+        _evpn_kind_routes_appliance: "{{ _evpn_kind_vni_target if _evpn_kind_vni_target in groups['onprem_appliances'] else '' }}"
+        _evpn_kind_routes_pod_name: "{{ '' if _evpn_kind_vni_target in groups['onprem_appliances'] else _evpn_kind_vni_target }}"
+        _evpn_kind_routes_command: show bgp l2vpn evpn vni json
+        _evpn_kind_routes_condition: >-
+          {{ _evpn_kind_routes_success and _evpn_kind_routes_json.get('numL2Vnis') == stretches | length
+            and (10000 + kind_day2_stretch.vlan) | string not in _evpn_kind_routes_json }}
+
+    - name: Require withdrawal of each recorded IMET on every speaker
+      ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_vni, tasks_from: imet}
+      vars:
+        _evpn_kind_vni_present: false
+
+    - name: Require withdrawal of every recorded Type-2 route on every speaker
+      ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_vni, tasks_from: type2}
+      vars:
+        _evpn_kind_vni_present: false
+
+    - name: Require the original VNIs in the kernel with their exact RTs
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_kind_vni

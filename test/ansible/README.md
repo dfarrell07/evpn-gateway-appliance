@@ -26,6 +26,7 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | `evpn_cloud_workload` | Standalone workload VTEP for the emulated scenario. |
 | `evpn_kind_routes` | Named pod discovery and specific Type-2/3 FRR JSON checks for every kind VNI. |
 | `evpn_kind_l2` | Zero-loss ICMP both ways and a UDP nonce echo per VNI after convergence. |
+| `evpn_kind_vni` | Per-VNI RTs, pod/host MAC separation and day-2 stretch addition/removal through the collection deploy (control plane only). |
 
 ## Playbooks
 
@@ -35,7 +36,12 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | `network.evpn_gateway_test.deploy_workload` | before `network.evpn_gateway.deploy` | deploy the standalone workload VTEP |
 | `network.evpn_gateway_test.healthcheck` | after the deploy | simulated-host data-plane checks; with a standalone VTEP in cloud_workload, also its workload-side checks |
 | `network.evpn_gateway_test.monitoring` | after `healthcheck` | check that turning frr-metrics off masks it, that it recovers after an FRR crash with FRR's SELinux label, loopback binding, an Established BGP session, received prefixes and that every served `frrk8s_` family is in `monitoring/frrk8s-metrics.txt` |
-| `network.evpn_gateway_test.kind_check` | after the kind deploy | CORENET-7508 points 3 and 4 across all stretches; route discovery and L2 checks in one process |
+| `network.evpn_gateway_test.kind_check` | after the kind deploy | CORENET-7508 points 3 and 4, then per-VNI RT/MAC checks |
 | `network.evpn_gateway_test.isolation` | after the deploy | stretch isolation probes between the simulated hosts; needs two stretches |
+| `network.evpn_gateway_test.deploy_day2_add` | after isolation | add the day-2 CUDN/stretch through the product deploy |
+| `network.evpn_gateway_test.kind_day2_add` | after deploy_day2_add | check day-2 convergence and run the product health checks |
+| `network.evpn_gateway_test.deploy_day2_remove` | after kind_day2_add | record route identities beside the kubeconfig, delete the CUDN and restore inventory stretches |
+| `network.evpn_gateway_test.kind_day2_remove` | after deploy_day2_remove | read the recorded identities and check withdrawal and the restored VNIs |
+| `network.evpn_gateway_test.kind_recheck` | after both day-2 add/remove cycles | re-check the original stretches' pod MAC-only Type-2 routes (exact RT/VNI at every speaker) and L2 probes |
 | `network.evpn_gateway_test.teardown` | on cleanup (non-clab runs) | remove the simulated on-prem environment and the standalone VTEP |
 | `network.evpn_gateway_test.multihoming` | after `network.evpn_gateway.deploy` | verify LACP, BFD, peer Ethernet Segment routes, DF election, overlay failover and FRR restart |

@@ -1,0 +1,10 @@
+---
+- name: Stimulate ARP from the simulated on-prem host
+  ansible.builtin.command:
+    argv: [ip, netns, exec, "vm-{{ _evpn_kind_routes_endpoint.stretch }}", ping, -n, -c, '1', -W, '1',
+           "{{ _evpn_kind_routes_endpoint.host_gateway }}"]
+  delegate_to: "{{ _evpn_kind_routes_appliance }}"
+  become: true
+  changed_when: false
+  # Target the SVI so the appliance learns both IP and MAC. The FRR poll is the assertion.
+  failed_when: false

@@ -47,4 +47,9 @@ each reserves `.1` for the appliance, `.10` for the simulated host and `.99` for
 probe's on-link address. `kind_check` then polls the appliance's IMET and the on-prem hosts'
 MAC/IP Type-2 on every frr-k8s node and each pod's Type-2 at the appliance, and requires
 zero-loss ICMP both ways and a UDP nonce echo per VNI.
+`deploy_day2_add` adds a CUDN/stretch after isolation; `kind_day2_add` checks control-plane convergence.
+`deploy_day2_remove` records route identities beside the kubeconfig, deletes the CUDN and restores inventory stretches;
+`kind_day2_remove` reads those identities and checks route withdrawal. The four-playbook cycle runs twice to catch stale state on re-creation.
+`kind_recheck` then checks the original stretches' pod MAC-only Type-2 routes with exact RT/VNI
+at the appliance and every frr-k8s node, followed by the L2 probes. The initial `kind_check` still checks MAC/IP.
 `setup-cluster.sh` pins every upstream image by digest and loads each into the nodes.

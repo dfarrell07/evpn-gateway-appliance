@@ -1,0 +1,23 @@
+---
+- name: Read the simulated host MAC
+  ansible.builtin.command:
+    argv: [ip, netns, exec, "vm-{{ _evpn_kind_routes_endpoint.stretch }}", cat, /sys/class/net/eth0/address]
+  delegate_to: "{{ _evpn_kind_routes_appliance }}"
+  become: true
+  register: _evpn_kind_routes_host_mac
+  changed_when: false
+
+- name: Require one valid host MAC for this appliance and VNI
+  ansible.builtin.assert:
+    that:
+      - _evpn_kind_routes_host_mac.stdout is match('^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
+      - >-
+        _evpn_kind_routes_host_macs | selectattr('appliance', 'equalto', _evpn_kind_routes_appliance)
+        | selectattr('vni', 'equalto', _evpn_kind_routes_endpoint.vni) | list | length == 0
+    fail_msg: "Expected one host MAC on {{ _evpn_kind_routes_appliance }} for VNI {{ _evpn_kind_routes_endpoint.vni }}."
+
+- name: Record the simulated host MAC for VNI separation checks
+  ansible.builtin.set_fact:
+    _evpn_kind_routes_host_macs: >-
+      {{ _evpn_kind_routes_host_macs + [{'appliance': _evpn_kind_routes_appliance,
+        'vni': _evpn_kind_routes_endpoint.vni, 'mac': _evpn_kind_routes_host_mac.stdout}] }}

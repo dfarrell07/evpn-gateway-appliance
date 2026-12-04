@@ -1,0 +1,33 @@
+---
+- name: Record routes and delete the day-2 CUDN
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Prove presence and record route identities before deletion
+      ansible.builtin.import_role: {name: network.evpn_gateway_test.evpn_kind_vni, tasks_from: day2}
+
+    - name: Persist the day-2 route identities for the withdrawal checks
+      ansible.builtin.copy:
+        dest: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') | dirname }}/ega-evpn-day2-routes.json"
+        mode: '0600'
+        content: >-
+          {{ {'_evpn_kind_vni_type2s': _evpn_kind_vni_type2s,
+              '_evpn_kind_vni_imets': _evpn_kind_vni_imets} | to_nice_json }}
+
+    # Pods must terminate before the CUDN protection finalizer can release its NAD.
+    - name: Delete the probe, CUDN and namespace in order
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        name: "{{ item.name }}"
+        namespace: "{{ item.namespace | default(omit) }}"
+        wait: true
+        wait_timeout: 180
+      loop:
+        - {api: v1, kind: Pod, name: ega-probe-day2, namespace: ega-evpn-day2}
+        - {api: k8s.ovn.org/v1, kind: ClusterUserDefinedNetwork, name: ega-evpn-day2}
+        - {api: v1, kind: Namespace, name: ega-evpn-day2}
+
+- name: Restore the original inventory stretches
+  ansible.builtin.import_playbook: network.evpn_gateway.deploy

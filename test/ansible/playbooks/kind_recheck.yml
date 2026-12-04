@@ -1,0 +1,10 @@
+---
+- name: Re-check the original kind stretches after the day-2 cycles
+  hosts: localhost
+  gather_facts: false
+  vars:
+    # MAC/IP after another network's SVI flaps: pending upstream OVN-Kubernetes bug
+    evpn_kind_routes_mac_only: true
+  roles:
+    - network.evpn_gateway_test.evpn_kind_routes
+    - network.evpn_gateway_test.evpn_kind_l2

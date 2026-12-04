@@ -1,0 +1,44 @@
+---
+- name: Record the discovered probes and query targets
+  ansible.builtin.set_fact:
+    _evpn_kind_vni_probes: "{{ _evpn_kind_routes_probes }}"
+    _evpn_kind_vni_targets: "{{ groups['onprem_appliances'] + (_evpn_kind_routes_frr_pods | map(attribute='metadata.name') | list) }}"
+
+- name: Refresh host MAC learning on the original stretches
+  ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: stimulate_host}
+  loop: >-
+    {{ groups['onprem_appliances'] | product(_evpn_kind_vni_probes
+      | selectattr('stretch', 'in', stretches | map(attribute='name') | list) | list) | list }}
+  loop_control:
+    loop_var: _evpn_kind_vni_host_pair
+  vars:
+    _evpn_kind_routes_appliance: "{{ _evpn_kind_vni_host_pair.0 }}"
+    _evpn_kind_routes_endpoint: "{{ _evpn_kind_vni_host_pair.1 }}"
+
+- name: Check RT policy and wait for local and remote MAC learning on each VNI and speaker
+  ansible.builtin.include_tasks: vni.yml
+  loop: "{{ _evpn_kind_vni_probes | product(_evpn_kind_vni_targets) | list }}"
+  loop_control:
+    loop_var: _evpn_kind_vni_pair
+  vars:
+    _evpn_kind_vni_endpoint: "{{ _evpn_kind_vni_pair.0 }}"
+    _evpn_kind_vni_target: "{{ _evpn_kind_vni_pair.1 }}"
+
+- name: Scan every VNI and speaker for foreign MACs after all expected MACs are learned
+  ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: poll_route}
+  loop: "{{ _evpn_kind_vni_probes | product(_evpn_kind_vni_targets) | list }}"
+  loop_control:
+    loop_var: _evpn_kind_vni_pair
+  vars:
+    _evpn_kind_vni_endpoint: "{{ _evpn_kind_vni_pair.0 }}"
+    _evpn_kind_vni_target: "{{ _evpn_kind_vni_pair.1 }}"
+    _evpn_kind_vni_foreign_macs: >-
+      {{ (_evpn_kind_vni_probes + _evpn_kind_routes_host_macs)
+        | rejectattr('vni', 'equalto', _evpn_kind_vni_endpoint.vni) | map(attribute='mac') | list }}
+    _evpn_kind_routes_appliance: "{{ _evpn_kind_vni_target if _evpn_kind_vni_target in groups['onprem_appliances'] else '' }}"
+    _evpn_kind_routes_pod_name: "{{ '' if _evpn_kind_vni_target in groups['onprem_appliances'] else _evpn_kind_vni_target }}"
+    _evpn_kind_routes_command: "show evpn mac vni {{ _evpn_kind_vni_endpoint.vni }} json"
+    _evpn_kind_routes_condition: "{{ _evpn_kind_routes_success and _evpn_kind_routes_json.get('macs') is mapping }}"
+    _evpn_kind_routes_reject: >-
+      {{ _evpn_kind_routes_condition
+        and _evpn_kind_routes_json.macs.keys() | intersect(_evpn_kind_vni_foreign_macs) | length > 0 }}

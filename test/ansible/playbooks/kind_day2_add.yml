@@ -1,0 +1,31 @@
+---
+- name: Check day-2 control-plane convergence
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check the day-2 VNI and routes
+      ansible.builtin.import_role: {name: network.evpn_gateway_test.evpn_kind_vni, tasks_from: day2}
+
+    - name: Wait for every day-2 remote VTEP on each appliance
+      ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: poll_route}
+      loop: "{{ groups['onprem_appliances'] }}"
+      loop_control:
+        loop_var: _evpn_kind_routes_appliance
+      vars:
+        _evpn_kind_vni_remote_vteps: >-
+          {{ _evpn_kind_vni_imets | rejectattr('ip', 'equalto', hostvars[_evpn_kind_routes_appliance].tunnel.onprem_ip)
+            | map(attribute='ip') | list }}
+        _evpn_kind_routes_command: "show evpn vni {{ _evpn_kind_vni_day2_probe.vni }} json"
+        _evpn_kind_routes_condition: >-
+          {{ _evpn_kind_routes_success
+            and _evpn_kind_vni_remote_vteps
+            | difference(_evpn_kind_routes_json.get('remoteVteps', []) | selectattr('flood', 'equalto', 'HER')
+                         | map(attribute='ip') | list) | length == 0 }}
+
+- name: Run the product health play after day-2 convergence
+  hosts: cloud_infra:onprem_appliances
+  become: true
+  vars:
+    stretches: "{{ hostvars[inventory_hostname].stretches + [kind_day2_stretch] }}"
+  roles:
+    - network.evpn_gateway.evpn_health_check

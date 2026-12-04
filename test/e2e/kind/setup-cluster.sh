@@ -235,3 +235,6 @@ kubectl --kubeconfig "$kubeconfig" wait --for=condition=NetworkCreated --timeout
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=Accepted routeadvertisements/ega-evpn-ra --timeout=180s
 echo ">> VTEP accepted, CUDN created, route advertisements accepted"
 kubectl --kubeconfig "$kubeconfig" apply -f "${self_dir}/manifests/ega-evpn-probes.yml"
+
+# The test EE mounts work_dir; keep the day-2 fixture available without applying it.
+cp "${self_dir}/manifests/ega-evpn-day2.yml" "${work_dir}/ega-evpn-day2.yml"

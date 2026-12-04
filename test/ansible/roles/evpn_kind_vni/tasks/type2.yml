@@ -1,0 +1,24 @@
+---
+# Scope SVI presence to its configured RD and check withdrawal across every RD.
+- name: Require every valid Type-2 path or prove its withdrawal on every speaker
+  ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: poll_route}
+  loop: "{{ _evpn_kind_vni_targets | product(_evpn_kind_vni_type2s) | list }}"
+  loop_control:
+    loop_var: _evpn_kind_vni_pair
+  vars:
+    _evpn_kind_vni_target: "{{ _evpn_kind_vni_pair.0 }}"
+    _evpn_kind_vni_ip: "{{ _evpn_kind_vni_pair.1.ip }}"
+    _evpn_kind_routes_appliance: "{{ _evpn_kind_vni_target if _evpn_kind_vni_target in groups['onprem_appliances'] else '' }}"
+    _evpn_kind_routes_pod_name: "{{ '' if _evpn_kind_vni_target in groups['onprem_appliances'] else _evpn_kind_vni_target }}"
+    _evpn_kind_routes_endpoint: "{{ _evpn_kind_vni_pair.1 }}"
+    _evpn_kind_routes_type: 2
+    _evpn_kind_routes_present: "{{ _evpn_kind_vni_present }}"
+    _evpn_kind_routes_rd: "{{ _evpn_kind_routes_endpoint.rd | default('') if _evpn_kind_vni_present else '' }}"
+    _evpn_kind_routes_retries: 90
+    _evpn_kind_routes_rts: ["{{ _evpn_kind_routes_endpoint.rt }}"]
+    _evpn_kind_routes_prefix: >-
+      {{ '[2]:[0]:[48]:[' ~ _evpn_kind_routes_endpoint.mac ~ ']'
+        ~ (':[32]:[' ~ _evpn_kind_vni_ip ~ ']' if _evpn_kind_vni_ip else '') }}
+    _evpn_kind_routes_command: >-
+      show bgp l2vpn evpn route rd all mac {{ _evpn_kind_routes_endpoint.mac }}
+      {{ 'ip ' ~ _evpn_kind_vni_ip if _evpn_kind_vni_ip else '' }} json

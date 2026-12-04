@@ -1,0 +1,31 @@
+---
+# A saved RD selects one node and VNI in the global RIB, even after local VNI
+# removal. FRR returns {} when the RD no longer exists; failed queries still fail.
+- name: Require the per-node day-2 IMET presence or withdrawal
+  ansible.builtin.include_role: {name: network.evpn_gateway_test.evpn_kind_routes, tasks_from: poll_route}
+  loop: "{{ _evpn_kind_vni_targets | product(_evpn_kind_vni_imets) | list }}"
+  loop_control:
+    loop_var: _evpn_kind_vni_pair
+  vars:
+    _evpn_kind_vni_target: "{{ _evpn_kind_vni_pair.0 }}"
+    _evpn_kind_vni_imet: "{{ _evpn_kind_vni_pair.1 }}"
+    _evpn_kind_vni_prefix: "[3]:[0]:[32]:[{{ _evpn_kind_vni_imet.ip }}]"
+    _evpn_kind_vni_paths: >-
+      {{ _evpn_kind_routes_json.get(_evpn_kind_vni_imet.rd, {}).get(_evpn_kind_vni_prefix, {}).get('paths', [])
+        | flatten | selectattr('valid', 'defined') | selectattr('valid')
+        | selectattr('pmsi.label', 'defined') | selectattr('pmsi.label', 'equalto', (10000 + kind_day2_stretch.vlan) | int)
+        | selectattr('extendedCommunity.string', 'defined') | map(attribute='extendedCommunity.string')
+        | map('split') | map('select', 'match', '^RT:') | map('unique') | map('sort') | list }}
+    _evpn_kind_vni_rts: ["{{ _evpn_kind_vni_imet.rt }}"]
+    _evpn_kind_routes_appliance: "{{ _evpn_kind_vni_target if _evpn_kind_vni_target in groups['onprem_appliances'] else '' }}"
+    _evpn_kind_routes_pod_name: "{{ '' if _evpn_kind_vni_target in groups['onprem_appliances'] else _evpn_kind_vni_target }}"
+    _evpn_kind_routes_command: "show bgp l2vpn evpn route rd {{ _evpn_kind_vni_imet.rd }} type multicast json"
+    _evpn_kind_routes_retries: 90
+    _evpn_kind_routes_condition: >-
+      {{ _evpn_kind_routes_success and
+        ((_evpn_kind_vni_present and _evpn_kind_routes_json.get('numPrefix', 0) > 0
+          and _evpn_kind_routes_json.get('numPaths', 0) > 0
+          and _evpn_kind_vni_paths | select('equalto', _evpn_kind_vni_rts | sort) | list | length > 0)
+        or (not _evpn_kind_vni_present and (_evpn_kind_routes_json == {} or
+          (_evpn_kind_routes_json.get('numPrefix') == 0 and _evpn_kind_routes_json.get('numPaths') == 0
+            and _evpn_kind_routes_json.keys() | sort == ['numPaths', 'numPrefix'])))) }}
