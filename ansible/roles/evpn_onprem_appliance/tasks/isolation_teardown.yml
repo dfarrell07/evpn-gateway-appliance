@@ -1,0 +1,32 @@
+---
+- name: Check for the nftables boot configuration
+  ansible.builtin.stat:
+    path: /etc/sysconfig/nftables.conf
+  register: _evpn_onprem_appliance_nft_boot_conf
+
+# blockinfile fails on a missing file; skip it so an interrupted teardown can rerun.
+- name: Remove the stretch isolation boot include
+  ansible.builtin.blockinfile:
+    path: /etc/sysconfig/nftables.conf
+    marker: '# {mark} EGA stretch isolation'
+    state: absent
+  when: _evpn_onprem_appliance_nft_boot_conf.stat.exists
+
+- name: Remove the stretch isolation rules file
+  ansible.builtin.file:
+    path: /etc/nftables/ega-isolation.nft
+    state: absent
+
+- name: Read existing nftables tables
+  ansible.builtin.command: nft -j list tables
+  register: _evpn_onprem_appliance_nft_tables
+  changed_when: false
+
+- name: Remove only the collection-owned isolation table
+  ansible.builtin.command: nft delete table inet ega_isolation
+  when: >-
+    (_evpn_onprem_appliance_nft_tables.stdout | from_json).nftables
+    | selectattr('table', 'defined') | map(attribute='table')
+    | selectattr('family', 'equalto', 'inet')
+    | selectattr('name', 'equalto', 'ega_isolation') | list | length > 0
+  changed_when: true

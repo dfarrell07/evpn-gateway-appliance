@@ -104,10 +104,11 @@ if grep -qx "$cluster" <<< "$clusters"; then
 	exit 1
 fi
 echo ">> kind cluster ${cluster}"
+# kindest/node:v1.36.1; bump with skopeo inspect as for the images below.
 kind create cluster \
 	--name "$cluster" \
 	--kubeconfig "$kubeconfig" \
-	--image kindest/node:v1.36.1 \
+	--image kindest/node@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5 \
 	--config "${self_dir}/kind.yaml"
 # Mark the cluster as this run's, so teardown removes only what it created.
 touch "${work_dir}/kind-cluster"
@@ -133,12 +134,26 @@ api="${api/${cp_node}/${cp_ip}}"
 # The chart's pods pull their image into every fresh kind node; ghcr.io
 # rate-limits repeated anonymous pulls, so load it from the host instead.
 # kind load docker-image shells out to docker even under the podman provider;
-# the image-archive path has no such dependency.
-chart_image="ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu:master"
-podman image exists "$chart_image" || podman pull "$chart_image"
-image_tar="${work_dir}/ovn-kube-ubuntu.tar"
-podman save -o "$image_tar" "$chart_image"
-kind load image-archive --name "$cluster" "$image_tar"
+# the image-archive path has no such dependency. Each image is pulled by its
+# pinned digest, which podman verifies, and loaded under the local tag
+# ega-pinned; a tag other than latest defaults to IfNotPresent, so the nodes
+# never pull. Bump a pin with: skopeo inspect --format '{{.Digest}}' docker://<image>:<tag>
+# ovn-kube-ubuntu:master
+chart_image="ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu@sha256:e75709a9d6649495d80d8eb82eff975631f470bdd5e7b37409b11da4df6679ca"
+# frr-k8s:main
+frr_k8s_image="quay.io/metallb/frr-k8s@sha256:171e3ba3908b1618916dc1df89284f14b8eaf2353328c7f35a3441eaac150e69"
+# frr:10.4.3
+frr_image="quay.io/frrouting/frr@sha256:8745af1f9bbbc26ab11d99ccdf35e07aa3427a199749bef0cd6bb5132bb130df"
+# agnhost:2.43
+probe_image="registry.k8s.io/e2e-test-images/agnhost@sha256:16bbf38c463a4223d8cfe4da12bc61010b082a79b4bb003e2d3ba3ece5dd5f9e"
+image_tar="${work_dir}/image.tar"
+for image in "$chart_image" "$frr_k8s_image" "$frr_image" "$probe_image"; do
+	podman pull -q "$image" > /dev/null
+	podman tag "$image" "${image%@*}:ega-pinned"
+	rm -f "$image_tar"
+	podman save -o "$image_tar" "${image%@*}:ega-pinned"
+	kind load image-archive --name "$cluster" "$image_tar"
+done
 
 echo ">> multi-network CRDs"
 kubectl --kubeconfig "$kubeconfig" apply \
@@ -152,7 +167,17 @@ kubectl --kubeconfig "$kubeconfig" wait --for=condition=Established --timeout=60
 
 echo ">> frr-k8s"
 # bgpd must listen on 179 for the relay's dial; the node RBAC rule is in the baked chart.
-sed 's/-p 0/-p 179/' "${crds}/frr-k8s.yaml" > "${work_dir}/frr-k8s.yaml"
+sed -e 's/-p 0/-p 179/' \
+	-e "s|quay.io/metallb/frr-k8s:main|${frr_k8s_image%@*}:ega-pinned|g" \
+	-e "s|quay.io/frrouting/frr:10.4.3|${frr_image%@*}:ega-pinned|g" \
+	"${crds}/frr-k8s.yaml" > "${work_dir}/frr-k8s.yaml"
+# An frr-k8s bump that renames either image would otherwise leave it unpinned.
+if ! grep -q "${frr_k8s_image%@*}:ega-pinned" "${work_dir}/frr-k8s.yaml" ||
+	! grep -q "${frr_image%@*}:ega-pinned" "${work_dir}/frr-k8s.yaml" ||
+	grep -v ':ega-pinned' "${work_dir}/frr-k8s.yaml" | grep -Eq 'quay.io/(metallb/frr-k8s|frrouting/frr)[:@]'; then
+	echo "setup-cluster: frr-k8s.yaml images no longer match the pins" >&2
+	exit 1
+fi
 kubectl --kubeconfig "$kubeconfig" apply -f "${work_dir}/frr-k8s.yaml"
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=Established --timeout=60s \
 	crd/frrconfigurations.frrk8s.metallb.io
@@ -162,6 +187,7 @@ helm upgrade --install ovn-kubernetes "$chart" \
 	--kubeconfig "$kubeconfig" \
 	-f "${chart}/values-single-node-zone.yaml" \
 	--set-string "k8sAPIServer=${api}" \
+	--set-string "global.image.tag=ega-pinned" \
 	--set global.gatewayMode=local \
 	--set global.enableMultiNetwork=true \
 	--set global.enableNetworkSegmentation=true \
@@ -204,6 +230,8 @@ kubectl --kubeconfig "$kubeconfig" wait --for=condition=Accepted vtep/ega-vtep -
 kubectl --kubeconfig "$kubeconfig" apply \
 	-f "${self_dir}/manifests/ega-evpn-cudn.yml" \
 	-f "${self_dir}/manifests/ega-evpn-ra.yml"
-kubectl --kubeconfig "$kubeconfig" wait --for=condition=NetworkCreated clusteruserdefinednetwork/ega-evpn-production --timeout=180s
+kubectl --kubeconfig "$kubeconfig" wait --for=condition=NetworkCreated --timeout=180s \
+	clusteruserdefinednetwork/ega-evpn-production clusteruserdefinednetwork/ega-evpn-staging
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=Accepted routeadvertisements/ega-evpn-ra --timeout=180s
 echo ">> VTEP accepted, CUDN created, route advertisements accepted"
+kubectl --kubeconfig "$kubeconfig" apply -f "${self_dir}/manifests/ega-evpn-probes.yml"

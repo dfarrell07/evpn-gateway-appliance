@@ -67,6 +67,13 @@
          | map(attribute='name')
          | reject('equalto', trunk_interface if stretches else '') | list }}
 
+# Protect new stretches before bringing them up, and retain drops on departing
+# interfaces until nmstate removes them. A failed apply must leave them protected.
+- name: Configure isolation for desired and departing interfaces
+  ansible.builtin.include_tasks: isolation.yml
+  vars:
+    _evpn_onprem_appliance_isolation_retiring: "{{ _evpn_onprem_appliance_absent }}"
+
 # Explicitly detach a previous trunk only if the desired state will not reattach
 # it as the bridge's trunk port or as a bond member.
 - name: Build the detach list (stale interfaces enslaved to trunk-br)
@@ -98,6 +105,12 @@
 - name: Apply the nmstate desired state
   ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
   changed_when: true
+
+- name: Prune isolation rules after departing interfaces are gone
+  ansible.builtin.include_tasks: isolation.yml
+  vars:
+    _evpn_onprem_appliance_isolation_retiring: []
+  when: _evpn_onprem_appliance_absent | length > 0
 
 # nmstate reconciles the devices but cannot manage trunk-br's own (self) VLAN membership, and a modify
 # applies in place without flapping trunk-br — so the dispatcher's on-up hook would miss it. Run the

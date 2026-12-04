@@ -1,0 +1,72 @@
+---
+- name: Read the isolation input chain
+  ansible.builtin.command: nft list chain inet ega_isolation input
+  register: _nft_input
+  changed_when: false
+
+- name: Each stretch allows gateway echoes and replies, then drops other local delivery
+  ansible.builtin.assert:
+    that:
+      - "(_gateway ~ ' ct direction reply ct state established,related accept') in _nft_input.stdout"
+      - "(_gateway ~ ' icmp type echo-request accept') in _nft_input.stdout"
+      - "(_ingress ~ ' drop') in _nft_input.stdout"
+  vars:
+    _ingress: 'iifname "trunk.{{ item.vlan }}"'
+    _gateway: "{{ _ingress }} ip daddr {{ item.onprem_gateway }}"
+  loop: "{{ stretches }}"
+
+- name: Read the isolation forward chain
+  ansible.builtin.command: nft list chain inet ega_isolation forward
+  register: _nft_forward
+  changed_when: false
+
+- name: Each pair of stretches has a forwarding drop
+  ansible.builtin.assert:
+    that: >-
+      ('iifname "trunk.' ~ item.0.vlan ~ '" oifname "trunk.' ~ item.1.vlan ~ '" drop') in _nft_forward.stdout
+  loop: "{{ stretches | product(stretches) | list }}"
+  when: item.0.vlan != item.1.vlan
+
+- name: Retired interfaces are absent from both isolation chains
+  ansible.builtin.assert:
+    that:
+      - >-
+        ('"trunk.' ~ removed_vlan ~ '"') not in _nft_input.stdout
+      - >-
+        ('"trunk.' ~ removed_vlan ~ '"') not in _nft_forward.stdout
+  when: removed_vlan is defined
+
+- name: Read the persistent boot ruleset
+  ansible.builtin.slurp:
+    src: /etc/sysconfig/nftables.conf
+  register: _nft_boot
+
+- name: Isolation and the foreign include both persist
+  ansible.builtin.assert:
+    that:
+      - "'include \"/etc/nftables/ega-isolation.nft\"' in (_nft_boot.content | b64decode).splitlines()"
+      - "'include \"/etc/nftables/ega-molecule-foreign.nft\"' in (_nft_boot.content | b64decode).splitlines()"
+
+- name: Nftables is enabled at boot
+  ansible.builtin.command: systemctl is-enabled nftables.service
+  changed_when: false
+
+- name: Read nftables boot ordering
+  ansible.builtin.command: systemctl show nftables.service -p Before --value
+  register: _nft_before
+  changed_when: false
+
+- name: Read NetworkManager boot ordering
+  ansible.builtin.command: systemctl show NetworkManager.service -p After --value
+  register: _nm_after
+  changed_when: false
+
+- name: The firewall loads before NetworkManager brings up stretches
+  ansible.builtin.assert:
+    that:
+      - "'network-pre.target' in _nft_before.stdout.split()"
+      - "'network-pre.target' in _nm_after.stdout.split()"
+
+- name: The unrelated table survives reconcile and boot
+  ansible.builtin.command: nft list table inet ega_molecule_foreign
+  changed_when: false

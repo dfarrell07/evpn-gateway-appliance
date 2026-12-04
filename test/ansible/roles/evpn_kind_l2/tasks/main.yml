@@ -1,0 +1,17 @@
+---
+- name: Require the discovered probes and appliances
+  ansible.builtin.assert:
+    that:
+      - groups.get('onprem_appliances', []) | length > 0
+      - _evpn_kind_routes_probes | default([]) | length >= 2
+    fail_msg: Run evpn_kind_routes first to discover the named probes.
+
+- name: Check L2 for each appliance and VNI
+  ansible.builtin.include_tasks: probes.yml
+  loop: "{{ groups['onprem_appliances'] | product(_evpn_kind_routes_probes) | list }}"
+  loop_control:
+    loop_var: _evpn_kind_l2_pair
+    label: "{{ _evpn_kind_l2_pair.0 }} VNI {{ _evpn_kind_l2_pair.1.vni }}"
+  vars:
+    _evpn_kind_l2_appliance: "{{ _evpn_kind_l2_pair.0 }}"
+    _evpn_kind_l2_endpoint: "{{ _evpn_kind_l2_pair.1 }}"
