@@ -1,0 +1,59 @@
+---
+- name: Require the expected relay paths for each workload IMET route on each appliance
+  vars:
+    ha_rd: "{{ item.1.rd }}"
+    ha_prefix: "[3]:[0]:[32]:[{{ item.1.ip }}]"
+    ha_routes: "{{ ha_appliance_imet.stdout | from_json }}"
+    ha_live_peers: >-
+      {{ ha_routes.get(ha_rd, {}).get(ha_prefix, {}).get('paths', []) | flatten
+         | selectattr('valid', 'defined') | selectattr('valid') | rejectattr('stale', 'defined')
+         | map(attribute='peer.peerId') | unique | sort }}
+    ha_expected_peers: >-
+      {{ [hostvars[ha_survivor].tunnel.cloud_ip] if ha_during_outage | default(false) else ha_appliance_peers | sort }}
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, "show bgp l2vpn evpn route rd {{ ha_rd }} type multicast json"]
+  delegate_to: "{{ item.0 }}"
+  ignore_unreachable: "{{ ha_during_outage | default(false) }}"
+  register: ha_appliance_imet
+  loop: "{{ ha_appliances | product(ha_workload_vteps) | list }}"
+  loop_control:
+    label: "{{ item.0 }} from {{ item.1.pod.name }} ({{ ha_rd }} {{ ha_prefix }})"
+  until:
+    - ha_appliance_imet.rc == 0
+    - ha_appliance_imet.stdout | trim is match('(?s)^\{.*\}$')
+    - ha_live_peers == ha_expected_peers
+  retries: 15
+  delay: 2
+  changed_when: false
+
+- name: Require the expected relay paths for each appliance IMET route on each stretch speaker
+  vars:
+    ha_rd: "{{ item.1 }}:{{ ha_vni }}"
+    ha_prefix: "[3]:[0]:[32]:[{{ item.1 }}]"
+    ha_routes: "{{ ha_workload_imet.stdout | from_json }}"
+    ha_live_peers: >-
+      {{ ha_routes.get(ha_rd, {}).get(ha_prefix, {}).get('paths', []) | flatten
+         | selectattr('valid', 'defined') | selectattr('valid') | rejectattr('stale', 'defined')
+         | map(attribute='peer.peerId') | unique | sort }}
+    ha_expected_peers: >-
+      {{ [hostvars[ha_survivor].private_ip] if ha_during_outage | default(false) else ha_workload_peers | sort }}
+  kubernetes.core.k8s_exec:
+    kubeconfig: "{{ ha_kubeconfig }}"
+    namespace: "{{ item.0.pod.namespace }}"
+    pod: "{{ item.0.pod.name }}"
+    container: frr
+    command: vtysh -c "show bgp l2vpn evpn route rd {{ ha_rd }} type multicast json"
+  delegate_to: localhost
+  become: false
+  ignore_unreachable: "{{ ha_during_outage | default(false) }}"
+  register: ha_workload_imet
+  loop: "{{ ha_workload_vteps | product(ha_appliance_vteps) | list }}"
+  loop_control:
+    label: "{{ item.0.pod.name }} from {{ ha_rd }} {{ ha_prefix }}"
+  until:
+    - ha_workload_imet.rc | default(1) == 0
+    - ha_workload_imet.stdout | trim is match('(?s)^\{.*\}$')
+    - ha_live_peers == ha_expected_peers
+  retries: 15
+  delay: 2
+  changed_when: false

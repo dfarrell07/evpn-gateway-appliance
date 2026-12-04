@@ -6,6 +6,7 @@
   vars:
     ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
+    ha_vni: "{{ 10000 + (ha_relay.stretches[0].vlan | int) }}"
   tasks:
     - name: Read the running frr-k8s pods
       kubernetes.core.k8s_info:
@@ -52,6 +53,38 @@
       delay: 5
       changed_when: false
 
+    - name: Read the stretch VNI from each workload speaker
+      kubernetes.core.k8s_exec:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        namespace: "{{ item.metadata.namespace }}"
+        pod: "{{ item.metadata.name }}"
+        container: frr
+        command: vtysh -c "show bgp l2vpn evpn vni {{ ha_vni }} json"
+      register: ha_speaker_vnis
+      loop: "{{ ha_speakers.resources }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+      changed_when: false
+
+    - name: Record workload VTEPs serving the stretch
+      vars:
+        ha_live_vni: "{{ item.stdout | from_json }}"
+      ansible.builtin.set_fact:
+        ha_workload_vteps: >-
+          {{ ha_workload_vteps | default([]) +
+             [{'pod': item.item.metadata, 'node': item.item.spec.nodeName,
+               'rd': ha_live_vni.rd, 'ip': ha_live_vni.originatorIp}] }}
+      loop: "{{ ha_speaker_vnis.results }}"
+      loop_control:
+        label: "{{ item.item.metadata.name }}"
+      when:
+        - ha_live_vni.get('type') == 'L2'
+        - ha_live_vni.get('inKernel') == 'True'
+
+    - name: Require a live stretch VTEP on the probe node
+      ansible.builtin.assert:
+        that: ha_probe.resources[0].spec.nodeName in (ha_workload_vteps | default([]) | map(attribute='node') | list)
+
 - name: Check EVPN and traffic through either relay with both appliances active
   hosts: cloud_infra
   serial: 1
@@ -63,13 +96,20 @@
     ha_speaker_pods: "{{ hostvars['localhost'].ha_speakers.resources }}"
     ha_probe_ip: "{{ hostvars['localhost'].ha_probe_ip }}"
     ha_appliances: "{{ groups['onprem_appliances'] }}"
+    ha_workload_vteps: "{{ hostvars['localhost'].ha_workload_vteps }}"
+    ha_vni: "{{ 10000 + (hostvars[groups['cloud_infra'] | first].stretches[0].vlan | int) }}"
+    ha_appliance_vteps: "{{ ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list }}"
+    ha_appliance_peers: "{{ groups['cloud_infra'] | map('extract', hostvars, ['tunnel', 'cloud_ip']) | list }}"
+    ha_workload_peers: "{{ groups['cloud_infra'] | map('extract', hostvars, 'private_ip') | list }}"
     ha_peer_ips: >-
-      {{ (ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list)
-         + (ha_speaker_pods | map(attribute='status.hostIP') | unique | list) }}
+      {{ ha_appliance_vteps + (ha_speaker_pods | map(attribute='status.hostIP') | unique | list) }}
     ha_stopped_relay: "{{ hostvars[inventory_hostname] }}"
     ha_survivor: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
     ha_zero_loss: '(?:^|\s)0(?:[.]0+)?% packet loss(?:[,\s]|$)'
   tasks:
+    - name: Check both relay paths before the outage
+      ansible.builtin.import_tasks: tasks/relay_ha_imet.yml
+
     - name: Exercise one relay FRR outage
       block:
         - name: Stop FRR on the selected relay
@@ -94,6 +134,7 @@
         - name: Verify both appliances converge on the surviving relay
           vars:
             ha_peers: "{{ (appliance_bgp.stdout | from_json).get('peers', {}) }}"
+            ha_surviving_peer: "{{ ha_peers.get(hostvars[ha_survivor].tunnel.cloud_ip, {}) }}"
           ansible.builtin.command:
             argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
           delegate_to: "{{ item }}"
@@ -103,7 +144,8 @@
           until:
             - appliance_bgp.rc == 0
             - ha_peers.get(ha_stopped_relay.tunnel.cloud_ip, {}).get('state') != 'Established'
-            - ha_peers.get(hostvars[ha_survivor].tunnel.cloud_ip, {}).get('pfxRcd', 0) | int > 0
+            - ha_surviving_peer.get('state') == 'Established'
+            - ha_surviving_peer.get('pfxRcd', 0) | int > 0
           retries: 15
           delay: 2
           changed_when: false
@@ -111,6 +153,7 @@
         - name: Verify the workload speakers converge on the surviving relay
           vars:
             ha_peers: "{{ (workload_bgp.stdout | from_json).get('peers', {}) }}"
+            ha_surviving_peer: "{{ ha_peers.get(hostvars[ha_survivor].private_ip, {}) }}"
           kubernetes.core.k8s_exec:
             kubeconfig: "{{ ha_kubeconfig }}"
             namespace: "{{ item.metadata.namespace }}"
@@ -125,12 +168,18 @@
           loop_control:
             label: "{{ item.metadata.name }}"
           until:
-            - workload_bgp.rc == 0
+            - workload_bgp.rc | default(1) == 0
             - ha_peers.get(ha_stopped_relay.private_ip, {}).get('state') != 'Established'
-            - ha_peers.get(hostvars[ha_survivor].private_ip, {}).get('pfxRcd', 0) | int > 0
+            - ha_surviving_peer.get('state') == 'Established'
+            - ha_surviving_peer.get('pfxRcd', 0) | int > 0
           retries: 15
           delay: 2
           changed_when: false
+
+        - name: Check the surviving relay paths during the outage
+          ansible.builtin.import_tasks: tasks/relay_ha_imet.yml
+          vars:
+            ha_during_outage: true
 
         - name: Require reachable endpoints for the outage convergence checks
           ansible.builtin.assert:
@@ -138,6 +187,8 @@
               - surviving_bgp is not unreachable
               - appliance_bgp is not unreachable
               - workload_bgp is not unreachable
+              - ha_appliance_imet is not unreachable
+              - ha_workload_imet is not unreachable
 
         - name: Require zero packet loss from the edge to the pod after convergence
           ansible.builtin.command:
@@ -166,6 +217,7 @@
             name: frr-container.service
             state: started
 
+        # The checks below assume the restarted relay does not defer best-path; FRR 10.6 restarting-mode graceful restart defers it ~120 s.
         - name: Wait for the restored relay to receive EVPN routes from all peers
           ansible.builtin.command:
             argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
@@ -177,6 +229,52 @@
           retries: 30
           delay: 2
           changed_when: false
+
+        - name: Wait for both relay sessions to recover on each appliance
+          vars:
+            ha_peers: "{{ (appliance_recovery.stdout | from_json).get('peers', {}) }}"
+            ha_relay_sessions: "{{ ha_appliance_peers | map('extract', ha_peers) | list }}"
+          ansible.builtin.command:
+            argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
+          delegate_to: "{{ item }}"
+          register: appliance_recovery
+          loop: "{{ ha_appliances }}"
+          until:
+            - appliance_recovery.rc == 0
+            - ha_appliance_peers | difference(ha_peers) | length == 0
+            - ha_relay_sessions | rejectattr('state', 'equalto', 'Established') | length == 0
+            - ha_relay_sessions | map(attribute='pfxRcd', default=0) | map('int') | min > 0
+          retries: 30
+          delay: 2
+          changed_when: false
+
+        - name: Wait for both relay sessions to recover on each workload speaker
+          vars:
+            ha_peers: "{{ (workload_recovery.stdout | from_json).get('peers', {}) }}"
+            ha_relay_sessions: "{{ ha_workload_peers | map('extract', ha_peers) | list }}"
+          kubernetes.core.k8s_exec:
+            kubeconfig: "{{ ha_kubeconfig }}"
+            namespace: "{{ item.metadata.namespace }}"
+            pod: "{{ item.metadata.name }}"
+            container: frr
+            command: vtysh -c "show bgp l2vpn evpn summary json"
+          delegate_to: localhost
+          become: false
+          register: workload_recovery
+          loop: "{{ ha_speaker_pods }}"
+          loop_control:
+            label: "{{ item.metadata.name }}"
+          until:
+            - workload_recovery.rc | default(1) == 0
+            - ha_workload_peers | difference(ha_peers) | length == 0
+            - ha_relay_sessions | rejectattr('state', 'equalto', 'Established') | length == 0
+            - ha_relay_sessions | map(attribute='pfxRcd', default=0) | map('int') | min > 0
+          retries: 30
+          delay: 2
+          changed_when: false
+
+        - name: Check both relay paths after recovery
+          ansible.builtin.import_tasks: tasks/relay_ha_imet.yml
 
         - name: Require both outage traffic probes to have been reachable
           ansible.builtin.assert:

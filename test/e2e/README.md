@@ -100,12 +100,15 @@ emulated transit gateway. The production playbook discovers the workload VTEPs
 from Kubernetes and checks the sessions to both relays before the outage test.
 
 The test stops FRR on each relay in turn while the underlay continues forwarding.
-It waits for both appliances and all workload speakers to converge through the
-surviving relay, which must receive EVPN prefixes from all of them. It then
-requires five successful pings in each direction between the edge and a pod on
-the VLAN 100 stretch. FRR is restored and its EVPN prefixes must return before
-the next outage. The emulated `multihoming` scenario retains its detailed
-access-link and appliance failure checks.
+It checks valid, non-stale IMET paths between both appliances and the workload
+VTEPs on the VLAN 100 stretch. It requires paths through both relays before
+each outage and after each restore. During an outage, the endpoints must
+converge on the surviving session and receive IMET routes only through that
+relay. The test then sends five pings once in each direction between the edge
+and the probe pod and requires zero loss. After restoration, both relay
+sessions must be Established and carry EVPN prefixes on every endpoint. The
+emulated `multihoming` scenario retains its detailed access-link and appliance
+failure checks.
 
 ```bash
 sudo EGA_SCENARIOS=kind test/e2e/run.sh
