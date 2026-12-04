@@ -23,7 +23,7 @@
 - name: Validate on-prem relay peers before running health checks
   ansible.builtin.include_role:
     name: evpn_onprem_appliance
-    tasks_from: validate_infra_peers
+    tasks_from: relay_peers
   when: "'onprem_appliances' in group_names"
 
 - name: "HEALTH: FRR container is running"
@@ -31,7 +31,6 @@
   register: _evpn_health_check_frr_ps
   changed_when: false
   failed_when: "'frr' not in _evpn_health_check_frr_ps.stdout_lines"
-  when: group_names | intersect(['cloud_infra', 'cloud_workload', 'onprem_appliances']) | length > 0
 
 - name: "HEALTH [onprem]: Ethernet Segment is operationally up"
   vars:
@@ -166,7 +165,7 @@
     p=d['ipv4Unicast']['peers']['{{ item }}'];
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
-  loop: "{{ bgp.infra_peers | default([tunnel.cloud_ip]) }}"
+  loop: "{{ _evpn_onprem_appliance_relay_peers }}"
   loop_control:
     label: "{{ item }}"
   when: "'onprem_appliances' in group_names"
