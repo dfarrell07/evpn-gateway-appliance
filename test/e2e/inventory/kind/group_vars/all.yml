@@ -41,11 +41,12 @@ kind_probes:
     namespace: ega-evpn-staging
     pod: ega-probe-staging
 
+# Opt in only with an FRR payload carrying openshift/frr#149; see test/e2e/README.md.
+evpn_monitoring_check_enabled: false
 monitoring:
   # Both exporters run from systemd units in the appliance image.
   node_exporter: true
-  frr_exporter: true
-
+  frr_exporter: "{{ evpn_monitoring_check_enabled | bool }}"
 
 # frr-k8s pod discovery inputs for the cloud infra role.
 frr_kubernetes_namespace: frr-k8s-system

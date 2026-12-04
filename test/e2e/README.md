@@ -92,6 +92,23 @@ direction. The earlier appliance plan proposed a shared ASN with direct iBGP or
 `allowas-in`. With unique ASNs, the relay preserves the original VTEP next hops and
 neither appliance needs a direct peer session or relaxed AS-path loop checks.
 
+## Kind scenario
+
+Kind's monitoring gate is off by default. The image enables the FRR exporter,
+so it can start with FRR before the default deploy stops and masks it. To opt in, set
+`evpn_monitoring_check_enabled: true` in `inventory/kind/group_vars/all.yml` before
+building the CI image (or use `EGA_E2E_SRC` for local harness development). This keeps
+the exporter unmasked during deploy and runs `network.evpn_gateway_test.monitoring`
+afterward on the appliance and relay. The [check role](../ansible/roles/evpn_monitoring_check/README.md)
+requires L2 info and remote VTEPs for every stretch VNI.
+
+All scenarios, including emulated, use the same runner-supplied `FRR_IMAGE`; there is no
+lane-specific metrics payload. Opting in requires a payload carrying openshift/frr
+`3974d07` (`--disable-metrics-auth` and the EVPN collectors). No verified public digest
+is recorded here: the default 4.22 pin lacks them, and CI's 5.1 `metallb-frr` still
+resolved to a June 5.0.0 build on 2026-12-02; see the
+[payload dependency](../../plans/context/evpn-aws/frr-metrics-plan.md#a-run-frr-metrics-instead-of-the-legacy-exporter-s).
+
 ## Layout
 
 ```text
