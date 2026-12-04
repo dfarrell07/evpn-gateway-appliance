@@ -43,6 +43,24 @@ as access ports. Each gateway SVI lives on the corresponding VLAN interface.
 Multihoming adds the appliance bond and Ethernet Segment configuration and
 uses the shared anycast SVI MAC.
 
+With multihoming, a best-effort hook waits up to 30 seconds for zebra's local,
+non-bypass ES, then checks local MACs in all VNIs. It flushes the bond's non-permanent
+FDB entries once only if a local MAC on that bond has no ESI or the zero ESI, so
+relearns carry the ESI, and logs `ES_FDB_FLUSHED` with the repaired MACs (in the
+frr-container journal at service start). The same helper runs at every FRR container start and after
+every multihoming configuration reconciliation, including unchanged redeploys and
+retries. This covers bond recreation or reattachment while FRR keeps running and a
+retry after an interrupted initial render. A healthy pair needs no flush, and the
+post-reconcile task reports unchanged. On the minimal-config first start, no ES exists
+yet and the hook delays the service start by its full 30 seconds; failure does not
+fail FRR startup or deployment.
+The flush includes non-permanent static entries, which need restoring. It can
+cause flooding or brief loss until ES/DF state and MAC synchronization recover;
+a healthy peer carries traffic after failover convergence. A zebra-only restart
+inside the container does not invoke the hook; run the helper after ES attachment
+or redeploy to check for stale MACs. Removing multihoming or tearing down removes
+the hook and helper.
+
 ## Example
 
 ```yaml
