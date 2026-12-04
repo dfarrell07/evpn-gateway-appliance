@@ -42,24 +42,70 @@
   ansible.builtin.command: podman kill frr
   changed_when: true
 
-- name: Wait for frr-metrics to report an Established BGP session and, on a VTEP, received prefixes and an L2 VNI with remote VTEPs
-  ansible.builtin.uri:
-    url: https://127.0.0.1:7573/metrics
-    validate_certs: false
-    return_content: true
-    timeout: 10
-  register: _evpn_monitoring_check_metrics
-  until:
-    - _evpn_monitoring_check_metrics.status == 200
-    - _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_session_up\\{[^}]*peer="[^"]+"[^}]*vrf="[^"]+"[^}]*\\} 1$')
-    - >-
-      'cloud_infra' in group_names or
-      (_evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_received_prefixes_total\\{[^}]*\\} [1-9]') and
-       _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_scrape_success\\{collector="evpn"\\} 1$') and
-       _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_vni_info\\{[^}]*type="L2"[^}]*\\} 1$') and
-       _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_l2_remote_vteps\\{[^}]*\\} [1-9]'))
-  retries: 36
-  delay: 5
+- name: Check appliances have stretches for per-VNI metrics checks
+  ansible.builtin.assert:
+    that: stretches | default([]) | length > 0
+    fail_msg: Appliances require at least one stretch to check per-VNI EVPN metrics.
+    quiet: true
+  when: "'onprem_appliances' in group_names"
+
+- name: Wait for frr-metrics to report the required metrics
+  vars:
+    _evpn_monitoring_check_per_vni: >-
+      {{ 'onprem_appliances' in group_names }}
+    # Label order is immaterial; match the vni and type labels independently.
+    _evpn_monitoring_check_l2_vnis: >-
+      {{ _evpn_monitoring_check_metrics.content | default('')
+         | regex_findall('(?m)^frrk8s_evpn_vni_info\{(?=[^}\n]*\btype="L2"[,}])[^}\n]*\bvni="([0-9]+)"[^}\n]*\} 1$') }}
+    _evpn_monitoring_check_remote_vnis: >-
+      {%- set vnis = [] -%}
+      {%- for vni, count in _evpn_monitoring_check_metrics.content | default('')
+          | regex_findall('(?m)^frrk8s_evpn_l2_remote_vteps\\{[^}\\n]*\\bvni="([0-9]+)"[^}\\n]*\\} (\\S+)$') -%}
+      {%- if count | float >= 1 -%}
+      {%- set _ = vnis.append(vni) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ vnis }}
+    _evpn_monitoring_check_missing_vnis: >-
+      {%- set missing = [] -%}
+      {%- for stretch in stretches -%}
+      {%- set vni = (10000 + stretch.vlan | int) | string -%}
+      {%- if vni not in _evpn_monitoring_check_l2_vnis or vni not in _evpn_monitoring_check_remote_vnis -%}
+      {%- set _ = missing.append(vni) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {{ missing }}
+  block:
+    - name: Wait for an Established BGP session and, on VTEPs, received prefixes and EVPN metrics
+      ansible.builtin.uri:
+        url: https://127.0.0.1:7573/metrics
+        validate_certs: false
+        return_content: true
+        timeout: 10
+      register: _evpn_monitoring_check_metrics
+      until:
+        - _evpn_monitoring_check_metrics.status == 200
+        - _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_session_up\\{[^}]*peer="[^"]+"[^}]*vrf="[^"]+"[^}]*\\} 1$')
+        - >-
+          'cloud_infra' in group_names or
+          (_evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_received_prefixes_total\\{[^}]*\\} [1-9]') and
+           _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_scrape_success\\{collector="evpn"\\} 1$') and
+           _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_vni_info\\{[^}]*type="L2"[^}]*\\} 1$') and
+           _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_l2_remote_vteps\\{[^}]*\\} [1-9]'))
+        - >-
+          not _evpn_monitoring_check_per_vni or
+          _evpn_monitoring_check_missing_vnis | length == 0
+      retries: 36
+      delay: 5
+  rescue:
+    - name: Report metrics convergence failure and missing stretch VNIs
+      ansible.builtin.fail:
+        msg: >-
+          frr-metrics did not converge to the required BGP/EVPN metrics.
+          URI status {{ ansible_failed_result.status | default('unknown') }}:
+          {{ ansible_failed_result.msg | default('No URI error message') }}{% if _evpn_monitoring_check_per_vni and _evpn_monitoring_check_missing_vnis %}
+          Missing stretch VNIs (L2 info = 1 and remote VTEPs >= 1):
+          {{ _evpn_monitoring_check_missing_vnis }}{% endif %}
 
 # frr-metrics stays confined (not label=disable): joining FRR's IPC namespace gives it FRR's label.
 - name: Read the SELinux mode
