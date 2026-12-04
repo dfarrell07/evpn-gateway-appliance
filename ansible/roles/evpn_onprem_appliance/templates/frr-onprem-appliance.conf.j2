@@ -4,7 +4,7 @@
 ! KNOWN OPEN ITEM: no route-map/prefix-list policy; maximum-prefix below is only a defensive backstop (source-audit.md §1, "No BGP policy or limits").
 frr defaults traditional
 hostname {{ inventory_hostname }}
-log syslog informational
+log stdout informational
 no ipv6 forwarding
 !
 {% if _evpn_onprem_appliance_multihoming %}
