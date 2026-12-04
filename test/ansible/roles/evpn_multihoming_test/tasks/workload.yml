@@ -64,3 +64,5 @@
 
 - name: Verify the recovered appliance's EVPN path and traffic
   ansible.builtin.include_tasks: multihoming_recovery.yml
+  vars:
+    frr_restarted: true

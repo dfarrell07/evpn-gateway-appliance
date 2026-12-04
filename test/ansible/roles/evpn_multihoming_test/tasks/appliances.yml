@@ -1,4 +1,7 @@
 ---
+- name: Verify local MAC ESIs after the initial deployment
+  ansible.builtin.include_tasks: mac_esis.yml
+
 - name: Discover the peer appliance and Ethernet Segment identity
   ansible.builtin.set_fact:
     peer_ip: "{{ hostvars[groups['onprem_appliances'] | reject('equalto', inventory_hostname) | first].tunnel.onprem_ip }}"
@@ -9,7 +12,7 @@
   register: frr_config
 
 - name: Verify nmstate reports the role-owned bond profile
-  ansible.builtin.command: nmstatectl show --json trunk-bond1
+  ansible.builtin.command: nmstatectl show --json {{ access_bond }}
   register: bond_network_state
   changed_when: false
   failed_when: >-
@@ -17,7 +20,7 @@
     ((bond_network_state.stdout | from_json).interfaces | first)['profile-name'] | default('') != 'ega-bond-trunk1'
 
 - name: Read the negotiated bond state
-  ansible.builtin.command: cat /proc/net/bonding/trunk-bond1
+  ansible.builtin.command: cat /proc/net/bonding/{{ access_bond }}
   register: bond_state
   changed_when: false
   retries: 15

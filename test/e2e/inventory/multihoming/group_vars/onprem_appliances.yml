@@ -1,2 +1,3 @@
 ---
 trunk_interface: eth1
+access_bond: trunk-bond1
