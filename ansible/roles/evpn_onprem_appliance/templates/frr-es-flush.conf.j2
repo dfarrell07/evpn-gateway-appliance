@@ -1,0 +1,3 @@
+# Managed by evpn_onprem_appliance.
+[Service]
+ExecStartPost=-/usr/bin/timeout -k 1s 30s /etc/ega/es-fdb-flush.sh {{ _evpn_onprem_appliance_trunk_port }}

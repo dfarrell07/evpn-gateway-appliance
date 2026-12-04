@@ -52,12 +52,62 @@
 - name: Configure on-prem networking
   ansible.builtin.include_tasks: nm_networking.yml
 
+- name: Create the ES FDB flush directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/ega
+    - /etc/systemd/system/frr-container.service.d
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Install the ES FDB flush helper
+  ansible.builtin.copy:
+    src: ega-es-fdb-flush.sh
+    dest: /etc/ega/es-fdb-flush.sh
+    mode: "0755"
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Flush the ES FDB after FRR starts
+  ansible.builtin.template:
+    src: frr-es-flush.conf.j2
+    dest: /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    mode: "0644"
+  register: _evpn_onprem_appliance_es_flush
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Remove the ES FDB flush without multihoming
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    - /etc/ega/es-fdb-flush.sh
+  register: _evpn_onprem_appliance_es_flush_absent
+  when: not _evpn_onprem_appliance_multihoming
+
+- name: Reload systemd for the FRR service drop-in
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: _evpn_onprem_appliance_es_flush is changed or _evpn_onprem_appliance_es_flush_absent is changed
+
 # ── FRR ────────────────────────────────────────────────────────
 - name: Reconcile FRR configuration
   ansible.builtin.include_role:
     name: evpn_frr
   vars:
     evpn_frr_config_template: frr-onprem-appliance.conf.j2
+
+# The first service start has no ES in its minimal config; wait again after reconciliation.
+# Always check zebra's MAC state: nmstate can reattach the bond, and reload can finish a retry.
+- name: Flush the ES FDB after reconciling FRR
+  ansible.builtin.command:
+    argv: [timeout, -k, 1s, 30s, /etc/ega/es-fdb-flush.sh, "{{ _evpn_onprem_appliance_trunk_port }}"]
+  register: _evpn_onprem_appliance_es_flush_result
+  changed_when: _evpn_onprem_appliance_es_flush_result.stdout.startswith('ES_FDB_FLUSHED ')
+  failed_when: false
+  when: _evpn_onprem_appliance_multihoming
 
 - name: Flush handlers
   ansible.builtin.meta: flush_handlers

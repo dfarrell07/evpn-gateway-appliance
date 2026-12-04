@@ -72,6 +72,15 @@
     - 90-ega-neigh-suppress
     - 90-ega-trunk-vlans
 
+- name: Remove the ES FDB flush
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    - /etc/ega/es-fdb-flush.sh
+  notify: Reload systemd
+
 - name: Remove FRR config
   ansible.builtin.file:
     path: /etc/frr
