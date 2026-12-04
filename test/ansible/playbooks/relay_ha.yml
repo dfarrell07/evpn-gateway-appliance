@@ -81,6 +81,7 @@
           ansible.builtin.command:
             argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
           delegate_to: "{{ ha_survivor }}"
+          ignore_unreachable: true
           register: surviving_bgp
           loop: "{{ ha_peer_ips }}"
           until: >-
@@ -96,6 +97,7 @@
           ansible.builtin.command:
             argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
           delegate_to: "{{ item }}"
+          ignore_unreachable: true
           register: appliance_bgp
           loop: "{{ ha_appliances }}"
           until:
@@ -116,6 +118,7 @@
             container: frr
             command: vtysh -c "show bgp l2vpn evpn summary json"
           delegate_to: localhost
+          ignore_unreachable: true
           become: false
           register: workload_bgp
           loop: "{{ ha_speaker_pods }}"
@@ -129,10 +132,18 @@
           delay: 2
           changed_when: false
 
+        - name: Require reachable endpoints for the outage convergence checks
+          ansible.builtin.assert:
+            that:
+              - surviving_bgp is not unreachable
+              - appliance_bgp is not unreachable
+              - workload_bgp is not unreachable
+
         - name: Require zero packet loss from the edge to the pod after convergence
           ansible.builtin.command:
             argv: [ping, -I, edge-br.100, -c, "5", -W, "1", "{{ ha_probe_ip }}"]
           delegate_to: "{{ groups['edge_hosts'] | first }}"
+          ignore_unreachable: true
           register: edge_traffic
           failed_when: edge_traffic.rc != 0 or edge_traffic.stdout is not search(ha_zero_loss)
           changed_when: false
@@ -144,6 +155,7 @@
             pod: ha-probe
             command: ping -c 5 -W 1 10.42.1.10
           delegate_to: localhost
+          ignore_unreachable: true
           become: false
           register: pod_traffic
           failed_when: pod_traffic.rc != 0 or pod_traffic.stdout is not search(ha_zero_loss)
@@ -165,3 +177,9 @@
           retries: 30
           delay: 2
           changed_when: false
+
+        - name: Require both outage traffic probes to have been reachable
+          ansible.builtin.assert:
+            that:
+              - edge_traffic | default({}) is not unreachable
+              - pod_traffic | default({}) is not unreachable
