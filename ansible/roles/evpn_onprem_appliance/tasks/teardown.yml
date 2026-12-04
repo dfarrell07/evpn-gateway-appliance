@@ -26,9 +26,8 @@
   ansible.builtin.include_tasks: ipsec_absent.yml
 
 # Tear down the on-prem networking declaratively, mirroring deploy: render the template with no stretches
-# and apply it. _evpn_onprem_appliance_absent is every ega-* interface we own (marked absent); _evpn_onprem_appliance_detach is every
-# bridge port that survives teardown, detached with controller: "" to
-# clear the controller from the trunk's foreign profile.
+# and apply it. The absent list removes owned profiles, including the trunk NIC's
+# profile. The detach list clears the controller on bridge ports whose profiles remain.
 - name: Read the current network state
   ansible.builtin.command: nmstatectl show
   register: _evpn_onprem_appliance_state
