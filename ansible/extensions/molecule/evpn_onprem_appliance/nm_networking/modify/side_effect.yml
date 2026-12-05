@@ -9,6 +9,79 @@
   vars_files:
     - ../resources/modify_vars.yml
   tasks:
+    - name: Refuse firewalld before changing the host
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: firewalld_check
+
+    # Intercept only this reconcile's nmstatectl invocation. Nothing is removed until
+    # the policy is checked; an intentional apply failure must leave the old SVI safe.
+    - name: Create the interrupted-apply command directory
+      ansible.builtin.file:
+        path: /run/ega-molecule-bin
+        state: directory
+        mode: "0700"
+
+    - name: Locate the real nmstatectl
+      ansible.builtin.shell: command -v nmstatectl
+      register: _nmstatectl
+      changed_when: false
+
+    - name: Install a wrapper that interrupts nmstate apply
+      ansible.builtin.copy:
+        dest: /run/ega-molecule-bin/nmstatectl
+        mode: "0700"
+        content: |
+          #!/bin/sh
+          if [ "$1" = apply ]; then
+              echo 'Molecule interrupted nmstate apply' >&2
+              exit 75
+          fi
+          exec {{ _nmstatectl.stdout | quote }} "$@"
+
+    - name: Exercise an interrupted stretch removal
+      block:
+        - name: Attempt config B with networking changes interrupted
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_onprem_appliance
+            tasks_from: nm_networking
+            apply:
+              environment:
+                PATH: /run/ega-molecule-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+
+        - name: A successful reconcile must fail this interruption test
+          ansible.builtin.fail:
+            msg: The nmstate apply interruption was bypassed
+      rescue:
+        - name: Only the deliberate nmstate apply failure is expected
+          ansible.builtin.assert:
+            that:
+              - ansible_failed_result.rc | default(0) == 75
+              - "'Molecule interrupted nmstate apply' in ansible_failed_result.stderr"
+
+        - name: The departing SVI is still live
+          ansible.builtin.command: ip -4 address show trunk.300
+          register: _departing_svi
+          changed_when: false
+
+        - name: The departing SVI still owns its gateway
+          ansible.builtin.assert:
+            that: "'10.42.3.1/24' in _departing_svi.stdout"
+
+        - name: Read the isolation input chain after the interrupted reconcile
+          ansible.builtin.command: nft list chain inet ega_isolation input
+          register: _nft_isolation
+          changed_when: false
+
+        - name: The interrupted reconcile still drops departing SVI ingress
+          ansible.builtin.assert:
+            that: "'iifname \"trunk.300\" drop' in _nft_isolation.stdout"
+      always:
+        - name: Remove the nmstate apply interruption
+          ansible.builtin.file:
+            path: /run/ega-molecule-bin
+            state: absent
+
     - name: Apply the on-prem networking reconcile with the modified config
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance

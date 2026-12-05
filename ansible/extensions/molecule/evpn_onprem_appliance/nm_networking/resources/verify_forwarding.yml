@@ -1,0 +1,28 @@
+---
+# Stretch isolation contract: global IPv4 forwarding stays on, but no packet received on a stretch
+# SVI is routed (net.ipv4.conf.<svi>.forwarding = 0), including after reboot and day-2 changes.
+- name: Query global IPv4 forwarding
+  ansible.builtin.command: sysctl -n net.ipv4.conf.all.forwarding
+  register: _fwd_all
+  changed_when: false
+
+- name: Global forwarding is still on
+  ansible.builtin.assert:
+    that: _fwd_all.stdout | trim == "1"
+    fail_msg: "net.ipv4.conf.all.forwarding is {{ _fwd_all.stdout }}, expected 1"
+
+- name: Query forwarding on each stretch SVI
+  ansible.builtin.command: cat /proc/sys/net/ipv4/conf/trunk.{{ item.vlan }}/forwarding
+  loop: "{{ stretches }}"
+  loop_control:
+    label: "trunk.{{ item.vlan }}"
+  register: _fwd_svi
+  changed_when: false
+
+- name: No stretch SVI forwards
+  ansible.builtin.assert:
+    that: item.stdout | trim == "0"
+    fail_msg: "trunk.{{ item.item.vlan }} forwarding is {{ item.stdout }}, expected 0"
+  loop: "{{ _fwd_svi.results }}"
+  loop_control:
+    label: "trunk.{{ item.item.vlan }}"

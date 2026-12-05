@@ -371,5 +371,3 @@ as new assertions land; pytest fixtures and per-scenario JUnit evidence remain f
 - Internet-mode MTU enforcement and MSS clamping: the roles implement no nftables/MSS
   tasks today; the assertions land under CORENET-7514, which implements the clamp. This
   lane provides the internet-mode (WireGuard) topology hook.
-- VNI isolation: the appliance currently routes between tenant subnets; the isolation
-  test will be authored as `xfail` pending an isolation-model decision.

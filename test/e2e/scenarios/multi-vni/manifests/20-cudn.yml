@@ -10,7 +10,10 @@
 # derived targets from the deployed ASNs.
 #
 # Per-subnet layout: .1 is the appliance SVI (reserved), .10 the simulated
-# on-prem workload (reserved), .240/28 OVN infrastructure, .254 the OVN gateway.
+# on-prem workload (reserved), .99 the source the on-link probe
+# (test/ansible/roles/evpn_onprem_appliance_sim/tasks/isolation_onlink.yml)
+# borrows (reserved: if L2 leaked, a pod owning it could answer and make the
+# probe pass falsely), .240/28 OVN infrastructure, .254 the OVN gateway.
 apiVersion: k8s.ovn.org/v1
 kind: ClusterUserDefinedNetwork
 metadata:
@@ -30,6 +33,7 @@ spec:
       reservedSubnets:
         - 10.42.1.1/32
         - 10.42.1.10/32
+        - 10.42.1.99/32
       infrastructureSubnets:
         - 10.42.1.240/28
       defaultGatewayIPs:
@@ -59,6 +63,7 @@ spec:
       reservedSubnets:
         - 10.42.2.1/32
         - 10.42.2.10/32
+        - 10.42.2.99/32
       infrastructureSubnets:
         - 10.42.2.240/28
       defaultGatewayIPs:
@@ -88,6 +93,7 @@ spec:
       reservedSubnets:
         - 10.42.3.1/32
         - 10.42.3.10/32
+        - 10.42.3.99/32
       infrastructureSubnets:
         - 10.42.3.240/28
       defaultGatewayIPs:

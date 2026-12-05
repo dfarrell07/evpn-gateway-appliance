@@ -1,0 +1,19 @@
+---
+- name: Plant an unrelated nftables file to preserve across reconcile and reboot
+  ansible.builtin.copy:
+    dest: /etc/nftables/ega-molecule-foreign.nft
+    mode: "0600"
+    content: |
+      add table inet ega_molecule_foreign
+
+- name: Include the unrelated table at boot
+  ansible.builtin.blockinfile:
+    path: /etc/sysconfig/nftables.conf
+    create: true
+    mode: "0600"
+    marker: '# {mark} Molecule foreign firewall'
+    block: 'include "/etc/nftables/ega-molecule-foreign.nft"'
+
+- name: Load the unrelated table
+  ansible.builtin.command: nft -f /etc/nftables/ega-molecule-foreign.nft
+  changed_when: true

@@ -30,3 +30,6 @@
           - _bond['link-aggregation'].port == [trunk_interface]
           - "'ad_actor_system=02:65:67:61:00:01' in (_bond_options.stdout | lower).split(',')"
           - _svi['mac-address'] | lower == '02:00:5e:00:00:01'
+
+    - name: Isolation rules and boot persistence match the stretches
+      ansible.builtin.include_tasks: ../resources/verify_isolation.yml
