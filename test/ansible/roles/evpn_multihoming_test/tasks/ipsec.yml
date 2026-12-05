@@ -4,6 +4,23 @@
     name: tgw
     ansible_host: "{{ evpn_aws_vpn_sim_management_ip }}"
 
+# FRR holds the access port in protodown for `evpn mh startup-delay` after it starts (unset here, so
+# FRR's 180 s default), on each appliance independently. Wait that long plus 20 s, then require both active.
+- name: Wait for both appliances to release access protodown before testing the segment
+  vars:
+    mh: "{{ evpn_multihoming_test_initial_uplinks.stdout | from_json }}"
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn json"
+  delegate_to: "{{ item }}"
+  loop: "{{ groups['onprem_appliances'] }}"
+  register: evpn_multihoming_test_initial_uplinks
+  changed_when: false
+  retries: 40
+  delay: 5
+  until:
+    - evpn_multihoming_test_initial_uplinks.rc == 0
+    - mh.uplinkConfigCount == 2 and mh.uplinkActiveCount == 2
+    - mh.protodownReasons | default([]) | length == 0
+
 - name: Require both appliances in the segment before injecting the fault
   ansible.builtin.include_tasks: multihoming_recovery.yml
 
