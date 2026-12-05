@@ -12,7 +12,9 @@
 #      differ.
 #   3. per-VNI remote VTEPs: every kind node is a remote VTEP for every VNI on
 #      the appliance (deploy's health check skips this on the kind lane, so the
-#      scenario owns the proof)
+#      scenario owns the proof); on every speaker, the IMET of the appliance and
+#      of each kind node, and each pod's and VM's Type-2, carry exactly their
+#      originator's route target, and no route of another VNI carries one
 #   4. same-VLAN reachability: each vm-<name> pings and HTTP-gets every pod of
 #      its own UDN on every node
 #   5. no cross-VLAN data plane: from every VM, ping and HTTP to every pod on a
@@ -24,9 +26,11 @@
 #   6. day-2: VLAN 400 added as a NEW EVPN CUDN (EVPN cannot be enabled on an
 #      existing CUDN), reachable from vm-database and isolated from the
 #      original three both ways
-#   7. delete/recreate of the day-2 CUDN: the pod Type-2s withdraw, the
-#      original three stretches keep answering, and VLAN 400 reachability
-#      returns after the recreate
+#   7. delete/recreate of the day-2 CUDN and stretch: the pod Type-2s
+#      withdraw, deploy without VLAN 400 removes its VNI, IMET and Type-2 routes
+#      from every speaker, the original three stretches keep answering, and
+#      VLAN 400 reachability and the per-VNI checks of 2-3 hold again after
+#      the recreate
 set -euo pipefail
 
 : "${EGA_RUNTIME_SOCK:?}"
@@ -78,6 +82,10 @@ frr_k8s_exec() { # frr_k8s_exec <pod/name> <vtysh command> (the frr-k8s pod is
 	kubectl -n frr-k8s-system exec "$1" -c frr -- vtysh -c "$2"
 }
 
+frr_on() { # frr_on <appliance|frr-k8s pod> <vtysh command>
+	if [ "$1" = appliance ]; then appliance_frr "$2"; else frr_k8s_exec "$1" "$2"; fi
+}
+
 # Stage a file into the lab work dir: the EE only bind-mounts EGA_LAB_DIR, so
 # extra-var files must live there for ansible-playbook to read them.
 stage_e2e_inputs() { # stage_e2e_inputs <file...>
@@ -101,12 +109,21 @@ vni <where> <vni> <workload_rt> <onprem_rt>
     where=appliance: importRts == {workload_rt, onprem_rt}, exportRts == {onprem_rt}
 vteps  show evpn vni <vni> json: print one remote VTEP IP per line
 macs   show evpn mac vni <vni> json: print one MAC per line
+vnis   show bgp l2vpn evpn vni json: print one configured VNI per line
+routes <imet|type2> <present|absent> <vni> <workload_rt> <onprem_rt> [<key>=<rt>...]
+    show bgp l2vpn evpn route rd all type <multicast|macip> json. Every valid
+    path labeled <vni> (IMET PMSI label, Type-2 vni) carries exactly one of the
+    VNI's two route targets, and no path labeled otherwise carries one.
+    present: each <key> (IMET originator IP or Type-2 MAC) has a valid path in
+    <vni> carrying exactly <rt>. absent: no path is labeled <vni>.
 """
 import json
 import re
 import sys
 
 MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", re.IGNORECASE)
+IMET_RE = re.compile(r"^\[3\]:\[\d+\]:\[32\]:\[([0-9.]+)\]")
+TYPE2_RE = re.compile(r"^\[2\]:\[\d+\]:\[48\]:\[([0-9a-f:]{17})\]", re.IGNORECASE)
 
 
 def load():
@@ -184,6 +201,56 @@ elif mode == "macs":
     walk(field(doc, "macs") or doc)
     for mac in sorted(macs):
         print(mac)
+elif mode == "vnis":
+    for key in sorted(k for k in doc if k.isdigit()):
+        print(key)
+elif mode == "routes":
+    kind, state, vni, workload_rt, onprem_rt = sys.argv[2:7]
+    want = dict(arg.split("=", 1) for arg in sys.argv[7:])
+    allowed = {f"RT:{workload_rt}", f"RT:{onprem_rt}"}
+    prefix_re = IMET_RE if kind == "imet" else TYPE2_RE
+    seen = {}
+
+    def flat(node):
+        for item in node if isinstance(node, list) else [node]:
+            if isinstance(item, list):
+                yield from flat(item)
+            elif isinstance(item, dict):
+                yield item
+
+    for rd, entry in doc.items():
+        if not isinstance(entry, dict):
+            continue
+        for prefix, route in entry.items():
+            match = prefix_re.match(prefix)
+            if not match or not isinstance(route, dict):
+                continue
+            for path in flat(route.get("paths", [])):
+                if not path.get("valid"):
+                    continue
+                ext = str((field(path, "extendedCommunity") or {}).get("string", ""))
+                rts = {c for c in ext.split() if c.startswith("RT:")}
+                if kind == "imet":
+                    label = (field(path, "pmsi") or {}).get("label")
+                else:
+                    label = field(path, "vni")
+                where = f"{kind} {prefix} rd {rd}"
+                if str(label) != vni:
+                    if rts & allowed:
+                        fail(f"{where}: labeled {label} but carries {sorted(rts)} of vni {vni}")
+                    continue
+                if state == "absent":
+                    fail(f"{where}: still present in vni {vni}")
+                if len(rts) != 1 or not rts <= allowed:
+                    fail(f"{where}: route targets {sorted(rts)}"
+                         f", want exactly one of {sorted(allowed)}")
+                seen.setdefault(match.group(1).lower(), set()).update(rts)
+    for key, rt in want.items():
+        got = seen.get(key.lower(), set())
+        if got != {f"RT:{rt}"}:
+            fail(f"vni {vni}: {kind} route for {key}: route targets {sorted(got)}"
+                 f", want only RT:{rt}")
+    print(f"vni {vni} {kind} routes {state}: ok")
 else:
     fail(f"unknown mode {mode}")
 PY
@@ -252,6 +319,21 @@ wait_gone() { # wait_gone <resource>/<name>: poll until deleted (kubectl wait ha
 	done
 }
 
+wait_for() { # wait_for <seconds> <cmd...>: retry every 5s until <cmd> succeeds;
+	# on timeout, show the last attempt's output and fail
+	local deadline=$((SECONDS + $1)) out
+	shift
+	until out="$("$@" 2>&1)"; do
+		if ((SECONDS >= deadline)); then
+			printf '%s\n' "$out" >&2
+			echo "error: timed out waiting for: $*" >&2
+			return 1
+		fi
+		sleep 5
+	done
+	[ -z "$out" ] || printf '%s\n' "$out"
+}
+
 # ── Dataplane probes ─────────────────────────────────────────────────────────
 check_reach() { # vm <pod-ip>: ping and HTTP must succeed
 	if ! vm_exec "$1" ping -c 2 -W 3 "$2" >/dev/null 2>&1; then
@@ -288,6 +370,13 @@ if [ -z "$workload_asn" ] || [ -z "$onprem_asn" ]; then
 	exit 1
 fi
 echo ">> ASNs: workload ${workload_asn}, onprem ${onprem_asn}"
+# The appliance's VXLAN source, its IMET originator in every VNI.
+appliance_vtep="$(awk '/^  onprem_ip:/ { print $2 }' \
+	"${EGA_LAB_DIR}/inventory/group_vars/all.yml")"
+[ -n "$appliance_vtep" ] || {
+	echo "error: could not read the appliance VTEP (tunnel.onprem_ip)" >&2
+	exit 1
+}
 
 mapfile -t kind_node_ips < <(kubectl get nodes -o json | python3 -c '
 import json
@@ -302,6 +391,13 @@ for node in json.load(sys.stdin).get("items", []):
 [ "${#kind_node_ips[@]}" -gt 0 ] || {
 	echo "error: no kind node addresses" >&2
 	exit 1
+}
+
+routes_on() { # routes_on <appliance|frr-k8s pod> <imet|type2> <state> <vni> <rts...>
+	local type=multicast
+	[ "$2" = type2 ] && type=macip
+	frr_on "$1" "show bgp l2vpn evpn route rd all type ${type} json" |
+		python3 "$frrjson" routes "${@:2}"
 }
 
 # check_vni_isolation <stretch-count> [expect-macs]: per VNI, every remote VTEP
@@ -324,6 +420,17 @@ check_vni_isolation() {
 		for pod in "${frr_pods[@]}"; do
 			frr_k8s_exec "$pod" "show bgp l2vpn evpn vni ${vni} json" |
 				python3 "$frrjson" vni frr "$vni" "$wrt" "$ort"
+		done
+
+		echo ">> vni ${vni} (${stretch_names[i]}): IMET routes from every VTEP, exact route targets"
+		# The appliance's IMET carries only the on-prem target and each kind
+		# node's only the workload target; no IMET of another VNI carries either.
+		local -a imets=("${appliance_vtep}=${ort}")
+		for ip in "${kind_node_ips[@]}"; do
+			imets+=("${ip}=${wrt}")
+		done
+		for pod in appliance "${frr_pods[@]}"; do
+			wait_for 60 routes_on "$pod" imet present "$vni" "$wrt" "$ort" "${imets[@]}"
 		done
 
 		echo ">> vni ${vni} (${stretch_names[i]}): every kind node is a remote VTEP"
@@ -385,6 +492,20 @@ check_vni_isolation() {
 					exit 1
 				}
 			done
+		done
+
+		echo ">> vni ${vni}: Type-2 routes carry only ${stretch_names[i]} route targets"
+		# With expect-macs, each own pod's Type-2 carries only the workload
+		# target and the VM's only the on-prem target, on every speaker.
+		local -a type2s=()
+		if [ -n "$expect_macs" ]; then
+			for key in "${own_pods[@]}"; do
+				type2s+=("${pod_mac["$key"]}=${wrt}")
+			done
+			type2s+=("$(vm_mac "${stretch_names[i]}")=${ort}")
+		fi
+		for pod in appliance "${frr_pods[@]}"; do
+			wait_for 60 routes_on "$pod" type2 present "$vni" "$wrt" "$ort" "${type2s[@]}"
 		done
 	done
 }
@@ -622,21 +743,68 @@ until macs_gone; do
 done
 echo ">> VLAN 400 pod Type-2s withdrawn"
 
+echo ">> day-2: remove the VLAN 400 stretch from the appliance"
+ee_playbook network.evpn_gateway.deploy \
+	-e @"${EGA_LAB_DIR}/stretches.yml" \
+	-e frr_k8s_ns=frr-k8s-system \
+	-e frr_k8s_lbl=app=frr-k8s
+
+# Wait until VNI 10400 is gone from every speaker: not configured, and no IMET
+# or Type-2 route labeled with it or carrying its route targets.
+stretch_gone() {
+	local out pod
+	local -a args=(10400 "${workload_asn}:10400" "${onprem_asn}:10400")
+	for pod in appliance "${frr_pods[@]}"; do
+		out="$(frr_on "$pod" 'show bgp l2vpn evpn vni json' |
+			python3 "$frrjson" vnis)" || return 1
+		if grep -qx 10400 <<<"$out"; then
+			echo "error: ${pod}: vni 10400 still configured" >&2
+			return 1
+		fi
+		grep -qx 10100 <<<"$out" || {
+			echo "error: ${pod}: no VNI inventory" >&2
+			return 1
+		}
+		routes_on "$pod" imet absent "${args[@]}" >/dev/null || {
+			echo "error: ${pod}: VNI 10400 IMET route remains" >&2
+			return 1
+		}
+		routes_on "$pod" type2 absent "${args[@]}" >/dev/null || {
+			echo "error: ${pod}: VNI 10400 Type-2 route remains" >&2
+			return 1
+		}
+	done
+}
+wait_for 180 stretch_gone
+echo ">> VLAN 400 stretch removed: VNI, IMET and Type-2 routes gone everywhere"
+
 # The original three stretches keep answering while VLAN 400 is gone.
 for i in 0 1 2; do
 	read -r key < <(pods_of "${stretch_names[i]}")
 	check_reach "${stretch_names[i]}" "${pod_ip["$key"]}"
 done
 
-echo ">> day-2: recreate the VLAN 400 CUDN"
+echo ">> day-2: recreate the VLAN 400 CUDN and stretch"
 kubectl apply -f "${self_dir}/day2/manifests.yml"
 kubectl wait --for=condition=NetworkCreated clusteruserdefinednetwork/database \
 	--timeout=180s
+ee_playbook network.evpn_gateway.deploy \
+	-e @"${EGA_LAB_DIR}/stretches-day2.yml" \
+	-e frr_k8s_ns=frr-k8s-system \
+	-e frr_k8s_lbl=app=frr-k8s
 kubectl -n database rollout status daemonset/ega-test-workload --timeout=180s
 gather_pods database reset
 while read -r key; do
 	check_reach database "${pod_ip["$key"]}"
 done < <(pods_of database)
+# Refresh every original pod after recreate; their MACs may have aged out of
+# the FDB during the day-2 deploys. Then run the full per-VNI check again.
+for i in 0 1 2; do
+	while read -r key; do
+		check_reach "${stretch_names[i]}" "${pod_ip["$key"]}"
+	done < <(pods_of "${stretch_names[i]}")
+done
+check_vni_isolation 4 expect-macs
 echo ">> VLAN 400 reachability restored after recreate"
 
 echo ">> multi-vni ok"

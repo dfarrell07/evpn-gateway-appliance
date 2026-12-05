@@ -54,8 +54,9 @@ kind bring-up left behind, in a specific order) and may call the exported `ee_pl
 (from `test/e2e/lib/ee-playbook.sh`) to run collection playbooks with its own extra
 vars — `multi-vni` passes its own stretch list to
 `network.evpn_gateway_test.simulate` and `network.evpn_gateway.deploy` this way, before
-proving per-VNI route targets, remote VTEPs, same-VLAN reachability, cross-VLAN
-isolation and the day-2 add/delete/recreate lifecycle of an EVPN CUDN.
+proving per-VNI route targets, IMET and Type-2 routes, remote VTEPs, same-VLAN
+reachability, cross-VLAN isolation and the day-2 add/delete/recreate lifecycle of an
+EVPN CUDN and its stretch.
 
 ## Layout
 
