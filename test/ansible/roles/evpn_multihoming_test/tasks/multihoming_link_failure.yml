@@ -92,13 +92,6 @@
       when: appliance_outage
 
     # FRR reinstalls its own Direct Connect routes; the route to the peer's VTEP is the lab's.
-    - name: Restore the test topology's bootstrap route after bringing the uplink back
-      ansible.builtin.command: >-
-        ip route replace default via {{ hostvars['appliance-a'].tunnel.next_hop }} dev {{ uplink_link }}
-      delegate_to: appliance-a
-      changed_when: true
-      when: appliance_outage
-
     - name: Restore the test topology's route to the peer VTEP after bringing the uplink back
       ansible.builtin.command: >-
         ip route replace {{ surviving_vtep }}/32 via {{ hostvars['appliance-a'].tunnel.next_hop }} dev {{ uplink_link }}

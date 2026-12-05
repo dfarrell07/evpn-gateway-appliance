@@ -31,7 +31,7 @@ topology:
         - touch /run/ostree-booted
         # The DX uplink (tunnel.next_hop 10.99.0.1); FRR routes the VPCs over it. The route to the peer's VTEP
         # is the customer network's, which the collection does not configure.
-        - bash -ec 'ip addr replace 10.99.0.2/30 dev eth2; ip link set eth2 up; ip route replace default via 10.99.0.1 dev eth2; ip route replace 10.44.44.5/32 via 10.99.0.1 dev eth2'
+        - bash -ec 'ip addr replace 10.99.0.2/30 dev eth2; ip link set eth2 up; ip route replace 10.44.44.5/32 via 10.99.0.1 dev eth2'
     appliance-b:
       mgmt-ipv4: 172.20.20.22
       binds:
@@ -39,7 +39,7 @@ topology:
       exec:
         # Match the package-manager fact of a booted bootc appliance.
         - touch /run/ostree-booted
-        - bash -ec 'ip addr replace 10.99.0.6/30 dev eth2; ip link set eth2 up; ip route replace default via 10.99.0.5 dev eth2; ip route replace 10.44.44.1/32 via 10.99.0.5 dev eth2'
+        - bash -ec 'ip addr replace 10.99.0.6/30 dev eth2; ip link set eth2 up; ip route replace 10.44.44.1/32 via 10.99.0.5 dev eth2'
     relay:
       mgmt-ipv4: 172.20.20.23
       binds:
