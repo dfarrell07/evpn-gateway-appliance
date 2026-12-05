@@ -167,6 +167,9 @@
     podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
     grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
   register: _evpn_health_check_remote_vtep
+  retries: 12
+  delay: 5
+  until: _evpn_health_check_remote_vtep.stdout != ""
   changed_when: false
   failed_when: _evpn_health_check_remote_vtep.stdout == ""
   loop: "{{ stretches }}"
