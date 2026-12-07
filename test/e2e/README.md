@@ -41,7 +41,7 @@ multi-scenario runs must use the default `full` lifecycle.
 ## CORENET-7502 coverage boundary
 
 The `multihoming` scenario runs the collection's normal deploy playbook for
-both appliances, the relay, and the workload VTEP, then runs the multihoming
+both appliances and both relays, discovers the kind workload VTEPs, then runs the multihoming
 assertions. Run both scenarios in the shared lane with:
 
 ```bash
@@ -87,14 +87,13 @@ physical power loss, cable pulls, and NSX/DVS behavior need separate validation.
 Flood suppression on a supported FRR payload is also a separate qualification
 step. [Upstream FRR split-horizon work](https://github.com/FRRouting/frr/pull/23741)
 
-The scenario uses distinct appliance ASNs and a single relay, following the PR review
-direction. The earlier appliance plan proposed a shared ASN with direct iBGP or
-`allowas-in`. With unique ASNs, the relay preserves the original VTEP next hops and
+The scenario uses distinct appliance ASNs and two relays. The earlier appliance plan proposed a shared ASN with direct iBGP or
+`allowas-in`. With unique ASNs, the relays preserve the original VTEP next hops and
 neither appliance needs a direct peer session or relaxed AS-path loop checks.
 
 ## CORENET-7503 end-to-end HA
 
-The `kind` scenario connects a multihomed pair of appliances and a shared LACP
+The `multihoming` scenario connects a multihomed pair of appliances and a shared LACP
 edge to two EVPN relays. The relays reach OVN-Kubernetes and FRR-K8s through the
 emulated transit gateway. The production playbook discovers the workload VTEPs
 from Kubernetes and checks the sessions to both relays before the outage test.
@@ -104,11 +103,12 @@ It waits for both appliances and all workload speakers to converge through the
 surviving relay, which must receive EVPN prefixes from all of them. It then
 requires five successful pings in each direction between the edge and a pod on
 the VLAN 100 stretch. FRR is restored and its EVPN prefixes must return before
-the next outage. The emulated `multihoming` scenario retains its detailed
-access-link and appliance failure checks.
+the next outage. The scenario also runs the appliance and access-link failure
+checks described above. The separate `kind` scenario remains the single-appliance
+WireGuard baseline with a real workload.
 
 ```bash
-sudo EGA_SCENARIOS=kind test/e2e/run.sh
+sudo EGA_SCENARIOS=multihoming test/e2e/run.sh
 ```
 
 ## Layout
@@ -125,10 +125,12 @@ test/
     entrypoint_molecule.sh  molecule in-container steps: test selected scenarios
     topology/
       emulated.clab.yml   the emulated fabric
-      kind.clab.yml       multihomed appliances and dual relays with a kind workload
+      kind.clab.yml       single-appliance WireGuard with a kind workload
+      multihoming.clab.yml multihomed appliances and dual relays with a kind workload
     inventory/
       emulated/           e2e Ansible inventory + group_vars for the emulated fabric
-      kind/               e2e Ansible inventory + group_vars for the kind scenario
+      kind/               inventory for the single-appliance kind scenario
+      multihoming/        inventory for the combined HA scenario
     scenarios/            *.env definitions: topology, inventory, ordered playbooks
     kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
     ee/                   execution-environment definition + build.sh (make ee-image)
