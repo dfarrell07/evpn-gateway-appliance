@@ -122,11 +122,20 @@
       changed_when: false
       when: "'onprem_appliances' in group_names"
 
-    - name: Only appliance-owned profiles were removed
+    - name: No appliance-owned profiles remain
       ansible.builtin.assert:
-        that:
-          - _profiles.stdout_lines | select('match', '^ega-') | length == 0
-          - "'foreign-trunk' in _profiles.stdout_lines"
+        that: _profiles.stdout_lines | select('match', '^ega-') | length == 0
+      when: "'onprem_appliances' in group_names"
+
+    - name: Read the MTU from the released trunk profile
+      ansible.builtin.command: nmcli --get-values 802-3-ethernet.mtu connection show id trunk0
+      register: _trunk_mtu
+      changed_when: false
+      when: "'onprem_appliances' in group_names"
+
+    - name: The released profile retains its original MTU
+      ansible.builtin.assert:
+        that: _trunk_mtu.stdout == '1450'
       when: "'onprem_appliances' in group_names"
 
     - name: Read the released trunk

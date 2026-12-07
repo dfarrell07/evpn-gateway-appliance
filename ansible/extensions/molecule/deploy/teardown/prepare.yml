@@ -51,7 +51,7 @@
       loop:
         - ip link add trunk0 type veth peer name cpe
         - nmcli general reload
-        - nmcli connection add type ethernet ifname trunk0 con-name foreign-trunk ipv4.method disabled ipv6.method disabled
+        - nmcli connection add type ethernet ifname trunk0 con-name foreign-trunk ethernet.mtu 1450 ipv4.method disabled ipv6.method disabled
         - nmcli connection up foreign-trunk
       changed_when: true
 

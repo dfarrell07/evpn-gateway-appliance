@@ -130,7 +130,8 @@ hook once the pinned FRR image has the fix.
 The role manages the physical trunk's NetworkManager profile as
 `ega-trunk-<nic>` in both modes. Applying the role can rename an active profile
 on the selected NIC. Changing `trunk_interface` removes the previously managed
-profile, and teardown removes the active trunk profile. The physical NIC remains.
+profile, even if its NIC is no longer present. Teardown detaches the active
+trunk, renames its profile to the NIC name, and preserves settings such as MTU.
 
 ## Example
 

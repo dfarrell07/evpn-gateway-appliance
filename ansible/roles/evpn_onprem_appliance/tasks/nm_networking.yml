@@ -100,6 +100,23 @@
   ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
   changed_when: true
 
+# A disconnected NIC can leave a saved profile that nmstatectl show cannot see.
+- name: Read saved NetworkManager profiles after reconciliation
+  ansible.builtin.command: nmcli --escape no --get-values UUID,NAME connection show
+  register: _evpn_onprem_appliance_saved_conns
+  changed_when: false
+
+- name: Remove saved profiles for trunks no longer selected
+  ansible.builtin.command:
+    argv: [nmcli, connection, delete, uuid, "{{ item.split(':', 1)[0] }}"]
+  loop: >-
+    {{ _evpn_onprem_appliance_saved_conns.stdout_lines
+       | select('match', '[^:]+:' ~ _evpn_onprem_appliance_trunk_profile_pattern) | list }}
+  loop_control:
+    label: "{{ item.split(':', 1)[1] }}"
+  when: item.split(':', 1)[1] not in _evpn_onprem_appliance_desired_conns
+  changed_when: true
+
 # nmstate reconciles the devices but cannot manage trunk-br's own (self) VLAN membership, and a modify
 # applies in place without flapping trunk-br — so the dispatcher's on-up hook would miss it. Run the
 # dispatcher directly to reconcile the self VLANs to the desired set now (add new, remove dropped).

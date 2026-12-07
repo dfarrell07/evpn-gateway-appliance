@@ -10,7 +10,7 @@
 # and the VXLAN neigh_suppress flag.
 #
 # The desired state is a pure function of `stretches`: with none, the present body is suppressed and only
-# the two companion lists render. The detach list clears the controller on bridge ports whose
+# the teardown lists render. The detach list clears the controller on bridge ports whose
 # profiles will remain. The absent list removes profiles the role owns and no longer needs.
 interfaces:
 {# Outside teardown, tunnel.type ipsec also adds the VTEP dummy holding tunnel.onprem_ip. #}
@@ -97,6 +97,12 @@ interfaces:
     vxlan: {id: {{ vni }}, local: {{ tunnel.onprem_ip }}, destination-port: 4789, learning: false}
 {% endfor %}
 {% endif %}
+{% for iface in _evpn_onprem_appliance_release_profiles | default([]) %}
+  - name: {{ iface }}
+    type: ethernet
+    controller: ""
+    profile-name: {{ iface }}
+{% endfor %}
 {% for iface in _evpn_onprem_appliance_detach | default([]) %}
   - name: {{ iface }}
     controller: ""
