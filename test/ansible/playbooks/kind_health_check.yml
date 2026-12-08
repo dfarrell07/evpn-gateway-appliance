@@ -1,0 +1,15 @@
+---
+# The kind scenario's standalone health check, which verifies the workload peers the
+# relay discovers from Kubernetes. The product playbook reports nothing of its own, so
+# this records a result the scenario requires and a dropped or reordered check cannot satisfy.
+- name: Run the standalone health check
+  ansible.builtin.import_playbook: network.evpn_gateway.health_check
+
+- name: Record the required result
+  hosts: localhost
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=peer-discovery-health
