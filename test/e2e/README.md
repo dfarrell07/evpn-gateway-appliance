@@ -249,6 +249,10 @@ the deploy, then run the appliance teardown and its check, which also covers und
 plain routed 8500-byte link from the appliance to the TGW node stands in for the customer
 router, transit VIF and DX gateway, in `safe` MTU mode. It does not prove the AWS Direct
 Connect checks, VIF BGP, MD5, route limits or failover.
+With TGW eth3 at MTU 1549, small pings must pass and the relay's DF check must fail. At 1550 the relay's DF check must pass.
+With the workload-facing TGW eth2 at MTU 1549, the appliance's DF check to the workload VTEP must fail, and at 1550 it must pass.
+During carrier loss, route lookups for both VPCs must hit the kernel blackhole. After recovery the appliance must have an
+Established EVPN session to the relay and ping both peers without loss. Teardown must remove both VPCs' FRR routes and policy rules.
 
 The multihoming lane uses the DX shape: two VTEPs on dummy devices, distinct
 transit /30 uplinks through the TGW router, and EVPN multihop peering to the

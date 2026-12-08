@@ -1,0 +1,191 @@
+---
+- name: Exercise DX path MTU from the relay
+  hosts: cloud_infra
+  gather_facts: false
+  become: true
+  environment: {LC_ALL: C}
+  vars:
+    jumbo: "{{ _evpn_health_check_dx_return_ping.results[0] }}"
+  tasks:
+    - name: Add the simulated TGW for this playbook
+      ansible.builtin.add_host: {name: tgw, ansible_host: "{{ evpn_aws_vpn_sim_management_ip }}"}
+    - name: Save the TGW's DX MTU
+      ansible.builtin.command: cat /sys/class/net/eth3/mtu
+      delegate_to: tgw
+      register: dx_link_mtu
+      changed_when: false
+    - name: Check the DF probe at and below the required size
+      block:
+        - name: Exercise the shipped DF check at the far end
+          block:
+            - name: Lower the TGW's DX MTU one byte below the required size
+              ansible.builtin.command: ip link set dev eth3 mtu 1549
+              delegate_to: tgw
+              changed_when: true
+            - name: Require zero loss for small packets on the same path
+              ansible.builtin.command: ping -c 3 -i 0.2 -w 3 -I {{ private_ip }} {{ tunnel.onprem_ip }}
+              register: dx_small_ping
+              failed_when: "dx_small_ping.rc != 0 or ' 0% packet loss' not in dx_small_ping.stdout"
+              changed_when: false
+            - name: Run the relay health check
+              ansible.builtin.include_role: {name: network.evpn_gateway.evpn_health_check}
+            - name: Fail if the health check accepted the undersized path
+              ansible.builtin.fail:
+          rescue:
+            - name: Read the path MTU the relay learned
+              ansible.builtin.command: ip -4 route get {{ tunnel.onprem_ip }} from {{ private_ip }}
+              register: dx_path
+              changed_when: false
+            - name: Require the relay jumbo probe to fail on the injected MTU
+              ansible.builtin.assert:
+                that:
+                  - "ansible_failed_task.name == 'HEALTH [infra]: Direct Connect return path carries 1550-byte packets'"
+                  - "'100% packet loss' in jumbo.stdout"
+                  - dx_path.stdout is search('mtu 1549\\b')
+          always:
+            - name: Raise the TGW MTU to exactly the required size
+              ansible.builtin.command: ip link set dev eth3 mtu 1550
+              delegate_to: tgw
+              changed_when: true
+            - name: Expire the relay's cached path MTU
+              ansible.builtin.command: ip -4 route flush cache
+              changed_when: true
+        - name: Require a path of exactly the required size to pass the relay health check
+          ansible.builtin.include_role: {name: network.evpn_gateway.evpn_health_check}
+      always:
+        - name: Restore the TGW MTU
+          ansible.builtin.command: ip link set dev eth3 mtu {{ dx_link_mtu.stdout }}
+          delegate_to: tgw
+          changed_when: true
+        - name: Expire the relay's cached path MTU after restoring the TGW MTU
+          ansible.builtin.command: ip -4 route flush cache
+          changed_when: true
+
+- name: Exercise DX path MTU and carrier loss from the appliance
+  hosts: onprem_appliances
+  gather_facts: false
+  become: true
+  environment: {LC_ALL: C}
+  vars:
+    relay_ip: "{{ hostvars[infra_relay_host].private_ip }}"
+    workload_ip: "{{ hostvars[groups['cloud_workload'][0]].private_ip }}"
+    dx_peers: "{{ [relay_ip, workload_ip] }}"
+  tasks:
+    - name: Save the TGW's workload-facing MTU
+      ansible.builtin.command: cat /sys/class/net/eth2/mtu
+      delegate_to: tgw
+      register: dx_workload_mtu
+      changed_when: false
+    - name: Exercise the appliance's DF check toward the workload
+      block:
+        - name: Lower the TGW's workload-facing MTU one byte below the required size
+          ansible.builtin.command: ip link set dev eth2 mtu 1549
+          delegate_to: tgw
+          changed_when: true
+        - name: Run the appliance health check
+          ansible.builtin.include_role: {name: network.evpn_gateway.evpn_health_check}
+        - name: Fail if the health check accepted the undersized path
+          ansible.builtin.fail:
+      rescue:
+        - name: Read the path MTU the appliance learned
+          ansible.builtin.command: ip -4 route get {{ workload_ip }} from {{ tunnel.onprem_ip }}
+          register: dx_path
+          changed_when: false
+        - name: Require the appliance jumbo probe to fail on the injected MTU
+          ansible.builtin.assert:
+            that:
+              - "ansible_failed_task.name == 'HEALTH [onprem]: Direct Connect path reaches each workload VTEP'"
+              - "'100% packet loss' in _evpn_health_check_dx_ping.results[0].stdout"
+              - dx_path.stdout is search('mtu 1549\\b')
+        - name: Raise the TGW's workload-facing MTU to exactly the required size
+          ansible.builtin.command: ip link set dev eth2 mtu 1550
+          delegate_to: tgw
+          changed_when: true
+        - name: Expire the appliance's learned path MTU
+          ansible.builtin.command: ip -4 route flush cache
+          changed_when: true
+        - name: Require the appliance probe to pass at the required size
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_health_check
+            tasks_from: direct_connect
+      always:
+        - name: Restore the TGW's workload-facing MTU
+          ansible.builtin.command: ip link set dev eth2 mtu {{ dx_workload_mtu.stdout }}
+          delegate_to: tgw
+          changed_when: true
+        - name: Expire the appliance's cached path MTU
+          ansible.builtin.command: ip -4 route flush cache
+          changed_when: true
+    - name: Exercise carrier loss as seen by the appliance
+      block:
+        - name: Save the TGW return route, which link down deletes
+          ansible.builtin.command: ip -4 route show exact {{ tunnel.network_cidr }} dev eth3
+          register: tgw_route
+          delegate_to: tgw
+          changed_when: false
+          failed_when: tgw_route.rc != 0 or tgw_route.stdout_lines | length != 1
+        - name: Take the TGW's DX link down
+          ansible.builtin.command: ip link set dev eth3 down
+          delegate_to: tgw
+          changed_when: true
+        - name: Wait for the main table to have no VPC routes and require both policy rules per VPC
+          ansible.builtin.shell: |
+            set -eo pipefail
+            routes=$(ip -4 route show table main root {{ item }})
+            test -z "$routes"
+            ip -4 rule show pref {{ 3000 + 2 * vpc_index }} to {{ item }} |
+              grep -wF 'from all to {{ item }} lookup main suppress_prefixlength {{ (item | ansible.utils.ipaddr('prefix')) - 1 }}'
+            ip -4 rule show pref {{ 3001 + 2 * vpc_index }} to {{ item }} | grep -E 'from all to {{ item }} (lookup main )?blackhole'
+          loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] }}"
+          loop_control:
+            index_var: vpc_index
+          changed_when: false
+          retries: 6
+        - name: Wait for both VPCs to hit the kernel blackhole from the VTEP and management addresses
+          ansible.builtin.command: ip -4 route get {{ item.0 }} from {{ item.1 }}
+          loop: "{{ dx_peers | product([tunnel.onprem_ip, ansible_host]) }}"
+          changed_when: false
+          register: dx_lookup
+          failed_when: "dx_lookup.rc == 0 or 'RTNETLINK answers: Invalid argument' not in dx_lookup.stderr"
+          retries: 6
+      always:
+        - name: Bring the TGW link up
+          ansible.builtin.command: ip link set dev eth3 up
+          delegate_to: tgw
+          changed_when: true
+        - name: Restore the TGW return route
+          ansible.builtin.command: ip -4 route replace {{ tgw_route.stdout }} dev eth3
+          delegate_to: tgw
+          changed_when: true
+          when: tgw_route.stdout_lines | default([]) | length == 1
+    - name: Wait for both FRR routes over the uplink and check their policy rules before teardown
+      ansible.builtin.shell: |
+        set -eo pipefail
+        ip route get {{ item.1 }} from {{ tunnel.onprem_ip }} | grep -wF 'via {{ tunnel.next_hop }} dev eth1'
+        ip route show exact {{ item.0 }} proto 196 | grep -wF 'via {{ tunnel.next_hop }} dev eth1'
+        ip -4 rule show to {{ item.0 }} |
+          grep -wF 'from all to {{ item.0 }} lookup main suppress_prefixlength {{ (item.0 | ansible.utils.ipaddr('prefix')) - 1 }}'
+        ip -4 rule show to {{ item.0 }} | grep -E 'from all to {{ item.0 }} (lookup main )?blackhole'
+      loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] | zip(dx_peers) }}"
+      changed_when: false
+      retries: 24
+    - name: Wait for the appliance's EVPN BGP session to the relay to be Established
+      ansible.builtin.command: timeout 5 podman exec frr vtysh -c 'show bgp l2vpn evpn summary json'
+      register: dx_evpn
+      until: >-
+        dx_evpn.rc == 0 and dx_evpn.stdout is match('^\s*\{') and
+        (dx_evpn.stdout | from_json).get('peers', {}).get(relay_ip, {}).get('state') == 'Established'
+      changed_when: false
+      retries: 24
+    - name: Wait for one reply from each recovered DX peer
+      ansible.builtin.command: ping -c 1 -W 1 -I {{ tunnel.onprem_ip }} {{ item }}
+      loop: "{{ dx_peers }}"
+      changed_when: false
+      retries: 6
+      delay: 1
+    - name: Require zero loss from the VTEP over the recovered DX link
+      ansible.builtin.command: ping -c 3 -i 0.2 -w 3 -I {{ tunnel.onprem_ip }} {{ item }}
+      loop: "{{ dx_peers }}"
+      register: dx_recovered_ping
+      failed_when: "dx_recovered_ping.rc != 0 or ' 0% packet loss' not in dx_recovered_ping.stdout"
+      changed_when: false
