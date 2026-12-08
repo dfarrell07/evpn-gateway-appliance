@@ -27,7 +27,8 @@
 #       containers-storage:localhost/evpn-gateway-appliance-ci:local).
 #   REGISTRY_AUTH_FILE   pull secret for the export (default: local docker config; used only if present)
 #   ARTIFACTS    local dir the lane's artifacts are collected into (default /tmp/ega/artifact; Prow
-#                sets it). For a remote target they are copied back here off the target.
+#                sets it), under ega-e2e or ega-molecule. A remote lane writes to a per-run directory
+#                on the target, and only that run's artifacts replace the local directory.
 #   EGA_SCENARIOS, EGA_STAGE
 #       comma-separated scenario names and lifecycle stage passed through
 #       to the target. entrypoint_e2e.sh discovers all scenario definitions by default.
@@ -65,20 +66,21 @@ REGISTRY_AUTH_FILE="${REGISTRY_AUTH_FILE:-${HOME:-}/.docker/config.json}"
 auth=()
 [[ -f "${REGISTRY_AUTH_FILE}" ]] && auth=(--authfile "${REGISTRY_AUTH_FILE}")
 
-# Local dir the e2e artifacts are collected into; Prow sets ARTIFACTS. For a remote target the
-# lane writes to a fixed path on the target and we copy it back here; for a local run the lane
+# Local dir the lane's artifacts are collected into; Prow sets ARTIFACTS. Each lane gets its own
+# subdirectory, so one lane's collection cannot mix with another's. For a remote target the lane
+# writes to a per-run path on the target and we copy it back here; for a local run the lane
 # writes straight here.
 readonly ARTIFACTS="${ARTIFACTS:-/tmp/ega/artifact}"
+lane_name="${EGA_ENTRYPOINT#entrypoint_}"
+readonly lane_dest="${ARTIFACTS}/ega-${lane_name%.sh}"
 
 # Target transport: remote (ssh/scp with SSH_OPTS) or local (run directly). lane_artifacts is
 # where run.sh writes on the target (copied back for remote; already local otherwise).
 if [[ -n "${SSH_REMOTE:-}" ]]; then
     read -r -a ssh_opts <<< "${SSH_OPTS:-}"
     echo "run_remote: target is remote -> ${SSH_REMOTE}"
-    lane_artifacts=/tmp/ega/artifact
 else
     echo "run_remote: target is local"
-    lane_artifacts="${ARTIFACTS}"
 fi
 
 # Scratch staging dir (the same path is created on the target). On exit, tear down the target:
@@ -86,12 +88,20 @@ fi
 # its own clab topology). Runs on the VM too when remote -- best-effort, harmless if already gone.
 WORK="$(mktemp -d)"
 readonly WORK
+# A remote lane writes to a directory only this run uses, so a copy-back carries none of an earlier
+# run's logs and none from scenarios this run did not select.
+if [[ -n "${SSH_REMOTE:-}" ]]; then
+    readonly lane_artifacts="/tmp/ega/artifact-${WORK##*/}"
+else
+    readonly lane_artifacts="${lane_dest}"
+fi
 cleanup() {
     rm -rf "${WORK}"
-    # Leave the artifact dir (/tmp/ega/artifact): it is the collected output locally, and already
-    # copied back from a remote target. The rest under /tmp/ega is scratch (the extracted source
-    # and the work dir, which holds the throwaway key).
+    # A local run keeps its artifact dir: it is the collected output. A remote one was already
+    # copied back, so its per-run dir goes with the rest under /tmp/ega, which is scratch (the
+    # extracted source and the work dir, which holds the throwaway key).
     local teardown='podman rm -f mirror >/dev/null 2>&1 || true; rm -rf /tmp/ega/build /tmp/ega/work /tmp/ega/empty-auth.json /etc/containers/registries.conf.d/99-local.conf'
+    if [[ -n "${SSH_REMOTE:-}" ]]; then teardown+="; rm -rf ${lane_artifacts}"; fi
     if [[ -n "${SSH_REMOTE:-}" ]]; then
         # shellcheck disable=SC2029 # client-side expansion is intended; the remote shell gets the final path
         ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "rm -rf '${WORK}'; sudo sh -c '${teardown}'" >/dev/null 2>&1 || true
@@ -230,11 +240,12 @@ lane_rc=0; run_step lane.sh || lane_rc=$?
 # the lane's artifact dir back into the local ARTIFACTS dir -- run.sh made it world-readable, so
 # the SSH user can tar it without sudo. For a local run the lane already wrote straight there.
 if [[ -n "${SSH_REMOTE:-}" ]]; then
-    banner "collect artifacts -> ${ARTIFACTS}"
-    mkdir -p "${ARTIFACTS}"
+    banner "collect artifacts -> ${lane_dest}"
+    rm -rf "${lane_dest}"
+    mkdir -p "${lane_dest}"
     # shellcheck disable=SC2029 # client-side expansion is intended; the remote shell gets the final path
     if ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "tar -C '${lane_artifacts}' -cf - . 2>/dev/null" \
-        | tar -C "${ARTIFACTS}" -xf - 2>/dev/null; then :; else
+        | tar -C "${lane_dest}" -xf - 2>/dev/null; then :; else
         echo "run_remote: artifact copy-back failed or nothing to collect (continuing)" >&2
     fi
 fi
