@@ -1,5 +1,5 @@
 ---
-# Standalone workload VTEP for the emulated scenario (inventory peers, no discovery).
+# Standalone workload VTEP for scenarios with inventory peers.
 
 - name: Deploy cloud workload (standalone VTEP)
   hosts: cloud_workload

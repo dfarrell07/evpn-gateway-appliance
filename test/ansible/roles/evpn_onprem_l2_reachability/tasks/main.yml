@@ -39,6 +39,7 @@
       register: _l2_pod_macip
       until: >-
         _l2_pod_macip.rc == 0
+        and _l2_pod_macip.stdout is match('^\s*\{')
         and _evpn_onprem_l2_reachability_speaker.resources[0].status.hostIP in (_l2_pod_macip.stdout | from_json).get('paths', []) | flatten
         | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
         | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
@@ -63,8 +64,25 @@
 - name: "L2POD [onprem]: send ARP to the gateway so the appliance learns the host's MAC and IP"
   ansible.builtin.command: ip netns exec {{ _l2_host_ns }} arping -c 1 -w 3 -I eth0 -s {{ _l2_host_ip }} {{ l2_stretch.onprem_gateway }}
   register: _evpn_onprem_l2_reachability_arp
+  when: not (l2_recovery | default(false) | bool)
   until: _evpn_onprem_l2_reachability_arp.rc == 0
   retries: 5
+  delay: 2
+  changed_when: false
+
+- name: "L2POD [k8s]: the pod's VNI has the appliance as a remote VTEP"
+  kubernetes.core.k8s_exec:
+    namespace: "{{ frr_kubernetes_namespace }}"
+    pod: "{{ _evpn_onprem_l2_reachability_speaker.resources[0].metadata.name }}"
+    container: frr
+    command: vtysh -c "show evpn vni {{ 10000 + l2_stretch.vlan }} json"
+  delegate_to: localhost
+  register: _evpn_onprem_l2_reachability_vni
+  until: >-
+    (_evpn_onprem_l2_reachability_vni.rc | default(1)) == 0
+    and _evpn_onprem_l2_reachability_vni.stdout is match('^\s*\{')
+    and tunnel.onprem_ip in ((_evpn_onprem_l2_reachability_vni.stdout | from_json).get('remoteVteps', []) | map(attribute='ip'))
+  retries: 20
   delay: 2
   changed_when: false
 
@@ -80,6 +98,7 @@
   register: _evpn_onprem_l2_reachability_routes
   until: >-
     (_evpn_onprem_l2_reachability_routes.rc | default(1)) == 0
+    and _evpn_onprem_l2_reachability_routes.stdout is match('^\s*\{')
     and tunnel.onprem_ip in (_evpn_onprem_l2_reachability_routes.stdout | from_json).get('paths', []) | flatten
     | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
     | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
@@ -119,10 +138,10 @@
   delay: 2
   changed_when: false
 
-# Warm up each path with one packet and retries, then measure three packets once.
+# Recovery waits for the routes above. Only the initial probes warm up before the counted sample.
 - name: "L2POD [onprem]: ping the pod's stretched address"
   ansible.builtin.command: ping -c {{ item }} -t 1 -W 5 -I {{ l2_stretch.onprem_gateway }} {{ _l2_pod_ip }}
-  loop: [1, 3]
+  loop: "{{ _l2_ping_counts }}"
   retries: "{{ 10 if item == 1 else 0 }}"
   delay: 2
   register: _l2_pod_ping
@@ -155,7 +174,7 @@
 
 - name: "L2POD [onprem]: ping the pod from the simulated host"
   ansible.builtin.command: ip netns exec {{ _l2_host_ns }} ping -c {{ item }} -t 1 -W 5 {{ _l2_pod_ip }}
-  loop: [1, 3]
+  loop: "{{ _l2_ping_counts }}"
   retries: "{{ 10 if item == 1 else 0 }}"
   delay: 2
   register: _evpn_onprem_l2_reachability_to_pod_ping
@@ -173,7 +192,7 @@
     namespace: "{{ _l2_workload.namespace }}"
     pod: "{{ _l2_workload.name }}"
     command: ping -c {{ item }} -t 1 -W 5 -I {{ _l2_pod_ip }} {{ _l2_host_ip }}
-  loop: [1, 3]
+  loop: "{{ _l2_ping_counts }}"
   retries: "{{ 10 if item == 1 else 0 }}"
   delay: 2
   delegate_to: localhost

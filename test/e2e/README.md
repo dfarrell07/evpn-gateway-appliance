@@ -1,6 +1,6 @@
-# Emulated EVPN end-to-end lane (CORENET-7508)
+# EVPN end-to-end lane (CORENET-7508)
 
-This lane deploys the on-prem appliance, relay and an emulated workload as a three-AS BGP
+This lane deploys the on-prem appliance, relay and workload peers in a BGP
 EVPN fabric and validates control-plane and data-plane behavior, using the collection's
 own `playbooks/deploy.yml` as the thing under test. It is the simulated-topology gate
 (L7) described in `plans/context/evpn-aws/pipeline-spec.md` and `ci-bootstrap-spec.md`.
@@ -27,7 +27,7 @@ order. Set `EGA_SCENARIOS` to comma-separated names to select scenarios and thei
 (a single name selects just that scenario):
 
 ```bash
-sudo EGA_SCENARIOS=emulated test/e2e/run.sh
+sudo EGA_SCENARIOS=kind test/e2e/run.sh
 ```
 
 Each scenario defines its topology, inventory and ordered playbook sequence. Scenarios
@@ -45,7 +45,7 @@ both appliances, the relay, and the workload VTEP, then runs the multihoming
 assertions. Run both scenarios in the shared lane with:
 
 ```bash
-EGA_SCENARIOS=emulated,multihoming test/e2e/run_remote.sh
+EGA_SCENARIOS=kind,multihoming test/e2e/run_remote.sh
 ```
 
 For image exports on a host with a small `/tmp`, set `TMPDIR=/var/tmp` before
@@ -105,11 +105,12 @@ test/
     entrypoint_e2e.sh     iterate scenarios: clab deploy -> scenario playbooks -> teardown
     entrypoint_molecule.sh  molecule in-container steps: test selected scenarios
     topology/
-      emulated.clab.yml   the emulated fabric
       kind.clab.yml       appliance, relay, and TGW attached to the kind network bridge
+      multihoming.clab.yml  dual appliances, shared edge, relay and standalone workload VTEP
     inventory/
       emulated/           e2e Ansible inventory + group_vars for the emulated fabric
       kind/               e2e Ansible inventory + group_vars for the kind scenario
+      multihoming/        dual-appliance and standalone-VTEP inventory for multihoming
     scenarios/            *.env definitions: topology, inventory, ordered playbooks
     kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
     ee/                   execution-environment definition + build.sh (make ee-image)
@@ -166,7 +167,7 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
   `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
   written here until diagnostics/JUnit capture is added (see Testing plan).
-- `EGA_SCENARIOS` — comma-separated scenario names, e.g. `emulated,other`; defaults to all
+- `EGA_SCENARIOS` — comma-separated scenario names, e.g. `kind,multihoming`; defaults to all
   `scenarios/*.env` definitions. A single name is supported through the same interface.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
@@ -210,8 +211,8 @@ Explicitly select one scenario to leave its lab up for inspection with `EGA_STAG
 then tear down that same scenario with `EGA_STAGE=destroy`:
 
 ```bash
-sudo EGA_SCENARIOS=emulated EGA_STAGE=deploy test/e2e/run.sh
-sudo EGA_SCENARIOS=emulated EGA_STAGE=destroy test/e2e/run.sh
+sudo EGA_SCENARIOS=kind EGA_STAGE=deploy test/e2e/run.sh
+sudo EGA_SCENARIOS=kind EGA_STAGE=destroy test/e2e/run.sh
 ```
 
 ## run_remote.sh — remote target (or local, no target)
@@ -317,9 +318,9 @@ qualification are outside this scenario.
 
 ## Status
 
-Deploy + the collection's health check pass end to end: three-AS eBGP, Type-2/3 exchange,
-and bidirectional L2 reachability across the fabric. Still to add: explicit pytest
-assertions (Type-2/3, BUM, isolation) and the Prow/CI job wiring (cross-repo).
+The [kind scenario](kind/README.md) checks EVPN routes and host/pod traffic before and after
+the appliance and relay FRR restarts, and each host's metrics after its crash. Pytest fixtures,
+per-scenario JUnit reporting and the cross-repository Prow job are still pending.
 
 ## Testing plan (not yet built)
 
@@ -343,7 +344,7 @@ EVPN-state isolation).
 
 **Orchestration.** CI calls `run.sh` once; the runner only sets env and collects artifacts.
 `entrypoint_e2e.sh` calls `run_scenario` for every selected `scenarios/<name>.env`, with a
-fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=emulated` narrows a run
+fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=kind` narrows a run
 for local iteration without a separate single-scenario interface. Add scenario definitions
 as new assertions land; pytest fixtures and per-scenario JUnit evidence remain future work.
 

@@ -1,0 +1,43 @@
+---
+- name: Wait for the relay's EVPN sessions before sampling recovery traffic
+  hosts: cloud_infra
+  any_errors_fatal: true
+  become: true
+  gather_facts: false
+  pre_tasks:
+    - name: Get the kind nodes
+      kubernetes.core.k8s_info:
+        kind: Node
+      register: _nodes
+      failed_when: _nodes.resources | default([]) | length == 0
+      delegate_to: localhost
+      become: false
+
+    - name: Rediscover the running speakers after this restart
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_cloud_infra
+        tasks_from: discover_peers
+
+    - name: Require a discovered speaker on every kind node
+      vars:
+        _speaker_nodes: "{{ _evpn_cloud_infra_frr_pods.resources | map(attribute='spec.nodeName') | unique | sort }}"
+        _kind_nodes: "{{ _nodes.resources | map(attribute='metadata.name') | sort }}"
+      ansible.builtin.assert:
+        that:
+          - _speaker_nodes == _kind_nodes
+        fail_msg: "Kind nodes {{ _kind_nodes }}, running speakers {{ _speaker_nodes }}."
+  roles:
+    - network.evpn_gateway.evpn_health_check
+
+- name: Check the production routes and traffic after the restart
+  ansible.builtin.import_playbook: l2_pod.yml
+  vars:
+    l2_create_workload: false
+    l2_recovery: true
+
+- name: Check the staging routes and traffic after the restart
+  ansible.builtin.import_playbook: l2_pod.yml
+  vars:
+    l2_stretch_index: 1
+    l2_create_workload: false
+    l2_recovery: true
