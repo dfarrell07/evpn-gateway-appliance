@@ -30,8 +30,10 @@ order. Set `EGA_SCENARIOS` to comma-separated names to select scenarios and thei
 sudo EGA_SCENARIOS=emulated test/e2e/run.sh
 ```
 
-Each scenario defines its topology, inventory and ordered playbook sequence. Scenarios
-run sequentially with separate work/artifact subdirectories and containerlab names
+Each scenario defines its topology, inventory, ordered playbooks and `required_groups`.
+Before deploying the lab, the runner requires at least one declared group and at least
+one host per group in its inventory. This does not catch a task skipped by `when:`.
+Scenarios run sequentially with separate work/artifact subdirectories and containerlab names
 (`ega-<scenario>`). A failed scenario is cleaned up in `full` mode; later scenarios still
 run, and the lane fails if any scenario fails. Both runners forward `EGA_SCENARIOS` and
 `EGA_STAGE`; scenario iteration and topology selection stay inside the entrypoint.
@@ -163,9 +165,12 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_WORK_DIR` — host dir for the lab working files (the clab lab dir, the ephemeral SSH
   keypair, the staged inventory), mounted at the same path on host and in-container so the
   sibling node/EE containers can bind from it (default `/tmp/ega/work`).
-- `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
-  `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
-  written here until diagnostics/JUnit capture is added (see Testing plan).
+- `EGA_ARTIFACT_DIR` — a scenario that fails in deployment or validation writes `<scenario>/<node>.log`
+  before teardown, best-effort, with
+  FRR and kernel networking state, WireGuard status, IPsec policy and counters, and up to
+  150 journal lines each for frr-container, frr-metrics and ipsec. Kind also writes
+  `frr-k8s.log` with up to 150 lines per FRR pod. Collection is limited to 10 seconds per node
+  and 60 seconds per scenario (plus kill grace). Defaults to `$ARTIFACTS/ega-e2e`, then `/tmp/ega/artifact`.
 - `EGA_SCENARIOS` — comma-separated scenario names, e.g. `emulated,other`; defaults to all
   `scenarios/*.env` definitions. A single name is supported through the same interface.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
@@ -244,7 +249,7 @@ host, which is then the rootful one.
 - `ARTIFACTS` — local dir the lane's artifacts are collected into (default `/tmp/ega/artifact`;
   Prow sets it). For a remote target they are copied back off the target into it (even on failure);
   `run.sh` makes the artifact dir world-readable on exit so the SSH user can collect it without
-  `sudo`. Empty for now — see `EGA_ARTIFACT_DIR` under `run.sh` and the Testing plan.
+  `sudo`.
 
 ### Usage
 
