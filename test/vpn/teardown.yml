@@ -1,0 +1,10 @@
+---
+- name: Tear down the project VPN resources
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run the VPN teardown
+      ansible.builtin.include_role:
+        name: evpn_aws_infra
+        tasks_from: teardown_vpn

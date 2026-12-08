@@ -96,6 +96,7 @@ neither appliance needs a direct peer session or relaxed AS-path loop checks.
 
 ```text
 test/
+  vpn/                    offline VPN lifecycle with the AWS CLI v1 and amazon.aws against fake EC2 (make check-ansible-vpn)
   ansible/                test-only collection (network.evpn_gateway_test): on-prem and AWS VPN sim roles + playbooks; installed into the EE
   e2e/
     run.sh                run a lane locally (rootful): podman run the toolchain image, run ${EGA_ENTRYPOINT}

@@ -26,6 +26,11 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | `evpn_cloud_workload` | Standalone workload VTEP for the emulated scenario. |
 | `evpn_aws_vpn_sim` | IPsec scenario only: two Libreswan responder connections per appliance VPN on the TGW plus FRR ASN 64512 advertising the VPC CIDRs plus the non-VPC test prefix 192.0.2.0/24 and installing the learned on-prem route. Uses the node image's FRR service. |
 
+The [offline VPN check](../vpn/run.py) exercises `evpn_aws_infra` with the pair's tunnel fixtures.
+It checks provisioning retries, both tunnels' settings, refusal before writes with one or both VPNs,
+per-appliance handoff, attachment waits, teardown errors and reprovisioning. Key redaction checks
+cover provisioning, handoff and teardown.
+
 ## Playbooks
 
 | Playbook | When | What |
