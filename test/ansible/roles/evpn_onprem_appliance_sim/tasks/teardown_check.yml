@@ -104,6 +104,14 @@
       changed_when: false
       failed_when: _ega_frr_routes.rc != 0 or _ega_frr_routes.stdout | from_json | length > 0
 
+    - name: "TEARDOWN [onprem]: No DX policy rules remain for either VPC"
+      ansible.builtin.command: ip -4 rule show to {{ item }}
+      loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] }}"
+      register: _evpn_onprem_appliance_sim_dx_rules
+      changed_when: false
+      failed_when: _evpn_onprem_appliance_sim_dx_rules.rc != 0 or _evpn_onprem_appliance_sim_dx_rules.stdout != ''
+      when: tunnel.type == 'direct-connect'
+
     - name: "TEARDOWN [onprem]: Undoing the Direct Connect ARP setting touches no other key"
       block:
         # A Direct Connect host whose own files set arp_announce (last in the "-" and "/" form sysctl also takes),

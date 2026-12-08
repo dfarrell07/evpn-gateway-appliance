@@ -10,3 +10,4 @@ tunnel:
 
 # No AWS in emulation.
 evpn_health_check_dx_telemetry: false
+evpn_aws_vpn_sim_management_ip: 172.20.20.13
