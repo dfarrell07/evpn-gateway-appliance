@@ -109,5 +109,9 @@
         name: network.evpn_gateway_test.evpn_multihoming_test
         tasks_from: workload
 
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=multihoming
+
 - name: Exercise relay outages after both appliances have recovered
   ansible.builtin.import_playbook: relay_ha.yml

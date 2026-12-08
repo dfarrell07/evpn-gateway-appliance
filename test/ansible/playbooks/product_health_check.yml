@@ -1,0 +1,35 @@
+---
+- name: Run the standalone product health check
+  ansible.builtin.import_playbook: network.evpn_gateway.health_check
+
+- name: Require standalone health results from every appliance and relay
+  hosts: localhost
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Require both groups to have hosts
+      ansible.builtin.assert:
+        that:
+          - groups.get('onprem', []) | length > 0
+          - groups.get('cloud_infra', []) | length > 0
+
+    - name: Require a remote VTEP result for each appliance stretch
+      vars:
+        _vtep_checks: "{{ hostvars[item]._evpn_onprem_appliance_health_remote_vtep.results | default([]) }}"
+        _checked_vteps: "{{ _vtep_checks | selectattr('stdout', 'defined') | rejectattr('stdout', 'equalto', '') | list }}"
+      ansible.builtin.assert:
+        that:
+          - _checked_vteps | length > 0
+          - _checked_vteps | length == hostvars[item].evpn_stretches | length
+      loop: "{{ groups['onprem'] }}"
+
+    - name: Require each relay to complete strict health checks
+      ansible.builtin.assert:
+        that:
+          - hostvars[item].evpn_health_check_workload | default(false) | bool
+          - hostvars[item]._evpn_cloud_infra_health_vxlan_ifaces.rc | default(-1) == 0
+      loop: "{{ groups['cloud_infra'] }}"
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=product-healthcheck
