@@ -4,9 +4,22 @@
 - name: L2 pod reachability on the primary CUDN
   hosts: onprem_appliances
   vars:
-    _l2_host_ns: "vm-{{ stretches[0].name }}"
-    _l2_host_ip: "{{ stretches[0].subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(10) }}"
+    l2_stretch: "{{ stretches[l2_stretch_index | default(0)] }}"
+    _l2_workload: "{{ kind_workloads[l2_stretch.name] }}"
+    _l2_cudn: "ega-evpn-{{ l2_stretch.name }}"
+    _l2_host_ns: "vm-{{ l2_stretch.name }}"
+    _l2_host_ip: "{{ l2_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(10) }}"
     ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
   roles:
     - network.evpn_gateway_test.evpn_kind_workload
     - network.evpn_gateway_test.evpn_onprem_l2_reachability
+  post_tasks:
+    - name: Record the host and pod addresses for the per-VNI checks
+      vars:
+        _addresses:
+          host_ip: "{{ _l2_host_ip }}"
+          pod_ip: "{{ _l2_pod_ip }}"
+          host_mac: "{{ (_evpn_onprem_l2_reachability_link.stdout | from_json | first).address }}"
+          pod_mac: "{{ _l2_pod_mac }}"
+      ansible.builtin.set_fact:
+        _l2_endpoints: "{{ _l2_endpoints | default({}) | combine({l2_stretch.name: _addresses}) }}"
