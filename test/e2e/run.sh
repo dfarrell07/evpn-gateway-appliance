@@ -14,8 +14,10 @@
 #   EGA_EE_IMAGE      execution environment that runs deploy.yml (make ee-image)  [default: localhost/evpn-gateway-appliance-ee:local]
 #   EGA_WORK_DIR      host dir for the lab working files (clab lab dir, keys, inventory);
 #                     mounted at the same path on host and in-container  [default: /tmp/ega/work]
-#   EGA_ARTIFACT_DIR  host dir for produced artifacts (reserved; nothing is written here yet);
-#                     out of the checkout, Prow sets this to $ARTIFACTS  [default: /tmp/ega/artifact]
+#   EGA_ARTIFACT_DIR  host dir for per-node failure diagnostics;
+#                     defaults to $ARTIFACTS/ega-e2e when set, otherwise /tmp/ega/artifact
+#   EGA_PLAYBOOKS     space-separated playbooks to run in place of each scenario's own list (ignored by
+#                     multihoming; skips the required-results check); passed through when set
 #   EGA_SCENARIOS     comma-separated scenario names; entrypoint discovers all by default
 #   EGA_STAGE         full (deploy+validate+teardown) | deploy (leave up) | destroy  [default: full]
 #                     e2e deploy/destroy require one explicit EGA_SCENARIOS name
@@ -28,7 +30,8 @@ EGA_E2E_IMAGE="${EGA_E2E_IMAGE:-localhost/evpn-gateway-appliance-ci:local}"
 EGA_NODE_IMAGE="${EGA_NODE_IMAGE:-localhost/evpn-appliance-rhel10:nested-ci}"
 EGA_EE_IMAGE="${EGA_EE_IMAGE:-localhost/evpn-gateway-appliance-ee:local}"
 EGA_WORK_DIR="${EGA_WORK_DIR:-/tmp/ega/work}"
-EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR:-/tmp/ega/artifact}"
+default_artifact_dir="${ARTIFACTS:+$ARTIFACTS/ega-e2e}"
+EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR:-${default_artifact_dir:-/tmp/ega/artifact}}"
 EGA_SCENARIOS="${EGA_SCENARIOS:-}"
 EGA_STAGE="${EGA_STAGE:-full}"
 # The in-container script this lane runs. Defaults to the e2e entrypoint so a direct call
@@ -78,6 +81,12 @@ if [ "${EGA_ENTRYPOINT:-entrypoint_e2e.sh}" = entrypoint_e2e.sh ]; then
 	modprobe xt_comment
 fi
 
+# Playbook names or paths only, so nothing but a list reaches the container's environment.
+if [[ ! "${EGA_PLAYBOOKS:-a}" =~ ^[A-Za-z0-9_./\ -]+$ ]]; then
+	echo "error: EGA_PLAYBOOKS must be space-separated playbook names" >&2
+	exit 2
+fi
+
 mkdir -p "$EGA_WORK_DIR" "$EGA_ARTIFACT_DIR"
 # containerlab runs in this container but creates the node containers as siblings on the
 # host. To wire their veths it needs to see the nodes' host PIDs (--pid=host) and share
@@ -95,6 +104,7 @@ rc=0
 	-v "$EGA_ARTIFACT_DIR:$EGA_ARTIFACT_DIR:Z" \
 	-e "EGA_NODE_IMAGE=$EGA_NODE_IMAGE" \
 	-e "EGA_EE_IMAGE=$EGA_EE_IMAGE" \
+	-e EGA_PLAYBOOKS \
 	-e "EGA_SCENARIOS=$EGA_SCENARIOS" \
 	-e "EGA_RUNTIME_SOCK=$EGA_RUNTIME_SOCK" \
 	-e "EGA_WORK_DIR=$EGA_WORK_DIR" \
