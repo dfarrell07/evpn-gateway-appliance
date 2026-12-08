@@ -1,0 +1,66 @@
+---
+# Any reason counts: losing both uplinks, even briefly, leaves a startupDelay hold-down instead of uplinkDown.
+- name: Require FRR to track the available uplinks without requesting access protodown
+  vars:
+    tracking: "{{ evpn_multihoming_test_tunnel_tracking.stdout | from_json }}"
+  ansible.builtin.command: timeout 10 podman exec frr vtysh -c "show evpn json"
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_tunnel_tracking
+  changed_when: false
+  retries: "{{ tracking_retries | default(15) }}"
+  delay: 1
+  until:
+    - evpn_multihoming_test_tunnel_tracking.rc == 0
+    - tracking.uplinkConfigCount == 2 and tracking.uplinkActiveCount == relay_devices | length
+    - tracking.protodownReasons | default([]) | length == 0
+
+# The TGW may still send replies down the old tunnel after A has switched.
+# Read A's outbound routes after the TGW's, immediately before sampling.
+- name: Wait for both directions to the relay and the workload to use an available tunnel
+  ansible.builtin.command: ip -j route get {{ item.lookup }} ipproto icmp
+  delegate_to: "{{ item.host }}"
+  loop:
+    - {host: tgw, lookup: "{{ failed_vtep }} from {{ hostvars['relay'].private_ip }} iif eth1"}
+    - {host: tgw, lookup: "{{ failed_vtep }} from {{ hostvars['workload'].private_ip }} iif eth2"}
+    - {host: appliance-a, lookup: "{{ hostvars['workload'].private_ip }} from {{ failed_vtep }}"}
+    # With both tunnels up, read this route immediately before fault injection.
+    - {host: appliance-a, lookup: "{{ hostvars['relay'].private_ip }} from {{ failed_vtep }}", check: "{{ relay_devices | length == 1 }}"}
+  when: item.check | default(true)
+  register: evpn_multihoming_test_relay_route
+  changed_when: false
+  retries: 25
+  delay: 2
+  until:
+    - evpn_multihoming_test_relay_route.rc == 0
+    - (evpn_multihoming_test_relay_route.stdout | from_json | first).dev in relay_devices
+
+- &both_next_hops
+  name: Require both appliances to be active next hops while one tunnel is down
+  vars:
+    next_hops: >-
+      {{ (evpn_multihoming_test_segment.stdout | from_json).vteps | default([])
+         | selectattr('nexthopId', 'defined') | map(attribute='vtep') | sort }}
+  ansible.builtin.command: timeout 10 podman exec frr vtysh -c "show evpn es {{ esi }} json"
+  register: evpn_multihoming_test_segment
+  changed_when: false
+  failed_when: evpn_multihoming_test_segment.rc != 0 or next_hops != ([failed_vtep, surviving_vtep] | sort)
+  when: relay_devices | length == 1
+
+- name: Require zero loss from appliance A's VTEP to the relay and the workload
+  ansible.builtin.command: ping -c 5 -W 1 -I {{ failed_vtep }} {{ item }}
+  delegate_to: appliance-a
+  loop: ["{{ hostvars['relay'].private_ip }}", "{{ hostvars['workload'].private_ip }}"]
+  register: evpn_multihoming_test_relay_ping
+  changed_when: false
+  failed_when: evpn_multihoming_test_relay_ping.rc != 0 or evpn_multihoming_test_relay_ping.stdout is not search(ping_ok)
+
+- name: Require no protodown request to have appeared during the sample
+  ansible.builtin.command: timeout 10 podman exec frr vtysh -c "show evpn json"
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_sampled_tracking
+  changed_when: false
+  failed_when: >-
+    evpn_multihoming_test_sampled_tracking.rc != 0 or
+    (evpn_multihoming_test_sampled_tracking.stdout | from_json).protodownReasons | default([]) | length != 0
+
+- *both_next_hops

@@ -10,6 +10,12 @@
       ip xfrm $kind | awk '/^[[:space:]]*if_id 0x[12]([[:space:]]|$)/ {n++} END {print n+0}'; done
     leftover: src 192.0.2.10/32 dst 198.51.100.0/24 dir out if_id 1
   block:
+    - name: Require each VPC's policy rules to be gone after teardown
+      ansible.builtin.include_tasks: vpc_rules.yml
+      vars:
+        vpc_rules_present: false
+      when: tunnel.type | default('wireguard') == 'ipsec'
+
     - name: "TEARDOWN [onprem]: Count leftover IPsec XFRM states and policies"
       ansible.builtin.shell: "{{ count_owned }}"
       args:
