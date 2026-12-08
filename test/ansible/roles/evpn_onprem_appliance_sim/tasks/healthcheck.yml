@@ -14,6 +14,22 @@
   loop_control:
     label: "vm-{{ item.name }} → {{ item.cloud_gateway }}"
 
+- name: "HEALTH [onprem-sim]: DX overlay carries 1500-byte IPv4 packets in both directions"
+  when: tunnel.type | default('wireguard') == 'direct-connect'
+  block:
+    - name: Send a full-size DF ping from the simulated VM to the workload SVI
+      ansible.builtin.command: ip netns exec vm-{{ item.name }} ping -4 -c 1 -W 3 -M do -s 1472 {{ item.cloud_gateway }}
+      changed_when: false
+      loop: "{{ stretches }}"
+
+    - name: Send a full-size DF ping from the workload SVI to the simulated VM
+      delegate_to: "{{ groups['cloud_workload'] | default(['localhost']) | first }}"
+      ansible.builtin.command: >-
+        ping -4 -c 1 -W 3 -M do -s 1472 -I {{ item.cloud_gateway }}
+        {{ item.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(evpn_onprem_appliance_sim_vm_host | int) }}
+      changed_when: false
+      loop: "{{ stretches }}"
+
 # The emulated AWS side also advertises 192.0.2.0/24: the appliance must receive it from each AWS peer but keep it
 # out of BGP and the kernel, and must advertise only its tunnel.network_cidr (AC3).
 - name: "HEALTH [onprem-sim]: AWS underlay prefix policy"
