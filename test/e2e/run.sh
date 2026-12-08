@@ -14,8 +14,8 @@
 #   EGA_EE_IMAGE      execution environment that runs deploy.yml (make ee-image)  [default: localhost/evpn-gateway-appliance-ee:local]
 #   EGA_WORK_DIR      host dir for the lab working files (clab lab dir, keys, inventory);
 #                     mounted at the same path on host and in-container  [default: /tmp/ega/work]
-#   EGA_ARTIFACT_DIR  host dir for produced artifacts (reserved; nothing is written here yet);
-#                     out of the checkout, Prow sets this to $ARTIFACTS  [default: /tmp/ega/artifact]
+#   EGA_ARTIFACT_DIR  host dir for per-node failure diagnostics;
+#                     defaults to $ARTIFACTS/ega-e2e when set, otherwise /tmp/ega/artifact
 #   EGA_SCENARIOS     comma-separated scenario names; entrypoint discovers all by default
 #   EGA_STAGE         full (deploy+validate+teardown) | deploy (leave up) | destroy  [default: full]
 #                     e2e deploy/destroy require one explicit EGA_SCENARIOS name
@@ -28,7 +28,8 @@ EGA_E2E_IMAGE="${EGA_E2E_IMAGE:-localhost/evpn-gateway-appliance-ci:local}"
 EGA_NODE_IMAGE="${EGA_NODE_IMAGE:-localhost/evpn-appliance-rhel10:nested-ci}"
 EGA_EE_IMAGE="${EGA_EE_IMAGE:-localhost/evpn-gateway-appliance-ee:local}"
 EGA_WORK_DIR="${EGA_WORK_DIR:-/tmp/ega/work}"
-EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR:-/tmp/ega/artifact}"
+default_artifact_dir="${ARTIFACTS:+$ARTIFACTS/ega-e2e}"
+EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR:-${default_artifact_dir:-/tmp/ega/artifact}}"
 EGA_SCENARIOS="${EGA_SCENARIOS:-}"
 EGA_STAGE="${EGA_STAGE:-full}"
 # The in-container script this lane runs. Defaults to the e2e entrypoint so a direct call

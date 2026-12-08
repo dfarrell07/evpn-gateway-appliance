@@ -27,6 +27,9 @@
           loop: "{{ groups['onprem_appliances'] }}"
           loop_control:
             loop_var: appliance
+        - name: Record the required result
+          ansible.builtin.debug:
+            msg: EGA_RESULT=l2-pod-reachability
       always:
         - name: Remove the workload pod
           ansible.builtin.include_role:
