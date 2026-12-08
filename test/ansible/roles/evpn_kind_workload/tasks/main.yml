@@ -4,6 +4,11 @@
 - name: "L2POD [k8s]: apply the workload pod on the primary CUDN"
   kubernetes.core.k8s:
     state: present
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 180
     definition:
       apiVersion: v1
       kind: Pod
@@ -17,22 +22,11 @@
             args:
               - netexec
               - --http-port=8080
+            readinessProbe:
+              exec:
+                command: [curl, -fsS, --noproxy, '*', 'http://127.0.0.1:8080/hostname']
         restartPolicy: Always
-  delegate_to: localhost
-  run_once: true
-
-- name: "L2POD [k8s]: workload pod is Ready"
-  kubernetes.core.k8s_info:
-    kind: Pod
-    namespace: ega-evpn
-    name: ega-test-workload
   register: _l2_pod_pod
-  until: >-
-    _l2_pod_pod.resources | length > 0
-    and _l2_pod_pod.resources[0].status.conditions | default([]) | selectattr('type', '==', 'Ready') | map(attribute='status') | select('==', 'True') | list | length > 0
-  retries: 36
-  delay: 5
-  changed_when: false
   delegate_to: localhost
   run_once: true
 
@@ -41,10 +35,11 @@
 # network name, bare or namespaced.
 - name: "L2POD [k8s]: take the pod's primary (stretched) address and MAC"
   vars:
-    _l2_pod_networks: "{{ _l2_pod_pod.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | default('{}') | from_json }}"
+    _l2_pod_networks: "{{ _l2_pod_pod.result.metadata.annotations['k8s.ovn.org/pod-networks'] | default('{}') | from_json }}"
     _l2_pod_attachment: >-
       {{ _l2_pod_networks | dict2items
          | selectattr('key', 'in', ['ega-evpn-production', 'ega-evpn/ega-evpn-production'])
+         | selectattr('value.role', 'defined') | selectattr('value.role', '==', 'primary')
          | map(attribute='value') | list | first | default({}) }}
   ansible.builtin.set_fact:
     _l2_pod_ip: "{{ (_l2_pod_attachment.ip_address | default(_l2_pod_attachment.ip_addresses | default([], true) | first | default('', true), true)).split('/')[0] }}"
@@ -54,9 +49,9 @@
 - name: "L2POD [k8s]: the pod is attached to the primary CUDN"
   ansible.builtin.assert:
     that:
-      - _l2_pod_ip | length > 0
+      - _l2_pod_ip is ansible.utils.in_network(stretches[0].subnet)
       - _l2_pod_mac | length > 0
     fail_msg: >-
-      No ega-evpn-production entry in the pod-networks annotation;
-      annotation: {{ _l2_pod_pod.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | default('<missing>') }}
+      Expected the ega-evpn-production attachment to have role primary, a MAC and an IP in {{ stretches[0].subnet }};
+      annotation: {{ _l2_pod_pod.result.metadata.annotations['k8s.ovn.org/pod-networks'] | default('<missing>') }}
   run_once: true

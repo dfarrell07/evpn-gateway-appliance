@@ -12,8 +12,9 @@ sequence. `EGA_STAGE=deploy` leaves the cluster and containerlab up;
 `EGA_STAGE=destroy` tears both down. Any other exit destroys them.
 
 After the deploy, the scenario runs `network.evpn_gateway_test.l2_pod`:
-an agnhost pod on the primary CUDN whose type-2 route and stretched address
-the appliance must reach.
+the appliance selects the CUDN pod's Type-2 route via the pod node's VTEP, and the node selects the simulated host's route via the appliance VTEP.
+Each side's VXLAN FDB entry points the remote MAC at the remote VTEP.
+Appliance-to-pod and bidirectional host-to-pod probes require zero loss at TTL 1 and the expected HTTP hostname.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
