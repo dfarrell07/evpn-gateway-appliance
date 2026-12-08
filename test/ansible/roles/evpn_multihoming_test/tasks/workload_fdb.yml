@@ -1,0 +1,38 @@
+---
+- name: Resolve the workload kernel's edge MAC through the exact active VTEPs
+  vars:
+    expected_vteps: "{{ active_appliances | default(groups['onprem_appliances']) | map('extract', hostvars, ['tunnel', 'onprem_ip']) | sort }}"
+  kubernetes.core.k8s_exec:
+    kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
+    namespace: "{{ workload_speaker.metadata.namespace }}"
+    pod: "{{ workload_speaker.metadata.name }}"
+    container: frr
+    command: |
+      python3 -c '
+      import json, sys
+      from subprocess import check_output
+      vni = 10100
+      ports = json.loads(check_output(["bridge", "-j", "vlan", "tunnelshow"]))
+      (dev, vlan), = ((port["ifname"], tunnel["vlan"] + vni - tunnel["tunid"])
+                     for port in ports for tunnel in port["tunnels"]
+                     if tunnel["tunid"] <= vni <= tunnel.get("tunidEnd", tunnel["tunid"]))
+      fdb = json.loads(check_output(["bridge", "-j", "fdb", "show", "brport", dev]))
+      rows = [row for row in fdb if row.get("mac") == sys.argv[1]]
+      if not any(row.get("master") and row.get("vlan") == vlan for row in rows):
+          sys.exit(f"Missing bridge FDB entry for {sys.argv[1]} on {dev} VLAN {vlan}")
+      entry, = (row for row in rows if row.get("src_vni") == vni and "self" in row["flags"])
+      if "dst" in entry:
+          if "nhid" in entry:
+              sys.exit("VXLAN FDB entry has both dst and nhid")
+          print(entry["dst"])
+          sys.exit(0)
+      hops = json.loads(check_output(["ip", "-j", "nexthop", "show", "fdb"]))
+      by_id = {hop["id"]: hop for hop in hops}
+      for member in by_id[entry["nhid"]]["group"]:
+          print(by_id[member["id"]]["gateway"])
+      ' {{ edge_mac }}
+  register: evpn_multihoming_test_kernel_fdb
+  changed_when: false
+  retries: 20
+  delay: 2
+  until: evpn_multihoming_test_kernel_fdb.rc == 0 and evpn_multihoming_test_kernel_fdb.stdout_lines | sort == expected_vteps

@@ -18,10 +18,72 @@
       {{ ha_speaker_pods | selectattr('spec.nodeName', 'equalto', hostvars['localhost'].ha_probe.resources[0].spec.nodeName) | first }}
     ha_stopped_relay: "{{ hostvars[inventory_hostname] }}"
     ha_survivor: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
+    ha_new_ip: "10.42.1.{{ 20 + groups['cloud_infra'].index(inventory_hostname) }}"
+    ha_probe_ns: "ha-{{ ping_sample.path | basename }}"
+    ha_route_peers: >-
+      {{ (recovered_route.stdout | from_json).get('paths', []) | flatten
+         | selectattr('valid', 'defined') | selectattr('valid')
+         | rejectattr('stale', 'defined') | rejectattr('removed', 'defined') | map(attribute='peer.peerId') | list }}
     ha_zero_loss: '(?:^|\s)0(?:[.]0+)?% packet loss(?:[,\s]|$)'
   tasks:
+    - <<: &relay_peers
+        name: Require Established EVPN sessions with received prefixes from every relay peer
+        # Parse on the relay so a startup message from vtysh fails only this attempt.
+        ansible.builtin.command: |
+          python3 -c '
+          import json, sys
+          from subprocess import check_output
+          summary = check_output(["podman", "exec", "frr", "vtysh", "-c", "show bgp l2vpn evpn summary json"])
+          peers = json.loads(summary)["peers"]
+          for ip in sys.argv[1:]:
+              peer = peers.get(ip, {})
+              if peer.get("state") != "Established" or int(peer.get("pfxRcd", 0)) <= 0:
+                  sys.exit(f"{ip}: {peer}")
+          ' {{ ha_peer_ips | map('quote') | join(' ') }}
+        register: relay_bgp
+        until: relay_bgp.rc == 0
+        delay: 2
+        changed_when: false
+      retries: 30
+
+    - name: Choose a fresh locally administered MAC for this outage
+      ansible.builtin.set_fact:
+        ha_new_mac: "02:{{ '%010x' | format((2**40) | random) | regex_findall('..') | join(':') }}"
+
+    - name: Create the edge ping sample directory
+      ansible.builtin.tempfile:
+        state: directory
+      delegate_to: edge-host
+      register: ping_sample
+
     - name: Exercise one abrupt relay link outage
       block:
+        - name: Sample edge-to-pod traffic through relay recovery
+          ansible.builtin.shell: |
+            set -eu
+            export LC_ALL=C
+            cd {{ ping_sample.path | quote }}
+            probe() { ping -n -I edge-br.100 -c 1 -W 1 {{ ha_probe_ip | quote }}; }
+            while [ -d "$PWD" ]; do
+              probe
+              sleep 0.2
+            done > replies
+            # Send one more echo after cleanup removes the directory on edge-host.
+            probe
+          delegate_to: edge-host
+          # Only a cap: cleanup ends the sample. Hold-timer expiry and reconnects take minutes.
+          async: 1800
+          poll: 0
+          register: outage_ping
+          changed_when: false
+
+        - name: Observe the first echo reply before disconnecting the relay
+          ansible.builtin.wait_for:
+            path: "{{ ping_sample.path }}/replies"
+            search_regex: ' bytes from '
+            timeout: 10
+          delegate_to: edge-host
+
         - name: Disconnect the relay from the fabric
           ansible.builtin.command: ip link set dev eth1 down
           changed_when: true
@@ -36,18 +98,9 @@
           delay: 2
           changed_when: false
 
-        - name: Verify the surviving relay receives EVPN routes from all appliances and workload speakers
-          ansible.builtin.command:
-            argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
+        - <<: *relay_peers
           delegate_to: "{{ ha_survivor }}"
-          register: surviving_bgp
-          loop: "{{ ha_peer_ips }}"
-          until: >-
-            surviving_bgp.rc == 0 and
-            (surviving_bgp.stdout | from_json).get('peers', {}).get(item, {}).get('pfxRcd', 0) | int > 0
           retries: 15
-          delay: 2
-          changed_when: false
 
         - name: Verify both appliances converge on the surviving relay
           vars:
@@ -60,6 +113,7 @@
           until:
             - appliance_bgp.rc == 0
             - ha_peers.get(ha_stopped_relay.tunnel.cloud_ip, {}).get('state') != 'Established'
+            - ha_peers.get(hostvars[ha_survivor].tunnel.cloud_ip, {}).get('state') == 'Established'
             - ha_peers.get(hostvars[ha_survivor].tunnel.cloud_ip, {}).get('pfxRcd', 0) | int > 0
           retries: 15
           delay: 2
@@ -108,6 +162,7 @@
           until:
             - workload_bgp.rc == 0
             - ha_peers.get(ha_stopped_relay.private_ip, {}).get('state') != 'Established'
+            - ha_peers.get(hostvars[ha_survivor].private_ip, {}).get('state') == 'Established'
             - ha_peers.get(hostvars[ha_survivor].private_ip, {}).get('pfxRcd', 0) | int > 0
           # Workload sessions detect this fault with the BGP hold timer.
           retries: 70
@@ -134,43 +189,131 @@
           delay: 2
           changed_when: false
 
-        - name: Require zero packet loss from the edge to the pod after convergence
-          ansible.builtin.command:
-            argv: [ping, -I, edge-br.100, -c, "5", -W, "1", "{{ ha_probe_ip }}"]
-          delegate_to: "{{ groups['edge_hosts'] | first }}"
-          register: edge_traffic
-          failed_when: edge_traffic.rc != 0 or edge_traffic.stdout is not search(ha_zero_loss)
-          changed_when: false
+        - name: Create the temporary edge namespace for this sample
+          ansible.builtin.command: ip netns add {{ ha_probe_ns }}
+          delegate_to: edge-host
+          register: ha_namespace
+          changed_when: true
 
-        - name: Require zero packet loss from the pod to the edge after convergence
+        - name: Announce the fresh edge MAC and IP throughout Type-2 learning
+          ansible.builtin.shell: |
+            set -e
+            ip link add link edge-br.100 name ha-probe0 netns {{ ha_probe_ns | quote }} address {{ ha_new_mac }} type macvlan mode bridge
+            ip -n {{ ha_probe_ns | quote }} addr add {{ ha_new_ip }}/24 dev ha-probe0
+            ip -n {{ ha_probe_ns | quote }} link set ha-probe0 up
+            systemd-run --unit={{ ha_probe_ns | quote }}.service --remain-after-exit \
+              ip netns exec {{ ha_probe_ns | quote }} arping -U -i 2 -w 120 -I ha-probe0 {{ ha_new_ip }}
+          delegate_to: edge-host
+          changed_when: true
+
+        - name: Check Type-2 learning while the temporary edge host announces its MAC
+          block:
+            - name: Wait for the probe's workload speaker to select the new MAC's Type-2 path via the surviving relay
+              kubernetes.core.k8s_exec: &ha_mac_lookup
+                kubeconfig: "{{ ha_kubeconfig }}"
+                namespace: "{{ ha_probe_speaker.metadata.namespace }}"
+                pod: "{{ ha_probe_speaker.metadata.name }}"
+                container: frr
+                command: vtysh -c "show bgp vni 10100 type 2 mac {{ ha_lookup_mac | default(ha_new_mac) }} json"
+              delegate_to: localhost
+              become: false
+              register: new_mac
+              until: >-
+                new_mac.rc == 0 and hostvars[ha_survivor].private_ip in
+                ((new_mac.stdout | from_json).get('paths', []) | flatten
+                 | selectattr('valid', 'defined') | selectattr('valid')
+                 | rejectattr('stale', 'defined') | rejectattr('removed', 'defined')
+                 | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+                 | map(attribute='peer.peerId') | list)
+              retries: 20
+              delay: 2
+              changed_when: false
+
+            - name: Wait for the workload kernel to install the new MAC through both appliance VTEPs
+              ansible.builtin.include_role:
+                name: network.evpn_gateway_test.evpn_multihoming_test
+                tasks_from: workload_fdb
+                apply:
+                  delegate_to: localhost
+                  become: false
+              vars:
+                workload_speaker: "{{ ha_probe_speaker }}"
+                edge_mac: "{{ ha_new_mac }}"
+          always:
+            - name: Stop announcing the fresh edge MAC
+              ansible.builtin.systemd:
+                name: "{{ ha_probe_ns }}.service"
+                state: stopped
+              delegate_to: edge-host
+
+        - name: Require zero packet loss from the pod to both edge hosts after convergence
           kubernetes.core.k8s_exec:
             kubeconfig: "{{ ha_kubeconfig }}"
             namespace: ega-evpn
             pod: ha-probe
-            command: ping -c 5 -W 1 10.42.1.10
+            command: ping -c 5 -W 1 {{ item }}
+          loop: [10.42.1.10, "{{ ha_new_ip }}"]
           delegate_to: localhost
           become: false
           register: pod_traffic
           failed_when: pod_traffic.rc != 0 or pod_traffic.stdout is not search(ha_zero_loss)
           changed_when: false
       always:
-        - name: Reconnect the selected relay to the fabric
-          ansible.builtin.command: ip link set dev eth1 up
-          changed_when: true
+        - name: Restore the relay and clean up the edge probes
+          block:
+            - name: Reconnect the selected relay to the fabric
+              ansible.builtin.command: ip link set dev eth1 up
+              changed_when: true
 
-        - name: Restore the relay route to kind through the TGW
-          ansible.builtin.command: >-
-            ip route replace {{ workload_vpc_cidr }} via 10.44.44.254 src {{ private_ip }}
-          changed_when: true
+            - name: Restore the relay route to kind through the TGW
+              ansible.builtin.command: >-
+                ip route replace {{ workload_vpc_cidr }} via 10.44.44.254 src {{ private_ip }}
+              changed_when: true
 
-        - name: Wait for the restored relay to receive EVPN routes from all peers
-          ansible.builtin.command:
-            argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
-          register: recovered_bgp
-          loop: "{{ ha_peer_ips }}"
-          until: >-
-            recovered_bgp.rc == 0 and
-            (recovered_bgp.stdout | from_json).get('peers', {}).get(item, {}).get('pfxRcd', 0) | int > 0
-          retries: 30
-          delay: 2
-          changed_when: false
+            - <<: *relay_peers
+              # Sessions to the workload reconnect on FRR's 120-second traditional connect-retry timer.
+              retries: 75
+
+            - name: Wait for the probe's speaker to learn the sampled edge MAC through the restored relay
+              vars:
+                ha_lookup_mac: "{{ hostvars['localhost'].ha_edge_mac }}"
+              kubernetes.core.k8s_exec: *ha_mac_lookup
+              delegate_to: localhost
+              become: false
+              register: recovered_route
+              until: recovered_route.rc == 0 and ha_stopped_relay.private_ip in ha_route_peers
+              retries: 20
+              delay: 2
+              changed_when: false
+
+            - name: Wait for each appliance to learn the probe MAC through the restored relay
+              ansible.builtin.command: podman exec frr vtysh -c "show bgp vni 10100 type 2 mac {{ hostvars['localhost'].ha_probe_mac }} json"
+              delegate_to: "{{ item }}"
+              loop: "{{ ha_appliances }}"
+              register: recovered_route
+              until: recovered_route.rc == 0 and ha_stopped_relay.tunnel.cloud_ip in ha_route_peers
+              retries: 20
+              delay: 2
+              changed_when: false
+          always:
+            - name: End the ping sample
+              ansible.builtin.file:
+                path: "{{ ping_sample.path }}"
+                state: absent
+              delegate_to: edge-host
+
+            - name: Remove the temporary edge host and its macvlan
+              ansible.builtin.command: ip netns del {{ ha_probe_ns }}
+              delegate_to: edge-host
+              changed_when: true
+              when: ha_namespace.rc | default(1) == 0
+
+            - name: Require every probe through the first post-recovery echo to succeed
+              ansible.builtin.async_status:
+                jid: "{{ outage_ping.ansible_job_id }}"
+              delegate_to: edge-host
+              register: ping_result
+              until: ping_result is finished
+              retries: 5
+              delay: 1
+              when: outage_ping.ansible_job_id is defined

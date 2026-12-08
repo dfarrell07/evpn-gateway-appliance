@@ -75,10 +75,15 @@ The lane checks the following behavior.
 - DF takeover after the appliance uplink goes down, FRR requests access
   protodown, and the test then disconnects the access link and stops FRR;
 - the surviving appliance's Type-2 advertisement for the edge-host MAC and
-  zero-loss VXLAN traffic initiated from each side after convergence;
+  zero packet loss in a five-echo VXLAN ping from each side after convergence;
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
-  appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
+  appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops;
+- kernel forwarding for the edge MAC. Each active appliance's VLAN 100 bond has a
+  non-permanent bridge FDB entry for it, learned locally or synchronized from its peer.
+  On the probe pod's kind node, its kernel FDB next-hop group resolves to both VTEPs,
+  to appliance B alone during each link failure and to both again after recovery.
+  Fedora kernels may reject these entries. CI runs EL10.
 
 The outage test leaves the management link up for restoration. The lab veth
 does not enforce protodown, so the test checks FRR's request before bringing
@@ -99,14 +104,19 @@ emulated transit gateway. The production playbook discovers the workload VTEPs
 from Kubernetes and checks the sessions to both relays before the outage test.
 
 The transit gateway carries VXLAN directly between the appliances and kind VTEPs.
-The test disconnects each relay's fabric link in turn and checks that BFD detects
-the outage on both appliances. Each appliance must retain the other's Type-1 and
-Type-4 routes through the surviving relay, and the probe's kind speaker must
-retain both appliance next hops. The test requires zero packet loss in each
-direction between the edge and the production pod after convergence. It restores
-the relay's link and waits for its EVPN prefixes to return before the next outage. The scenario also runs the appliance and access-link failure
-checks described above. The separate `kind` scenario remains the single-appliance
-WireGuard baseline with a real workload.
+The test disconnects each relay's fabric link in turn and requires no loss in an
+edge-to-pod ping sample that runs from before the outage until the relay has recovered.
+BFD must detect the outage on both appliances. Both appliances and all workload speakers
+must converge through the surviving relay, which must receive EVPN prefixes from all of
+them. Each appliance must retain the other's Type-1 and Type-4 routes through the
+surviving relay, and the probe's kind speaker must retain both appliance next hops.
+A fresh edge MAC must reach the probe's speaker as a Type-2 route and its kernel FDB
+group must resolve to both appliances. The pod sends five pings to each edge host on
+VLAN 100 and must receive every reply. After the link returns, the relay must show every
+expected peer Established with received prefixes, the probe's speaker must learn the edge
+MAC and both appliances the pod MAC through it. The scenario also runs the appliance and
+access-link failure checks described above. The separate `kind` scenario remains the
+single-appliance WireGuard baseline with a real workload.
 
 ```bash
 sudo EGA_SCENARIOS=multihoming test/e2e/run.sh
