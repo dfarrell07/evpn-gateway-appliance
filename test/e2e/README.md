@@ -30,8 +30,15 @@ order. Set `EGA_SCENARIOS` to comma-separated names to select scenarios and thei
 sudo EGA_SCENARIOS=emulated test/e2e/run.sh
 ```
 
-Each scenario defines its topology, inventory and ordered playbook sequence. Scenarios
-run sequentially with separate work/artifact subdirectories and containerlab names
+Each scenario defines its topology, inventory and ordered playbooks, and may list
+`required_groups` (default `onprem_appliances`). Before deploying the lab, the runner
+requires at least one host in each of those groups. A play that names an unknown group or host fails the
+playbook. A play for a declared empty group still skips quietly, and so does a task skipped
+by `when:`. So each scenario also lists `required_results`: the last task of each defining
+check prints `EGA_RESULT=<name>`, and a `full` run fails without every listed one. A scenario
+that runs your own `EGA_PLAYBOOKS` in place of its default skips this; `multihoming` ignores the
+variable, so its results are still required.
+Scenarios run sequentially with separate work/artifact subdirectories and containerlab names
 (`ega-<scenario>`). A failed scenario is cleaned up in `full` mode; later scenarios still
 run, and the lane fails if any scenario fails. Both runners forward `EGA_SCENARIOS` and
 `EGA_STAGE`; scenario iteration and topology selection stay inside the entrypoint.
@@ -165,9 +172,14 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_WORK_DIR` — host dir for the lab working files (the clab lab dir, the ephemeral SSH
   keypair, the staged inventory), mounted at the same path on host and in-container so the
   sibling node/EE containers can bind from it (default `/tmp/ega/work`).
-- `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
-  `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
-  written here until diagnostics/JUnit capture is added (see Testing plan).
+- `EGA_ARTIFACT_DIR` — a scenario that fails in deployment or validation writes `<scenario>/<node>.log`
+  before teardown, best-effort, with
+  FRR version, state and crash logs, kernel networking state, WireGuard status, IPsec
+  policy and counters, and up to
+  150 journal lines each for frr-container, frr-metrics and ipsec. Kind also writes
+  `frr-k8s.log` with up to 150 lines per FRR pod. A test pre-shared key or a private key
+  in them, as in `ansible.log`, fails the scenario. A direct `run.sh` defaults to
+  `$ARTIFACTS/ega-e2e`, then `/tmp/ega/artifact`; `run_remote.sh` sets it to its lane's artifact directory.
 - `EGA_SCENARIOS` — comma-separated scenario names, e.g. `emulated,other`; defaults to all
   `scenarios/*.env` definitions. A single name is supported through the same interface.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
@@ -271,7 +283,7 @@ host, which is then the rootful one.
 - `ARTIFACTS` — local dir the lane's artifacts are collected into (default `/tmp/ega/artifact`;
   Prow sets it). For a remote target they are copied back off the target into it (even on failure);
   `run.sh` makes the artifact dir world-readable on exit so the SSH user can collect it without
-  `sudo`. Empty for now — see `EGA_ARTIFACT_DIR` under `run.sh` and the Testing plan.
+  `sudo`.
 
 ### Usage
 
@@ -300,6 +312,29 @@ sudo env FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
     REGISTRY_AUTH_FILE="$HOME/.docker/config.json" \
     test/e2e/run_remote.sh
 ```
+
+### Against a local VM, without a registry
+
+A VM on your own machine (any systemd distribution with `podman`, `skopeo` and passwordless `sudo`)
+works as the target. An image reference with an explicit skopeo transport is passed through as given,
+so images you already hold as `docker-archive` tarballs need no registry login:
+
+```bash
+I=docker-archive://$HOME/images
+SSH_REMOTE=vm SSH_OPTS="-F $HOME/vm/ssh_config" \
+TMPDIR=/var/tmp/ega ARTIFACTS=$PWD/artifacts EGA_SCENARIOS=multihoming \
+FRR_IMAGE=$I/frr.tar NODE_EXPORTER_IMAGE=$I/node-exporter.tar \
+EE_BASE_IMAGE=$I/ee-base.tar APPLIANCE_BASE_IMAGE=$I/appliance-base.tar \
+CI_IMAGE=containers-storage:localhost/evpn-gateway-appliance-ci:local \
+test/e2e/run_remote.sh
+```
+
+- `SSH_REMOTE` can be a host alias from the ssh config named in `SSH_OPTS`.
+- The CI image bakes the checkout it was built from, so rebuild it (`make ci-image`) after changing
+  the tree you want to test; the scenario files and roles under test come from that image.
+- Select one scenario with `EGA_SCENARIOS` to keep a run short; the artifacts of a failed run are
+  copied into `ARTIFACTS` as for CI.
+- Run one lane per VM at a time: scenarios use fixed containerlab names.
 
 ## Molecule lane
 
