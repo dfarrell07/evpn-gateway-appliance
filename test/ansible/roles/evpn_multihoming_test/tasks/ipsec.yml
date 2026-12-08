@@ -7,14 +7,137 @@
 - name: Require both appliances in the segment before injecting the fault
   ansible.builtin.include_tasks: multihoming_recovery.yml
 
-- name: Remove only appliance A's two tunnels at the AWS endpoint
+- name: Verify appliance A's VTEP can reach the relay and workload with both tunnels up
+  ansible.builtin.include_tasks: ipsec_relay_path.yml
+  vars:
+    relay_devices: [ipsec1, ipsec2]
+    # FRR's startup delay (180 s) can still be running after deploy.
+    tracking_retries: 240
+
+# The simulator numbers connections in inventory order: A's ipsec1/2 map to responders 1/2.
+- name: Read the interface carrying appliance A's relay traffic just before the fault
+  ansible.builtin.command: ip -j route get {{ hostvars['relay'].private_ip }} from {{ failed_vtep }} ipproto icmp
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_active_route
+  changed_when: false
+  failed_when: >-
+    evpn_multihoming_test_active_route.rc != 0 or
+    (evpn_multihoming_test_active_route.stdout | from_json | first).dev not in ['ipsec1', 'ipsec2']
+
+- name: Read appliance A's EVPN session with the relay before the fault
+  ansible.builtin.command: timeout 10 podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
+  delegate_to: relay
+  register: evpn_multihoming_test_relay_session
+  changed_when: false
+  failed_when: >-
+    evpn_multihoming_test_relay_session.rc != 0 or
+    (evpn_multihoming_test_relay_session.stdout | from_json).get('peers', {}).get(failed_vtep, {}).state | default('') != 'Established'
+
+- name: Record the active interface and relay session drops, and start the single-tunnel check
+  ansible.builtin.set_fact:
+    evpn_multihoming_test_active_device: "{{ (evpn_multihoming_test_active_route.stdout | from_json | first).dev }}"
+    evpn_multihoming_test_relay_drops: "{{ (evpn_multihoming_test_relay_session.stdout | from_json).peers[failed_vtep].connectionsDropped }}"
+    evpn_multihoming_test_single_tunnel_passed: false
+
+- name: Lose only the tunnel carrying appliance A's relay traffic
+  vars:
+    active_id: "{{ evpn_multihoming_test_active_device | last }}"
+    surviving_device: "{{ 'ipsec2' if evpn_multihoming_test_active_device == 'ipsec1' else 'ipsec1' }}"
   block:
-    # The simulator numbers connections in inventory order: A has 1/2, B has 3/4.
-    # Delete, rather than down, prevents the initiator from reconnecting during the fault.
-    - name: Delete both Libreswan responders for appliance A
-      ansible.builtin.command: timeout 15 ipsec auto --delete ega-aws-sim-{{ item }}
+    - name: Delete the active tunnel's responder on the TGW
+      ansible.builtin.command: timeout 15 ipsec auto --delete ega-aws-sim-{{ active_id }}
       delegate_to: tgw
-      loop: [1, 2]
+      changed_when: true
+
+    - name: Wait for only the selected Child SA to disappear from appliance A
+      ansible.builtin.command: timeout 10 ipsec trafficstatus
+      delegate_to: appliance-a
+      register: evpn_multihoming_test_failed_sas
+      changed_when: false
+      retries: 45
+      delay: 2
+      until:
+        - evpn_multihoming_test_failed_sas.rc == 0
+        - evpn_multihoming_test_failed_sas.stdout is not search('"ega-aws-' ~ active_id ~ '"')
+        - evpn_multihoming_test_failed_sas.stdout is search('"ega-aws-' ~ (surviving_device | last) ~ '"')
+
+    - name: Require zero loss through the surviving tunnel
+      ansible.builtin.include_tasks: ipsec_relay_path.yml
+      vars:
+        relay_devices: ["{{ surviving_device }}"]
+
+    - name: Record that the single-tunnel check passed
+      ansible.builtin.set_fact:
+        evpn_multihoming_test_single_tunnel_passed: true
+  always:
+    - name: Restore the deleted TGW responder
+      ansible.builtin.command: timeout 15 ipsec auto --replace ega-aws-sim-{{ active_id }}
+      delegate_to: tgw
+      changed_when: true
+
+    - name: Restore appliance A's tunnel
+      block:
+        - name: Wait for appliance A to reconnect the restored tunnel on its own
+          ansible.builtin.command: timeout 10 ipsec trafficstatus
+          delegate_to: appliance-a
+          register: evpn_multihoming_test_restored_sas
+          changed_when: false
+          # Covers the 40 s IKE retransmit timeout plus Pluto's maximum 300 s revival delay.
+          retries: 72
+          delay: 5
+          until:
+            - evpn_multihoming_test_restored_sas.rc == 0
+            - evpn_multihoming_test_restored_sas.stdout is search('"ega-aws-1"')
+            - evpn_multihoming_test_restored_sas.stdout is search('"ega-aws-2"')
+          when: evpn_multihoming_test_single_tunnel_passed
+      always:
+        - name: Bring the selected connection back up after a failed check or reconnection
+          ansible.builtin.command: timeout 60 ipsec auto --up ega-aws-{{ active_id }}
+          delegate_to: appliance-a
+          changed_when: true
+          when: not evpn_multihoming_test_single_tunnel_passed or evpn_multihoming_test_restored_sas is failed
+
+- name: Require both Child SAs and both underlay BGP sessions on each appliance before the two-tunnel fault
+  ansible.builtin.include_role:
+    name: network.evpn_gateway.evpn_health_check
+    tasks_from: ipsec
+    apply:
+      delegate_to: "{{ evpn_multihoming_test_appliance }}"
+  loop: "{{ groups['onprem_appliances'] }}"
+  loop_control:
+    loop_var: evpn_multihoming_test_appliance
+
+- name: Remove only appliance A's two tunnels at the AWS endpoint
+  vars:
+    restored_id: "{{ evpn_multihoming_test_active_device | last }}"
+    other_id: "{{ '2' if restored_id == '1' else '1' }}"
+  block:
+    # Delete, rather than down, prevents the initiator from reconnecting during the fault.
+    - name: Delete the responder of the tunnel that stayed up
+      ansible.builtin.command: timeout 15 ipsec auto --delete ega-aws-sim-{{ other_id }}
+      delegate_to: tgw
+      changed_when: true
+
+    - name: Wait for only the restored tunnel's Child SA to remain
+      ansible.builtin.command: timeout 10 ipsec trafficstatus
+      delegate_to: appliance-a
+      register: evpn_multihoming_test_failed_sas
+      changed_when: false
+      retries: 45
+      delay: 2
+      until:
+        - evpn_multihoming_test_failed_sas.rc == 0
+        - evpn_multihoming_test_failed_sas.stdout is not search('"ega-aws-' ~ other_id ~ '"')
+        - evpn_multihoming_test_failed_sas.stdout is search('"ega-aws-' ~ restored_id ~ '"')
+
+    - name: Require zero loss through the restored tunnel alone
+      ansible.builtin.include_tasks: ipsec_relay_path.yml
+      vars:
+        relay_devices: ["{{ evpn_multihoming_test_active_device }}"]
+
+    - name: Delete the restored tunnel's responder too
+      ansible.builtin.command: timeout 15 ipsec auto --delete ega-aws-sim-{{ restored_id }}
+      delegate_to: tgw
       changed_when: true
 
     - name: Wait for both appliance Child SAs to disappear
@@ -116,6 +239,13 @@
 
     - name: Verify convergence and traffic through the surviving appliance
       ansible.builtin.include_tasks: multihoming_failover.yml
+
+    - name: Require both Child SAs and both underlay BGP sessions on B while both tunnels on A are down
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_health_check
+        tasks_from: ipsec
+        apply:
+          delegate_to: appliance-b
   always:
     - name: Restore the appliance access link
       ansible.builtin.command: ip link set dev {{ access_link }} up
@@ -143,9 +273,12 @@
 - name: Require the restored appliance, both active next hops and bidirectional traffic
   ansible.builtin.include_tasks: multihoming_recovery.yml
 
-- name: Require both restored tunnels to have Child SAs and established underlay BGP
+- name: Require both Child SAs and both underlay BGP sessions on each appliance after recovery
   ansible.builtin.include_role:
     name: network.evpn_gateway.evpn_health_check
     tasks_from: ipsec
     apply:
-      delegate_to: appliance-a
+      delegate_to: "{{ evpn_multihoming_test_appliance }}"
+  loop: "{{ groups['onprem_appliances'] }}"
+  loop_control:
+    loop_var: evpn_multihoming_test_appliance

@@ -1,0 +1,19 @@
+---
+- name: Check the VPC lookup and blackhole rules installed on ega-vtep
+  vars:
+    lookup_action: "lookup main suppress_prefixlength {{ (item.cidr | ansible.utils.ipaddr('prefix')) - 1 }}"
+    expected_action: "{{ lookup_action if item.priority in [3000, 3002] else '(?:lookup main )?blackhole' }}"
+  ansible.builtin.command: ip -4 rule show priority {{ item.priority }}
+  loop:
+    - {priority: 3000, cidr: "{{ infra_vpc_cidr | default('10.100.0.0/16') }}"}
+    - {priority: 3001, cidr: "{{ infra_vpc_cidr | default('10.100.0.0/16') }}"}
+    - {priority: 3002, cidr: "{{ workload_vpc_cidr | default('10.200.0.0/16') }}"}
+    - {priority: 3003, cidr: "{{ workload_vpc_cidr | default('10.200.0.0/16') }}"}
+  register: evpn_onprem_appliance_sim_vpc_rule
+  changed_when: false
+  failed_when: >-
+    evpn_onprem_appliance_sim_vpc_rule.rc != 0 or
+    (evpn_onprem_appliance_sim_vpc_rule.stdout_lines | length != 1 or
+     evpn_onprem_appliance_sim_vpc_rule.stdout is not search(
+       '^' ~ item.priority ~ ':\s+from all to ' ~ (item.cidr | regex_escape) ~ ' ' ~ expected_action ~ '( proto \S+)?\s*$')
+     if vpc_rules_present else evpn_onprem_appliance_sim_vpc_rule.stdout != '')
