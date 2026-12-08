@@ -5,3 +5,7 @@
   gather_facts: false
   roles:
     - network.evpn_gateway_test.evpn_monitoring_check
+  post_tasks:
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=monitoring

@@ -40,6 +40,7 @@ ee_playbook() {
 	podman-remote --url "unix://${EGA_RUNTIME_SOCK}" run --rm --net=host --user 0 \
 		-v "${EGA_WORK_DIR}:${EGA_WORK_DIR}:Z" \
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
+		-e ANSIBLE_HOST_PATTERN_MISMATCH=error \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
@@ -61,11 +62,18 @@ run_scenario() (
 	# Topology selection and any kubeconfig belong to the scenario, not the caller's environment.
 	unset EGA_TOPOLOGY
 	# Scenario definitions are repository-controlled.
+	required_groups=()
+	required_results=()
+	# An EGA_PLAYBOOKS from the caller runs other playbooks, so their results are not required.
+	caller_playbooks="${EGA_PLAYBOOKS:-}"
 	# shellcheck disable=SC1090
 	source "$scenario_file"
 	: "${EGA_TOPOLOGY:?scenario did not define EGA_TOPOLOGY}"
 	: "${EGA_INVENTORY:?scenario did not define EGA_INVENTORY}"
 	: "${EGA_PLAYBOOKS:?scenario did not define EGA_PLAYBOOKS}"
+	: "${required_results[0]:?scenario did not define required_results}"
+	# A scenario that sets EGA_PLAYBOOKS itself ignores the caller's, so its results stay required.
+	[ "$caller_playbooks" = "$EGA_PLAYBOOKS" ] || caller_playbooks=""
 	export EGA_WORK_DIR="${EGA_WORK_DIR}/${scenario}"
 	export EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR}/${scenario}"
 
@@ -91,6 +99,10 @@ run_scenario() (
 
 	# Share teardown between explicit destroy and the per-scenario EXIT trap.
 	cleanup() {
+		if (( ${1:-0} != 0 )); then
+			timeout -k 2 90 bash "${self_dir}/collect_diagnostics.sh" "$topo" "$lab_name" ||
+				echo "warning: incomplete $scenario diagnostics" >&2
+		fi
 		if [ "$stage" = deploy ]; then
 			echo ">> stage=deploy; leaving lab up for inspection: $topo" >&2
 			return
@@ -111,19 +123,32 @@ run_scenario() (
 		cleanup
 		exit 0
 	fi
+	# A passing rerun must not publish an earlier failure's diagnostics.
+	rm -f -- "${EGA_ARTIFACT_DIR}"/*.log
+
+	# Ansible skips a play with no matching hosts and still exits successfully.
+	# Every scenario drives an appliance, including one that declares no groups of its own.
+	: "${required_groups[0]:=onprem_appliances}"
+	for group in "${required_groups[@]}"; do
+		ansible -i "${inventory_src}/hosts.yml" localhost -m ansible.builtin.assert \
+			-a "that=\"groups.get('$group', []) | length > 0\" fail_msg=\"inventory group $group has no hosts\""
+	done
+
 	# Cleanup preserves the scenario's status when it failed; a cleanup failure
 	# after a successful scenario fails the scenario. On every exit, including a
-	# failed task, a test pre-shared key (inventory/ipsec) in the playbook output
-	# fails the scenario (CORENET-7500 AC2).
+	# failed task, a test pre-shared key (inventory/ipsec) or a private key in the
+	# playbook output or the failure diagnostics fails the scenario (CORENET-7500 AC2).
+	# grep -l names the file without printing the secret.
 	: >"${lab_dir}/ansible.log"
 	# shellcheck disable=SC2329 # invoked through the EXIT trap below
 	on_exit() {
 		local rc=$?
-		if grep -q TEST_ONLY_EGA_IPSEC "${lab_dir}/ansible.log"; then
-			echo "error: an IPsec pre-shared key appeared in the playbook output" >&2
+		cleanup "$rc" || [ "$rc" -ne 0 ] || rc=1
+		if grep -rlsE 'TEST_ONLY_EGA_IPSEC|BEGIN [A-Z ]*PRIVATE KEY|(PrivateKey|PresharedKey) *=' \
+			"${lab_dir}/ansible.log" "$EGA_ARTIFACT_DIR" >&2; then
+			echo "error: a pre-shared or private key appeared in the files above" >&2
 			rc=1
 		fi
-		cleanup || [ "$rc" -ne 0 ] || rc=1
 		exit "$rc"
 	}
 	trap on_exit EXIT
@@ -159,6 +184,7 @@ run_scenario() (
 
 	# Each scenario owns its ordered setup, deploy and validation playbooks.
 	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
+	: "${playbooks[0]:?scenario lists no playbooks}"
 	for playbook in "${playbooks[@]}"; do
 		# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
 		if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
@@ -167,6 +193,16 @@ run_scenario() (
 		fi
 		ee_playbook "$playbook"
 	done
+	# A dropped playbook or a skipped check still exits successfully, so require each
+	# defining check to have reported. stage=deploy skips some of them.
+	if [ "$stage" = full ] && [ -z "$caller_playbooks" ]; then
+		for result in "${required_results[@]}"; do
+			if ! grep -qE "EGA_RESULT=${result}\"?\$" "${lab_dir}/ansible.log"; then
+				echo "error: scenario $scenario did not report the required result: $result" >&2
+				exit 1
+			fi
+		done
+	fi
 	echo ">> scenario ${scenario} complete"
 )
 

@@ -9,3 +9,7 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: teardown_check
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=teardown-check

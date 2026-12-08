@@ -39,6 +39,10 @@
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: healthcheck
 
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=healthcheck
+
 - name: Exercise IPsec multihoming tunnel loss and recovery
   hosts: cloud_workload
   become: true
@@ -57,4 +61,9 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_multihoming_test
         tasks_from: ipsec
+      when: tunnel.type == 'ipsec'
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=ipsec-failover
       when: tunnel.type == 'ipsec'
