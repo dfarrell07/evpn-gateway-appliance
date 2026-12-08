@@ -1,0 +1,28 @@
+---
+# The kind scenario's standalone health check, which verifies the workload peers the
+# relay discovers from Kubernetes.
+- name: Run the standalone health check
+  ansible.builtin.import_playbook: network.evpn_gateway_test.product_health_check
+
+- name: Verify discovery covered every kind speaker
+  hosts: localhost
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Read the kind nodes that run the speaker DaemonSet
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Node
+      register: _kind_nodes
+
+    - name: Require a discovered workload peer for every kind node
+      vars:
+        _expected_speakers: "{{ _kind_nodes.resources | map(attribute='metadata.name') | list }}"
+      ansible.builtin.assert:
+        that:
+          - _expected_speakers | length > 0
+          - _expected_speakers | difference(groups.get('cloud_workload', [])) | length == 0
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=peer-discovery-health
