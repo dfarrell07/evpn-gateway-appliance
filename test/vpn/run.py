@@ -180,7 +180,7 @@ def lifecycle(tmp):
     infra_route = "Route the on-premises network through the TGW"
     selected = [task for task in role_tasks
                 if task.get("ansible.builtin.include_tasks") in vpn_includes or task["name"] in (workload_route, infra_route)]
-    assert [task.get("ansible.builtin.include_tasks", task["name"]) for task in selected] == [workload_route, *vpn_includes, infra_route]
+    assert [task.get("ansible.builtin.include_tasks", task["name"]) for task in selected] == [vpn_includes[0], workload_route, vpn_includes[1], infra_route]
     assert [task["when"] for task in selected if "when" in task] == ["tunnel.type == 'ipsec'"] * 2 + ["tunnel.type != 'wireguard'"]
     fixture_role.joinpath("tasks").chmod(0o755)  # the copy keeps the read-only source tree's modes
     (fixture_role / "tasks/vpn_lifecycle.yml").write_text(json.dumps(selected))
