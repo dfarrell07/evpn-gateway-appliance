@@ -61,7 +61,7 @@ def assert_provision_polls(events):
                 created_vpns.add(vpn)
         elif op == "DescribeVpnConnections" and vpn:
             assert params.get("VpnConnectionIds") == [vpn], f"expected readback of {vpn}, got {params}"
-        elif op == "CreateRoute":
+        elif op == "CreateRoute" and params["RouteTableId"] == "rtb-infra":
             assert len(created_vpns) == len(PAIR) and created_vpns <= available, "route created before observing both VPNs available"
         if op.startswith("Describe"):
             available.update(ident for ident, status in observed.items() if status == "available")
@@ -171,15 +171,18 @@ def lifecycle(tmp):
         assert_project_filters(refused)
         assert not write_ops(refused), "AWS write before refusal"
 
-    # Keep the VPC and TGW fixtures, but run the real IPsec includes and shared infra route
+    # Keep the VPC and TGW fixtures, but run the real IPsec includes and both return routes
     # in their production order, with the role's defaults and relative task paths intact.
     fixture_role = shutil.copytree(ROOT / "ansible/roles/evpn_aws_infra", tmp / "vpn_fixture")
     role_tasks = yaml.safe_load((fixture_role / "tasks/main.yml").read_text())
     vpn_includes = ["vpn_preflight.yml", "vpn.yml"]
-    route_name = "Route the on-premises network through the TGW"
-    selected = [task for task in role_tasks if task.get("ansible.builtin.include_tasks") in vpn_includes or task["name"] == route_name]
-    assert [task.get("ansible.builtin.include_tasks", task["name"]) for task in selected] == [*vpn_includes, route_name]
-    assert [task["when"] for task in selected] == ["tunnel.type == 'ipsec'"] * 2 + ["tunnel.type != 'wireguard'"]
+    workload_route = "Add on-prem WG CIDR route to Workload RT via TGW"
+    infra_route = "Route the on-premises network through the TGW"
+    selected = [task for task in role_tasks
+                if task.get("ansible.builtin.include_tasks") in vpn_includes or task["name"] in (workload_route, infra_route)]
+    assert [task.get("ansible.builtin.include_tasks", task["name"]) for task in selected] == [workload_route, *vpn_includes, infra_route]
+    assert [task["when"] for task in selected if "when" in task] == ["tunnel.type == 'ipsec'"] * 2 + ["tunnel.type != 'wireguard'"]
+    fixture_role.joinpath("tasks").chmod(0o755)  # the copy keeps the read-only source tree's modes
     (fixture_role / "tasks/vpn_lifecycle.yml").write_text(json.dumps(selected))
 
     provision = HERE / "provision.yml"
@@ -187,13 +190,17 @@ def lifecycle(tmp):
     def provision_pair(label):
         calls = run(label, provision)
         assert_project_filters(calls)
-        assert write_ops(calls) == ["CreateCustomerGateway", "CreateVpnConnection"] * 2 + ["CreateRoute"]
-        route, = [p for op, p in calls if op == "CreateRoute"]
-        assert route == {"RouteTableId": "rtb-1", "DestinationCidrBlock": NETWORK_CIDR, "TransitGatewayId": "tgw-1"}
+        routes = [p for op, p in calls if op == "CreateRoute"]
+        assert routes == [
+            {"RouteTableId": table, "DestinationCidrBlock": NETWORK_CIDR, "TransitGatewayId": "tgw-1"}
+            for table in ("rtb-workload", "rtb-infra")
+        ], f"expected workload then infra return routes, got {routes}"
+        assert write_ops(calls) == ["CreateRoute"] + ["CreateCustomerGateway", "CreateVpnConnection"] * 2 + ["CreateRoute"]
 
     with inject("CreateVpnConnection", "InternalError"):
         partial = run("partial provisioning failure", provision, "InternalError")
-    assert write_ops(partial) == ["CreateCustomerGateway", "CreateVpnConnection"]
+    assert [p["RouteTableId"] for op, p in partial if op == "CreateRoute"] == ["rtb-workload"], "missing workload return route"
+    assert write_ops(partial) == ["CreateRoute", "CreateCustomerGateway", "CreateVpnConnection"]
     assert_project_filters(partial)
     leftover, = state()["gateways"]
     assert not state()["vpns"]
@@ -203,7 +210,7 @@ def lifecycle(tmp):
         with patch.dict(env, AWS_FAKE_WRONG_DH="1"):
             drifted = run("reject changed DH on the second tunnel", provision,
                           "AWS did not apply the requested VPN tunnel options")
-        assert all(op != "CreateRoute" for op, _ in drifted)
+        assert [p["RouteTableId"] for op, p in drifted if op == "CreateRoute"] == ["rtb-workload"]
         # A VPN that is still pending must block provisioning too.
         fake = state()
         vpn, = fake["vpns"].values()
@@ -212,7 +219,7 @@ def lifecycle(tmp):
         require_refusal(1)
     with restore_fixture(), patch.dict(env, AWS_FAKE_MISSING_TUNNEL="1"):
         missing = run("reject readback with only the first tunnel", provision, "AWS did not return both requested VPN tunnels")
-        assert all(op != "CreateRoute" for op, _ in missing)
+        assert [p["RouteTableId"] for op, p in missing if op == "CreateRoute"] == ["rtb-workload"]
 
     provision_pair("retry provisioning the pair")
     data = state()

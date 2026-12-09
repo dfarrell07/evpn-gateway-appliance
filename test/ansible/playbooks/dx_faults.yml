@@ -149,7 +149,5 @@
       ansible.builtin.command: ping -c 3 -i 0.2 -w 3 -I {{ tunnel.onprem_ip }} {{ item }}
       loop: "{{ dx_peers }}"
       register: dx_recovered_ping
-      until: "dx_recovered_ping.rc == 0 and ' 0% packet loss' in dx_recovered_ping.stdout"
-      retries: 5
-      delay: 2
+      failed_when: "dx_recovered_ping.rc != 0 or ' 0% packet loss' not in dx_recovered_ping.stdout"
       changed_when: false

@@ -66,7 +66,7 @@
               probe
               sleep 0.2
             done > replies
-            # The controller removes the directory after recovery. Send one more echo.
+            # Send one more echo after cleanup removes the directory on edge-host.
             probe
           delegate_to: edge-host
           async: 750
@@ -152,7 +152,7 @@
 
         - name: Check Type-2 learning while the temporary edge host announces its MAC
           block:
-            - name: Wait for the new MAC's Type-2 path at the probe's workload speaker
+            - name: Wait for the probe's workload speaker to select the new MAC's Type-2 path via the surviving relay
               kubernetes.core.k8s_exec: &ha_mac_lookup
                 kubeconfig: "{{ ha_kubeconfig }}"
                 namespace: "{{ hostvars['localhost'].workload_speaker.metadata.namespace }}"
@@ -162,10 +162,27 @@
               delegate_to: localhost
               become: false
               register: new_mac
-              until: new_mac.rc == 0 and (new_mac.stdout | from_json).get('numPaths', 0) | int > 0
+              until: >-
+                new_mac.rc == 0 and hostvars[ha_survivor].private_ip in
+                ((new_mac.stdout | from_json).get('paths', []) | flatten
+                 | selectattr('valid', 'defined') | selectattr('valid')
+                 | rejectattr('stale', 'defined') | rejectattr('removed', 'defined')
+                 | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+                 | map(attribute='peer.peerId') | list)
               retries: 20
               delay: 2
               changed_when: false
+
+            - name: Wait for the workload kernel to install the new MAC through both appliance VTEPs
+              ansible.builtin.include_role:
+                name: network.evpn_gateway_test.evpn_multihoming_test
+                tasks_from: workload_fdb
+                apply:
+                  delegate_to: localhost
+                  become: false
+              vars:
+                workload_speaker: "{{ hostvars['localhost'].workload_speaker }}"
+                edge_mac: "{{ ha_new_mac }}"
           always:
             - name: Stop announcing the fresh edge MAC
               ansible.builtin.systemd:

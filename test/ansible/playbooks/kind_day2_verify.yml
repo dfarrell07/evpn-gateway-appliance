@@ -12,6 +12,9 @@
 - name: Verify per-VNI membership and broadcast isolation
   hosts: onprem_appliances
   gather_facts: false
+  vars:
+    _packets: "{{ (_counter.stdout | from_json).nftables | selectattr('counter', 'defined') | map(attribute='counter.packets') | first }}"
+    _isolation_failed: "{{ _counter.rc != 0 or (_packets | int > 0) != (item.0.vlan == item.1.vlan) }}"
   tasks:
     - name: Get the kind nodes
       kubernetes.core.k8s_info:
@@ -54,7 +57,13 @@
         loop_var: endpoint
         label: "{{ endpoint.0.name }} on {{ endpoint.1 }}"
 
-    - name: Check which simulated hosts receive each pod's broadcast
+    - name: Find the host-network OVN observer on each kind node
+      kubernetes.core.k8s_info: {kind: Pod, namespace: ovn-kubernetes, label_selectors: [app=ovnkube-node], field_selectors: [status.phase=Running]}
+      delegate_to: localhost
+      register: _ovn
+      failed_when: _ovn.resources | map(attribute='spec.nodeName') | sort != _nodes.resources | map(attribute='metadata.name') | sort
+
+    - name: Check broadcast isolation in both directions
       timeout: 30
       block:
         - name: Install ingress counters for both pods on each simulated host
@@ -86,19 +95,60 @@
           failed_when: _broadcast_ping.rc | default(-1) not in [0, 1]
           changed_when: false
 
-        - name: Allow in-flight broadcasts to reach both hosts before sampling
-          ansible.builtin.pause:
-            seconds: 2
+        - name: Check which VNIs receive each simulated host's broadcast
+          delegate_to: localhost
+          module_defaults:
+            kubernetes.core.k8s_exec: {namespace: ovn-kubernetes, container: ovnkube-controller}
+          vars:
+            _observers: "{{ _ovn.resources | map(attribute='metadata.name') | list }}"
+          block:
+            - name: Count each host's broadcast by incoming VXLAN VNI
+              vars:
+                _rules: |
+                  destroy table netdev ega_day2
+                  add table netdev ega_day2
+                  add chain netdev ega_day2 observe { type filter hook ingress device "eth0" priority 0; }
+                  {% for dst, src in stretches | product(stretches) %}
+                  add counter netdev ega_day2 host_{{ src.vlan }}_to_{{ dst.vlan }}
+                  add rule netdev ega_day2 observe udp dport 4789 vxlan vni {{ 10000 + dst.vlan }} vxlan ether daddr ff:ff:ff:ff:ff:ff \
+                    vxlan ip saddr {{ _l2_endpoints[src.name].host_ip }} vxlan ip daddr 255.255.255.255 vxlan ip protocol icmp counter name host_{{ src.vlan }}_to_{{ dst.vlan }}
+                  {% endfor %}
+              kubernetes.core.k8s_exec: {pod: "{{ item }}", command: "nft {{ _rules | quote }}"}
+              loop: "{{ _observers }}"
+              register: _install
+              failed_when: _install.rc != 0
+
+            - name: Send one broadcast echo request from each simulated host
+              ansible.builtin.command: ip netns exec vm-{{ item.name }} ping -b -c 1 -w 2 -t 1 -I eth0 255.255.255.255
+              delegate_to: "{{ inventory_hostname }}"
+              loop: "{{ stretches }}"
+              register: _broadcast_ping
+              failed_when: _broadcast_ping.rc not in [0, 1]
+              changed_when: false
+
+            - name: Allow in-flight broadcasts to reach all observers before sampling
+              ansible.builtin.pause: {seconds: 2}
+
+            - name: Require each host broadcast on its own VNI and zero copies on the other
+              kubernetes.core.k8s_exec: {pod: "{{ item.2 }}", command: "nft -j list counter netdev ega_day2 host_{{ item.1.vlan }}_to_{{ item.0.vlan }}"}
+              loop: "{{ stretches | product(stretches, _observers) }}"
+              register: _counter
+              failed_when: _isolation_failed
+              changed_when: false
+          always:
+            - name: Remove the probe counters from every kind node
+              kubernetes.core.k8s_exec: {pod: "{{ item }}", command: nft destroy table netdev ega_day2}
+              loop: "{{ _observers }}"
+              register: _cleanup
+              failed_when: _cleanup.rc != 0
 
         - name: Require each broadcast on its own stretch and zero copies on the other
-          vars:
-            _packets: "{{ (_counter.stdout | from_json).nftables | selectattr('counter', 'defined') | map(attribute='counter.packets') | first }}"
           ansible.builtin.command: ip netns exec vm-{{ item.0.name }} nft -j list counter netdev ega_day2 pod_{{ item.1.vlan }}
           loop: "{{ stretches | product(stretches) }}"
           loop_control:
             label: "{{ item.1.name }} pod to vm-{{ item.0.name }}"
           register: _counter
-          failed_when: _counter.rc != 0 or (_packets | int > 0) != (item.0.vlan == item.1.vlan)
+          failed_when: _isolation_failed
           changed_when: false
       always:
         - name: Remove the probe counters from both simulated hosts

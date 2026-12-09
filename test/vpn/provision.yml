@@ -6,7 +6,8 @@
   vars:
     _evpn_aws_infra_region: "{{ evpn_aws_infra_aws_region }}"
     _evpn_aws_infra_tgw: {stdout: tgw-1}
-    _evpn_aws_infra_infra_rt: {stdout: rtb-1}
+    _evpn_aws_infra_infra_rt: {stdout: rtb-infra}
+    _evpn_aws_infra_workload_rt: {stdout: rtb-workload}
   tasks:
     - name: Run the production VPN provisioning tasks and infra route against the fixture
       ansible.builtin.include_role:
