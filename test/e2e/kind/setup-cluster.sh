@@ -201,6 +201,15 @@ while IFS= read -r obj; do
 	rollout ovn-kubernetes "$obj" 600s
 done <<< "$ovn_objects"
 
+# ovn-kubernetes creates breth0, which carries each node's VTEP address, at 1500 whatever the
+# jumbo network MTU, so DX's 1550-byte probes need it raised.
+if [ "$profile" = ha ]; then
+	while IFS= read -r node; do
+		[ -n "$node" ] || continue
+		podman exec "$node" ip link set breth0 mtu 8500
+	done <<< "$nodes"
+fi
+
 echo ">> frr-k8s ready"
 rollout frr-k8s-system deployment/frr-k8s-statuscleaner 180s
 rollout frr-k8s-system daemonset/frr-k8s-daemon 180s
