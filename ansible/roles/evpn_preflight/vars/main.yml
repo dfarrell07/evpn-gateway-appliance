@@ -4,4 +4,4 @@
 # AES-GCM, 1438.
 _evpn_preflight_workload_mtu_budget:
   wireguard: 1370
-  ipsec: 1388
+  aws_vpn: 1388

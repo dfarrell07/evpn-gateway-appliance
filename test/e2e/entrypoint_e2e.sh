@@ -144,7 +144,7 @@ run_scenario() (
 	if [ "$needs_kind" = "true" ]; then
 		# Fully configured kind cluster; its kubeconfig feeds the peer discovery.
 		# FIXME: To be removed: do not overload e2e orchestration with test fixtures.
-		relay_ips="$(yq -e -r '[.all.children.cloud_infra.hosts[].private_ip] | join(" ")' "${inventory_src}/hosts.yml")"
+		relay_ips="$(yq -e -r '[.all.children.cloud_infra.hosts[].evpn_bgp_ip] | join(" ")' "${inventory_src}/hosts.yml")"
 		"${self_dir}/kind/setup-cluster.sh" setup "${EGA_WORK_DIR}" "$kind_cluster" "$relay_ips"
 	fi
 

@@ -4,7 +4,7 @@
 
 # Keep both groups in one play so relay failures do not suppress appliance checks.
 - name: Check relay and appliance health
-  hosts: cloud_infra:onprem_appliances
+  hosts: cloud_infra:onprem
   gather_facts: false
   become: true
   tasks:
@@ -18,4 +18,4 @@
       ansible.builtin.include_role:
         name: evpn_onprem_appliance
         tasks_from: health_check
-      when: "'onprem_appliances' in group_names"
+      when: "'onprem' in group_names"

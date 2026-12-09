@@ -265,11 +265,11 @@ exist.
 
 ## 3. VLAN-to-VNI Mapping
 
-The customer defines stretches in a single YAML file (`group_vars/all.yml`).
+The customer defines evpn_stretches in a single YAML file (`group_vars/all.yml`).
 Everything else is auto-derived:
 
 ```yaml
-stretches:
+evpn_stretches:
   - vlan: 100
     name: production
     subnet: 10.42.1.0/24
@@ -303,7 +303,7 @@ graph LR
 
 ```mermaid
 graph LR
-    VX["vxlan-vni<br/>nolearning<br/>local=private_ip, dstport=4789"] --> Bridge["br-vni-vni<br/>gateway: cloud_gateway"]
+    VX["vxlan-vni<br/>nolearning<br/>local=evpn_bgp_ip, dstport=4789"] --> Bridge["br-vni-vni<br/>gateway: cloud_gateway"]
 ```
 
 The `nolearning` flag on VXLAN interfaces means all MAC learning is
@@ -316,7 +316,7 @@ The `tunnel.type` variable gates all tunnel-specific tasks:
 
 ```yaml
 tunnel:
-  type: wireguard        # or 'ipsec' or 'direct-connect'
+  type: wireguard        # or 'aws_vpn' or 'direct-connect'
   mtu_mode: safe         # or 'unsafe'
 ```
 
@@ -518,7 +518,7 @@ no operators, no CRDs.
 ansible/
 ├── inventory/
 │   ├── hosts.yml              ← appliance + cloud router IPs
-│   └── group_vars/all.yml     ← stretches, tunnel, BGP config
+│   └── group_vars/all.yml     ← evpn_stretches, tunnel, BGP config
 ├── playbooks/
 │   ├── provision-aws.yml      ← create AWS infra from scratch
 │   ├── deploy.yml             ← configure EVPN (idempotent)

@@ -11,7 +11,7 @@
   tasks:
     - name: Record the trunk profile's UUID and MTU before teardown
       ansible.builtin.command: >-
-        nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id ega-trunk-{{ trunk_interface }}
+        nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id ega-trunk-{{ evpn_trunk_interface }}
       register: _trunk_before_teardown
       changed_when: false
 
@@ -30,14 +30,14 @@
         name: network.evpn_gateway.evpn_onprem_appliance
         tasks_from: teardown
       vars:
-        tunnel: {type: ipsec, onprem_ip: 10.44.44.1}
+        tunnel: {type: aws_vpn, onprem_ip: 10.44.44.1}
       loop: [first_apply, reapply]
       loop_control:
         loop_var: _teardown_pass
 
     - name: Read the released trunk profile's UUID and MTU
       ansible.builtin.command: >-
-        nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id {{ trunk_interface }}
+        nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id {{ evpn_trunk_interface }}
       register: _trunk_after_teardown
       changed_when: false
 

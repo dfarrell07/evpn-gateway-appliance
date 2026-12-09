@@ -5,7 +5,7 @@ VLAN trunk interface, per-stretch VXLAN interfaces and bridges, and FRR
 configured as the on-prem VTEP.
 
 See [`meta/argument_specs.yml`](meta/argument_specs.yml) for the full input
-schema (`tunnel`, `stretches`, `trunk_interface`, `infra_relay_host`, `bgp`,
+schema (`tunnel`, `evpn_stretches`, `evpn_trunk_interface`, `infra_relay_host`, `bgp`,
 `evpn_onprem_appliance_ipsec`, `infra_vpc_cidr`, `workload_vpc_cidr`, `ocp_pod_network_cidr`). The latter
 three (plus `tunnel.network_cidr`) all default to the lab/dev values below if
 left unset — only override them if your VPC/pod-network CIDRs differ.
@@ -41,7 +41,7 @@ and before either relay or appliance configuration.
 therefore checks the uplink twice; no cached result or skip flag bypasses the second check.
 Non-IPsec multihoming checks need access to the appliance; no facts are gathered.
 
-## AWS Site-to-Site VPN (`tunnel.type: ipsec`)
+## AWS Site-to-Site VPN (`tunnel.type: aws_vpn`)
 
 Two appliances form one multihoming pair with distinct VTEP addresses and `bgp.onprem_asn`
 values, one shared ESI/LACP edge and shared anycast stretch gateways. Each has its own
@@ -55,7 +55,7 @@ This transport is not yet qualified for production (no MTU/MSS controls,
 FIPS validation or hardening yet, including the egress filter and fail-closed boot below). Set `tunnel.onprem_ip` to the appliance VTEP address,
 `tunnel.network_cidr` to the network advertised to AWS (default `10.44.44.0/24`, containing the VTEP),
 `bgp.onprem_asn` to the customer gateway ASN, and `infra_relay_host` to the relay, which needs a
-`private_ip` host variable. `tunnel.cloud_ip` and `tunnel.port` are WireGuard-only.
+`evpn_bgp_ip` host variable. `tunnel.cloud_ip` and `tunnel.port` are WireGuard-only.
 
 Supply `evpn_onprem_appliance_ipsec` (schema in [`meta/argument_specs.yml`](meta/argument_specs.yml)) from this
 appliance's entry of the AWS role's `evpn_aws_infra_vpn` handoff, which `deploy.yml` does in memory, or from
@@ -133,20 +133,20 @@ or full-size MTU tests. In appliance-only runs, an empty `cloud_workload` group 
 populated through the relay role's controller-side frr-k8s discovery, using the
 controller's kubeconfig. Supply peers in inventory to avoid discovery.
 
-For `tunnel.type: ipsec`, it requires both Libreswan Child SAs and both AWS
-underlay BGP peers. `evpn_onprem_appliance_vpn_telemetry` (default true for
-`ipsec`) also runs the AWS role's read-only `vpn_status` check on the controller,
+For `tunnel.type: aws_vpn`, it requires both Libreswan Child SAs and both AWS
+underlay BGP peers. `evpn_aws_vpn_health_check` (default true for
+`aws_vpn`) also runs the AWS role's read-only `vpn_status` check on the controller,
 using its AWS credentials. Set it false only in emulation; no AWS credentials
 are copied to the appliance.
 
 Health checks share the complete `main` argument spec: supply the normal
-appliance deployment inputs, including `infra_relay_host`, `trunk_interface`,
-`bgp`, and the complete `tunnel` and `stretches` dictionaries, even where the
+appliance deployment inputs, including `infra_relay_host`, `evpn_trunk_interface`,
+`bgp`, and the complete `tunnel` and `evpn_stretches` dictionaries, even where the
 checks consume only a subset. See the `health_check` entry in
 [`meta/argument_specs.yml`](meta/argument_specs.yml).
 
 The public `network.evpn_gateway.health_check` playbook runs these checks
-against `onprem_appliances` and the relay checks against `cloud_infra`.
+against `onprem` and the relay checks against `cloud_infra`.
 
 ## Known limitations (tracked, not fixed by this role)
 
@@ -160,7 +160,7 @@ against `onprem_appliances` and the relay checks against `cloud_infra`.
   defensive EVPN `maximum-prefix`; IPsec underlay IPv4 has the VPC/VTEP prefix
   lists described above. See the comment at the top of
   `templates/frr-onprem-appliance.conf.j2`.
-- One appliance in `onprem_appliances` uses single-link mode. Two appliances
+- One appliance in `onprem` uses single-link mode. Two appliances
   use all-active multihoming and require an upstream LACP-capable Ethernet
   Segment. The role creates a persistent NetworkManager bond profile.
 - The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
@@ -182,20 +182,20 @@ hook once the pinned FRR image has the fix.
 
 The role manages the physical trunk's NetworkManager profile as
 `ega-trunk-<nic>` in both modes. Applying the role can rename an active profile
-on the selected NIC. Changing `trunk_interface` releases the previous trunk
+on the selected NIC. Changing `evpn_trunk_interface` releases the previous trunk
 if its device is still present and removes its saved profile if the device is gone.
 Release detaches the trunk, renames its profile to the interface name, and
 preserves settings such as MTU. Teardown releases the selected trunk in either
-mode and uses the normal networking reconcile with no stretches. It also removes
+mode and uses the normal networking reconcile with no evpn_stretches. It also removes
 saved trunk profiles for missing NICs and the IPsec VTEP and its routing rules.
-In single-appliance mode, redeploying with no stretches
+In single-appliance mode, redeploying with no evpn_stretches
 also releases the trunk, and an existing bond can serve as the selected trunk.
 Multihoming requires at least one stretch.
 
 ## Example
 
 ```yaml
-- hosts: onprem_appliances
+- hosts: onprem
   become: true
   roles:
     - evpn_onprem_appliance
@@ -211,16 +211,16 @@ Multihoming requires at least one stretch.
       onprem_asn: 65044
       infra_asn: 65100
       workload_asn: 65200
-    stretches:
+    evpn_stretches:
       - vlan: 100
         name: production
         subnet: 10.42.1.0/24
         onprem_gateway: 10.42.1.1
         cloud_gateway: 10.42.1.2
-    trunk_interface: trunk0
+    evpn_trunk_interface: trunk0
 ```
 
-For two appliances in `onprem_appliances`, set `trunk_interface` to the
+For two appliances in `onprem`, set `evpn_trunk_interface` to the
 physical edge-facing port on each host. The role creates a single-member
 `trunk-bond1` with the ES system MAC `02:65:67:61:00:01` and discriminator 1,
 yielding ESI `03:02:65:67:61:00:01:00:00:01`. The anycast SVI MAC is

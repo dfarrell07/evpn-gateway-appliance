@@ -75,7 +75,7 @@
         tasks_from: edge
 
 - name: Validate the two deployed appliances
-  hosts: onprem_appliances
+  hosts: onprem
   any_errors_fatal: true
   become: true
   gather_facts: true
@@ -98,7 +98,7 @@
     esi: '03:02:65:67:61:00:01:00:00:01'
     failed_vtep: "{{ hostvars['appliance-a'].tunnel.onprem_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].tunnel.onprem_ip }}"
-    access_link: "{{ hostvars['appliance-a'].trunk_interface }}"
+    access_link: "{{ hostvars['appliance-a'].evpn_trunk_interface }}"
     ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
   module_defaults:
     kubernetes.core.k8s_exec:

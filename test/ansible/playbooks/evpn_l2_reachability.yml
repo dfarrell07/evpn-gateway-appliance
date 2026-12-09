@@ -24,7 +24,7 @@
               delegate_to: "{{ appliance }}"
               # Tolerate a lost SSH session so the always-cleanup still runs; the role's asserts fail the run.
               ignore_unreachable: true
-          loop: "{{ groups['onprem_appliances'] }}"
+          loop: "{{ groups['onprem'] }}"
           loop_control:
             loop_var: appliance
       always:
