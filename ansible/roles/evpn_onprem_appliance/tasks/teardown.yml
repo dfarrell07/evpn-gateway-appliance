@@ -1,4 +1,17 @@
 ---
+# Remove the hook before FRR teardown, which can start FRR.
+- name: Remove the ES FDB flush
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    - /etc/ega/es-fdb-flush.sh
+
+- name: Reload systemd after removing the ES FDB flush
+  ansible.builtin.systemd:
+    daemon_reload: true
+
 - name: Tear down FRR
   ansible.builtin.include_role:
     name: evpn_frr

@@ -43,6 +43,15 @@ as access ports. Each gateway SVI lives on the corresponding VLAN interface.
 Multihoming adds the appliance bond and Ethernet Segment configuration and
 uses the shared anycast SVI MAC.
 
+With multihoming, the role works around an FRR bug: a MAC learned on the bond before its
+Ethernet Segment attaches is advertised without the ESI. After every FRR container start
+and every deploy, `/etc/ega/es-fdb-flush.sh` waits up to 30 seconds for the bond's local
+ES. Only if a local MAC on the bond lacks the ESI does it flush the bond's non-permanent
+FDB entries (including non-permanent static ones) once and log `ES_FDB_FLUSHED` with those
+MACs. A flush can cause brief flooding or loss. Failures of the check are ignored. A
+zebra-only restart inside the container is not covered; redeploy to repair it. Remove the
+hook once the pinned FRR image has the fix.
+
 ## Example
 
 ```yaml

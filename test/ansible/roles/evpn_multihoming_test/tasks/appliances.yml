@@ -114,3 +114,13 @@
       es.vteps | default([]) | selectattr('vtep', 'equalto', peer_ip)
       | selectattr('dfPreference', 'defined') | list | length == 1
     - ('nonDF' in es.flags) == (inventory_hostname == 'appliance-b')
+
+- name: Redeploy the unchanged appliance configuration
+  ansible.builtin.include_role:
+    name: network.evpn_gateway.evpn_onprem_appliance
+
+- name: Require the unchanged redeploy to check the ES FDB without flushing
+  ansible.builtin.assert:
+    that:
+      - _evpn_onprem_appliance_es_flush_result.rc == 0
+      - _evpn_onprem_appliance_es_flush_result is not changed

@@ -59,5 +59,53 @@
   vars:
     evpn_frr_config_template: frr-onprem-appliance.conf.j2
 
+- name: Create the ES FDB flush directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/ega
+    - /etc/systemd/system/frr-container.service.d
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Install the ES FDB flush helper
+  ansible.builtin.copy:
+    src: ega-es-fdb-flush.sh
+    dest: /etc/ega/es-fdb-flush.sh
+    mode: "0755"
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Flush the ES FDB after FRR starts
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    content: |
+      [Service]
+      ExecStartPost=-/usr/bin/timeout -k 1s 30s /etc/ega/es-fdb-flush.sh {{ _evpn_onprem_appliance_trunk_port }}
+    mode: "0644"
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Remove the ES FDB flush without multihoming
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+    - /etc/ega/es-fdb-flush.sh
+  when: not _evpn_onprem_appliance_multihoming
+
+- name: Reload systemd for the FRR service drop-in
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+# Check on every deploy: reload or nmstate may have just attached the ES.
+- name: Flush the ES FDB after reconciling FRR
+  ansible.builtin.command:
+    argv: [timeout, -k, 1s, 30s, /etc/ega/es-fdb-flush.sh, "{{ _evpn_onprem_appliance_trunk_port }}"]
+  register: _evpn_onprem_appliance_es_flush_result
+  changed_when: _evpn_onprem_appliance_es_flush_result.stdout.startswith('ES_FDB_FLUSHED ')
+  failed_when: false
+  when: _evpn_onprem_appliance_multihoming
+
 - name: Flush handlers
   ansible.builtin.meta: flush_handlers
