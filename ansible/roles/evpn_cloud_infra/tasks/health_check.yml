@@ -31,7 +31,7 @@
   vars:
     _evpn_cloud_infra_health_peers: >-
       {{ ((_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list) if tunnel.type == 'wireguard' else [])
-         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
+         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'evpn_bgp_ip') | list) }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
   register: _evpn_cloud_infra_health_bgp_summary
   until: >-
@@ -49,7 +49,7 @@
   vars:
     _evpn_cloud_infra_health_peers: >-
       {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
-         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list) }}
+         + (groups['cloud_workload'] | default([]) | map('extract', hostvars, 'evpn_bgp_ip') | list) }}
   ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
   register: _evpn_cloud_infra_health_evpn_summary
   until: >-
@@ -67,11 +67,11 @@
   ansible.builtin.assert:
     that:
       - >-
-        (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(hostvars[item].private_ip, {}).get('state', 'not found')
+        (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(hostvars[item].evpn_bgp_ip, {}).get('state', 'not found')
         == 'Established'
     fail_msg: >-
-      BGP session to {{ item }} ({{ hostvars[item].private_ip }}) is
-      {{ (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(hostvars[item].private_ip, {}).get('state', 'not found') }}
+      BGP session to {{ item }} ({{ hostvars[item].evpn_bgp_ip }}) is
+      {{ (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(hostvars[item].evpn_bgp_ip, {}).get('state', 'not found') }}
   loop: "{{ groups['cloud_workload'] | default([]) }}"
   loop_control:
     label: "{{ item }}"
@@ -92,10 +92,10 @@
 - name: "HEALTH [infra]: EVPN prefixes received from workload peer"
   ansible.builtin.assert:
     that:
-      - ((_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].private_ip, {}).get('pfxRcd', 0) | int) > 0
+      - ((_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].evpn_bgp_ip, {}).get('pfxRcd', 0) | int) > 0
     fail_msg: >-
       The relay received no EVPN prefixes from {{ item }}
-      ({{ hostvars[item].private_ip }})
+      ({{ hostvars[item].evpn_bgp_ip }})
   loop: "{{ groups['cloud_workload'] | default([]) }}"
   loop_control:
     label: "{{ item }}"

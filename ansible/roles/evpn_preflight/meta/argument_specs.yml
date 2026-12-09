@@ -15,7 +15,7 @@ argument_specs:
           type:
             type: str
             required: true
-            choices: [wireguard, ipsec, direct-connect]
+            choices: [wireguard, aws_vpn, direct-connect]
             description: >-
               Transport type. The read-only preflight does not check Direct Connect yet.
               Common post-deploy health checks still run.
@@ -27,7 +27,7 @@ argument_specs:
       evpn_preflight_accept_internet_mode_limits:
         type: bool
         default: false
-        description: Accept the internet-mode transports' limits, which the preflight lists; required for wireguard and ipsec.
+        description: Accept the internet-mode transports' limits, which the preflight lists; required for wireguard and aws_vpn.
       evpn_preflight_workload_mtu:
         type: int
         default: 0

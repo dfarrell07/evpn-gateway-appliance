@@ -224,7 +224,7 @@ running or stopped, whatever the work dir's kubeconfig and API state are.
 ## Transport scenarios
 
 `emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
-reuses the `multihoming` stretches and physical trunk settings, adding `group_vars/all/ipsec.yml`.
+reuses the `multihoming` evpn_stretches and physical trunk settings, adding `group_vars/all/ipsec.yml`.
 Its two appliances have ASNs 65044/65045 and VTEPs 10.44.44.1/10.44.44.5, advertising independent /32s
 inside the shared 10.44.44.0/24. They share ESI `03:02:65:67:61:00:01:00:00:01`, anycast gateways and
 a bonded edge host with one LACP member per appliance. The shared simulator creates one set of VM

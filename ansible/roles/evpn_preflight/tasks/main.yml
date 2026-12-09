@@ -10,14 +10,14 @@
       no MSS clamping yet), and latency and loss follow the internet path.
       {{ 'WireGuard is for development and test only. ' if tunnel.type == 'wireguard' else '' }}Set
       evpn_preflight_accept_internet_mode_limits to true to accept these limits.
-  when: tunnel.type in ['wireguard', 'ipsec']
+  when: tunnel.type in ['wireguard', 'aws_vpn']
 
 # Unset (0): read the stretches' CUDNs on the controller, as evpn_cloud_infra discovers peers. A CUDN without
 # its own mtu uses the cluster's clusterNetworkMTU, and so does a stretch with no CUDN yet. Per host, since
 # hosts can differ in their setting and stretches.
 - name: Discover the workload MTU from the cluster
   when:
-    - tunnel.type in ['wireguard', 'ipsec']
+    - tunnel.type in ['wireguard', 'aws_vpn']
     - evpn_preflight_workload_mtu | int == 0
   delegate_to: localhost
   become: false
@@ -47,7 +47,7 @@
         # Each stretch's VNI is 10000 + its VLAN, as the appliance and relay configure it.
         _mtus: >-
           {%- set out = [] -%}
-          {%- for s in stretches | default([]) -%}
+          {%- for s in evpn_stretches | default([]) -%}
           {%- set m = _evpn_preflight_cudns.resources | selectattr('spec.network.evpn.macVRF.vni', 'defined')
                 | selectattr('spec.network.evpn.macVRF.vni', 'equalto', 10000 + s.vlan | int)
                 | map(attribute='spec.network.layer2.mtu', default=_cluster_mtu) | map('int') | list -%}
@@ -64,7 +64,7 @@
           Set evpn_preflight_workload_mtu to the workload (CUDN and on-premises VLAN) IP MTU.
 
 - name: "PREFLIGHT: Require the workload MTU to fit the transport"
-  when: tunnel.type in ['wireguard', 'ipsec']
+  when: tunnel.type in ['wireguard', 'aws_vpn']
   vars:
     _mtu: "{{ (evpn_preflight_workload_mtu | int) or (_evpn_preflight_discovered_mtu | default(0) | int) }}"
   ansible.builtin.assert:
