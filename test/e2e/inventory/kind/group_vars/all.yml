@@ -26,6 +26,10 @@ stretches:
     onprem_gateway: 10.42.1.1
     cloud_gateway: 10.42.1.2
 
+kind_workloads:
+  production: {namespace: ega-evpn, name: ega-test-workload}
+  staging: {namespace: ega-evpn-staging, name: ega-test-staging}
+
 monitoring:
   # Both exporters run from systemd units in the appliance image.
   node_exporter: true

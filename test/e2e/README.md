@@ -1,6 +1,6 @@
-# Emulated EVPN end-to-end lane (CORENET-7508)
+# EVPN end-to-end lane (CORENET-7508)
 
-This lane deploys the on-prem appliance, relay and an emulated workload as a three-AS BGP
+This lane deploys the on-prem appliance, relay and workload peers in a BGP
 EVPN fabric and validates control-plane and data-plane behavior, using the collection's
 own `playbooks/deploy.yml` as the thing under test. It is the simulated-topology gate
 (L7) described in `plans/context/evpn-aws/pipeline-spec.md` and `ci-bootstrap-spec.md`.
@@ -27,7 +27,7 @@ order. Set `EGA_SCENARIOS` to comma-separated names to select scenarios and thei
 (a single name selects just that scenario):
 
 ```bash
-sudo EGA_SCENARIOS=emulated test/e2e/run.sh
+sudo EGA_SCENARIOS=kind test/e2e/run.sh
 ```
 
 Each scenario defines its topology, inventory and ordered playbook sequence. Scenarios
@@ -45,7 +45,7 @@ both appliances and both relays, discovers the kind workload VTEPs, then runs th
 assertions. Run both scenarios in the shared lane with:
 
 ```bash
-EGA_SCENARIOS=emulated,multihoming test/e2e/run_remote.sh
+EGA_SCENARIOS=kind,multihoming test/e2e/run_remote.sh
 ```
 
 For image exports on a host with a small `/tmp`, set `TMPDIR=/var/tmp` before
@@ -132,12 +132,12 @@ test/
     entrypoint_e2e.sh     iterate scenarios: clab deploy -> scenario playbooks -> teardown
     entrypoint_molecule.sh  molecule in-container steps: test selected scenarios
     topology/
-      emulated.clab.yml   the emulated fabric
+      dx.clab.yml         routed Direct Connect fault lab
       kind.clab.yml       single-appliance WireGuard with a kind workload
       multihoming.clab.yml multihomed appliances and dual relays with a kind workload
       ipsec.clab.yml      the IPsec variant (TGW as the AWS VPN endpoint)
     inventory/
-      emulated/           e2e Ansible inventory + group_vars for the emulated fabric
+      emulated/           shared standalone-workload inventory used by dx
       kind/               inventory for the single-appliance kind scenario
       multihoming/        inventory for the combined HA scenario
       ipsec/              multihoming pair, shared multihoming/ group_vars plus IPsec host_vars
@@ -197,7 +197,7 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
   `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
   written here until diagnostics/JUnit capture is added (see Testing plan).
-- `EGA_SCENARIOS` — comma-separated scenario names, e.g. `emulated,other`; defaults to all
+- `EGA_SCENARIOS` — comma-separated scenario names, e.g. `kind,multihoming`; defaults to all
   `scenarios/*.env` definitions. A single name is supported through the same interface.
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
@@ -241,13 +241,13 @@ Explicitly select one scenario to leave its lab up for inspection with `EGA_STAG
 then tear down that same scenario with `EGA_STAGE=destroy`:
 
 ```bash
-sudo EGA_SCENARIOS=emulated EGA_STAGE=deploy test/e2e/run.sh
-sudo EGA_SCENARIOS=emulated EGA_STAGE=destroy test/e2e/run.sh
+sudo EGA_SCENARIOS=kind EGA_STAGE=deploy test/e2e/run.sh
+sudo EGA_SCENARIOS=kind EGA_STAGE=destroy test/e2e/run.sh
 ```
 
 ## Transport scenarios
 
-`emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
+`kind` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
 reuses the `multihoming` stretches and physical trunk settings, adding `group_vars/all/ipsec.yml`.
 Its two appliances have ASNs 65044/65045 and VTEPs 10.44.44.1/10.44.44.5, advertising independent /32s
 inside the shared 10.44.44.0/24. They share ESI `03:02:65:67:61:00:01:00:00:01`, anycast gateways and
@@ -399,9 +399,9 @@ qualification are outside this scenario.
 
 ## Status
 
-Deploy + the collection's health check pass end to end: three-AS eBGP, Type-2/3 exchange,
-and bidirectional L2 reachability across the fabric. Still to add: explicit pytest
-assertions (Type-2/3, BUM, isolation) and the Prow/CI job wiring (cross-repo).
+The [kind scenario](kind/README.md) checks EVPN routes and host/pod traffic before and after
+the appliance and relay FRR restarts, and each host's metrics after its crash. Pytest fixtures,
+per-scenario JUnit reporting and the cross-repository Prow job are still pending.
 
 ## Testing plan (not yet built)
 
@@ -425,7 +425,7 @@ EVPN-state isolation).
 
 **Orchestration.** CI calls `run.sh` once; the runner only sets env and collects artifacts.
 `entrypoint_e2e.sh` calls `run_scenario` for every selected `scenarios/<name>.env`, with a
-fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=emulated` narrows a run
+fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=kind` narrows a run
 for local iteration without a separate single-scenario interface. Add scenario definitions
 as new assertions land; pytest fixtures and per-scenario JUnit evidence remain future work.
 
@@ -434,5 +434,6 @@ as new assertions land; pytest fixtures and per-scenario JUnit evidence remain f
 - Internet-mode MTU enforcement and MSS clamping: the roles implement no nftables/MSS
   tasks today; the assertions land under CORENET-7514, which implements the clamp. This
   lane provides the internet-mode (WireGuard) topology hook.
-- VNI isolation: the appliance currently routes between tenant subnets; the isolation
-  test will be authored as `xfail` pending an isolation-model decision.
+- Routed isolation between stretch subnets awaits an isolation-model decision. Day 2 checks
+  on-link isolation by requiring each pod's broadcast at its own on-prem host and zero copies
+  at the other host.

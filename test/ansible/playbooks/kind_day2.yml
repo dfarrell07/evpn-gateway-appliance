@@ -1,0 +1,81 @@
+---
+# The harness reruns the shipped deploy playbook after this one.
+- name: Add the staging stretch to the lab and its inventory
+  hosts: onprem_appliances
+  gather_facts: false
+  vars:
+    _staging:
+      vlan: 200
+      name: staging
+      subnet: 10.42.2.0/24
+      onprem_gateway: 10.42.2.1
+      cloud_gateway: 10.42.2.2
+    _group_vars: "{{ inventory_dir }}/group_vars/all.yml"
+  tasks:
+    - name: Require the original VXLAN and no staging VXLAN before day 2
+      vars:
+        _vnis: "{{ _links.stdout | from_json | map(attribute='linkinfo.info_data.id') | list }}"
+      ansible.builtin.command: ip -j -d link show type vxlan
+      register: _links
+      changed_when: false
+      failed_when: _links.rc != 0 or 10000 + stretches[0].vlan not in _vnis or 10000 + _staging.vlan in _vnis
+
+    - name: Add the new stretch to the staged inventory for the next deploy and teardown
+      ansible.builtin.copy:
+        content: "{{ (lookup('file', _group_vars) | from_yaml | combine({'stretches': stretches + [_staging]})) | to_nice_yaml }}"
+        dest: "{{ _group_vars }}"
+        mode: "0600"
+      delegate_to: localhost
+      # A retried setup in a retained lab must not add it twice.
+      when: _staging.vlan not in stretches | map(attribute='vlan')
+
+    - name: Add the simulated staging host to the CPE trunk
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+      vars:
+        stretches: "{{ [_staging] }}"
+
+    - name: Create the staging namespace
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ kind_workloads.staging.namespace }}"
+            labels:
+              k8s.ovn.org/primary-user-defined-network: ""
+      delegate_to: localhost
+
+    - name: Wait for the new primary CUDN before admitting its pod
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: k8s.ovn.org/v1
+          kind: ClusterUserDefinedNetwork
+          metadata:
+            name: ega-evpn-staging
+            labels:
+              evpn: enabled
+          spec:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: "{{ kind_workloads.staging.namespace }}"
+            network:
+              topology: Layer2
+              layer2:
+                role: Primary
+                mtu: "{{ evpn_health_check_workload_mtu }}"
+                subnets: ["{{ _staging.subnet }}"]
+                reservedSubnets: ["10.42.2.1/32", "10.42.2.10/32"]
+                infrastructureSubnets: ["10.42.2.240/28"]
+                defaultGatewayIPs: ["10.42.2.254"]
+              transport: EVPN
+              evpn:
+                vtep: ega-vtep
+                macVRF:
+                  vni: "{{ 10000 + _staging.vlan }}"
+        wait: true
+        wait_condition:
+          type: NetworkCreated
+          status: "True"
+        wait_timeout: 180
+      delegate_to: localhost

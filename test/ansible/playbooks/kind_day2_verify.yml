@@ -1,0 +1,107 @@
+---
+- name: Verify the new stretch
+  ansible.builtin.import_playbook: l2_pod.yml
+  vars:
+    l2_stretch_index: 1
+
+- name: Recheck the original stretch
+  ansible.builtin.import_playbook: l2_pod.yml
+  vars:
+    l2_create_workload: false
+
+- name: Verify per-VNI membership and broadcast isolation
+  hosts: onprem_appliances
+  gather_facts: false
+  tasks:
+    - name: Get the kind nodes
+      kubernetes.core.k8s_info:
+        kind: Node
+      register: _nodes
+      failed_when: _nodes.resources | default([]) | length == 0
+      delegate_to: localhost
+
+    - name: Poll for one Ready, non-terminating FRR speaker on every kind node
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: "{{ frr_kubernetes_namespace }}"
+        label_selectors: ["{{ frr_kubernetes_label }}"]
+        field_selectors:
+          - "spec.nodeName={{ item.metadata.name }}"
+          - status.phase=Running
+      loop: "{{ _nodes.resources }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+      register: _speaker_lookups
+      until: >-
+        _speaker_lookups.resources | default([]) | length == 1
+        and _speaker_lookups.resources[0].metadata.deletionTimestamp | default(none) is none
+        and _speaker_lookups.resources[0].status.conditions | default([])
+        | selectattr('type', '==', 'Ready') | selectattr('status', '==', 'True') | list | length == 1
+      retries: 36
+      delay: 5
+      delegate_to: localhost
+
+    - name: Record the selected FRR speakers
+      ansible.builtin.set_fact:
+        _speakers: "{{ _speaker_lookups.results | map(attribute='resources') | map('first') | list }}"
+
+    - name: Check each VNI on the appliance and every kind speaker
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_l2_reachability
+        tasks_from: vni
+      loop: "{{ stretches | product(['appliance'] + (_speakers | map(attribute='metadata.name') | list)) }}"
+      loop_control:
+        loop_var: endpoint
+        label: "{{ endpoint.0.name }} on {{ endpoint.1 }}"
+
+    - name: Check which simulated hosts receive each pod's broadcast
+      timeout: 30
+      block:
+        - name: Install ingress counters for both pods on each simulated host
+          ansible.builtin.command:
+            cmd: ip netns exec vm-{{ item.name }} nft -f -
+            stdin: |
+              destroy table netdev ega_day2
+              add table netdev ega_day2
+              add chain netdev ega_day2 observe { type filter hook ingress device "eth0" priority 0; }
+              {% for src in stretches %}
+              add counter netdev ega_day2 pod_{{ src.vlan }}
+              add rule netdev ega_day2 observe ether daddr ff:ff:ff:ff:ff:ff ip saddr {{ _l2_endpoints[src.name].pod_ip }} \
+                ip daddr {{ src.subnet | ansible.utils.ipaddr('broadcast') }} icmp type echo-request counter name pod_{{ src.vlan }}
+              {% endfor %}
+          loop: "{{ stretches }}"
+          changed_when: true
+
+        - name: Send one on-link broadcast echo request from each pod
+          kubernetes.core.k8s_exec:
+            namespace: "{{ kind_workloads[item.name].namespace }}"
+            pod: "{{ kind_workloads[item.name].name }}"
+            command: >-
+              busybox ping -c 1 -w 2 -t 1 -I {{ _l2_endpoints[item.name].pod_ip }}
+              {{ item.subnet | ansible.utils.ipaddr('broadcast') }}
+          delegate_to: localhost
+          loop: "{{ stretches }}"
+          register: _broadcast_ping
+          # Broadcast echo replies are optional. The ingress counters prove delivery.
+          failed_when: _broadcast_ping.rc | default(-1) not in [0, 1]
+          changed_when: false
+
+        - name: Allow in-flight broadcasts to reach both hosts before sampling
+          ansible.builtin.pause:
+            seconds: 2
+
+        - name: Require each broadcast on its own stretch and zero copies on the other
+          vars:
+            _packets: "{{ (_counter.stdout | from_json).nftables | selectattr('counter', 'defined') | map(attribute='counter.packets') | first }}"
+          ansible.builtin.command: ip netns exec vm-{{ item.0.name }} nft -j list counter netdev ega_day2 pod_{{ item.1.vlan }}
+          loop: "{{ stretches | product(stretches) }}"
+          loop_control:
+            label: "{{ item.1.name }} pod to vm-{{ item.0.name }}"
+          register: _counter
+          failed_when: _counter.rc != 0 or (_packets | int > 0) != (item.0.vlan == item.1.vlan)
+          changed_when: false
+      always:
+        - name: Remove the probe counters from both simulated hosts
+          ansible.builtin.command: ip netns exec vm-{{ item.name }} nft destroy table netdev ega_day2
+          loop: "{{ stretches }}"
+          changed_when: true

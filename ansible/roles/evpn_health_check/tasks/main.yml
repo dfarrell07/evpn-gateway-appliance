@@ -238,6 +238,10 @@
   register: _evpn_health_check_remote_vtep
   changed_when: false
   failed_when: _evpn_health_check_remote_vtep.stdout == ""
+  # A just-added VNI's Type-3 route can still be converging.
+  until: _evpn_health_check_remote_vtep.stdout != ""
+  retries: 12
+  delay: 5
   loop: "{{ stretches }}"
   loop_control:
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"

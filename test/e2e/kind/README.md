@@ -6,10 +6,32 @@ Established with every kind node. The kind nodes are the unmanaged VTEP for
 the production CUDN.
 
 Select it with `EGA_SCENARIOS=kind` (or let the default discovery run it
-alongside `emulated`). `scenarios/kind.env` defines its topology
+alongside `multihoming`). `scenarios/kind.env` defines its topology
 (`topology/kind.clab.yml`), inventory (`inventory/kind/`) and playbook
 sequence. `EGA_STAGE=deploy` leaves the cluster and containerlab up;
 `EGA_STAGE=destroy` tears both down. Any other exit destroys them.
+
+After the first deploy, `network.evpn_gateway_test.l2_pod` checks VLAN 100. The pod's VNI
+includes the appliance as a remote VTEP. The appliance selects the CUDN pod's Type-2 route via
+the pod node's VTEP, and the node selects the simulated host's route via the appliance VTEP.
+Each side's VXLAN FDB entry points the remote MAC at the remote VTEP.
+Appliance-to-pod and bidirectional host-to-pod probes require zero loss at TTL 1 and the expected HTTP hostname.
+
+`kind_day2` then adds VLAN 200 (staging, `10.42.2.0/24`, VNI 10200) to the staged inventory, the
+simulated host and a primary CUDN, and the harness reruns the shipped deploy playbook.
+`kind_day2_verify` creates the staging pod, looks up the existing production pod and repeats the
+probes on both. It checks each VNI's route targets, remote VTEPs, selected host and pod MAC/IP
+pairs, and FDB entries on the appliance VXLAN device and the node's source VNI. Every kind speaker
+must also select the stretch's gateway IP via the appliance.
+It does not measure loss during the rerun: a deploy from a new execution environment generates
+new WireGuard keys and restarts the tunnel.
+
+`network.evpn_gateway_test.monitoring` finally toggles frr-metrics and kills FRR on the appliance
+and the relay, one at a time. After each crash it checks the restarted host's session metrics for
+every expected peer. The appliance's remote-VTEP count for VNI 10100 must equal the number of
+kind nodes. After verifying speaker discovery and relay sessions, it checks the host and pod
+Type-2 routes on VLANs 100 and 200 and repeats each VLAN's traffic probes. Each simulated host
+stays quiet until the pod's node has selected its route.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
