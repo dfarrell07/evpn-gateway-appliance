@@ -19,8 +19,13 @@
       run_once: true
       when: tunnel.type == 'ipsec'
 
+    - name: Require the TGW for the IPsec simulation
+      ansible.builtin.assert:
+        that: "'tgw' in groups.get('evpn_aws_vpn_endpoints', [])"
+      when: tunnel.type == 'ipsec'
+
 - name: Simulate hosts behind the shared multihoming edge
-  hosts: edge_hosts
+  hosts: "{{ groups.get('edge_hosts', []) }}"
   become: true
   tasks:
     - name: Reuse the VM fixture on the shared edge bridge
@@ -33,7 +38,7 @@
         evpn_onprem_appliance_sim_vm_host: 11
 
 - name: Simulate the AWS VPN endpoint on the TGW
-  hosts: evpn_aws_vpn_endpoints
+  hosts: "{{ groups.get('evpn_aws_vpn_endpoints', []) }}"
   become: true
   roles:
     # One emulated VPN connection per appliance handoff.

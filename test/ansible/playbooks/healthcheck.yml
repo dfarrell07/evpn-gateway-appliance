@@ -9,7 +9,7 @@
 # them.
 
 - name: Shared multihoming edge checks
-  hosts: edge_hosts
+  hosts: "{{ groups.get('edge_hosts', []) }}"
   become: true
   gather_facts: false
   tasks:

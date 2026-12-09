@@ -40,6 +40,7 @@ ee_playbook() {
 	podman-remote --url "unix://${EGA_RUNTIME_SOCK}" run --rm --net=host --user 0 \
 		-v "${EGA_WORK_DIR}:${EGA_WORK_DIR}:Z" \
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
+		-e ANSIBLE_HOST_PATTERN_MISMATCH=error \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
@@ -61,6 +62,7 @@ run_scenario() (
 	# Topology selection and any kubeconfig belong to the scenario, not the caller's environment.
 	unset EGA_TOPOLOGY EGA_KIND_PROFILE
 	# Scenario definitions are repository-controlled.
+	required_groups=()
 	# shellcheck disable=SC1090
 	source "$scenario_file"
 	: "${EGA_TOPOLOGY:?scenario did not define EGA_TOPOLOGY}"
@@ -91,6 +93,10 @@ run_scenario() (
 
 	# Share teardown between explicit destroy and the per-scenario EXIT trap.
 	cleanup() {
+		if (( ${1:-0} != 0 )); then
+			timeout -k 2 60 bash "${self_dir}/collect_diagnostics.sh" "$topo" "$lab_name" ||
+				echo "warning: incomplete $scenario diagnostics" >&2
+		fi
 		if [ "$stage" = deploy ]; then
 			echo ">> stage=deploy; leaving lab up for inspection: $topo" >&2
 			return
@@ -111,6 +117,15 @@ run_scenario() (
 		cleanup
 		exit 0
 	fi
+	bash "${self_dir}/collect_diagnostics.sh" "$src_topo" "$lab_name" --clean
+
+	# Ansible skips a play with no matching hosts and still exits successfully.
+	: "${required_groups[0]:?scenario declared no required inventory groups}"
+	for group in "${required_groups[@]}"; do
+		ansible -i "${inventory_src}/hosts.yml" localhost -m ansible.builtin.assert \
+			-a "that=\"groups.get('$group', []) | length > 0\""
+	done
+
 	# Cleanup preserves the scenario's status when it failed; a cleanup failure
 	# after a successful scenario fails the scenario. On every exit, including a
 	# failed task, a test pre-shared key (inventory/ipsec) in the playbook output
@@ -123,7 +138,7 @@ run_scenario() (
 			echo "error: an IPsec pre-shared key appeared in the playbook output" >&2
 			rc=1
 		fi
-		cleanup || [ "$rc" -ne 0 ] || rc=1
+		cleanup "$rc" || [ "$rc" -ne 0 ] || rc=1
 		exit "$rc"
 	}
 	trap on_exit EXIT
@@ -159,6 +174,7 @@ run_scenario() (
 
 	# Each scenario owns its ordered setup, deploy and validation playbooks.
 	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
+	: "${playbooks[0]:?scenario lists no playbooks}"
 	for playbook in "${playbooks[@]}"; do
 		# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
 		if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
