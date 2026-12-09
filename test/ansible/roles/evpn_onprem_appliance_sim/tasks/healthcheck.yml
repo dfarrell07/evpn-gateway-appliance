@@ -14,6 +14,12 @@
   loop_control:
     label: "vm-{{ item.name }} → {{ item.cloud_gateway }}"
 
+- name: Require each VPC's policy rules after deploy
+  ansible.builtin.include_tasks: vpc_rules.yml
+  vars:
+    vpc_rules_present: true
+  when: tunnel.type | default('wireguard') == 'ipsec'
+
 # The emulated AWS side also advertises 192.0.2.0/24: the appliance must receive it from each AWS peer but keep it
 # out of BGP and the kernel, and must advertise only its tunnel.network_cidr (AC3).
 - name: "HEALTH [onprem-sim]: AWS underlay prefix policy"
