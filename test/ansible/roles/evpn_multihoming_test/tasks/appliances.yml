@@ -77,16 +77,19 @@
       {{ inventory_hostname }} did not configure the shared anycast MAC
       on trunk.100.
 
-# The relay peering is multihop over Direct Connect, so list the sessions rather than look up a single-hop peer.
-- name: Verify the live BFD session to the relay
+# Direct Connect peers are multihop. The single-hop "show bfd peer" lookup misses them.
+- name: Verify live BFD sessions to every relay private IP
   vars:
-    relay_bfd: "{{ bfd_peers.stdout | from_json | selectattr('peer', 'equalto', hostvars[infra_relay_host].private_ip) | list }}"
+    relay_ips: "{{ groups['cloud_infra'] | map('extract', hostvars, 'private_ip') | sort }}"
+    up_relay_ips: >-
+      {{ bfd_peers.stdout | from_json | selectattr('peer', 'in', relay_ips)
+         | selectattr('status', 'equalto', 'up') | map(attribute='peer') | sort }}
   ansible.builtin.command: podman exec frr vtysh -c "show bfd peers json"
   register: bfd_peers
   changed_when: false
   retries: 20
   delay: 2
-  until: bfd_peers.rc == 0 and relay_bfd | map(attribute='status') | list == ['up']
+  until: bfd_peers.rc == 0 and up_relay_ips == relay_ips
 
 - name: Verify the peer's Type-1 Ethernet A-D routes for each stretch
   ansible.builtin.command: >-

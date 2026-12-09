@@ -200,3 +200,11 @@ WireGuard retains its lookup toward `tunnel.cloud_ip` from `tunnel.onprem_ip`, a
 it tracks the selected interface's state, not handshake age, so loss of the remote peer
 with that interface up does not protodown the access side.
 The relay derives the appliance neighbors from inventory and enables BFD.
+
+For relay HA, place both relays in `cloud_infra` and give each a distinct
+`private_ip`. Both relays must use the fabric's routed transport and share its
+infra and workload ASNs. Each appliance peers with both private addresses in
+the EVPN address family. Inventories that also specify appliance-facing
+`tunnel.cloud_ip` addresses for the relays must give each a distinct address.
+A single routed relay uses the `private_ip` of
+`infra_relay_host`. WireGuard uses one relay at `tunnel.cloud_ip`.

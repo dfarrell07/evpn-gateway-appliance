@@ -10,18 +10,25 @@
     _frr: "{{ lookup('ansible.builtin.template', '../../ansible/roles/evpn_onprem_appliance/templates/frr-onprem-appliance.conf.j2') }}"
     _nm: "{{ lookup('ansible.builtin.template', '../../ansible/roles/evpn_onprem_appliance/templates/nmstate.yml.j2') | from_yaml }}"
   tasks:
-    - name: Require the dummy VTEP, LACP bond, multihop EVPN and one uplink for both uses
+    - name: Require each private-IP relay session to use EVPN over the DX uplink
       ansible.builtin.assert:
         that:
+          - "('neighbor ' ~ item ~ ' remote-as 65100') in _frr"
+          - "('neighbor ' ~ item ~ ' ebgp-multihop 255') in _frr"
+          - "('neighbor ' ~ item ~ ' update-source ' ~ tunnel.onprem_ip) in _frr"
+          - "('neighbor ' ~ item ~ ' bfd') in _frr"
+          - "('neighbor ' ~ item ~ ' activate') not in _frr.split('address-family ipv4 unicast')[1].split('exit-address-family')[0]"
+          - "('neighbor ' ~ item ~ ' activate') in _frr.split('address-family l2vpn evpn')[1]"
+      loop: "{{ groups.cloud_infra | map('extract', hostvars, 'private_ip') | list }}"
+
+    - name: Require the dummy VTEP, LACP bond and one DX uplink for both VPC routes
+      ansible.builtin.assert:
+        that:
+          - groups.get('cloud_infra', []) | map('extract', hostvars, 'private_ip') | unique | length == 2
           - "'cloud_ip' not in tunnel"
-          - "'neighbor 10.200.0.2 remote-as 65100' in _frr"
-          - "'neighbor 10.200.0.2 ebgp-multihop 255' in _frr"
-          - "('neighbor 10.200.0.2 update-source ' ~ tunnel.onprem_ip) in _frr"
-          - "'neighbor 10.200.0.2 bfd' in _frr"
           - "'interface eth2\n evpn mh uplink' in _frr"
           - "('ip route 10.100.0.0/16 ' ~ tunnel.next_hop ~ ' eth2 onlink') in _frr"
-          - "('ip route 10.200.0.0/16 ' ~ tunnel.next_hop ~ ' eth2 onlink') in _frr"
-          - "'neighbor 10.200.0.2 activate' not in _frr.split('address-family ipv4 unicast')[1].split('exit-address-family')[0]"
+          - "('ip route 10.89.0.0/24 ' ~ tunnel.next_hop ~ ' eth2 onlink') in _frr"
           - _nm.interfaces | selectattr('name', 'equalto', 'ega-vtep') | map(attribute='type') | list == ['dummy']
           - "(_nm.interfaces | selectattr('name', 'equalto', 'ega-vtep') | first).ipv4.address == [{'ip': tunnel.onprem_ip, 'prefix-length': 32}]"
           - _nm.interfaces | selectattr('name', 'equalto', 'trunk-bond1') | map(attribute='type') | list == ['bond']
@@ -30,6 +37,13 @@
   hosts: cloud_infra
   gather_facts: false
   tasks:
+    # In the live lane the relay role discovers these peers from frr-k8s pods.
+    - name: Supply a kind node as the discovered workload peer for this offline render
+      ansible.builtin.add_host:
+        name: ega-kind-worker
+        groups: cloud_workload
+        private_ip: 10.89.0.128
+
     - name: Resolve the inventory peer list
       ansible.builtin.include_role:
         name: "{{ playbook_dir }}/../../ansible/roles/evpn_cloud_infra"
@@ -43,6 +57,7 @@
           - _evpn_cloud_infra_onprem_peers | length == 2
           - "('neighbor ' ~ item.ip ~ ' remote-as ' ~ item.asn) in _frr"
           - "('neighbor ' ~ item.ip ~ ' bfd') in _frr"
+          - "('neighbor ' ~ item.ip ~ ' update-source ' ~ private_ip) in _frr"
           - "('neighbor ' ~ item.ip ~ ' ebgp-multihop 255') in _frr"
           - "('neighbor ' ~ item.ip ~ ' activate') not in _frr.split('address-family ipv4 unicast')[1].split('exit-address-family')[0]"
           - "('neighbor ' ~ item.ip ~ ' activate') in _frr.split('address-family l2vpn evpn')[1]"

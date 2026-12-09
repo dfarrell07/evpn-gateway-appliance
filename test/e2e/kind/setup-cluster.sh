@@ -3,20 +3,21 @@
 # CI image with the host runtime socket, so kind's node containers, the podman
 # network, and the host kernel modules are all host-side.
 #
-# usage: setup-cluster.sh <setup|teardown> <work_dir>
+# usage: setup-cluster.sh <setup|teardown> <work_dir> [baseline|ha]
 #
 # setup creates the podman network (the containerlab bridge node ega-kind-br),
 # the kind cluster, and the ovn-kubernetes chart with frr-k8s and the EVPN
-# VTEP/CUDN/route advertisements. The kubeconfig lands in <work_dir>/kubeconfig.
+# VTEP/CUDN/route advertisements. The kubeconfig lands in <work_dir> [baseline|ha]/kubeconfig.
 # teardown removes the cluster and the network.
 set -euo pipefail
 
 # kind's node containers are siblings on the host runtime; without this kind looks for docker.
 export KIND_EXPERIMENTAL_PROVIDER=podman
 
-cmd="${1:?usage: setup-cluster.sh <setup|teardown> <work_dir>}"
-work_dir="${2:?usage: setup-cluster.sh <setup|teardown> <work_dir>}"
+cmd="${1:?usage: setup-cluster.sh <setup|teardown> <work_dir> [baseline|ha]}"
+work_dir="${2:?usage: setup-cluster.sh <setup|teardown> <work_dir> [baseline|ha]}"
 self_dir="$(cd "$(dirname "$0")" && pwd)"
+profile="${3:-baseline}"
 
 cluster=ega-kind
 kubeconfig="${work_dir}/kubeconfig"
@@ -24,8 +25,6 @@ kubeconfig="${work_dir}/kubeconfig"
 kind_prefix=10.89.0.0/24
 kind_tgw_ip=10.89.0.2
 kind_bridge=ega-kind-br
-# The relay's infra-VPC address, also in the kind inventory group_vars.
-relay_private_ip=10.100.0.1
 
 teardown() {
 	# Only remove what this run created: the kind network name is fixed, so a
@@ -49,7 +48,12 @@ case "$cmd" in
 		teardown
 		exit 0
 		;;
-	setup) ;;
+	setup)
+		case "$profile" in
+			baseline | ha) ;;
+			*) echo "setup-cluster: unknown profile: $profile" >&2; exit 2 ;;
+		esac
+		;;
 	*)
 		echo "setup-cluster: unknown command: $cmd" >&2
 		exit 2
@@ -85,7 +89,13 @@ ip6tables -C FORWARD -j DOCKER-USER 2>/dev/null || ip6tables -I FORWARD -j DOCKE
 # Mark the network as this run's, so teardown removes only what it created.
 # The bridge must exist before the clab topology's host-side veth is enslaved
 # to it after the deploy.
-podman network create --driver bridge --interface-name "$kind_bridge" \
+# DX health sends 1550-byte DF probes to the kind node VTEPs. Netavark applies
+# this MTU to both the bridge and the kind nodes' interfaces when it creates them.
+kind_network_opts=()
+if [ "$profile" = ha ]; then
+	kind_network_opts+=(--opt mtu=8500)
+fi
+podman network create --driver bridge --interface-name "$kind_bridge" "${kind_network_opts[@]}" \
 	--subnet "$kind_prefix" --gateway 10.89.0.1 \
 	--ip-range 10.89.0.128/25 kind
 touch "${work_dir}/kind-network"
@@ -191,9 +201,12 @@ echo ">> frr-k8s ready"
 rollout frr-k8s-system deployment/frr-k8s-statuscleaner 180s
 rollout frr-k8s-system daemonset/frr-k8s-daemon 180s
 
-sed "s/RELAY_PRIVATE_IP/${relay_private_ip}/g" \
-	"${self_dir}/manifests/frrconfiguration.yml" > "${work_dir}/frrconfiguration.yml"
-kubectl --kubeconfig "$kubeconfig" apply -f "${work_dir}/frrconfiguration.yml"
+if [ "$profile" = ha ]; then
+	kubectl --kubeconfig "$kubeconfig" apply -f "${self_dir}/manifests/frrconfiguration-ha.yml"
+else
+	sed 's/RELAY_PRIVATE_IP/10.100.0.1/g' "${self_dir}/manifests/frrconfiguration.yml" > "${work_dir}/frrconfiguration.yml"
+	kubectl --kubeconfig "$kubeconfig" apply -f "${work_dir}/frrconfiguration.yml"
+fi
 kubectl --kubeconfig "$kubeconfig" -n frr-k8s-system wait --for=condition=Ready pod -l app=frr-k8s --timeout=180s
 
 echo ">> evpn VTEP, network, and route advertisements"
@@ -201,9 +214,27 @@ kubectl --kubeconfig "$kubeconfig" apply \
 	-f "${self_dir}/manifests/ega-evpn-namespace.yml" \
 	-f "${self_dir}/manifests/ega-evpn-vtep.yml"
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=Accepted vtep/ega-vtep --timeout=180s
+if [ "$profile" = ha ]; then
+	kubectl --kubeconfig "$kubeconfig" apply -f "${self_dir}/manifests/ha-stretches.yml"
+	for stretch in staging management; do
+		kubectl --kubeconfig "$kubeconfig" wait --for=condition=NetworkCreated \
+			"clusteruserdefinednetwork/ega-evpn-${stretch}" --timeout=180s
+		kubectl --kubeconfig "$kubeconfig" -n "ega-evpn-${stretch}" wait --for=condition=Ready pod/ha-probe --timeout=180s
+	done
+fi
+production_cudn="${self_dir}/manifests/ega-evpn-cudn.yml"
+if [ "$profile" = ha ]; then
+	# The same production stretch uses a 1500-byte workload MTU on DX.
+	yq '.spec.network.layer2.mtu = 1500' "$production_cudn" > "${work_dir}/ega-evpn-production.yml"
+	production_cudn="${work_dir}/ega-evpn-production.yml"
+fi
 kubectl --kubeconfig "$kubeconfig" apply \
-	-f "${self_dir}/manifests/ega-evpn-cudn.yml" \
+	-f "$production_cudn" \
 	-f "${self_dir}/manifests/ega-evpn-ra.yml"
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=NetworkCreated clusteruserdefinednetwork/ega-evpn-production --timeout=180s
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=Accepted routeadvertisements/ega-evpn-ra --timeout=180s
 echo ">> VTEP accepted, CUDN created, route advertisements accepted"
+if [ "$profile" = ha ]; then
+	kubectl --kubeconfig "$kubeconfig" apply -f "${self_dir}/manifests/ha-probe.yml"
+	kubectl --kubeconfig "$kubeconfig" -n ega-evpn wait --for=condition=Ready pod/ha-probe --timeout=180s
+fi

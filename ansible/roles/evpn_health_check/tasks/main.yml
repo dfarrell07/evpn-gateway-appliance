@@ -31,6 +31,13 @@
 # ═══════════════════════════════════════════════════════════════
 # Common checks (all hosts)
 # ═══════════════════════════════════════════════════════════════
+- name: Validate on-prem relay peers before running health checks
+  ansible.builtin.include_role:
+    name: evpn_onprem_appliance
+    tasks_from: relay_peers
+    public: true
+  when: "'onprem_appliances' in group_names"
+
 - name: "HEALTH: FRR container is running"
   ansible.builtin.command: podman ps --format '{{ '{{' }}.Names{{ '}}' }}' --filter name=^frr$
   register: _evpn_health_check_frr_ps
@@ -206,6 +213,22 @@
   when:
     - "'onprem_appliances' in group_names"
     - tunnel.type == 'direct-connect'
+
+# Direct Connect and IPsec carry only EVPN between the appliance and its relays.
+- name: "HEALTH [onprem]: EVPN sessions to every relay are Established"
+  ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
+  register: _evpn_health_check_appliance_evpn
+  changed_when: false
+  until: >-
+    _evpn_health_check_appliance_evpn.stdout | default('', true) is match('^\s*\{')
+    and (_evpn_health_check_appliance_evpn.stdout | from_json).get('peers', {}) | dict2items
+    | selectattr('key', 'in', _evpn_onprem_appliance_relay_peers)
+    | selectattr('value.state', 'equalto', 'Established') | list | length == _evpn_onprem_appliance_relay_peers | length
+  retries: 18
+  delay: 10
+  when:
+    - "'onprem_appliances' in group_names"
+    - tunnel.type == 'wireguard' or groups.get('cloud_infra', []) | length > 0 or infra_relay_host | default('') in hostvars
 
 - name: "HEALTH [onprem]: remote VTEP present per VNI"
   ansible.builtin.shell: >

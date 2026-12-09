@@ -1,7 +1,14 @@
 ---
 # Common values for the emulated multihoming fabric. Per-appliance underlay
 # addresses and ASNs remain in hosts.yml because they are intentionally unique.
-infra_relay_host: relay
+infra_relay_host: relay-a
+infra_vpc_cidr: 10.100.0.0/16
+# kind nodes use addresses on the bridge behind the TGW.
+workload_vpc_cidr: 10.89.0.0/24
+ocp_pod_network_cidr: 10.244.0.0/16
+frr_kubernetes_namespace: frr-k8s-system
+frr_kubernetes_label: app=frr-k8s
+
 bgp:
   onprem_asn: 65044
   infra_asn: 65100

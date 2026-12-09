@@ -10,18 +10,18 @@
         tunnel.network_cidr | default('10.44.44.0/24') | ansible.utils.ipv4('network/prefix') ==
         tunnel.network_cidr | default('10.44.44.0/24')
       - tunnel.onprem_ip | ansible.utils.ipv4(tunnel.network_cidr | default('10.44.44.0/24')) == tunnel.onprem_ip
-      - hostvars[infra_relay_host].private_ip | ansible.utils.ipv4('address') == hostvars[infra_relay_host].private_ip
+      - _evpn_onprem_appliance_relay_peers | ansible.utils.ipv4('address') == _evpn_onprem_appliance_relay_peers
       # Traffic to an address outside the VPC prefixes would bypass the tunnels.
       - >-
-        hostvars[infra_relay_host].private_ip | ansible.utils.ipv4(infra_vpc_cidr | default('10.100.0.0/16')) ==
-        hostvars[infra_relay_host].private_ip
+        _evpn_onprem_appliance_relay_peers | ansible.utils.ipv4(infra_vpc_cidr | default('10.100.0.0/16')) ==
+        _evpn_onprem_appliance_relay_peers
       - >-
         groups.get('cloud_workload', []) | map('extract', hostvars) | selectattr('private_ip', 'defined')
         | map(attribute='private_ip') | reject('ansible.utils.in_network', workload_vpc_cidr | default('10.200.0.0/16'))
         | list | length == 0
     fail_msg: >-
       Set evpn_onprem_appliance_ipsec to this appliance's secret two-tunnel AWS VPN handoff, with tunnel.onprem_ip
-      inside tunnel.network_cidr, the relay's private IPv4 address inside infra_vpc_cidr and each cloud_workload
+      inside tunnel.network_cidr, each relay's private IPv4 address inside infra_vpc_cidr and each cloud_workload
       host's inside workload_vpc_cidr.
 
 - name: Validate the IPsec customer gateway and tunnel count

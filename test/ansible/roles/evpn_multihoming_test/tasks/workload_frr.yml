@@ -1,0 +1,25 @@
+---
+# Poll the same assertion at the workload VTEP that forwards this traffic. The IPsec
+# fixture has FRR in Podman on the play host. The kind fixture runs this play locally.
+- name: Read the standalone workload's EVPN state
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, "{{ workload_frr_query }}"]
+  when: workload_speaker is undefined
+  <<: &workload_frr_check
+    register: evpn_multihoming_test_workload_frr
+    changed_when: false
+    retries: 20
+    delay: 2
+    until:
+      - evpn_multihoming_test_workload_frr.rc == 0
+      - evpn_multihoming_test_workload_frr.stdout is match('^\s*\{')
+      - workload_frr_converged
+
+- name: Read the probe pod's frr-k8s speaker state
+  kubernetes.core.k8s_exec:
+    namespace: "{{ workload_speaker.metadata.namespace }}"
+    pod: "{{ workload_speaker.metadata.name }}"
+    container: frr
+    command: vtysh -c {{ workload_frr_query | quote }}
+  when: workload_speaker is defined
+  <<: *workload_frr_check

@@ -5,6 +5,7 @@ tunnel:
   onprem_ip: 10.44.44.1
   network_cidr: 10.44.44.0/24
 
+infra_relay_host: relay
 infra_vpc_cidr: 10.100.0.0/16
 # Not the infra VPC's length, so each VPC's suppress_prefixlength is checked on its own.
 workload_vpc_cidr: 10.200.0.0/20

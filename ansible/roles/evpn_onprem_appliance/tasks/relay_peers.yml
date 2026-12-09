@@ -1,0 +1,14 @@
+---
+- name: Validate the relay inventory
+  ansible.builtin.include_role:
+    name: evpn_cloud_infra
+    tasks_from: validate_relay_inventory
+
+- name: Validate the appliance's endpoints against the relay inventory
+  when: groups.get('cloud_infra', []) | length == 2
+  ansible.builtin.assert:
+    that:
+      - tunnel.cloud_ip is not defined or tunnel.cloud_ip in _evpn_cloud_infra_relay_cloud_ips
+      - tunnel.onprem_ip not in _evpn_cloud_infra_relay_cloud_ips
+      - tunnel.onprem_ip not in _evpn_onprem_appliance_relay_peers
+    fail_msg: Each appliance needs a VTEP distinct from the relays and, if supplied, tunnel.cloud_ip must identify a relay.

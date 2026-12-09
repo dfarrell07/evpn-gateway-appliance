@@ -1,0 +1,24 @@
+---
+- name: Probe the edge from the standalone workload and require zero loss in the five-echo sample
+  ansible.builtin.command: ping -c 5 -W 1 -I br-vni10100 {{ edge_ip }}
+  register: evpn_multihoming_test_workload_ping
+  changed_when: false
+  failed_when: evpn_multihoming_test_workload_ping.rc != 0 or evpn_multihoming_test_workload_ping.stdout is not search(ping_ok)
+  when: workload_speaker is undefined
+
+- name: Probe the edge from the pod and require zero loss in the five-echo sample
+  kubernetes.core.k8s_exec:
+    namespace: ega-evpn
+    pod: ha-probe
+    command: ping -c 5 -W 1 {{ edge_ip }}
+  when: workload_speaker is defined
+  register: evpn_multihoming_test_pod_ping
+  changed_when: false
+  failed_when: evpn_multihoming_test_pod_ping.rc != 0 or evpn_multihoming_test_pod_ping.stdout is not search(ping_ok)
+
+- name: Probe the workload from the edge and require zero loss in the five-echo sample
+  ansible.builtin.command: ping -c 5 -W 1 -I edge-br.100 {{ workload_ip | quote }}
+  delegate_to: edge-host
+  register: evpn_multihoming_test_edge_ping
+  changed_when: false
+  failed_when: evpn_multihoming_test_edge_ping.rc != 0 or evpn_multihoming_test_edge_ping.stdout is not search(ping_ok)

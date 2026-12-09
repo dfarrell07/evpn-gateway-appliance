@@ -41,7 +41,7 @@ multi-scenario runs must use the default `full` lifecycle.
 ## CORENET-7502 coverage boundary
 
 The `multihoming` scenario runs the collection's normal deploy playbook for
-both appliances, the relay, and the workload VTEP, then runs the multihoming
+both appliances and both relays, discovers the kind workload VTEPs, then runs the multihoming
 assertions. Run both scenarios in the shared lane with:
 
 ```bash
@@ -66,19 +66,23 @@ The lane checks the following behavior.
 
 - both edge links in one LACP aggregator and a shared Ethernet Segment with a common
   anycast gateway IP/MAC;
-- live BFD between each appliance and the relay, and receipt of peer Type-1 and Type-4
-  routes over eBGP through that relay;
+- live BFD between each appliance and both relays, and receipt of peer Type-1 and Type-4
+  routes over eBGP through the relays;
 - DF election with equal preferences and takeover after the access link alone
-  goes down. Appliance A keeps its BGP and BFD sessions with the relay and
+  goes down. Appliance A keeps its BGP and BFD sessions with both relays and
   withdraws its Type-1 Ethernet A-D per-ES route, leaving appliance B as the
   sole active EVPN next hop for the edge MAC;
 - DF takeover after the appliance uplink goes down, FRR requests access
   protodown, and the test then disconnects the access link and stops FRR;
 - the surviving appliance's Type-2 advertisement for the edge-host MAC and
-  zero-loss VXLAN traffic initiated from each side after convergence;
+  zero packet loss in a five-echo VXLAN ping from each side after convergence;
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
   appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
+  Each active appliance's VLAN 100 bond has a non-permanent bridge-master FDB entry
+  for the edge MAC, learned locally or synchronized from its peer. On the probe
+  pod's kind node, the remote EVPN-MH speaker's kernel FDB group must resolve to both VTEPs,
+  then B alone, then both again. Fedora kernels may reject these entries. CI runs EL10.
 
 The outage test leaves the management link up for restoration. The lab veth
 does not enforce protodown, so the test checks FRR's request before bringing
@@ -87,10 +91,32 @@ physical power loss, cable pulls, and NSX/DVS behavior need separate validation.
 Flood suppression on a supported FRR payload is also a separate qualification
 step. [Upstream FRR split-horizon work](https://github.com/FRRouting/frr/pull/23741)
 
-The scenario uses distinct appliance ASNs and a single relay, following the PR review
-direction. The earlier appliance plan proposed a shared ASN with direct iBGP or
-`allowas-in`. With unique ASNs, the relay preserves the original VTEP next hops and
+The scenario uses distinct appliance ASNs and two relays. The earlier appliance plan proposed a shared ASN with direct iBGP or
+`allowas-in`. With unique ASNs, the relays preserve the original VTEP next hops and
 neither appliance needs a direct peer session or relaxed AS-path loop checks.
+
+## CORENET-7503 end-to-end HA
+
+The `multihoming` scenario connects a multihomed pair of appliances and a shared LACP
+edge to two EVPN relays. The relays reach OVN-Kubernetes and FRR-K8s through the
+emulated transit gateway. The production playbook discovers the workload VTEPs
+from Kubernetes and checks the sessions to both relays before the outage test.
+
+The test stops FRR on each relay in turn while the underlay continues forwarding.
+The test requires no loss in the edge-to-pod ping sample across each relay stop and recovery.
+Both appliances and all workload speakers must converge through the surviving
+relay, which must receive EVPN prefixes from all of them. A fresh edge MAC must
+reach the pod's speaker as a Type-2 route. The pod sends five pings to each edge
+host on VLAN 100 and must receive every reply.
+After FRR restarts, one summary must show every expected peer Established with received prefixes.
+Sampling continues until the probe's speaker learns the edge MAC and both appliances
+learn the pod MAC through the restored relay. The scenario also runs the appliance and
+access-link failure checks described above. The separate `kind` scenario remains
+the single-appliance WireGuard baseline with a real workload.
+
+```bash
+sudo EGA_SCENARIOS=multihoming test/e2e/run.sh
+```
 
 ## Layout
 
@@ -107,11 +133,13 @@ test/
     entrypoint_molecule.sh  molecule in-container steps: test selected scenarios
     topology/
       emulated.clab.yml   the emulated fabric
-      kind.clab.yml       appliance, relay, and TGW attached to the kind network bridge
+      kind.clab.yml       single-appliance WireGuard with a kind workload
+      multihoming.clab.yml multihomed appliances and dual relays with a kind workload
       ipsec.clab.yml      the IPsec variant (TGW as the AWS VPN endpoint)
     inventory/
       emulated/           e2e Ansible inventory + group_vars for the emulated fabric
-      kind/               e2e Ansible inventory + group_vars for the kind scenario
+      kind/               inventory for the single-appliance kind scenario
+      multihoming/        inventory for the combined HA scenario
       ipsec/              multihoming pair, shared multihoming/ group_vars plus IPsec host_vars
     scenarios/            *.env definitions: topology, inventory, ordered playbooks
     kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
@@ -261,8 +289,8 @@ During carrier loss, route lookups for both VPCs must hit the kernel blackhole. 
 Established EVPN session to the relay and ping both peers without loss. Teardown must remove both VPCs' FRR routes and policy rules.
 
 The multihoming lane uses the DX shape: two VTEPs on dummy devices, distinct
-transit /30 uplinks through the TGW router, and EVPN multihop peering to the
-relay's private IP. Uplink discovery resolves each directly connected `tunnel.next_hop`;
+transit /30 uplinks through the TGW router, and EVPN multihop peering to both
+relays' private IPs. Uplink discovery resolves each directly connected `tunnel.next_hop`;
 FRR installs the VPC routes without a bootstrap route to the relay. NetworkManager configuration is
 bind-mounted before startup; only eth2 is unmanaged on appliances so nmstate
 can still manage the eth1 access trunk. AWS telemetry is disabled; this lane

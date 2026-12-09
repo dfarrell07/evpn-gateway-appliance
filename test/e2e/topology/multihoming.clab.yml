@@ -1,9 +1,6 @@
 ---
-# CORENET-7502 emulated all-active multihoming lane.
-# The edge host terminates one two-link LACP bundle spanning both appliance
-# VTEPs. Each appliance contributes one link to that ESI-LAG through its
-# single-member bond. A separate relay carries the EVPN control plane, which
-# is required to exercise Type-1/Type-4 Ethernet-Segment state.
+# Each DX appliance and each route relay has its own routed /30 to the TGW.
+# Workload VTEPs live on the kind bridge. Only the appliances terminate VXLAN on-premises.
 name: ega-multihoming
 
 mgmt:
@@ -22,6 +19,8 @@ topology:
     binds:
       - ${EGA_SSH_PUBKEY}:/root/.ssh/authorized_keys:ro
   nodes:
+    ega-kind-br:
+      kind: bridge
     appliance-a:
       mgmt-ipv4: 172.20.20.21
       binds:
@@ -40,22 +39,41 @@ topology:
         # Match the package-manager fact of a booted bootc appliance.
         - touch /run/ostree-booted
         - bash -ec 'ip addr replace 10.99.0.6/30 dev eth2; ip link set eth2 up; ip route replace 10.44.44.1/32 via 10.99.0.5 dev eth2'
-    relay:
+    relay-a:
       mgmt-ipv4: 172.20.20.23
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
-        # Match the package-manager fact of a booted bootc appliance.
         - touch /run/ostree-booted
-        - bash -ec 'sysctl -w net.ipv4.ip_forward=1; for i in eth1 eth3; do ip link set "$i" up; done; ip addr replace 10.99.0.10/30 dev eth1; ip addr replace 10.200.0.2/24 dev eth3; ip route replace 10.44.44.0/24 via 10.99.0.9'
-    # The TGW and the DX gateway: routes between the appliances' uplinks and the relay. A plain kernel router, so
-    # an appliance's uplink outage never touches the relay's own link or routes, as in AWS.
+        - ip addr replace 10.100.0.1/30 dev eth1
+        - ip link set eth1 up
+        - ip route replace 10.44.44.0/24 via 10.100.0.2
+        - ip route replace 10.89.0.0/24 via 10.100.0.2
+    relay-b:
+      mgmt-ipv4: 172.20.20.25
+      binds:
+        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
+      exec:
+        - touch /run/ostree-booted
+        - ip addr replace 10.100.1.1/30 dev eth1
+        - ip link set eth1 up
+        - ip route replace 10.44.44.0/24 via 10.100.1.2
+        - ip route replace 10.89.0.0/24 via 10.100.1.2
+    # The TGW routes EVPN traffic to each relay's private address and VXLAN directly between VTEPs.
     tgw:
       mgmt-ipv4: 172.20.20.26
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
-        - bash -ec 'sysctl -w net.ipv4.ip_forward=1; for i in eth1 eth2 eth3; do ip link set "$i" up; done; ip addr replace 10.99.0.1/30 dev eth1; ip addr replace 10.99.0.5/30 dev eth2; ip addr replace 10.99.0.9/30 dev eth3; ip route replace 10.44.44.1/32 via 10.99.0.2; ip route replace 10.44.44.5/32 via 10.99.0.6; ip route replace 10.200.0.0/24 via 10.99.0.10'
+        - sysctl -w net.ipv4.ip_forward=1
+        - ip addr replace 10.99.0.1/30 dev eth1
+        - ip addr replace 10.99.0.5/30 dev eth2
+        - ip addr replace 10.100.0.2/30 dev eth3
+        - ip addr replace 10.100.1.2/30 dev eth4
+        - ip addr replace 10.89.0.2/24 dev eth5
+        - bash -ec 'for i in eth1 eth2 eth3 eth4 eth5; do ip link set "$i" up; done'
+        - ip route replace 10.44.44.1/32 via 10.99.0.2
+        - ip route replace 10.44.44.5/32 via 10.99.0.6
     edge-host:
       mgmt-ipv4: 172.20.20.24
       binds:
@@ -66,23 +84,19 @@ topology:
         # each appliance. This is the same topology used by FRR's EVPN-MH
         # topotest and models the shared NSX/DVS edge actor in CI.
         - bash /etc/ega-multihoming-edge.sh
-    workload:
-      mgmt-ipv4: 172.20.20.25
-      binds:
-        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
-      exec:
-        # Match the package-manager fact of a booted bootc appliance.
-        - touch /run/ostree-booted
-        - bash -ec 'ip addr replace 10.200.0.1/24 dev eth1; ip link set eth1 up; ip route replace 10.44.44.0/24 via 10.200.0.2 dev eth1'
   links:
     - endpoints: ["appliance-a:eth1", "edge-host:eth1"]
+      mtu: 1500
     - endpoints: ["appliance-b:eth1", "edge-host:eth2"]
+      mtu: 1500
     # The safe-mode path carries jumbo frames, as transit VIFs do.
     - endpoints: ["appliance-a:eth2", "tgw:eth1"]
       mtu: 8500
     - endpoints: ["appliance-b:eth2", "tgw:eth2"]
       mtu: 8500
-    - endpoints: ["tgw:eth3", "relay:eth1"]
+    - endpoints: ["tgw:eth3", "relay-a:eth1"]
       mtu: 8500
-    - endpoints: ["relay:eth3", "workload:eth1"]
+    - endpoints: ["tgw:eth4", "relay-b:eth1"]
+      mtu: 8500
+    - endpoints: ["tgw:eth5", "ega-kind-br:tgw-eth5"]
       mtu: 8500

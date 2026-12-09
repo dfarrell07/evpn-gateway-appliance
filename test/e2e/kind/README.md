@@ -35,8 +35,14 @@ the production CUDN, and the route advertisement.
 Containerlab runs the appliance, the relay (`10.100.0.1`), and the transit
 gateway. The transit gateway's eth1 is attached to the `ega-kind-br` bridge.
 The relay routes `10.89.0.0/24` at the gateway. `group_vars` sets
-`workload_vpc_cidr` to that prefix. The deploy skips the nodes' post-deploy
-stage (see the topology header). The scenario's playbooks run
+`workload_vpc_cidr` to that prefix. The scenario's playbooks run
 `network.evpn_gateway_test.simulate` so the appliance gets `trunk0`, then
 `network.evpn_gateway.deploy`, which discovers the frr-k8s pods in
 `frr-k8s-system` (`frr_kubernetes_namespace` in the kind group_vars).
+
+The `multihoming` scenario uses the same cluster bootstrap with the `ha`
+profile. It configures FRR-K8s neighbors for both relays and provisions CUDNs
+for all three stretch VNIs. Its outage checks use the pod on VLAN 100 and
+query the FRR-K8s speaker on that pod's node for the Ethernet Segment and
+edge MAC routes. CI creates and tears down a separate cluster for each
+scenario.

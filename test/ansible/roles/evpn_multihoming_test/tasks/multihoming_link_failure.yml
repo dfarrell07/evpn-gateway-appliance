@@ -31,12 +31,13 @@
       delegate_to: appliance-a
       when: appliance_outage
 
-    - name: Verify the expected BFD state on the relay
+    - name: Verify the expected BFD state on each relay
       vars:
         expected_bfd_status: "{{ ['down', 'absent'] if appliance_outage else ['up'] }}"
         failed_peer: "{{ evpn_multihoming_test_failed_bfd.stdout | from_json | selectattr('peer', 'equalto', failed_vtep) | list }}"
       ansible.builtin.command: podman exec frr vtysh -c "show bfd peers json"
-      delegate_to: relay
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['cloud_infra'] }}"
       register: evpn_multihoming_test_failed_bfd
       changed_when: false
       retries: 15
@@ -55,7 +56,11 @@
         surviving_routes: >-
           {{ routes | dict2items | selectattr('key', 'match', '^' ~ (surviving_vtep | regex_escape) ~ ':')
              | map(attribute='value') | list | to_json }}
-      ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn route type 1 json"
+      kubernetes.core.k8s_exec:
+        namespace: "{{ workload_speaker.metadata.namespace }}"
+        pod: "{{ workload_speaker.metadata.name }}"
+        container: frr
+        command: vtysh -c "show bgp l2vpn evpn route type 1 json"
       register: evpn_multihoming_test_es_ad_routes
       changed_when: false
       retries: 20
@@ -74,7 +79,8 @@
       vars:
         peer: "{{ (evpn_multihoming_test_access_bgp.stdout | from_json).get('peers', {}).get(failed_vtep, {}) }}"
       ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
-      delegate_to: relay
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['cloud_infra'] }}"
       register: evpn_multihoming_test_access_bgp
       changed_when: false
       failed_when: peer.state | default('') != 'Established'
