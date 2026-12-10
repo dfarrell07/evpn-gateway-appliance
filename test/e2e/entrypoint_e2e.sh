@@ -59,7 +59,7 @@ run_scenario() (
 		exit 2
 	fi
 	# Topology selection and any kubeconfig belong to the scenario, not the caller's environment.
-	unset EGA_TOPOLOGY
+	unset EGA_TOPOLOGY EGA_KIND_PROFILE
 	# Scenario definitions are repository-controlled.
 	# shellcheck disable=SC1090
 	source "$scenario_file"
@@ -133,7 +133,7 @@ run_scenario() (
 
 	if [ "$needs_kind" = "true" ]; then
 		# Fully configured kind cluster; its kubeconfig feeds the peer discovery.
-		"${self_dir}/kind/setup-cluster.sh" setup "${EGA_WORK_DIR}"
+		"${self_dir}/kind/setup-cluster.sh" setup "${EGA_WORK_DIR}" "${EGA_KIND_PROFILE:-baseline}"
 	fi
 
 	echo ">> containerlab deploy: $topo"
