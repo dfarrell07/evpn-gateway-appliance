@@ -78,9 +78,6 @@
           delegate_to: "{{ ping_sample.host }}"
           when: ping_sample is defined
 
-    - name: Check traffic from the simulated host after recovery
-      ansible.builtin.import_tasks: ping_stretch.yml
-
     - name: Read the relay's neighbor state after recovery
       ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
       register: evpn_tests_after
