@@ -18,24 +18,35 @@
   gather_facts: false
   any_errors_fatal: true
   vars:
+    expected_nodes: [ega-kind-control-plane, ega-kind-worker, ega-kind-worker2]
+    node_names: "{{ evpn_kind_nodes.resources | default([]) | map(attribute='metadata.name') | sort }}"
     kind_vteps: >-
       {{ evpn_kind_nodes.resources | default([]) | map(attribute='metadata.annotations', default={})
          | map('dict2items') | flatten | selectattr('key', 'equalto', 'k8s.ovn.org/vteps') | map(attribute='value') | list }}
   tasks:
     - name: Read the kind nodes that host the unmanaged VTEPs
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: Node
       delegate_to: localhost
       run_once: true
-      register: evpn_kind_nodes
-      retries: 20
-      delay: 2
-      until:
-        - evpn_kind_nodes is succeeded and evpn_kind_nodes.resources | default([]) | length > 0
-        - >-
-          kind_vteps | select('search', '"ega-vtep"\s*:') | list | length == evpn_kind_nodes.resources | length
       when: groups.get('cloud_workload', []) | length == 0
+      block:
+        - name: Wait for all three topology nodes and their VTEP annotations
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: Node
+          register: evpn_kind_nodes
+          retries: 20
+          delay: 2
+          until:
+            - evpn_kind_nodes is succeeded and node_names == expected_nodes
+            - kind_vteps | select('search', '"ega-vtep"\s*:') | list | length == expected_nodes | length
+      rescue:
+        - name: Report the missing kind nodes
+          ansible.builtin.fail:
+            msg: >-
+              Missing kind nodes {{ expected_nodes | difference(node_names) | sort }}.
+              {% for node in evpn_kind_nodes.resources | default([]) %}
+              {{ node.metadata.name }} VTEP annotation {{ (node.metadata.annotations | default({})).get('k8s.ovn.org/vteps', 'missing') }}.
+              {% endfor %}
 
     - name: Require the Type-3 VTEPs and Type-2 gateway bindings with their originating route targets
       vars:

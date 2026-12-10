@@ -82,6 +82,9 @@ The lane checks the following behavior.
   edge LACP bundle regains both members, the workload receives the restored
   appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
 
+Fedora 44 lab hosts (kernel 7.2) reject FRR's bridge FDB entry for a MAC behind a remote
+Ethernet Segment, so the kernel next-hop check fails there and passes on RHEL 10.
+
 The outage test leaves the management link up for restoration. The lab veth
 does not enforce protodown, so the test checks FRR's request before bringing
 the access link down explicitly. Access-link withdrawal on production NICs,

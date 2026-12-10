@@ -44,14 +44,10 @@
   delay: 2
   until: next_hops == ([failed_vtep, surviving_vtep] | sort)
 
-- name: Verify the recovered overlay delivers every ping
-  ansible.builtin.script: ping_lossless.sh -W 1 -I br-vni10100 {{ edge_ip }}
-  changed_when: false
-
-- name: Verify the recovered overlay accepts traffic initiated by the edge
-  ansible.builtin.script: ping_lossless.sh -W 1 -I edge-br.100 {{ workload_ip }}
-  delegate_to: edge-host
-  changed_when: false
+- name: Verify the workload kernel forwards the edge MAC through both appliances again
+  ansible.builtin.include_tasks: kernel_fdb.yml
+  vars:
+    expected_vteps: "{{ [failed_vtep, surviving_vtep] }}"
 
 - name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
   ansible.builtin.script: >-
@@ -62,7 +58,11 @@
   delay: 2
   until: evpn_multihoming_test_edge_route.rc == 0
 
-- name: Verify the workload kernel forwards the edge MAC through both appliances again
-  ansible.builtin.include_tasks: kernel_fdb.yml
-  vars:
-    expected_vteps: "{{ [failed_vtep, surviving_vtep] }}"
+- name: Verify the recovered overlay delivers every ping
+  ansible.builtin.script: ping_lossless.sh -W 1 -I br-vni10100 {{ edge_ip }}
+  changed_when: false
+
+- name: Verify the recovered overlay accepts traffic initiated by the edge
+  ansible.builtin.script: ping_lossless.sh -W 1 -I edge-br.100 {{ workload_ip }}
+  delegate_to: edge-host
+  changed_when: false

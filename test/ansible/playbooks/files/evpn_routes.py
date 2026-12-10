@@ -38,29 +38,34 @@ def vtysh(command):
     return read_json("podman", "exec", "frr", "vtysh", "-c", command)
 
 
-def valid_paths(route):
-    return (path for paths in route["paths"] for path in paths if path.get("valid") is True and not path.get("stale"))
+def route_paths(route):
+    return [path for group in route.get("paths", []) for path in group]
+
+
+def valid(path):
+    return path.get("valid") is True and not path.get("stale")
 
 
 def route_targets(path):
-    return {rt for rt in path["extendedCommunity"]["string"].split() if rt.startswith("RT:")}
+    return {rt for rt in path.get("extendedCommunity", {}).get("string", "").split() if rt.startswith("RT:")}
 
 
 def check_edge(vtep, mac, esi, asn):
     rd = f"{vtep}:10100"
     route = vtysh(f"show bgp l2vpn evpn route rd {rd} mac {mac} json")
     if route.get("rd") == rd and route.get("routeType") == 2 and route.get("mac") == mac:
-        for path in valid_paths(route):
-            if (path.get("esi") == esi and str(path.get("vni")) == "10100"
+        for path in route_paths(route):
+            if (valid(path) and path.get("esi") == esi and str(path.get("vni")) == "10100"
                     and route_targets(path) == {f"RT:{asn}:10100"}
-                    and {nh["ip"] for nh in path["nexthops"]} == {vtep}):
+                    and {nh.get("ip") for nh in path.get("nexthops", [])} == {vtep}):
                 return
-    raise ValueError(f"{rd}: missing Type-2 for {mac} on ES {esi} via {vtep} with RT:{asn}:10100")
+    raise ValueError(f"{rd}: expected Type-2 for {mac} on ES {esi} VNI 10100 via {vtep} with RT:{asn}:10100, got {route}")
 
 
 def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn):
     targets = {}
     origin_asns = {o["vtep"]: o["asn"] for o in origins}
+    managed_vteps = set(origin_asns)
     bindings = {(o["vni"], o["vtep"], o["mac"], o["ip"]) for o in origins}
     gateway_ips = {o["ip"] for o in origins}
     gateway_macs = {o["mac"] for o in origins}
@@ -94,28 +99,37 @@ def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn):
         if not isinstance(routes, dict):
             continue
         origin = rd.split(":")[0]
+        if origin not in managed_vteps:
+            # frr-k8s uses router-id:N as its RD. Its Type-3 NLRI identifies
+            # the VTEP for every route under that RD independently of the next hop.
+            origin = next((r["ip"] for p, r in routes.items() if p.startswith("[3]:")), None)
         for prefix, route in routes.items():
             if not prefix.startswith("["):
                 continue
             if origin not in origin_asns:
-                raise ValueError(f"{rd} {prefix}: unexpected RD origin")
+                raise ValueError(f"{rd} {prefix}: unexpected origin {origin}")
+            paths = route_paths(route)
             # Each managed VTEP peers only with the relay. The relay itself learns routes directly.
-            if local_vtep and origin != local_vtep:
-                path = next(valid_paths(route), None)
-                if path is None or sum(len(group) for group in route["paths"]) != 1:
-                    raise ValueError(f"{rd} {prefix}: expected one valid, non-stale path from the relay")
-                hops = [nh["ip"] for nh in path["nexthops"]]
-                as_path = path["aspath"]["string"]
-                expected = f"{relay_asn} {origin_asns[origin]}"
-                if hops != [origin] or as_path != expected:
-                    raise ValueError(f"{rd} {prefix}: next hops {hops}, AS path {as_path!r}, "
-                                     f"expected [{origin}] and {expected!r}")
+            if origin != local_vtep:
+                path = paths[0] if len(paths) == 1 else {}
+                expected = f"{relay_asn} {origin_asns[origin]}" if local_vtep else str(origin_asns[origin])
+                if (not valid(path)
+                        or [nh.get("ip") for nh in path.get("nexthops", [])] != [origin]
+                        or path.get("aspath", {}).get("string") != expected
+                        or (not local_vtep and path.get("peer", {}).get("peerId") != origin)):
+                    peer = "the relay" if local_vtep else origin
+                    raise ValueError(f"{rd} {prefix}: expected one valid, non-stale path from {peer} "
+                                     f"with next hop {origin} and AS path {expected!r}, got {paths}")
             if not prefix.startswith(("[2]:", "[3]:")):
                 continue
-            for path in valid_paths(route):
+            for path in paths:
                 imet = route["routeType"] == 3
                 vni = int(path["pmsi"]["label"] if imet else path["vni"])
                 vtep, = [nh["ip"] for nh in path["nexthops"]]
+                if origin in managed_vteps and rd != f"{vtep}:{vni}":
+                    raise ValueError(f"{prefix}: got RD {rd}, expected {vtep}:{vni}")
+                if not valid(path):
+                    continue
                 key = (vni, vtep)
                 rts = route_targets(path)
                 if key not in targets or rts != {targets[key]}:
@@ -135,7 +149,7 @@ def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn):
         for vni in vnis:
             expected = {ip for v, ip in targets if v == vni and ip != local_vtep}
             state = vtysh(f"show evpn vni {vni} json")
-            remote = {peer["ip"] for peer in state["remoteVteps"]}
+            remote = {peer["ip"] for peer in state.get("remoteVteps", [])}
             if remote != expected:
                 raise ValueError(f"VNI {vni}: installed remote VTEPs {sorted(remote)}, expected {sorted(expected)}")
 

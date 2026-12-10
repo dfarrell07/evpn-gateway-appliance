@@ -65,17 +65,12 @@
       {{ inventory_hostname }} did not render the shared CORENET-7502
       Ethernet Segment identity into FRR configuration.
 
-- name: Read the multihoming anycast SVI state
-  ansible.builtin.command: ip -o link show trunk.100
+- name: Verify the shared anycast SVI MAC on every stretch
+  ansible.builtin.command: ip -j link show trunk.{{ item.vlan }}
   register: anycast_svi
   changed_when: false
-
-- name: Assert both appliances use the shared anycast SVI MAC
-  ansible.builtin.assert:
-    that: "'02:00:5e:00:00:01' in anycast_svi.stdout"
-    fail_msg: >-
-      {{ inventory_hostname }} did not configure the shared anycast MAC
-      on trunk.100.
+  failed_when: anycast_svi.rc != 0 or (anycast_svi.stdout | from_json | first).address != '02:00:5e:00:00:01'
+  loop: "{{ stretches }}"
 
 - name: Verify the live BFD session to the relay
   ansible.builtin.command: podman exec frr vtysh -c "show bfd peer {{ tunnel.cloud_ip }} json"
