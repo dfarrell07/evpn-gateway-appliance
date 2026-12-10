@@ -58,8 +58,9 @@ def check_edge(vtep, mac, esi, asn):
     raise ValueError(f"{rd}: missing Type-2 for {mac} on ES {esi} via {vtep} with RT:{asn}:10100")
 
 
-def check_routes(origins, kind_vteps, workload_asn, local_vtep):
+def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn):
     targets = {}
+    origin_asns = {o["vtep"]: o["asn"] for o in origins}
     bindings = {(o["vni"], o["vtep"], o["mac"], o["ip"]) for o in origins}
     gateway_ips = {o["ip"] for o in origins}
     gateway_macs = {o["mac"] for o in origins}
@@ -78,8 +79,10 @@ def check_routes(origins, kind_vteps, workload_asn, local_vtep):
     vnis = {vni for vni, _ in targets}
     for annotation in kind_vteps:
         vtep, = json.loads(annotation)["ega-vtep"]["ips"]
+        vtep = str(IPv4Address(vtep))
+        origin_asns[vtep] = workload_asn
         for vni in vnis:
-            key = (vni, str(IPv4Address(vtep)))
+            key = (vni, vtep)
             if key in targets:
                 raise ValueError(f"duplicate kind VTEP {vtep} for VNI {vni}")
             targets[key] = f"RT:{workload_asn}:{vni}"
@@ -87,10 +90,26 @@ def check_routes(origins, kind_vteps, workload_asn, local_vtep):
     table = vtysh("show bgp l2vpn evpn route detail json")
     imets = set()
     learned = set()
-    for rd in table.values():
-        if not isinstance(rd, dict) or "rd" not in rd:
+    for rd, routes in table.items():
+        if not isinstance(routes, dict):
             continue
-        for prefix, route in rd.items():
+        origin = rd.split(":")[0]
+        for prefix, route in routes.items():
+            if not prefix.startswith("["):
+                continue
+            if origin not in origin_asns:
+                raise ValueError(f"{rd} {prefix}: unexpected RD origin")
+            # Each managed VTEP peers only with the relay. The relay itself learns routes directly.
+            if local_vtep and origin != local_vtep:
+                path = next(valid_paths(route), None)
+                if path is None or sum(len(group) for group in route["paths"]) != 1:
+                    raise ValueError(f"{rd} {prefix}: expected one valid, non-stale path from the relay")
+                hops = [nh["ip"] for nh in path["nexthops"]]
+                as_path = path["aspath"]["string"]
+                expected = f"{relay_asn} {origin_asns[origin]}"
+                if hops != [origin] or as_path != expected:
+                    raise ValueError(f"{rd} {prefix}: next hops {hops}, AS path {as_path!r}, "
+                                     f"expected [{origin}] and {expected!r}")
             if not prefix.startswith(("[2]:", "[3]:")):
                 continue
             for path in valid_paths(route):
