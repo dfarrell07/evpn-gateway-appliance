@@ -57,6 +57,9 @@
           ansible.builtin.command: ip link set dev eth3 mtu {{ dx_link_mtu.stdout }}
           delegate_to: tgw
           changed_when: true
+        - name: Expire the relay's cached path MTU after restoring the TGW MTU
+          ansible.builtin.command: ip -4 route flush cache
+          changed_when: true
 
 - name: Exercise DX path MTU and carrier loss from the appliance
   hosts: onprem_appliances
@@ -125,6 +128,19 @@
           ansible.builtin.command: ip link set dev eth3 down
           delegate_to: tgw
           changed_when: true
+        - name: Wait for the main table to have no VPC routes and require both policy rules per VPC
+          ansible.builtin.shell: |
+            set -eo pipefail
+            routes=$(ip -4 route show table main root {{ item }})
+            test -z "$routes"
+            ip -4 rule show pref {{ 3000 + 2 * vpc_index }} to {{ item }} |
+              grep -wF 'from all to {{ item }} lookup main suppress_prefixlength {{ (item | ansible.utils.ipaddr('prefix')) - 1 }}'
+            ip -4 rule show pref {{ 3001 + 2 * vpc_index }} to {{ item }} | grep -E 'from all to {{ item }} (lookup main )?blackhole'
+          loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] }}"
+          loop_control:
+            index_var: vpc_index
+          changed_when: false
+          retries: 6
         - name: Wait for both VPCs to hit the kernel blackhole from the VTEP and management addresses
           ansible.builtin.command: ip -4 route get {{ item.0 }} from {{ item.1 }}
           loop: "{{ dx_peers | product([tunnel.onprem_ip, ansible_host]) }}"
@@ -161,6 +177,12 @@
         (dx_evpn.stdout | from_json).get('peers', {}).get(relay_ip, {}).get('state') == 'Established'
       changed_when: false
       retries: 24
+    - name: Wait for one reply from each recovered DX peer
+      ansible.builtin.command: ping -c 1 -W 1 -I {{ tunnel.onprem_ip }} {{ item }}
+      loop: "{{ dx_peers }}"
+      changed_when: false
+      retries: 6
+      delay: 1
     - name: Require zero loss from the VTEP over the recovered DX link
       ansible.builtin.command: ping -c 3 -i 0.2 -w 3 -I {{ tunnel.onprem_ip }} {{ item }}
       loop: "{{ dx_peers }}"
