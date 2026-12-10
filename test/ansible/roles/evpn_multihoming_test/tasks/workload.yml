@@ -1,4 +1,7 @@
 ---
+- name: Check the deployed anycast gateways before injecting faults
+  ansible.builtin.import_tasks: anycast.yml
+
 - name: Verify the baseline VXLAN path and learn the edge MAC
   ansible.builtin.script: ping_lossless.sh -W 1 -I br-vni10100 {{ edge_ip }}
   changed_when: false

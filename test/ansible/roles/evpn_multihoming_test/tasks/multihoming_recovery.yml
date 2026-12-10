@@ -44,6 +44,9 @@
   delay: 2
   until: next_hops == ([failed_vtep, surviving_vtep] | sort)
 
+- name: Check the anycast gateways after recovery
+  ansible.builtin.import_tasks: anycast.yml
+
 - name: Verify the workload kernel forwards the edge MAC through both appliances again
   ansible.builtin.include_tasks: kernel_fdb.yml
   vars:

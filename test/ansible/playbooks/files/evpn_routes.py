@@ -23,7 +23,12 @@ def local_origins(stretches, side, vtep, asn):
     for stretch in stretches:
         vlan = stretch["vlan"]
         vni = 10000 + vlan
-        vxlan = links[f"vxlan{vni}"]["linkinfo"]["info_data"]
+        info = links.get(f"vxlan{vni}", {}).get("linkinfo", {})
+        vxlan = info.get("info_data", {})
+        port = info.get("info_slave_data", {})
+        if (info.get("info_kind") != "vxlan" or info.get("info_slave_kind") != "bridge"
+                or vxlan.get("learning") is not False or port.get("learning") is not False):
+            raise ValueError(f"vxlan{vni}: expected learning off on VXLAN and bridge port, got {info}")
         svi = links[f"trunk.{vlan}" if side == "onprem" else f"br-vni{vni}"]
         gateway = stretch[f"{side}_gateway"]
         if vxlan["id"] != vni or vxlan["local"] != vtep:
@@ -36,6 +41,37 @@ def local_origins(stretches, side, vtep, asn):
 
 def vtysh(command):
     return read_json("podman", "exec", "frr", "vtysh", "-c", command)
+
+
+def check_anycast(vlans):
+    mac = "02:00:5e:00:00:01"
+    if not vlans:
+        raise ValueError("no stretches to check for the anycast gateway MAC")
+    for vlan in vlans:
+        vni = 10000 + int(vlan)
+        cmd = f"show evpn mac vni {vni}"
+        detail = vtysh(f"{cmd} mac {mac} json")
+        entry = detail.get(mac) if isinstance(detail, dict) else None
+        if not isinstance(entry, dict) or entry.get("type") != "local" or entry.get("isDuplicate") is not False:
+            raise ValueError(f"VNI {vni}: expected a local, non-duplicate gateway {mac}, got {detail}")
+        # Zebra initializes both sequences to zero on these freshly deployed SVIs.
+        for key in ("localSequence", "remoteSequence"):
+            seq = entry.get(key)
+            if type(seq) is not int or seq != 0:
+                raise ValueError(f"VNI {vni}: expected {mac} {key} 0 (no MAC move), got {seq!r}")
+
+        # FRR 10.4 returns {} for no duplicates and also for an unknown VNI.
+        # The positive MAC lookup above is what makes an empty duplicate list meaningful.
+        duplicates = vtysh(f"{cmd} duplicate json")
+        if duplicates != {}:
+            listed = duplicates.get("macs") if isinstance(duplicates, dict) else None
+            if not isinstance(listed, dict) or not listed or duplicates.get("numMacs") != len(listed) or mac in listed:
+                raise ValueError(f"VNI {vni}: expected a duplicate list excluding {mac}, got {duplicates}")
+
+        fdb = read_json("bridge", "-j", "fdb", "show", "brport", f"vxlan{vni}")
+        if (not isinstance(fdb, list) or not fdb
+                or any(not isinstance(row, dict) or not row.get("mac") or row["mac"] == mac for row in fdb)):
+            raise ValueError(f"vxlan{vni}: expected a populated kernel FDB without {mac}, got {fdb}")
 
 
 def route_paths(route):
@@ -160,9 +196,11 @@ if __name__ == "__main__":
             print(json.dumps(local_origins(json.loads(sys.argv[2]), *sys.argv[3:])))
         elif sys.argv[1] == "edge":
             check_edge(*sys.argv[2:])
+        elif sys.argv[1] == "anycast":
+            check_anycast(sys.argv[2:])
         elif sys.argv[1] == "check":
             check_routes(json.loads(sys.argv[2]), json.loads(sys.argv[3]), *sys.argv[4:])
         else:
-            sys.exit("expected local, check or edge")
+            sys.exit("expected local, check, edge or anycast")
     except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         sys.exit(f"EVPN route check failed: {exc}")

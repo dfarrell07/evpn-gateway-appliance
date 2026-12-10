@@ -1,0 +1,7 @@
+---
+- name: Verify the anycast gateway stays local on every stretch
+  ansible.builtin.script:
+    cmd: evpn_routes.py anycast {{ hostvars[item].stretches | map(attribute='vlan') | join(' ') }}
+  delegate_to: "{{ item }}"
+  loop: "{{ anycast_appliances | default(['appliance-a', 'appliance-b']) }}"
+  changed_when: false
