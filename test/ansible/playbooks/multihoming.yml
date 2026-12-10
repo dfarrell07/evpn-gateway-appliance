@@ -7,6 +7,17 @@
     ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
   tasks:
+    - name: Create the probe pod on the production stretch
+      kubernetes.core.k8s:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        src: "{{ playbook_dir }}/files/ha-probe.yml"
+        state: present
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: 180
+
     - name: Read the running frr-k8s pods
       kubernetes.core.k8s_info:
         kubeconfig: "{{ ha_kubeconfig }}"

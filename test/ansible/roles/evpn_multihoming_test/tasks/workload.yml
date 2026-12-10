@@ -66,4 +66,4 @@
     - frr_after.stdout != frr_before.stdout
 
 - name: Verify the recovered appliance's EVPN path and traffic
-  ansible.builtin.include_tasks: multihoming_recovery.yml
+  ansible.builtin.include_tasks: multihoming_kind_recovery.yml

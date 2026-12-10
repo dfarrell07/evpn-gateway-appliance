@@ -42,7 +42,7 @@ multi-scenario runs must use the default `full` lifecycle.
 
 The `multihoming` scenario runs the collection's normal deploy playbook for
 both appliances and both relays, discovers the kind workload VTEPs, then runs the multihoming
-assertions. Run both scenarios in the shared lane with:
+assertions. Run the emulated baseline and multihoming scenarios in the shared lane with:
 
 ```bash
 EGA_SCENARIOS=emulated,multihoming test/e2e/run_remote.sh
@@ -59,17 +59,17 @@ pretending that a plain Linux bridge implements vendor-specific MLAG.
 Both appliances run FRR EVPN-MH with the same numeric discriminator and system MAC,
 which produces the shared Type-3 ESI. Both appliance modes use one fixed-VNI VXLAN
 device per stretch, attached to the shared bridge as an access port;
-this avoids requiring the SVD-only NetworkManager/nmstate attributes. VLANs 100, 200,
-and 300 are trunked across it.
+this avoids requiring the SVD-only NetworkManager/nmstate attributes. The kind workload
+uses the production stretch (VLAN 100, VNI 10100).
 
 The lane checks the following behavior.
 
 - both edge links in one LACP aggregator and a shared Ethernet Segment with a common
   anycast gateway IP/MAC;
-- live BFD between each appliance and the relay, and receipt of peer Type-1 and Type-4
-  routes over eBGP through that relay;
+- live BFD between each appliance and both relays, and receipt of peer Type-1 and Type-4
+  routes over eBGP through the relays;
 - DF election with equal preferences and takeover after the access link alone
-  goes down. Appliance A keeps its BGP and BFD sessions with the relay and
+  goes down. Appliance A keeps its BGP and BFD sessions with both relays and
   withdraws its Type-1 Ethernet A-D per-ES route, leaving appliance B as the
   sole active EVPN next hop for the edge MAC;
 - DF takeover after the appliance uplink goes down, FRR requests access
@@ -98,12 +98,13 @@ edge to two EVPN relays. The relays reach OVN-Kubernetes and FRR-K8s through the
 emulated transit gateway. The production playbook discovers the workload VTEPs
 from Kubernetes and checks the sessions to both relays before the outage test.
 
-The test stops FRR on each relay in turn while the underlay continues forwarding.
-It waits for both appliances and all workload speakers to converge through the
-surviving relay, which must receive EVPN prefixes from all of them. It then
-requires five successful pings in each direction between the edge and a pod on
-the VLAN 100 stretch. FRR is restored and its EVPN prefixes must return before
-the next outage. The scenario also runs the appliance and access-link failure
+The transit gateway carries VXLAN directly between the appliances and kind VTEPs.
+The test disconnects each relay's fabric link in turn and checks that BFD detects
+the outage on both appliances. Each appliance must retain the other's Type-1 and
+Type-4 routes through the surviving relay, and the probe's kind speaker must
+retain both appliance next hops. The test requires zero packet loss in each
+direction between the edge and the production pod after convergence. It restores
+the relay's link and waits for its EVPN prefixes to return before the next outage. The scenario also runs the appliance and access-link failure
 checks described above. The separate `kind` scenario remains the single-appliance
 WireGuard baseline with a real workload.
 
@@ -132,4 +133,273 @@ test/
       emulated/           e2e Ansible inventory + group_vars for the emulated fabric
       kind/               inventory for the single-appliance kind scenario
       multihoming/        inventory for the combined HA scenario
-      ipsec/              multihoming pair, shared multihoming/ group_vars plus IPsec host_vars
+      ipsec/              multihoming pair over IPsec, with its own stretches and VPN host_vars
+    scenarios/            *.env definitions: topology, inventory, ordered playbooks
+    kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
+    ee/                   execution-environment definition + build.sh (make ee-image)
+
+ansible/
+  extensions/molecule/    molecule scenarios (collection-mode; run by the molecule lane)
+    config.yml            shared driver/provisioner/test_sequence; scenarios inherit it
+    evpn_onprem_appliance/           per-role dir
+      nm_networking/                 per-task group -> scenario names like evpn_onprem_appliance/nm_networking/default
+        resources/        shared create/destroy/prepare/converge/present_environment + deploy_vars/modify_vars
+        default/          converge + ownership-reconcile + reboot
+        modify/           re-converge a changed config (add/remove stretch, SVI edit)
+        teardown/         converge then teardown, assert empty
+      validation/         controller-only input validation
+    evpn_cloud_infra/
+      validation/         controller-only input validation
+    deploy/
+      validation/         controller-only preflight checks
+    resources/validation/ shared input-contract test tasks
+```
+
+## run.sh — local, rootful
+
+### Execution model
+
+Everything runs on a host with a real kernel (veth, netns, VXLAN, netfilter), under rootful
+podman. The CI image (`Dockerfile.ci`) carries the toolchain — containerlab, Ansible,
+pytest, testinfra — so the same image runs the static checks and this lane, the host
+installs nothing, and tool versions are pinned in one place. containerlab runs from that
+image against the host's podman socket, so the node containers are siblings on the host
+runtime and get the host kernel.
+
+`deploy.yml` itself runs from an **execution environment** (`test/e2e/ee/`, built by
+`make ee-image`) — the same artifact AAP runs, built from the collection's own EE metadata
+so its runtime deps (`wireguard-tools`, `netaddr`, `boto3`) are derived, not hand-pinned.
+The toolchain launches it as a sibling container on the host runtime; the toolchain itself
+only drives containerlab and (later) the assertions.
+
+`run.sh` expects the CI, EE and appliance node images to be present already; it sets no env
+of its own and builds nothing. `run_remote.sh` is what builds and stages those images (below).
+
+### Contract
+
+- `EGA_E2E_IMAGE` — the CI image (`Dockerfile.ci`), which also carries the e2e tools
+  (default `localhost/evpn-gateway-appliance-ci:local`, `make`'s tag).
+- `EGA_NODE_IMAGE` — node image containerlab instantiates: the appliance `nested-ci` image
+  (vfs storage baked in; `make nested-ci-appliance-image`). Default
+  `localhost/evpn-appliance-rhel10:nested-ci`; CI overrides with a digest.
+- `EGA_EE_IMAGE` — execution environment that runs `deploy.yml` (`make ee-image`; default
+  `localhost/evpn-gateway-appliance-ee:local`). Must be in the same (rootful) store the lane uses.
+- `EGA_WORK_DIR` — host dir for the lab working files (the clab lab dir, the ephemeral SSH
+  keypair, the staged inventory), mounted at the same path on host and in-container so the
+  sibling node/EE containers can bind from it (default `/tmp/ega/work`).
+- `EGA_ARTIFACT_DIR` — host dir reserved for produced artifacts, out of the checkout (default
+  `/tmp/ega/artifact`; Prow sets it to `$ARTIFACTS`). Mounted but **empty for now** — nothing is
+  written here until diagnostics/JUnit capture is added (see Testing plan).
+- `EGA_SCENARIOS` — comma-separated scenario names, e.g. `emulated,other`; defaults to all
+  `scenarios/*.env` definitions. A single name is supported through the same interface.
+- `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
+  for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
+  `deploy` and `destroy` require `EGA_SCENARIOS` to name exactly one scenario explicitly,
+  even if discovery would find only one definition. Other combinations fail before any lab changes.
+- `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
+  unset → use the baked `/src`; the image is the artifact under test in CI).
+- `EGA_RUNTIME_SOCK` — host podman socket (default `/run/podman/podman.sock`).
+
+`EGA_E2E_IMAGE`, `EGA_NODE_IMAGE` and `EGA_EE_IMAGE` default to the tags `make` stamps on
+locally-built images (`make ci-image` / `ee-image` / `nested-ci-appliance-image`), so once
+you've built them locally you can run `run.sh` without setting any of those three. CI, where the
+images are registry pullspecs/digests, sets them explicitly.
+
+### Usage
+
+The clab node image is the appliance `nested-ci` image (vfs baked in); build it with
+`make nested-ci-appliance-image`, which builds the `:ci` parent (CentOS CI base + FRR/node-exporter,
+pulled with your registry pull secret) and layers the vfs drop-in. Everything is rootful, so
+build into the rootful store and run under `sudo`:
+
+```bash
+sudo make ci-image          # localhost/evpn-gateway-appliance-ci:local (Dockerfile.ci)
+sudo make ee-image          # localhost/evpn-gateway-appliance-ee:local (the EE that runs deploy.yml)
+sudo make nested-ci-appliance-image CONTAINER_AUTH_FILE="$HOME/.docker/config.json" \
+    FRR_IMAGE=<frr image>@sha256:<digest>   # the clab node image; FRR with --disable-metrics-auth
+sudo test/e2e/run.sh
+```
+
+The images above use the default tags, so no image env is needed; override any of
+`EGA_E2E_IMAGE` / `EGA_NODE_IMAGE` / `EGA_EE_IMAGE` to point elsewhere.
+
+The toolchain image bakes the repo (`COPY . /src` in `Dockerfile.ci`), so by default the lane
+runs exactly what the image carries. For a faster dev loop, set `EGA_E2E_SRC="$PWD"` to bind
+your live checkout over the baked `/src` and pick up harness edits (`test/e2e/` — topology,
+inventory, `entrypoint.sh`, tests) without rebuilding the toolchain image (`sudo
+EGA_E2E_SRC="$PWD" test/e2e/run.sh`). It does **not** affect the collection: `deploy.yml` runs
+from `EGA_EE_IMAGE`, so collection edits need `make ee-image`.
+
+Explicitly select one scenario to leave its lab up for inspection with `EGA_STAGE=deploy`,
+then tear down that same scenario with `EGA_STAGE=destroy`:
+
+```bash
+sudo EGA_SCENARIOS=emulated EGA_STAGE=deploy test/e2e/run.sh
+sudo EGA_SCENARIOS=emulated EGA_STAGE=destroy test/e2e/run.sh
+```
+
+## Transport scenarios
+
+`emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
+reuses the physical trunk settings and defines its own stretches and VPN settings.
+Its two appliances have ASNs 65044/65045 and VTEPs 10.44.44.1/10.44.44.5, advertising independent /32s
+inside the shared 10.44.44.0/24. They share ESI `03:02:65:67:61:00:01:00:00:01`, anycast gateways and
+a bonded edge host with one LACP member per appliance. The shared simulator creates one set of VM
+namespaces on that edge, .11 in each stretch; the topology's edge SVI keeps .10. The relay (65100)
+peers with both ASNs and preserves next hops; the workload (65200) imports both appliance ASNs.
+Each appliance has its own VPN connection (two tunnels, public test-only handoffs in `host_vars`).
+The TGW runs Libreswan responders and FRR for all four tunnels, with separate infra/workload VPC links.
+The customer underlay routes between appliance VTEPs through the lab management network; AWS traffic
+crosses IPsec. Health checks reuse the multihoming LACP and recovery checks and delete both TGW Libreswan
+connections for appliance A. They require FRR's tunnel-triggered access protodown request with Ethernet links
+still up, then disconnect A's access link because the lab veth does not enforce protodown. They reuse the
+multihoming checks for convergence to appliance B and zero-loss traffic initiated from each side after
+convergence. Cleanup restores the access link and connections in `always`, followed by appliance and tunnel
+recovery checks; every wait is bounded. The lane does not prove IKE/ESP proposal compatibility with AWS (the simulator copies
+the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
+limits, and its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
+after a tunnel is replaced or torn down. It ends with the product teardown and a check that the appliance's
+XFRM policies, states and interfaces are gone, that a rerun retries a failed removal with Libreswan stopped, and
+that the removal leaves if_id 1 alone without the role's configuration. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
+playbooks so the lab stays deployed for inspection.
+
+## run_remote.sh — remote target (or local, no target)
+
+### Execution model
+
+`run_remote.sh` builds on `run.sh`: it just gets everything in place on the target and then
+runs `run.sh` there. From an unprivileged local checkout it exports the base images to
+tarballs, ships them over SSH, and on the target loads a local registry, builds the appliance
+images (and, for the e2e lane only, the EE), and runs `run.sh`. The local side needs no root —
+only the target does the rootful work. With no target (`SSH_REMOTE` unset) it does the same export/build/run on this
+host, which is then the rootful one.
+
+### Contract
+
+- `SSH_REMOTE` — `user@host` of the target; unset runs everything on this host.
+- `SSH_OPTS` — ssh/scp options, word-split (remote only), e.g.
+  `-i /path/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null`.
+- `FRR_IMAGE`, `NODE_EXPORTER_IMAGE` — **required**: the appliance's embedded FRR / node-exporter
+  payload (CI injects the in-cluster `metallb-frr` / `prometheus-node-exporter` pullspecs; pass
+  them explicitly locally).
+- `EE_BASE_IMAGE`, `APPLIANCE_BASE_IMAGE` — exported OS bases (default public CentOS Stream 10
+  images; CI injects in-cluster pullspecs).
+- `CI_IMAGE` — the CI image to ship (default
+  `containers-storage:localhost/evpn-gateway-appliance-ci:local`, the local `make ci-image`
+  build; CI passes a digest). A bare ref is a `docker://` pullspec; an explicit skopeo transport
+  is honored.
+- `REGISTRY_AUTH_FILE` — pull secret for the export, used only if present (default the local
+  docker config).
+- `ARTIFACTS` — local dir the lane's artifacts are collected into (default `/tmp/ega/artifact`;
+  Prow sets it). For a remote target they are copied back off the target into it (even on failure);
+  `run.sh` makes the artifact dir world-readable on exit so the SSH user can collect it without
+  `sudo`. Empty for now — see `EGA_ARTIFACT_DIR` under `run.sh` and the Testing plan.
+
+### Usage
+
+The one image it needs locally is the CI image (which carries the export tooling and bakes the
+repo), so build it rootless and point the script at the target:
+
+```bash
+make ci-image               # localhost/evpn-gateway-appliance-ci:local, rootless
+SSH_REMOTE=user@vm \
+SSH_OPTS="-i /path/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null" \
+FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
+REGISTRY_AUTH_FILE="$HOME/.docker/config.json" \
+test/e2e/run_remote.sh
+```
+
+The remote must be provisioned with `podman`, `skopeo` and `make`, `podman.socket` enabled, and
+passwordless `sudo`; the script installs nothing on it.
+
+For convenience and testing it can also run with **no target** (`SSH_REMOTE` unset), doing the
+same export/build/run entirely on this host. That path is rootful, so build into the rootful
+store and run under `sudo`:
+
+```bash
+sudo make ci-image
+sudo env FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
+    REGISTRY_AUTH_FILE="$HOME/.docker/config.json" \
+    test/e2e/run_remote.sh
+```
+
+## Molecule lane
+
+The Molecule lane tests role behavior in isolation. The on-prem networking scenarios cover
+idempotence, ownership reconciliation, teardown, and persistence across reboot. The FRR scenario
+covers first startup, live configuration changes, unchanged redeploys, drift correction,
+invalid configuration, and reload retries. The validation scenarios check appliance and relay
+input contracts through both role entry points, including partial inventories and invalid values.
+A separate deploy scenario checks preflight failure handling. All three run controller-only,
+without provisioning targets.
+
+`run_molecule.sh` reuses `run_remote.sh` and selects `entrypoint_molecule.sh`.
+
+Because live networking needs a real kernel (vxlan/bridge netlink) and a privileged systemd container,
+the lane cannot create its instance from the nested, rootless Prow container — same constraint as e2e.
+The Molecule Podman driver runs the appliance image as a sibling container over the rootful
+Podman socket mounted in the CI image. The networking scenarios check devices, SVI IPs,
+self-VLANs, `neigh_suppress`, ownership, and teardown. The FRR scenario checks running and
+saved configuration and verifies that configuration changes keep the same service invocation
+and BGP process.
+
+```bash
+# Same invocation shape as e2e; the wrapper only selects the lane.
+SSH_REMOTE=user@vm SSH_OPTS="..." \
+FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
+test/e2e/run_molecule.sh
+```
+
+Scenarios live under `ansible/extensions/molecule/` (see the Layout above). Set `EGA_SCENARIOS`
+to one nested path or a comma-separated list, for example
+`EGA_SCENARIOS=evpn_onprem_appliance/nm_networking/default,evpn_onprem_appliance/nm_networking/modify`.
+Unset or empty runs all scenarios. The Molecule lane does not use `EGA_STAGE`.
+
+The `deploy/teardown` scenario deploys the on-prem appliance and relay, then
+invokes the shipped teardown playbook twice. An inventory-only workload peer
+supplies the relay's BGP input; no workload VTEP is deployed or torn down. It checks absent
+WireGuard and deployment networking, preservation of unrelated resources, and a
+minimal live/saved FRR configuration with stable service and BGP process identity.
+The second teardown must leave this baseline unchanged and report only FRR's
+mandatory live reconciliation as changed. Monitoring and fabric connectivity
+qualification are outside this scenario.
+
+## Status
+
+Deploy + the collection's health check pass end to end: three-AS eBGP, Type-2/3 exchange,
+and bidirectional L2 reachability across the fabric. Still to add: explicit pytest
+assertions (Type-2/3, BUM, isolation) and the Prow/CI job wiring (cross-repo).
+
+## Testing plan (not yet built)
+
+**What goes where.** The collection's `evpn_health_check` role stays the *product's* own
+"is this deploy healthy" self-check (eBGP Established, expected Type-2/3 routes, stretched
+L2 pings); it ships and runs in AAP too. `pytest` (`test/e2e/tests/`) is the CI gate for
+what shouldn't live in a shipped health check: negative/isolation tests, independent
+verification (don't grade a deploy by replaying its own health check), harness-only probes
+(tcpdump/scapy, MSS/MTU), and JUnit evidence mapped to the Jira criteria. pytest runs in the
+toolchain (not the EE), against the live fabric, via testinfra's podman backend over the
+mounted socket. A `conftest.py` reads the same inventory/`group_vars` the deploy used so
+tests and deploy can't drift.
+
+**Scenarios.** Some assertions need a different deploy config (internet vs direct underlay,
+MSS on/off, isolation model). A scenario = base `group_vars/all.yml` + a thin overlay of
+deltas (`scenarios/<name>.yml`, applied as extra-vars), plus a topology variant selected
+by its `scenarios/<name>.env` definition. The same scenario file drives both the deploy
+vars and the test expectations. A full deploy costs minutes, so tests are grouped by
+scenario: deploy once per scenario, run its tests, tear down (fresh topology each time for
+EVPN-state isolation).
+
+**Orchestration.** CI calls `run.sh` once; the runner only sets env and collects artifacts.
+`entrypoint_e2e.sh` calls `run_scenario` for every selected `scenarios/<name>.env`, with a
+fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=emulated` narrows a run
+for local iteration without a separate single-scenario interface. Add scenario definitions
+as new assertions land; pytest fixtures and per-scenario JUnit evidence remain future work.
+
+## Deferred (tracked, not covered yet)
+
+- Internet-mode MTU enforcement and MSS clamping: the roles implement no nftables/MSS
+  tasks today; the assertions land under CORENET-7514, which implements the clamp. This
+  lane provides the internet-mode (WireGuard) topology hook.
+- VNI isolation: the appliance currently routes between tenant subnets; the isolation
+  test will be authored as `xfail` pending an isolation-model decision.

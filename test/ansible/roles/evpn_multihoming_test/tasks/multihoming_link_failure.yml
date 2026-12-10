@@ -178,15 +178,11 @@
       changed_when: true
       when: appliance_outage
 
-    - name: Restore the test topology's static routes after bringing the uplink back
+    - name: Restore the direct route to the workload network through the TGW
       ansible.builtin.command: >-
-        ip route replace {{ hostvars['appliance-a'].workload_vpc_cidr }}
-        via {{ hostvars[item].tunnel.cloud_ip }} dev {{ uplink_link }} metric {{ relay_index * 20 }}
+        ip route replace {{ hostvars['appliance-a'].workload_vpc_cidr }} via 10.44.44.254 dev {{ uplink_link }}
       delegate_to: appliance-a
       changed_when: true
-      loop: "{{ groups['cloud_infra'] }}"
-      loop_control:
-        index_var: relay_index
       when: appliance_outage
 
     - name: Restart routing on the restored appliance
@@ -197,4 +193,4 @@
       when: appliance_outage
 
 - name: Verify control and data plane recovery after link restoration
-  ansible.builtin.include_tasks: multihoming_recovery.yml
+  ansible.builtin.include_tasks: multihoming_kind_recovery.yml
