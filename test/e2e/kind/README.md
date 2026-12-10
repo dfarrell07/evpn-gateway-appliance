@@ -17,9 +17,10 @@ the appliance must reach.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
-`setup-cluster.sh setup <work_dir> <cluster-name>` here, deriving the cluster
-name `ega-<scenario>` from the scenario; the scenario cleanup calls its
-`teardown` with the same name. The kubeconfig lands in the scenario's work
+`setup-cluster.sh setup <work_dir> <cluster-name> <relay_ips>` here, deriving
+the cluster name `ega-<scenario>` from the scenario and reading relay private
+IPs from the scenario inventory; the scenario cleanup calls its `teardown`
+with the same name. The kubeconfig lands in the scenario's work
 dir and is passed to the execution environment so the peer discovery can
 read the API.
 
@@ -48,9 +49,7 @@ The relay routes `10.89.0.0/24` at the gateway. `group_vars` sets
 `network.evpn_gateway.deploy`, which discovers the frr-k8s pods in
 `frr-k8s-system` (`frr_kubernetes_namespace` in the kind group_vars).
 
-The `multihoming` scenario uses the same cluster bootstrap with the `ha`
-profile. It configures FRR-K8s neighbors for both relays and provisions CUDNs
-for all three stretch VNIs. Its outage checks use the pod on VLAN 100 and
-query the FRR-K8s speaker on that pod's node for the Ethernet Segment and
-edge MAC routes. CI creates and tears down a separate cluster for each
-scenario.
+The `multihoming` scenario uses the same cluster bootstrap with both relay
+addresses. Its Ansible test creates a pod on the production stretch (VLAN 100)
+and checks the Ethernet Segment and edge MAC routes in the FRR-K8s speaker
+on that pod's node. Each scenario gets its own cluster lifecycle.

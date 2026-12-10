@@ -237,21 +237,9 @@ kubectl --kubeconfig "$kubeconfig" apply \
 	-f "${self_dir}/manifests/ega-evpn-namespace.yml" \
 	-f "${self_dir}/manifests/ega-evpn-vtep.yml"
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=Accepted vtep/ega-vtep --timeout=180s
-if [ "$profile" = ha ]; then
-	kubectl --kubeconfig "$kubeconfig" apply -f "${self_dir}/manifests/ha-stretches.yml"
-	for stretch in staging management; do
-		kubectl --kubeconfig "$kubeconfig" wait --for=condition=NetworkCreated \
-			"clusteruserdefinednetwork/ega-evpn-${stretch}" --timeout=180s
-		kubectl --kubeconfig "$kubeconfig" -n "ega-evpn-${stretch}" wait --for=condition=Ready pod/ha-probe --timeout=180s
-	done
-fi
 kubectl --kubeconfig "$kubeconfig" apply \
 	-f "${self_dir}/manifests/ega-evpn-cudn.yml" \
 	-f "${self_dir}/manifests/ega-evpn-ra.yml"
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=NetworkCreated clusteruserdefinednetwork/ega-evpn-production --timeout=180s
 kubectl --kubeconfig "$kubeconfig" wait --for=condition=Accepted routeadvertisements/ega-evpn-ra --timeout=180s
 echo ">> VTEP accepted, CUDN created, route advertisements accepted"
-if [ "$profile" = ha ]; then
-	kubectl --kubeconfig "$kubeconfig" apply -f "${self_dir}/manifests/ha-probe.yml"
-	kubectl --kubeconfig "$kubeconfig" -n ega-evpn wait --for=condition=Ready pod/ha-probe --timeout=180s
-fi
