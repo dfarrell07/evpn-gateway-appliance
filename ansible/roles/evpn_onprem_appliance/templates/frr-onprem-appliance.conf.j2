@@ -54,7 +54,7 @@ router bgp {{ bgp.onprem_asn }}
 {% for evpn_peer in _evpn_onprem_appliance_relay_peers %}
  neighbor {{ evpn_peer }} remote-as {{ bgp.infra_asn }}
  neighbor {{ evpn_peer }} description infra-relay
-{% if _evpn_onprem_appliance_multihoming %}
+{% if _evpn_onprem_appliance_multihoming or _evpn_onprem_appliance_relay_peers | length == 2 %}
  neighbor {{ evpn_peer }} bfd
 {% endif %}
 {% if tunnel.type == 'ipsec' %}

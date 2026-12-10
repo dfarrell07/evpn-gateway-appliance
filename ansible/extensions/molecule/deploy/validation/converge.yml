@@ -82,10 +82,10 @@
             expected: Two relays require a shared routed transport
           - name: shared appliance-facing address
             args: {_relay_b_cloud_ip: 10.44.44.2}
-            expected: Each relay must have a distinct tunnel.cloud_ip
-          - name: shared workload-facing address
+            expected: Each relay must have a distinct peer address
+          - name: appliance validation ignores workload-facing addresses on a direct underlay
             args: {_relay_b_private_ip: 10.100.0.1}
-            expected: Each relay must have a distinct tunnel.cloud_ip
+            expected: ""
       ansible.builtin.command:
         argv:
           - ansible-playbook

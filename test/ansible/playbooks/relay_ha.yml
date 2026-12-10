@@ -13,16 +13,28 @@
     ha_peer_ips: >-
       {{ (ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list)
          + (ha_speaker_pods | map(attribute='status.hostIP') | unique | list) }}
+    ha_esi: '03:02:65:67:61:00:01:00:00:01'
+    ha_probe_speaker: >-
+      {{ ha_speaker_pods | selectattr('spec.nodeName', 'equalto', hostvars['localhost'].ha_probe.resources[0].spec.nodeName) | first }}
     ha_stopped_relay: "{{ hostvars[inventory_hostname] }}"
     ha_survivor: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
     ha_zero_loss: '(?:^|\s)0(?:[.]0+)?% packet loss(?:[,\s]|$)'
   tasks:
-    - name: Exercise one relay FRR outage
+    - name: Exercise one abrupt relay link outage
       block:
-        - name: Stop FRR on the selected relay
-          ansible.builtin.systemd:
-            name: frr-container.service
-            state: stopped
+        - name: Disconnect the relay from the fabric
+          ansible.builtin.command: ip link set dev eth1 down
+          changed_when: true
+
+        - name: Verify BFD detects the lost relay at both appliances
+          ansible.builtin.command: podman exec frr vtysh -c "show bfd peer {{ ha_stopped_relay.tunnel.cloud_ip }} json"
+          delegate_to: "{{ item }}"
+          loop: "{{ ha_appliances }}"
+          register: lost_relay_bfd
+          until: lost_relay_bfd.rc == 0 and (lost_relay_bfd.stdout | from_json).status | default('') == 'down'
+          retries: 15
+          delay: 2
+          changed_when: false
 
         - name: Verify the surviving relay receives EVPN routes from all appliances and workload speakers
           ansible.builtin.command:
@@ -53,6 +65,31 @@
           delay: 2
           changed_when: false
 
+        - name: Verify the surviving relay delivers each appliance's Type-1 and Type-4 routes to its peer
+          vars:
+            ha_other_appliance: "{{ ha_appliances | reject('equalto', item) | first }}"
+            ha_other_vtep: "{{ hostvars[ha_other_appliance].tunnel.onprem_ip }}"
+            ha_relay_ip: "{{ hostvars[ha_survivor].tunnel.cloud_ip }}"
+            ha_peer_es_routes: >-
+              {{ (retained_routes.stdout | from_json | dict2items)
+                 | selectattr('key', 'match', '^' ~ (ha_other_vtep | regex_escape) ~ ':')
+                 | map(attribute='value') | map('dict2items') | flatten
+                 | selectattr('key', 'contains', ha_esi)
+                 | map(attribute='value.paths') | flatten
+                 | selectattr('valid', 'equalto', true) | list }}
+          ansible.builtin.command: >-
+            podman exec frr vtysh -c "show bgp l2vpn evpn neighbors {{ ha_relay_ip }} routes json"
+          delegate_to: "{{ item }}"
+          loop: "{{ ha_appliances }}"
+          register: retained_routes
+          until:
+            - retained_routes.rc == 0
+            - ha_peer_es_routes | selectattr('routeType', 'equalto', 1) | length >= 2
+            - ha_peer_es_routes | selectattr('routeType', 'equalto', 4) | length == 1
+          retries: 15
+          delay: 2
+          changed_when: false
+
         - name: Verify the workload speakers converge on the surviving relay
           vars:
             ha_peers: "{{ (workload_bgp.stdout | from_json).get('peers', {}) }}"
@@ -72,6 +109,27 @@
             - workload_bgp.rc == 0
             - ha_peers.get(ha_stopped_relay.private_ip, {}).get('state') != 'Established'
             - ha_peers.get(hostvars[ha_survivor].private_ip, {}).get('pfxRcd', 0) | int > 0
+          # Workload sessions detect this fault with the BGP hold timer.
+          retries: 70
+          delay: 3
+          changed_when: false
+
+        - name: Verify the probe speaker retains both appliance next hops for the segment
+          vars:
+            ha_expected_vteps: "{{ ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | sort }}"
+            ha_active_vteps: >-
+              {{ (workload_es.stdout | from_json).vteps | default([]) | selectattr('nexthopId', 'defined')
+                 | map(attribute='vtep') | sort }}
+          kubernetes.core.k8s_exec:
+            kubeconfig: "{{ ha_kubeconfig }}"
+            namespace: "{{ ha_probe_speaker.metadata.namespace }}"
+            pod: "{{ ha_probe_speaker.metadata.name }}"
+            container: frr
+            command: vtysh -c "show evpn es {{ ha_esi }} json"
+          delegate_to: localhost
+          become: false
+          register: workload_es
+          until: workload_es.rc == 0 and ha_active_vteps == ha_expected_vteps
           retries: 15
           delay: 2
           changed_when: false
@@ -96,10 +154,14 @@
           failed_when: pod_traffic.rc != 0 or pod_traffic.stdout is not search(ha_zero_loss)
           changed_when: false
       always:
-        - name: Restore FRR on the selected relay
-          ansible.builtin.systemd:
-            name: frr-container.service
-            state: started
+        - name: Reconnect the selected relay to the fabric
+          ansible.builtin.command: ip link set dev eth1 up
+          changed_when: true
+
+        - name: Restore the relay route to kind through the TGW
+          ansible.builtin.command: >-
+            ip route replace {{ workload_vpc_cidr }} via 10.44.44.254 src {{ private_ip }}
+          changed_when: true
 
         - name: Wait for the restored relay to receive EVPN routes from all peers
           ansible.builtin.command:
