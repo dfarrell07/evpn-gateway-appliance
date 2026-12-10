@@ -6,14 +6,14 @@
   ignore_unreachable: true
   changed_when: false
 
-- name: Require a successful gateway probe before checking MAC ownership
+- name: Require the anycast gateway to answer on every stretch
   ansible.builtin.assert:
     that:
       - evpn_multihoming_test_gateway_pings is reachable
       - evpn_multihoming_test_gateway_pings.results | map(attribute='stdout_lines', default=[]) | map('length') | min | default(0) > 0
     fail_msg: "Missing workload gateway probe. {{ evpn_multihoming_test_gateway_pings.results }}"
 
-- name: Verify the anycast gateway stays local on every stretch
+- name: Verify learning is off and the gateway MAC is still local on every stretch
   ansible.builtin.script:
     cmd: evpn_routes.py anycast {{ hostvars[item].stretches | map(attribute='vlan') | join(' ') }}
   delegate_to: "{{ item }}"
