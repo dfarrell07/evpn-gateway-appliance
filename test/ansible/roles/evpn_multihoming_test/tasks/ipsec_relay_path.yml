@@ -63,6 +63,28 @@
   failed_when: evpn_multihoming_test_segment.rc != 0 or next_hops != ([failed_vtep, surviving_vtep] | sort)
   when: relay_devices | length == 1
 
+# Zebra reports its intended group even if the kernel rejected a member update.
+- name: Require the workload kernel's segment group to have two members
+  vars:
+    kernel_group: "{{ evpn_multihoming_test_kernel_group.stdout | from_json | first }}"
+  ansible.builtin.command: ip -j nexthop show id {{ (evpn_multihoming_test_segment.stdout | from_json).nexthopGroup }}
+  register: evpn_multihoming_test_kernel_group
+  changed_when: false
+  failed_when: evpn_multihoming_test_kernel_group.rc != 0 or kernel_group.fdb is undefined or kernel_group.group | default([]) | length != 2
+  when: relay_devices | length == 1
+
+- name: Require the kernel group members to resolve to both appliance VTEPs
+  vars:
+    member_ids: "{{ (evpn_multihoming_test_kernel_group.stdout | from_json | first).group | map(attribute='id') | list }}"
+    gateways: >-
+      {{ (evpn_multihoming_test_kernel_hops.stdout | from_json)
+         | selectattr('id', 'in', member_ids) | map(attribute='gateway') | sort }}
+  ansible.builtin.command: ip -j nexthop show fdb
+  register: evpn_multihoming_test_kernel_hops
+  changed_when: false
+  failed_when: evpn_multihoming_test_kernel_hops.rc != 0 or gateways != ([failed_vtep, surviving_vtep] | sort)
+  when: relay_devices | length == 1
+
 - name: Require both Child SAs and both underlay BGP sessions on B while one tunnel on A is down
   ansible.builtin.include_role:
     name: network.evpn_gateway.evpn_health_check
