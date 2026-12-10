@@ -57,7 +57,19 @@ restart would cause, and if the relay's key differs: the relay's config lists th
 `network.evpn_gateway_test.kind_cudn_lifecycle` then deletes the production CUDN. The appliance
 must forget the workload VTEPs in its VNI and keep staging's. The CUDN is recreated from the
 definition the cluster held, and numbered pings from staging's simulated host to a staging
-pod run throughout and may lose none. `evpn_routes` then runs again.
+pod run throughout and may lose none. `evpn_routes` then runs again, and the pre-crash check
+of `kind_restarts` below proves traffic on the recreated CUDN.
+
+`network.evpn_gateway_test.kind_restarts` finally kills FRR on the appliance and then on the
+relay. After each crash every new session must be Established with prefixes received and the
+health check must pass. The relay must again select each simulated host's route from the
+restarted appliance, and both stretches must pass the reachability checks on non-stale routes
+with no scripted ARP and no warm-up packet from the simulated hosts. Nothing observes the stale
+paths a peer keeps while FRR is down, so this shows recovery after a crash, not that graceful
+restart preserved the routes. Without the ARP, the appliance must still hold each simulated
+host's MAC, which its bridge ages out after 300 s of silence. The harness refreshes and verifies
+the host bindings immediately before each crash. A recovery check fails if 240 s have elapsed
+since that refresh started.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls

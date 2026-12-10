@@ -1,0 +1,63 @@
+# Kills this host's FRR container, waits for systemd to start a new one, then
+# for every BGP session of the new bgpd to be Established with prefixes
+# received. Any Established session after the kill belongs to the new bgpd.
+- name: "CRASH: read the FRR container ID"
+  ansible.builtin.command: podman inspect --format {{ '{{.Id}}' }} frr
+  register: _crash_before
+  changed_when: false
+  become: true
+
+- name: "CRASH: refresh and verify the simulated hosts before the fault"
+  vars:
+    _fixture_appliance: "{{ groups['onprem'] | first }}"
+    _fixture_endpoints: "{{ hostvars[_fixture_appliance].evpn_tests_l2_endpoints }}"
+  delegate_to: "{{ _fixture_appliance }}"
+  become: true
+  block:
+    - name: "CRASH: record when the fixture refresh starts"
+      ansible.builtin.set_fact:
+        evpn_tests_l2_refreshed_at: "{{ now().strftime('%s') }}"
+      delegate_facts: true
+
+    - name: "CRASH: refresh each simulated host's local MAC and IP binding"
+      ansible.builtin.command: >-
+        ip netns exec vm-{{ item.name }} arping -c 1 -w 3 -I eth0
+        -s {{ _fixture_endpoints[item.name].host_ip }} {{ item.onprem_gateway }}
+      loop: "{{ hostvars[_fixture_appliance].evpn_stretches }}"
+      changed_when: false
+
+    - name: "CRASH: require each refreshed MAC in the appliance bridge"
+      vars:
+        _fixture_macs: "{{ _fixture_fdb.stdout | from_json | selectattr('vlan', 'defined') | selectattr('vlan', '==', item.vlan) | map(attribute='mac') | list }}"
+      ansible.builtin.command: bridge -j fdb show brport {{ hostvars[_fixture_appliance].evpn_trunk_interface }}
+      loop: "{{ hostvars[_fixture_appliance].evpn_stretches }}"
+      register: _fixture_fdb
+      failed_when: _fixture_fdb.rc != 0 or _fixture_endpoints[item.name].host_mac not in _fixture_macs
+      changed_when: false
+
+    - name: "CRASH: require a fresh Type-2 route for every refreshed host on the relay"
+      ansible.builtin.include_tasks: relay_host_routes.yml
+      vars:
+        relay_host_routes_retries: 5
+        relay_host_routes_delay: 1
+
+- name: "CRASH: kill the FRR container"
+  ansible.builtin.command: podman kill frr
+  changed_when: true
+  become: true
+
+- name: "CRASH: wait for a new FRR container"
+  ansible.builtin.command: podman inspect --format {{ '{{.Id}}' }} frr
+  register: _crash_after
+  until: >-
+    _crash_after.rc == 0 and _crash_after.stdout is match('^[0-9a-f]{64}$')
+    and _crash_after.stdout != _crash_before.stdout
+  retries: 36
+  delay: 5
+  changed_when: false
+  become: true
+
+- name: "CRASH: wait for the new bgpd's sessions"
+  ansible.builtin.include_tasks: bgp_sessions_up.yml
+  vars:
+    bgp_sessions_up_hosts: ["{{ inventory_hostname }}"]
