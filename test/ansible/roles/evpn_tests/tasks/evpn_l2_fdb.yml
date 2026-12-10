@@ -1,0 +1,57 @@
+---
+# Included by evpn_onprem_l2_reachability.yml, before and after its traffic, with that file's block variables.
+# Each bridge forwards the remote MAC to its VXLAN port, which sends it to the remote VTEP. extern_learn marks
+# an entry zebra installed from EVPN. VXLAN learning is off, so no entry for that MAC may be `self` without
+# extern_learn: the kernel learned it from traffic.
+- name: "L2POD [onprem]: the appliance forwards the pod's MAC to the pod's node, learning nothing"
+  vars:
+    _fdb: "{{ _l2_appliance_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', evpn_kind_workload_pod_mac) }}"
+  ansible.builtin.command: bridge -j fdb show brport vxlan{{ _l2_vni }}
+  register: _l2_appliance_fdb
+  until: >-
+    _l2_appliance_fdb.rc == 0
+    and _fdb | selectattr('master', 'defined') | selectattr('master', '==', 'trunk-br')
+    | selectattr('vlan', 'defined') | selectattr('vlan', '==', stretches[0].vlan) | list | length > 0
+    and _fdb | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'self')
+    | selectattr('flags', 'contains', 'extern_learn')
+    | selectattr('dst', 'defined') | map(attribute='dst') | unique == [_l2_speaker.status.hostIP]
+    and _fdb | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'self')
+    | rejectattr('flags', 'contains', 'extern_learn') | list | length == 0
+  retries: 20
+  delay: 2
+  changed_when: false
+  become: true
+
+- name: "L2POD [k8s]: the pod's node forwards the VM's MAC to the appliance, learning nothing"
+  kubernetes.core.k8s_exec:
+    namespace: "{{ frr_kubernetes_namespace }}"
+    pod: "{{ _l2_speaker.metadata.name }}"
+    container: frr
+    command: |
+      python3 -c '
+      import json, sys
+      from subprocess import check_output
+      vni = int(sys.argv[2])
+      ports = json.loads(check_output(["bridge", "-j", "vlan", "tunnelshow"]))
+      (dev, vlan), = ((port["ifname"], tunnel["vlan"] + vni - tunnel["tunid"])
+                     for port in ports for tunnel in port["tunnels"]
+                     if tunnel["tunid"] <= vni <= tunnel.get("tunidEnd", tunnel["tunid"]))
+      fdb = json.loads(check_output(["bridge", "-j", "fdb", "show", "brport", dev]))
+      rows = [row for row in fdb if row.get("mac") == sys.argv[1]]
+      if not any(row.get("master") and row.get("vlan") == vlan for row in rows):
+          sys.exit(f"Missing bridge FDB entry for {sys.argv[1]} on {dev} VLAN {vlan}")
+      for row in rows:
+          if row.get("src_vni") == vni and "self" in row["flags"]:
+              if "extern_learn" not in row["flags"]:
+                  sys.exit(f"Kernel-learned FDB entry for {sys.argv[1]} on {dev} VNI {vni}: {row}")
+              if "dst" in row:
+                  print(row["dst"])
+      ' {{ _l2_host_mac }} {{ _l2_vni }}
+  delegate_to: localhost
+  register: _l2_node_fdb
+  until: >-
+    (_l2_node_fdb.rc | default(1)) == 0
+    and _l2_node_fdb.stdout_lines | unique == [tunnel.onprem_ip]
+  retries: 20
+  delay: 2
+  changed_when: false
