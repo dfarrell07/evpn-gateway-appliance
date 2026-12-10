@@ -96,6 +96,9 @@ system dependencies from `requirements.txt`, `bindep.txt` and
 
 ## Quick start (from a source checkout)
 
+For a manual test on stock CentOS routers, run the [test-only FRR fixture](../test/ansible/README.md#frr-on-stock-el10-test-hosts)
+between provisioning and deployment.
+
 ```bash
 cd ansible
 ANSIBLE_CONFIG=/path/to/private/ansible.cfg \

@@ -10,6 +10,28 @@ takes a real `trunk_interface`, and everything that only makes sense in the
 emulated fabric (fabricating a trunk and fake on-prem hosts, pinging from them)
 lives here instead.
 
+## FRR on stock EL10 test hosts
+
+Provisioning creates stock EL10 hosts, which lack the appliance's FRR service. Until an
+appliance AMI boots on EC2, run this fixture after `provision-aws.yml` writes the inventory
+and before `deploy.yml`. Check the generated inventory first: with no on-prem appliance
+listed, provisioning lists the controller as one.
+
+```bash
+cd ansible
+ansible-playbook -i inventory/hosts.yml ../test/ansible/playbooks/install_frr_fixture.yml
+ansible-playbook -i inventory/hosts.yml playbooks/deploy.yml
+```
+
+The fixture targets `cloud_infra` (`-e frr_fixture_hosts=PATTERN` for others) and refuses
+hosts that are not stock EL10, including bootc appliances. It installs the appliance's
+payload loader and FRR unit with the FRR image pinned in the
+[appliance Containerfile](../../image/rhel10/Containerfile), or `FRR_IMAGE` if set to
+another digest-pinned reference. The controller pulls the image with Skopeo and `flock`,
+using `REGISTRY_AUTH_FILE` or its default registry login, and caches it under
+`${XDG_CACHE_HOME:-~/.cache}/evpn-frr-fixture`; credentials never reach the hosts.
+The deploy role then seeds `/etc/frr` and starts FRR.
+
 ## Simulation workload
 
 Production `deploy.yml` discovers OCP frr-k8s pods into `cloud_workload`

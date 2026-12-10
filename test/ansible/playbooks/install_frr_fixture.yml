@@ -1,0 +1,120 @@
+---
+- name: Install the appliance FRR service on stock EL10 test hosts
+  hosts: "{{ frr_fixture_hosts | default('cloud_infra') }}"
+  become: true
+  vars:
+    # Defaults to the appliance image's pin, so the fixture runs what the AMI would.
+    frr_fixture_image: >-
+      {{ lookup('ansible.builtin.env', 'FRR_IMAGE') or
+         (lookup('ansible.builtin.file', playbook_dir ~ '/../../../image/rhel10/Containerfile')
+          | regex_search('^ARG FRR_IMAGE=(\S+)$', '\1', multiline=True) | first) }}
+    _arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(ansible_facts.architecture, ansible_facts.architecture) }}"
+    _digest: "{{ frr_fixture_image.split('@sha256:') | last }}"
+    _cache_home: "{{ lookup('ansible.builtin.env', 'XDG_CACHE_HOME') | default('~/.cache', true) | expanduser }}"
+    _stage: "{{ _cache_home }}/evpn-frr-fixture/{{ _arch }}/{{ _digest }}"
+    _cache: /usr/lib/containers-image-cache
+  tasks:
+    - name: Check for an image-based (bootc or ostree) host
+      ansible.builtin.stat:
+        path: /run/ostree-booted
+      register: _ostree
+
+    # An appliance already ships these units; writing under its /usr would fail or be lost.
+    - name: Require a stock EL10 systemd host and a digest-pinned FRR image
+      ansible.builtin.assert:
+        that:
+          - not _ostree.stat.exists
+          - ansible_facts.os_family == 'RedHat' and ansible_facts.distribution_major_version == '10'
+          - ansible_facts.service_mgr == 'systemd' and ansible_facts.pkg_mgr in ['dnf', 'dnf5']
+          - frr_fixture_image is match('^[^/@\s]+/[^@\s]+@sha256:[0-9a-f]{64}\Z')
+        fail_msg: Use a stock (not bootc) EL10 test host and a digest-pinned FRR_IMAGE.
+
+    - name: Stage the target platform's payload on the controller
+      delegate_to: localhost
+      become: false
+      block:
+        - name: Create the controller's digest cache
+          ansible.builtin.file:
+            path: "{{ _stage }}"
+            state: directory
+            mode: "0700"
+
+        # Registry credentials stay on the controller: skopeo reads REGISTRY_AUTH_FILE or its
+        # default login file. Hosts get only the image. flock serialises hosts sharing a stage.
+        - name: Fetch the pinned FRR manifest and layers
+          ansible.builtin.shell: |
+            set -eu
+            exec 9<"$stage"
+            flock 9
+            if [ ! -f "$stage/digest" ]; then
+              rm -rf "$stage/image"
+              skopeo --override-os linux --override-arch "$arch" copy --preserve-digests \
+                --digestfile "$stage/digest.tmp" "docker://$image" "dir:$stage/image"
+              mv "$stage/digest.tmp" "$stage/digest"
+            fi
+          args:
+            creates: "{{ _stage }}/digest"
+          environment:
+            stage: "{{ _stage }}"
+            arch: "{{ _arch }}"
+            image: "{{ frr_fixture_image }}"
+
+        # --override-arch selects from an index. A single manifest can still be for a different host.
+        - name: Check the cached FRR image platform
+          ansible.builtin.command:
+            argv: [skopeo, inspect, --format, "{% raw %}{{.Os}}/{{.Architecture}}{% endraw %}", "dir:{{ _stage }}/image"]
+          register: _platform
+          changed_when: false
+          failed_when: _platform.rc != 0 or _platform.stdout != 'linux/' ~ _arch
+
+    - name: Install the appliance payload tools
+      ansible.builtin.dnf:
+        name: [podman, skopeo]
+        state: present
+
+    - name: Create the loader directory
+      ansible.builtin.file:
+        path: /usr/libexec/evpn-appliance
+        state: directory
+        mode: "0755"
+
+    - name: Install the appliance payload, units and loader
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - {src: "{{ _stage }}/image/", dest: "{{ _cache }}/.{{ _digest }}/", mode: '0644'}
+        - {src: payload-load.sh, dest: /usr/libexec/evpn-appliance/payload-load.sh, mode: '0755'}
+        - {src: payload-load.service, dest: /usr/lib/systemd/system/payload-load.service, mode: '0644'}
+        - {src: frr-container.service, dest: /usr/lib/systemd/system/frr-container.service, mode: '0644'}
+      register: _installed
+
+    # The loader scans non-hidden directories and names the Podman tag after the link.
+    - name: Select the complete payload as frr:embedded
+      ansible.builtin.file:
+        src: "{{ _cache }}/.{{ _digest }}"
+        dest: "{{ _cache }}/frr"
+        state: link
+
+    - name: Read the digest of the loaded FRR image
+      ansible.builtin.command:
+        argv: [skopeo, inspect, --format, "{% raw %}{{.Digest}}{% endraw %}", containers-storage:frr:embedded]
+      changed_when: false
+      register: _loaded
+      # A fresh host has no tag to inspect. Let the loader report any storage error.
+      failed_when: false
+
+    - name: Load the selected image into rootful Podman
+      ansible.builtin.systemd_service:
+        name: payload-load.service
+        enabled: true
+        daemon_reload: true
+        state: >-
+          {{ 'restarted' if _installed.changed or _loaded.rc != 0 or
+             _loaded.stdout != lookup('ansible.builtin.file', _stage ~ '/digest') else 'started' }}
+
+    - name: Enable FRR for deployment
+      ansible.builtin.systemd_service:
+        name: frr-container.service
+        enabled: true
