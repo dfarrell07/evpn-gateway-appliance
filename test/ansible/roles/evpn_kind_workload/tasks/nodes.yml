@@ -1,0 +1,39 @@
+---
+# Read the kind nodes into evpn_kind_workload_nodes: names (sorted) and vteps (each node's k8s.ovn.org/vteps annotation, a
+# JSON string). Waits until the nodes are exactly the scenario's kind_nodes and every one carries its ega-vtep
+# annotation, so a node whose speaker is down cannot drop out of a later check. Runs once, on localhost.
+- name: Read the kind nodes that host the unmanaged VTEPs
+  vars:
+    _expected_nodes: "{{ kind_nodes | default([]) | sort }}"
+    _node_resources: "{{ _kind_nodes_read.resources | default([]) }}"
+    _node_names: "{{ _node_resources | map(attribute='metadata.name') | sort }}"
+    _node_vteps: >-
+      {{ _node_resources | map(attribute='metadata.annotations', default={})
+         | map('dict2items') | flatten | selectattr('key', 'equalto', 'k8s.ovn.org/vteps') | map(attribute='value') | list }}
+  delegate_to: localhost
+  run_once: true
+  block:
+    - name: Wait for every topology node and its VTEP annotation
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Node
+      register: _kind_nodes_read
+      retries: 20
+      delay: 2
+      until:
+        - _kind_nodes_read is succeeded and _node_names == _expected_nodes
+        - _node_vteps | select('search', '"ega-vtep"\s*:') | list | length == _expected_nodes | length
+
+    - name: Record the kind nodes
+      ansible.builtin.set_fact:
+        evpn_kind_workload_nodes:
+          names: "{{ _node_names }}"
+          vteps: "{{ _node_vteps }}"
+  rescue:
+    - name: Report the missing kind nodes
+      ansible.builtin.fail:
+        msg: >-
+          Missing kind nodes {{ _expected_nodes | difference(_node_names) | sort }}.
+          {% for node in _node_resources %}
+          {{ node.metadata.name }} VTEP annotation {{ (node.metadata.annotations | default({})).get('k8s.ovn.org/vteps', 'missing') }}.
+          {% endfor %}

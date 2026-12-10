@@ -14,14 +14,10 @@
       {{ frr_restart_loss_stretch.subnet | ansible.utils.ipaddr('network')
       | ansible.utils.ipmath(11 if groups.get('edge_hosts', []) | length > 0 else 10) }}
   block:
-    - name: Record the healthy peers in each address family
-      ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
-      delegate_to: "{{ frr_restart_loss_node }}"
-      register: _frr_restart_loss_sessions
-      changed_when: false
-      failed_when: >-
-        _frr_restart_loss_sessions.rc != 0 or
-        (_frr_restart_loss_sessions.stdout | from_json).get("l2VpnEvpn", {}).get("peers", {}) | length == 0
+    - name: Record both families before the restart
+      ansible.builtin.include_tasks: bgp_sessions_before.yml
+      vars:
+        bgp_sessions_up_hosts: ["{{ frr_restart_loss_node }}"]
 
     - name: Sample the workload VTEP to the on-prem host
       ansible.builtin.include_role:
@@ -59,27 +55,9 @@
       changed_when: true
 
     - name: Wait for every BGP session of the restarted FRR to be Established
-      ansible.builtin.shell: |
-        set -o pipefail
-        podman exec frr vtysh -c "show bgp summary json" | python3 -c '
-        import json, sys
-        def sessions(summary):
-            return {(afi, peer): info for afi, data in summary.items() for peer, info in data.get("peers", {}).items()}
-        expected = sessions(json.loads(sys.argv[1]))
-        current = sessions(json.load(sys.stdin))
-        if expected.keys() - current.keys():
-            sys.exit("missing sessions: %s" % (expected.keys() - current.keys()))
-        peers = list(current.values())
-        bad = [p.get("state") for p in peers if p.get("state") != "Established"]
-        sys.exit("no BGP peers" if not peers else "not established: %s" % bad if bad else 0)' {{ _frr_restart_loss_sessions.stdout | quote }}
-      args:
-        executable: /bin/bash
-      delegate_to: "{{ frr_restart_loss_node }}"
-      register: _frr_restart_loss_bgp
-      changed_when: false
-      until: _frr_restart_loss_bgp.rc == 0
-      retries: 30
-      delay: 5
+      ansible.builtin.include_tasks: bgp_sessions_up.yml
+      vars:
+        bgp_sessions_up_hosts: ["{{ frr_restart_loss_node }}"]
 
     - name: Require a new FRR service instance
       ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service

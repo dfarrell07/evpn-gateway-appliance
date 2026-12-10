@@ -335,6 +335,25 @@ class Command(unittest.TestCase):
         returncode, output = self.run_sample("60", grace=("--grace", "10"), marker=str(time.time()), DROP="3 4 5")
         self.assertEqual(returncode, 0, output)
 
+    def test_no_warmup_sends_one_batch_and_no_probe(self):
+        Path(self.tmp.name, "ping").write_text(BATCH_STUB)
+        proc = subprocess.run([sys.executable, HELPER, "--no-warmup", "-t", "1", "10.42.1.5"], env=self.env,
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(Path(self.tmp.name, "calls").read_text().split(), ["5"])
+
+    def test_no_warmup_still_fails_loss_and_duplicates(self):
+        # The stub exits 0, so only the judging of its summary can fail these.
+        for summary, reason in (("5 packets transmitted, 4 received, 20% packet loss", "4 of 5 echo requests answered"),
+                                ("5 packets transmitted, 5 received, +1 duplicates, 0% packet loss",
+                                 ping_check.DUPLICATE_HINT)):
+            with self.subTest(summary=summary):
+                Path(self.tmp.name, "ping").write_text(f'#!/bin/sh\necho "{summary}"\n')
+                proc = subprocess.run([sys.executable, HELPER, "--no-warmup", "10.42.1.5"], env=self.env,
+                                      capture_output=True, text=True, timeout=10)
+                self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+                self.assertIn(reason, proc.stderr)
+
     def test_lossless_fails_on_a_lost_warm_up_probe(self):
         for returncode, summary in ((1, "2 packets transmitted, 0 received, 100% packet loss"),
                                     (0, "2 packets transmitted, 1 received, 50% packet loss")):
@@ -350,6 +369,12 @@ class Command(unittest.TestCase):
                               capture_output=True, text=True, timeout=10)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(Path(self.tmp.name, "calls").read_text().split(), ["2", "5"])
+
+    def test_no_warmup_is_rejected_with_a_sample(self):
+        proc = subprocess.run([sys.executable, HELPER, "--no-warmup", "--sample", self.tmp.name, "--bound", "0",
+                               "10.42.1.5"], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("not to --sample", proc.stderr)
 
     def test_judge_reads_a_pod_batch_from_stdin(self):
         for summary, returncode in (("5 packets transmitted, 5 packets received, 0% packet loss", 0),

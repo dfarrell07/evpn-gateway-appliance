@@ -3,17 +3,29 @@
 # address family, there is at least one EVPN peer and every EVPN peer has received prefixes.
 - name: Wait for every BGP session to be Established
   vars:
-    _bgp_afis: "{{ (_bgp_sessions.stdout | from_json).values() | list }}"
+    _expected: "{{ _bgp_before.results[bgp_index].stdout | from_json }}"
+    _current: "{{ _bgp_sessions.stdout | from_json }}"
+    _missing: >-
+      {%- set missing = [] -%}
+      {%- for afi, summary in _expected.items() -%}
+      {%- set peers = _current.get(afi, {}).get('peers', {}) -%}
+      {%- set _ = missing.extend(summary.get('peers', {}).keys() | difference(peers.keys())) -%}
+      {%- endfor -%}
+      {{ missing }}
+    _bgp_afis: "{{ _current.values() | list }}"
     _bgp_peers: "{{ _bgp_afis | map(attribute='peers', default={}) | map('dict2items') | flatten | map(attribute='value') | list }}"
-    _bgp_evpn_peers: "{{ (_bgp_sessions.stdout | from_json).get('l2VpnEvpn', {}).get('peers', {}).values() | list }}"
+    _bgp_evpn_peers: "{{ _current.get('l2VpnEvpn', {}).get('peers', {}).values() | list }}"
   ansible.builtin.command:
     argv: [podman, exec, frr, vtysh, -c, show bgp summary json]
   delegate_to: "{{ item }}"
   become: true
   loop: "{{ bgp_sessions_up_hosts }}"
+  loop_control:
+    index_var: bgp_index
   register: _bgp_sessions
   until: >-
     _bgp_sessions.rc == 0 and _bgp_sessions.stdout is match('^\s*\{')
+    and _bgp_before.results[bgp_index].item == item and _missing | length == 0
     and _bgp_peers | length > 0
     and _bgp_peers | rejectattr('state', '==', 'Established') | list | length == 0
     and _bgp_evpn_peers | length > 0

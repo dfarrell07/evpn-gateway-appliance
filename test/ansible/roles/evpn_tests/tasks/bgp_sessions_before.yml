@@ -1,0 +1,12 @@
+---
+- name: Record the peer addresses by family before the fault
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, show bgp summary json]
+  delegate_to: "{{ item }}"
+  become: true
+  loop: "{{ bgp_sessions_up_hosts }}"
+  register: _bgp_before
+  changed_when: false
+  failed_when: >-
+    _bgp_before.rc != 0 or
+    (_bgp_before.stdout | from_json).get('l2VpnEvpn', {}).get('peers', {}) | length == 0
