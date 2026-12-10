@@ -10,6 +10,12 @@
   vars_files:
     - deploy_vars.yml
   tasks:
+    # main.yml runs this right after input validation; nm_networking does not.
+    - name: Refuse firewalld before changing the host
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: firewalld_check
+
     - name: Apply the on-prem networking reconcile
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance

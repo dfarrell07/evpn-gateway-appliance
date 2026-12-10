@@ -17,6 +17,11 @@
   vars_files:
     - ../resources/deploy_vars.yml
   tasks:
+    - name: Refuse firewalld before changing the host
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: firewalld_check
+
     - name: Configure the on-prem network
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance

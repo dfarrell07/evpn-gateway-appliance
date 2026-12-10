@@ -57,6 +57,11 @@ vars — `multi-vni` passes its own stretch list to
 proving per-VNI route targets, remote VTEPs, same-VLAN reachability, cross-VLAN
 isolation and the day-2 add/delete/recreate lifecycle of an EVPN CUDN.
 
+After each deploy, `network.evpn_gateway_test.isolation` checks that each stretch can ping
+its gateway while the appliance blocks other local delivery and routing between stretches.
+The WireGuard relay also pings the first stretch's gateway, then probes its VM. The VM's
+received echo-request count must stay unchanged during the relay-to-VM probe.
+
 ## CORENET-7502 coverage boundary
 
 The `multihoming` scenario runs the collection's normal deploy playbook for
@@ -353,7 +358,7 @@ mounted socket. A `conftest.py` reads the same inventory/`group_vars` the deploy
 tests and deploy can't drift.
 
 **Scenarios.** Some assertions need a different deploy config (internet vs direct underlay,
-MSS on/off, isolation model). A scenario = base `group_vars/all.yml` + a thin overlay of
+MSS on/off, number of stretches). A scenario = base `group_vars/all.yml` + a thin overlay of
 deltas (`scenarios/<name>.yml`, applied as extra-vars), plus a topology variant selected
 by its `scenarios/<name>.env` definition. The same scenario file drives both the deploy
 vars and the test expectations. A full deploy costs minutes, so tests are grouped by
@@ -368,8 +373,6 @@ as new assertions land; pytest fixtures and per-scenario JUnit evidence remain f
 
 ## Deferred (tracked, not covered yet)
 
-- Internet-mode MTU enforcement and MSS clamping: the roles implement no nftables/MSS
-  tasks today; the assertions land under CORENET-7514, which implements the clamp. This
+- Internet-mode MTU enforcement and MSS clamping: the roles do not clamp MSS today;
+  the assertions land under CORENET-7514, which implements the clamp. This
   lane provides the internet-mode (WireGuard) topology hook.
-- VNI isolation: the appliance currently routes between tenant subnets; the isolation
-  test will be authored as `xfail` pending an isolation-model decision.

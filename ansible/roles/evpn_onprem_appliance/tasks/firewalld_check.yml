@@ -1,0 +1,16 @@
+---
+# Stretch isolation loads a collection-owned nftables table; refuse firewalld before
+# changing the host. Kept out of validate.yml, which runs without connecting to the host.
+# service_facts can report status=failed for an enabled unit. Read its install
+# state independently of its runtime state, including when firewalld is absent.
+- name: Read firewalld runtime and enablement state
+  ansible.builtin.systemd_service:
+    name: firewalld.service
+  register: _evpn_onprem_appliance_firewalld
+
+- name: Refuse to mix firewalld and collection-owned nftables
+  ansible.builtin.assert:
+    that:
+      - _evpn_onprem_appliance_firewalld.status.ActiveState in ['inactive', 'failed']
+      - _evpn_onprem_appliance_firewalld.status.get('UnitFileState', '') not in ['enabled', 'enabled-runtime']
+    fail_msg: Disable firewalld before configuring EGA isolation; the collection does not manage firewalld.

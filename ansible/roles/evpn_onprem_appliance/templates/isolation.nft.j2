@@ -1,0 +1,28 @@
+# Managed by evpn_onprem_appliance. One atomic transaction, including the first load.
+# add is a no-op if the table exists; never flush another owner's tables.
+add table inet ega_isolation
+delete table inet ega_isolation
+table inet ega_isolation {
+    chain input {
+        type filter hook input priority filter; policy accept;
+{% for s in stretches | sort(attribute='vlan') %}
+        iifname "trunk.{{ s.vlan }}" ip daddr {{ s.onprem_gateway }} ct direction reply ct state established,related accept
+        iifname "trunk.{{ s.vlan }}" ip daddr {{ s.onprem_gateway }} icmp type echo-request accept
+        iifname "trunk.{{ s.vlan }}" drop
+{% endfor %}
+{% for name in _evpn_onprem_appliance_isolation_retiring | default([]) | sort %}
+        iifname {{ name | to_json }} drop
+{% endfor %}
+    }
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+{% for s in stretches | sort(attribute='vlan') %}
+        iifname "trunk.{{ s.vlan }}" drop
+        oifname "trunk.{{ s.vlan }}" drop
+{% endfor %}
+{% for name in _evpn_onprem_appliance_isolation_retiring | default([]) | sort %}
+        iifname {{ name | to_json }} drop
+        oifname {{ name | to_json }} drop
+{% endfor %}
+    }
+}

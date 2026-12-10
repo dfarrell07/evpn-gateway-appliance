@@ -2,6 +2,9 @@
 - name: Validate the on-prem appliance inputs
   ansible.builtin.include_tasks: validate.yml
 
+- name: Refuse firewalld before changing the appliance
+  ansible.builtin.include_tasks: firewalld_check.yml
+
 - name: Check the multihoming uplink before changing the appliance
   ansible.builtin.include_tasks: preflight.yml
   when: _evpn_onprem_appliance_multihoming
@@ -16,7 +19,7 @@
 - name: Install packages (skipped on bootc images)
   ansible.builtin.dnf:
     name: >-
-      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate']
+      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate', 'nftables']
          + (['wireguard-tools'] if tunnel.type == 'wireguard' else []) }}
     state: present
   when: ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']

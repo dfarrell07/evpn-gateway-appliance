@@ -97,3 +97,9 @@
       ansible.builtin.assert:
         that: _orphan.rc != 0
         fail_msg: "br-vni19999 is still present — the stale orphan was not pruned"
+
+    - name: Stretch SVIs do not forward while global forwarding stays on
+      ansible.builtin.include_tasks: ../resources/verify_forwarding.yml
+
+    - name: Isolation rules and boot persistence match the stretches
+      ansible.builtin.include_tasks: ../resources/verify_isolation.yml

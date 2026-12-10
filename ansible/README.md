@@ -90,6 +90,9 @@ The machine running these playbooks needs:
 system dependencies from `requirements.txt`, `bindep.txt` and
 `meta/execution-environment.yml`.)
 
+Stop and disable firewalld on each appliance before deployment. The role checks both states
+before changing the appliance so it can manage its stretch isolation table with nftables.
+
 ## Quick start (from a source checkout)
 
 ```bash
@@ -118,7 +121,8 @@ ansible-playbook network.evpn_gateway.teardown -i /path/to/inventory
 
 Teardown returns FRR to a minimal configuration while leaving its service enabled
 and running. It stops and disables the deployment's WireGuard tunnel, removes its
-configuration, and removes appliance-owned networking. Monitoring is unchanged.
+configuration, and removes appliance-owned networking, the stretch isolation table and its
+boot include. Monitoring is unchanged.
 Teardown is safe to repeat or run after a partial deployment. It does not change
 the OCP workload peers. Standalone dev/test VTEPs are managed separately by the
 test collection's teardown playbook.
@@ -150,6 +154,10 @@ and checks its inputs before making changes; a complete fabric inventory is not 
 To check inputs without deploying, run `ansible-playbook playbooks/validate_inputs.yml`.
 See the [appliance](roles/evpn_onprem_appliance/README.md) and
 [relay](roles/evpn_cloud_infra/README.md) READMEs for input requirements and transport limitations.
+
+The multi-VNI scenario checks that the appliance bridges each stretch to its VNI, blocks
+routing to and from it, and accepts only gateway pings and replies to appliance-initiated
+traffic on its SVI (see [Stretch isolation](roles/evpn_onprem_appliance/README.md#stretch-isolation)).
 
 ## Known limitations (tracked, not all fixed here)
 
@@ -214,12 +222,6 @@ ownership):
   mode or from Galaxy in online mode and discovers installed roles. Builder introspection
   lists Python/system dependencies;
   it does not install or exercise them.
-- The appliance does not enforce inter-tenant (VNI/VLAN) data-plane isolation:
-  with a VLAN-per-subnet layout, `ip_forward` plus a per-VNI SVI gateway in the
-  global routing table means it routes between tenant subnets. The health-check
-  "VLAN isolation" assertion is disabled pending a decision on the intended
-  model (VRF-per-tenant or a forwarding filter, or accepting inter-tenant
-  routing). CORENET-7508 calls for L2/VNI isolation testing in integration CI.
 
 ## Feedback and contributing
 

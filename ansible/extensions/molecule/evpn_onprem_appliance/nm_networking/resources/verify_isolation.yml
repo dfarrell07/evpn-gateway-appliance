@@ -1,0 +1,86 @@
+---
+# Compare each chain line by line (trimmed, blank lines dropped) with the rules the
+# stretches imply, so a wrong order, an extra rule or a wrong hook/priority fails.
+- name: Start the expected isolation rules
+  ansible.builtin.set_fact:
+    _expected_input: []
+    _expected_forward: []
+
+- name: Add each stretch's expected rules in VLAN order
+  ansible.builtin.set_fact:
+    _expected_input: >-
+      {{ _expected_input + [
+           _gateway ~ ' ct direction reply ct state established,related accept',
+           _gateway ~ ' icmp type echo-request accept',
+           _ingress ~ ' drop'] }}
+    _expected_forward: "{{ _expected_forward + [_ingress ~ ' drop', _egress ~ ' drop'] }}"
+  vars:
+    _ingress: 'iifname "trunk.{{ item.vlan }}"'
+    _egress: 'oifname "trunk.{{ item.vlan }}"'
+    _gateway: "{{ _ingress }} ip daddr {{ item.onprem_gateway }}"
+  loop: "{{ stretches | sort(attribute='vlan') }}"
+  loop_control:
+    label: "trunk.{{ item.vlan }}"
+
+- name: Read the isolation input chain
+  ansible.builtin.command: nft list chain inet ega_isolation input
+  register: _nft_input
+  changed_when: false
+
+- name: Read the isolation forward chain
+  ansible.builtin.command: nft list chain inet ega_isolation forward
+  register: _nft_forward
+  changed_when: false
+
+- name: Each chain holds exactly the expected hook and rules, in order
+  ansible.builtin.assert:
+    that: _actual == _expected
+    fail_msg: "{{ item.name }} chain mismatch. Expected: {{ _expected }} Got: {{ _actual }}"
+  vars:
+    _actual: "{{ item.result.stdout_lines | map('trim') | select | list }}"
+    _expected: >-
+      {{ ['table inet ega_isolation {', 'chain ' ~ item.name ~ ' {',
+          'type filter hook ' ~ item.name ~ ' priority filter; policy accept;']
+         + item.rules + ['}', '}'] }}
+  loop:
+    - {name: input, result: "{{ _nft_input }}", rules: "{{ _expected_input }}"}
+    - {name: forward, result: "{{ _nft_forward }}", rules: "{{ _expected_forward }}"}
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Read the persistent boot ruleset
+  ansible.builtin.slurp:
+    src: /etc/sysconfig/nftables.conf
+  register: _nft_boot
+
+- name: Isolation and the foreign include both persist
+  ansible.builtin.assert:
+    that:
+      - "'include \"/etc/nftables/ega-isolation.nft\"' in (_nft_boot.content | b64decode).splitlines()"
+      - "'include \"/etc/nftables/ega-molecule-foreign.nft\"' in (_nft_boot.content | b64decode).splitlines()"
+
+- name: Nftables is enabled at boot
+  ansible.builtin.command: systemctl is-enabled nftables.service
+  changed_when: false
+
+- name: Read nftables boot ordering
+  ansible.builtin.command: systemctl show nftables.service -p Before --value
+  register: _nft_before
+  changed_when: false
+
+- name: Read NetworkManager boot ordering
+  ansible.builtin.command: systemctl show NetworkManager.service -p After --value
+  register: _nm_after
+  changed_when: false
+
+- name: The firewall loads before NetworkManager brings up stretches
+  ansible.builtin.assert:
+    that:
+      - "'network-pre.target' in _nft_before.stdout.split()"
+      - "'network-pre.target' in _nm_after.stdout.split()"
+
+- name: The unrelated rule survives reconcile and boot
+  ansible.builtin.command: nft list chain inet ega_molecule_foreign preserved
+  register: _foreign_chain
+  failed_when: _foreign_chain.rc != 0 or 'Molecule foreign rule' not in _foreign_chain.stdout
+  changed_when: false

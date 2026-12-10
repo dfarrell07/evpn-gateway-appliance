@@ -17,10 +17,12 @@
 #      its own UDN on every node
 #   5. no cross-VLAN data plane: from every VM, ping and HTTP to every pod on a
 #      foreign VNI must fail; a pod MAC learned on the wrong VNI or a foreign
-#      route target inside a VNI fails too. The appliance holds every stretch
-#      SVI and forwards IP, so it would happily route between stretch subnets;
-#      that path is refused here (a drop between the stretch subnets), which
-#      makes a positive result a genuine leak rather than ordinary routing.
+#      route target inside a VNI fails too. The appliance disables forwarding
+#      on each SVI and filters stretch traffic with its own nftables table.
+#      After each deploy the isolation playbook probes routed and on-link
+#      paths between simulated hosts, gateway pings and replies, and blocked
+#      local delivery to appliance addresses. It also checks that the relay can
+#      ping a stretch gateway and that its echo requests never reach the VM.
 #   6. day-2: VLAN 400 added as a NEW EVPN CUDN (EVPN cannot be enabled on an
 #      existing CUDN), reachable from vm-database and isolated from the
 #      original three both ways
@@ -411,6 +413,7 @@ ee_playbook network.evpn_gateway.deploy \
 	-e @"${EGA_LAB_DIR}/stretches.yml" \
 	-e frr_k8s_ns=frr-k8s-system \
 	-e frr_k8s_lbl=app=frr-k8s
+ee_playbook network.evpn_gateway_test.isolation -e @"${EGA_LAB_DIR}/stretches.yml"
 
 for i in 0 1 2; do
 	addr="$(vm_exec "${stretch_names[i]}" ip -4 -o addr show dev eth0 |
@@ -493,23 +496,6 @@ done
 echo ">> same-VLAN reachability ok (ping + HTTP, every pod, every node)"
 
 # ═ 4. no cross-VLAN data plane ═══════════════════════════════════════════════
-# The appliance is the gateway of every stretch SVI and forwards IP, so
-# VM-to-foreign-subnet traffic would be routed, not leaked. Refuse that path:
-# drop forwarding between the stretch subnets (same-subnet traffic is bridged
-# and never matches). Installed for all four subnets up front so the day-2
-# stretch is covered too.
-# runtime exec runs this remotely; single quotes keep the loop on the appliance.
-# shellcheck disable=SC2016
-runtime exec "$appliance_ctr" sh -c '
-for a in 10.42.1.0/24 10.42.2.0/24 10.42.3.0/24 10.42.4.0/24; do
-	for b in 10.42.1.0/24 10.42.2.0/24 10.42.3.0/24 10.42.4.0/24; do
-		[ "$a" = "$b" ] && continue
-		iptables -w -C FORWARD -s "$a" -d "$b" -j DROP 2>/dev/null ||
-			iptables -w -I FORWARD -s "$a" -d "$b" -j DROP
-	done
-done
-'
-
 for i in 0 1 2; do
 	for ((j = 0; j < 3; j++)); do
 		[ "$j" -eq "$i" ] && continue
@@ -536,6 +522,7 @@ ee_playbook network.evpn_gateway.deploy \
 	-e @"${EGA_LAB_DIR}/stretches-day2.yml" \
 	-e frr_k8s_ns=frr-k8s-system \
 	-e frr_k8s_lbl=app=frr-k8s
+ee_playbook network.evpn_gateway_test.isolation -e @"${EGA_LAB_DIR}/stretches-day2.yml"
 
 kubectl -n database rollout status daemonset/ega-test-workload --timeout=180s
 ready="$(kubectl -n database get daemonset ega-test-workload \

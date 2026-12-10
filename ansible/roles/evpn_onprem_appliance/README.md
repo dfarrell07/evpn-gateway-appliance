@@ -22,6 +22,23 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
   both inside `tunnel.network_cidr` (default `10.44.44.0/24`).
 - WireGuard requires `tunnel.port` in 1-65535; other transports do not use it.
 
+## Stretch isolation
+
+The multi-VNI scenario checks that each stretch reaches its own VNI over L2 and that the
+appliance blocks routed traffic into and out of the stretch.
+
+The role turns off IPv4 forwarding on each stretch SVI (`trunk.<vlan>`) and keeps transport
+forwarding enabled. The gateway answers ARP. For IP traffic arriving on the SVI,
+`table inet ega_isolation` accepts only packets addressed to that stretch's gateway that
+are either echo requests or replies to appliance-initiated traffic.
+
+Firewalld must be stopped and disabled. The role atomically loads
+`/etc/nftables/ega-isolation.nft` and includes it in `/etc/sysconfig/nftables.conf` so the
+rules load before NetworkManager at boot. Reconciliation replaces only this table and
+protects departing SVIs until nmstate removes them. Teardown then removes the table and
+its boot include. Reloading or restarting RHEL's nftables service can flush unrelated rules.
+Deploy validates the assembled boot ruleset, including entries managed outside this role.
+
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by

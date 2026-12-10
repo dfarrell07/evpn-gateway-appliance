@@ -1,0 +1,52 @@
+---
+# The package step installs nftables except on bootc images, which must ship it.
+- name: Check for the nft command
+  ansible.builtin.stat:
+    path: /usr/sbin/nft
+  register: _evpn_onprem_appliance_nft_bin
+
+- name: Require nftables for stretch isolation
+  ansible.builtin.assert:
+    that: _evpn_onprem_appliance_nft_bin.stat.exists
+    fail_msg: >-
+      Stretch isolation requires nftables (/usr/sbin/nft). The appliance image ships it;
+      install the nftables package on other hosts.
+
+- name: Ensure the nftables configuration directory exists
+  ansible.builtin.file:
+    path: /etc/nftables
+    state: directory
+    mode: "0700"
+
+- name: Render and validate the stretch isolation table
+  ansible.builtin.template:
+    src: isolation.nft.j2
+    dest: /etc/nftables/ega-isolation.nft
+    mode: "0600"
+    validate: nft -c -f %s
+
+# RHEL's nftables.service loads this file before network-pre.target / NetworkManager.
+# Preserve any other includes: only this exact block belongs to the collection.
+- name: Include stretch isolation in the boot ruleset
+  ansible.builtin.blockinfile:
+    path: /etc/sysconfig/nftables.conf
+    create: true
+    mode: "0600"
+    marker: '# {mark} EGA stretch isolation'
+    block: 'include "/etc/nftables/ega-isolation.nft"'
+
+- name: Validate the assembled nftables boot ruleset
+  ansible.builtin.command: nft -c -f /etc/sysconfig/nftables.conf
+  changed_when: false
+  check_mode: false
+
+- name: Enable nftables at boot
+  ansible.builtin.systemd_service:
+    name: nftables.service
+    enabled: true
+
+# Do not restart/reload nftables.service: RHEL's ExecReload flushes the entire ruleset.
+# Always reconcile live state, including recovery after an external table deletion.
+- name: Atomically reconcile only the stretch isolation table
+  ansible.builtin.command: nft -f /etc/nftables/ega-isolation.nft
+  changed_when: true

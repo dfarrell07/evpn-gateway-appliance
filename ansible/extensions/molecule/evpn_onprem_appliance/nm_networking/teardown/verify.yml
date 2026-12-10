@@ -9,6 +9,44 @@
   vars_files:
     - ../resources/deploy_vars.yml
   tasks:
+    - name: Read the remaining nftables tables
+      ansible.builtin.command: nft -j list tables
+      register: _nft_tables
+      changed_when: false
+
+    - name: The isolation table is gone and the unrelated table survives
+      ansible.builtin.assert:
+        that:
+          - "'ega_isolation' not in _table_names"
+          - "'ega_molecule_foreign' in _table_names"
+      vars:
+        _table_names: >-
+          {{ (_nft_tables.stdout | from_json).nftables | selectattr('table', 'defined')
+             | map(attribute='table.name') | list }}
+
+    - name: The unrelated rule survives teardown
+      ansible.builtin.command: nft list chain inet ega_molecule_foreign preserved
+      register: _foreign_chain
+      failed_when: _foreign_chain.rc != 0 or 'Molecule foreign rule' not in _foreign_chain.stdout
+      changed_when: false
+
+    - name: Check for the isolation rules file
+      ansible.builtin.stat:
+        path: /etc/nftables/ega-isolation.nft
+      register: _nft_file
+
+    - name: Read the boot ruleset after teardown
+      ansible.builtin.slurp:
+        src: /etc/sysconfig/nftables.conf
+      register: _nft_boot
+
+    - name: The isolation file and include are gone while the foreign include survives
+      ansible.builtin.assert:
+        that:
+          - not _nft_file.stat.exists
+          - "'ega-isolation.nft' not in (_nft_boot.content | b64decode)"
+          - "'include \"/etc/nftables/ega-molecule-foreign.nft\"' in (_nft_boot.content | b64decode).splitlines()"
+
     - name: List remaining NetworkManager connections
       ansible.builtin.command: nmcli -t -f NAME connection show
       register: _conns
