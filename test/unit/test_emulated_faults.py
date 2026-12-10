@@ -72,3 +72,65 @@ class SessionTest(unittest.TestCase):
         self.rib.clear()
         with self.assertRaises(ValueError):
             self.check("down")
+
+
+class HostTest(unittest.TestCase):
+    mac = "02:00:00:00:01:10"
+    ip = "10.42.1.10"
+
+    def setUp(self):
+        fixture = json.loads((HERE / "fixtures/emulated/host.json").read_text())
+        self.rib = fixture["rib"]
+        self.fdb = fixture["fdb"]
+        self.routes = self.rib[f"{LOCAL}:10100"]
+
+    def check(self, state):
+        PROBE["check_host"](self.rib, self.fdb, state, LOCAL, 10100, self.mac, self.ip)
+
+    def test_positive_control_withdrawal_and_restore(self):
+        self.check("present")
+        with self.assertRaises(ValueError):
+            self.check("absent")
+        host_routes = {key: self.routes.pop(key) for key in list(self.routes) if key.startswith("[2]")}
+        for key, route in host_routes.items():
+            with self.subTest(prefix=key):
+                self.routes[key] = route
+                with self.assertRaises(ValueError):
+                    PROBE["check_host"](self.rib, self.fdb[-1:], "absent", LOCAL, 10100, self.mac, self.ip)
+                del self.routes[key]
+        for row in self.fdb[:2]:
+            with self.assertRaises(ValueError):
+                PROBE["check_host"](self.rib, [row, self.fdb[-1]], "absent", LOCAL, 10100, self.mac, self.ip)
+        host_fdb = self.fdb[:2]
+        self.fdb = self.fdb[2:]
+        self.check("absent")
+        self.fdb[0]["dst"] = REMOTE
+        with self.assertRaises(ValueError):
+            self.check("absent")
+        self.fdb[0]["dst"] = LOCAL
+        self.fdb.extend(host_fdb)
+        self.routes.update(host_routes)
+        self.check("present")
+
+    def test_rejects_wrong_binding_vtep_and_bridge(self):
+        self.ip = "10.42.1.11"
+        with self.assertRaises(ValueError):
+            self.check("present")
+        self.ip = "10.42.1.10"
+        self.fdb[1]["dst"] = REMOTE
+        with self.assertRaises(ValueError):
+            self.check("present")
+        self.fdb[1]["dst"] = LOCAL
+        self.fdb[0]["master"] = "br-vni10200"
+        with self.assertRaises(ValueError):
+            self.check("present")
+
+    def test_rejects_dataplane_learning_and_wrong_vlan(self):
+        for row in self.fdb[:2]:
+            row["flags"].remove("extern_learn")
+            with self.assertRaises(ValueError):
+                self.check("present")
+            row["flags"].append("extern_learn")
+        self.fdb[0]["vlan"] = 1
+        with self.assertRaises(ValueError):
+            self.check("present")

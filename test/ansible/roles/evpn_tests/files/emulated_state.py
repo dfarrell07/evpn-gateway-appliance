@@ -54,12 +54,47 @@ def check_session(neighbors, rib, state, route_state, peer, local, remote, gatew
             raise ValueError(f"{rd}: missing gateway Type-2 for {gateway} via {remote}")
 
 
+def check_host(rib, fdb, state, vtep, vni, mac, ip):
+    rd = f"{vtep}:{vni}"
+    routes = rib.get(rd, {})
+    imet = f"[3]:[0]:[32]:[{vtep}]"
+    port = f"vxlan{vni}"
+    rows = [row for row in fdb if row["ifname"] == port]
+    to_vtep = [row for row in rows if "self" in row["flags"] and row.get("dst") == vtep]
+    if imet not in routes or not learned(routes[imet], vtep) or not any(row["mac"] == "00:00:00:00:00:00" for row in to_vtep):
+        raise ValueError(f"{rd}: missing IMET or {port} flood entry to {vtep}")
+
+    mac_prefix = f"[2]:[0]:[48]:[{mac}]"
+    host_routes = [prefix for prefix in routes if prefix.startswith(mac_prefix)]
+    host_rows = [row for row in rows if row["mac"] == mac]
+    if state == "absent":
+        if host_routes or host_rows:
+            raise ValueError(f"{rd}: {mac} still has routes {host_routes} or FDB rows {host_rows}")
+    elif state == "present":
+        binding = f"{mac_prefix}:[32]:[{ip}]"
+        if binding not in routes or not learned(routes[binding], vtep):
+            raise ValueError(f"{rd}: missing Type-2 for {mac}/{ip} via {vtep}")
+        vxlan_entry = any(row["mac"] == mac and "extern_learn" in row["flags"] for row in to_vtep)
+        bridge_entry = any(row.get("master") == f"br-vni{vni}" and row.get("vlan", 0) == 0
+                           and "extern_learn" in row["flags"] for row in host_rows)
+        if not vxlan_entry or not bridge_entry:
+            raise ValueError(f"{port}: missing bridge or VXLAN entry for {mac} via {vtep}: {host_rows}")
+    else:
+        raise ValueError(f"unknown host state: {state}")
+
+
 if __name__ == "__main__":
     try:
-        _, mode, state, route_state, peer, local, remote, gateway_key, stretches = sys.argv
-        if mode != "session":
+        mode, state, *args = sys.argv[1:]
+        rib = vtysh("show bgp l2vpn evpn json")
+        if mode == "session":
+            route_state, peer, local, remote, gateway_key, stretches = args
+            check_session(vtysh(f"show bgp neighbors {peer} json"), rib,
+                          state, route_state, peer, local, remote, gateway_key, json.loads(stretches))
+        elif mode == "host":
+            vtep, vni, mac, ip = args
+            check_host(rib, read_json("bridge", "-j", "fdb", "show"), state, vtep, int(vni), mac, ip)
+        else:
             sys.exit(f"unknown probe: {mode}")
-        check_session(vtysh(f"show bgp neighbors {peer} json"), vtysh("show bgp l2vpn evpn json"),
-                      state, route_state, peer, local, remote, gateway_key, json.loads(stretches))
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
         sys.exit(f"emulated EVPN check failed: {exc}")

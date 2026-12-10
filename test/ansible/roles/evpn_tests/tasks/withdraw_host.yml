@@ -1,0 +1,40 @@
+---
+- name: Read the simulated host's MAC and IP from its access interface
+  ansible.builtin.command: ip -n vm-{{ evpn_tests_stretch.name }} -j address show dev eth0
+  register: evpn_tests_vm_address
+  changed_when: false
+
+- name: Learn the host from the appliance and verify its remote state before withdrawal
+  ansible.builtin.import_tasks: learn_host.yml
+
+- name: Exercise withdrawal of the simulated host
+  block:
+    - name: Disconnect only the simulated host's CPE access port
+      ansible.builtin.command: ip link set dev veth-{{ evpn_tests_stretch.name }} down
+      changed_when: true
+
+    # The appliance trunk stays up. Expire just this host's two local learns
+    # now instead of making every PR wait for bridge and ARP ageing.
+    - name: Remove the host's local IPv4 neighbor on the appliance SVI
+      ansible.builtin.command: ip neigh flush to {{ evpn_tests_ip }} dev trunk.{{ evpn_tests_stretch.vlan }}
+      changed_when: true
+
+    - name: Remove the host's local MAC on the appliance trunk
+      ansible.builtin.command: bridge fdb del {{ evpn_tests_mac }} dev {{ trunk_interface }} master vlan {{ evpn_tests_stretch.vlan }}
+      changed_when: true
+
+    - name: Wait for withdrawal on the workload while its flood entry remains
+      ansible.builtin.import_tasks: host_state.yml
+      vars:
+        evpn_tests_host_state: absent
+
+  always:
+    - name: Reconnect the simulated host's CPE access port
+      ansible.builtin.command: ip link set dev veth-{{ evpn_tests_stretch.name }} up
+      changed_when: true
+
+    - name: Relearn the host from traffic and wait for its remote state
+      ansible.builtin.import_tasks: learn_host.yml
+
+    - name: Verify traffic from the restored host across the stretch
+      ansible.builtin.import_tasks: ping_stretch.yml
