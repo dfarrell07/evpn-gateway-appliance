@@ -1,24 +1,23 @@
-# Asserts L2 reachability between the workload pod and the simulated VM on the
-# primary stretch: each side selects the other's type-2 (MAC/IP) route via the
-# other's VTEP, each VXLAN FDB points the remote MAC at that VTEP, and ping and
-# HTTP pass in both directions. Needs the facts set by the evpn_kind_workload
-# role's create_pod tasks.
+# Asserts L2 reachability between the workload pod and the simulated VM on
+# stretch `l2_stretch`: each side selects the other's type-2 (MAC/IP) route via
+# the other's VTEP, each VXLAN FDB points the remote MAC at that VTEP, and ping
+# and HTTP pass in both directions. Needs the pod facts set by the
+# evpn_kind_workload role's create_pod tasks, and records both endpoints in
+# evpn_tests_l2_endpoints[l2_stretch.name] for the per-VNI checks.
 - name: "L2POD [onprem]: the workload pod's address, MAC and node are known"
   ansible.builtin.assert:
-    that:
-      - evpn_kind_workload_pod_ip is defined
-      - evpn_kind_workload_pod_mac is defined
-      - evpn_kind_workload_pod_node is defined
+    that: l2_stretch.name in evpn_kind_workload_pods | default({})
     fail_msg: >-
-      evpn_onprem_l2_reachability requires the pod address, MAC and node facts
+      evpn_onprem_l2_reachability requires the {{ l2_stretch.name }} pod facts
       set by the evpn_kind_workload role.
 
 - name: "L2POD: check routes, forwarding and traffic"
   vars:
-    _l2_vni: "{{ 10000 + stretches[0].vlan }}"
-    _l2_host_ns: "vm-{{ stretches[0].name }}"
+    _l2_pod: "{{ evpn_kind_workload_pods[l2_stretch.name] }}"
+    _l2_vni: "{{ 10000 + l2_stretch.vlan }}"
+    _l2_host_ns: "vm-{{ l2_stretch.name }}"
     # The simulated VM's address; the CUDN reserves it.
-    _l2_host_ip: "{{ stretches[0].subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(10) }}"
+    _l2_host_ip: "{{ l2_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(10) }}"
     _l2_host_mac: "{{ (_l2_host_link.stdout | from_json | first).address }}"
     _l2_speaker: "{{ _l2_speaker_lookup.resources[0] }}"
     _l2_ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
@@ -28,7 +27,7 @@
         kind: Pod
         namespace: "{{ frr_kubernetes_namespace }}"
         label_selectors: ["{{ frr_kubernetes_label }}"]
-        field_selectors: ["spec.nodeName={{ evpn_kind_workload_pod_node }}", status.phase=Running]
+        field_selectors: ["spec.nodeName={{ _l2_pod.node }}", status.phase=Running]
       delegate_to: localhost
       register: _l2_speaker_lookup
       until: >-
@@ -52,7 +51,7 @@
               - frr
               - vtysh
               - -c
-              - show bgp l2vpn evpn route vni {{ _l2_vni }} mac {{ evpn_kind_workload_pod_mac }} ip {{ evpn_kind_workload_pod_ip }} json
+              - show bgp l2vpn evpn route vni {{ _l2_vni }} mac {{ _l2_pod.mac }} ip {{ _l2_pod.ip }} json
           register: _l2_pod_macip
           until: >-
             _l2_pod_macip.rc == 0
@@ -68,8 +67,8 @@
         - name: "L2POD [onprem]: report the missing type-2 route"
           ansible.builtin.fail:
             msg: >-
-              No type-2 (MAC/IP) route for the workload pod ({{ evpn_kind_workload_pod_ip }} /
-              {{ evpn_kind_workload_pod_mac }}) selected via {{ _l2_speaker.status.hostIP }};
+              No type-2 (MAC/IP) route for the workload pod ({{ _l2_pod.ip }} /
+              {{ _l2_pod.mac }}) selected via {{ _l2_speaker.status.hostIP }};
               vtysh rc {{ ansible_failed_result.rc | default('<none>') }},
               stderr {{ ansible_failed_result.stderr | default('<none>') }};
               route: {{ _l2_pod_macip.stdout | default('<no output>', true) }}
@@ -81,7 +80,7 @@
       become: true
 
     - name: "L2POD [onprem]: send ARP to the gateway so the appliance learns the VM's MAC and IP"
-      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} arping -c 1 -w 3 -I eth0 -s {{ _l2_host_ip }} {{ stretches[0].onprem_gateway }}
+      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} arping -c 1 -w 3 -I eth0 -s {{ _l2_host_ip }} {{ l2_stretch.onprem_gateway }}
       register: _l2_host_arp
       until: _l2_host_arp.rc == 0
       retries: 5
@@ -112,13 +111,13 @@
     # Learning is off on both VXLAN ports, so these entries come from the routes above.
     - name: "L2POD [onprem]: the appliance forwards the pod's MAC to the pod's node"
       vars:
-        _fdb: "{{ _l2_appliance_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', evpn_kind_workload_pod_mac) }}"
+        _fdb: "{{ _l2_appliance_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', _l2_pod.mac) }}"
       ansible.builtin.command: bridge -j fdb show brport vxlan{{ _l2_vni }}
       register: _l2_appliance_fdb
       until: >-
         _l2_appliance_fdb.rc == 0
         and _fdb | selectattr('master', 'defined') | selectattr('master', '==', 'trunk-br')
-        | selectattr('vlan', 'defined') | selectattr('vlan', '==', stretches[0].vlan) | list | length > 0
+        | selectattr('vlan', 'defined') | selectattr('vlan', '==', l2_stretch.vlan) | list | length > 0
         and _fdb | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'self')
         | selectattr('dst', 'defined') | map(attribute='dst') | unique == [_l2_speaker.status.hostIP]
       retries: 20
@@ -160,7 +159,7 @@
     # The routes are in place: warm each path up with one retried packet, then
     # count three packets once. TTL 1 keeps the probes on the stretch.
     - name: "L2POD [onprem]: ping the pod from the simulated VM"
-      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} ping -c {{ item }} -t 1 -W 5 {{ evpn_kind_workload_pod_ip }}
+      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} ping -c {{ item }} -t 1 -W 5 {{ _l2_pod.ip }}
       loop: [1, 3]
       retries: "{{ 10 if item == 1 else 0 }}"
       delay: 2
@@ -172,17 +171,17 @@
     - name: "L2POD [onprem]: fetch the pod's hostname from the simulated VM"
       ansible.builtin.command: >-
         ip netns exec {{ _l2_host_ns }} curl -sf --noproxy '*' --max-time 5
-        http://{{ evpn_kind_workload_pod_ip }}:8080/hostname
+        http://{{ _l2_pod.ip }}:8080/hostname
       register: _l2_to_pod_http
-      failed_when: _l2_to_pod_http.rc != 0 or _l2_to_pod_http.stdout != 'ega-test-workload'
+      failed_when: _l2_to_pod_http.rc != 0 or _l2_to_pod_http.stdout != kind_workloads[l2_stretch.name].name
       changed_when: false
       become: true
 
     - name: "L2POD [k8s]: ping the simulated VM from the pod's stretched address"
       kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ega-test-workload
-        command: ping -c {{ item }} -t 1 -W 5 -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
+        namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+        pod: "{{ kind_workloads[l2_stretch.name].name }}"
+        command: ping -c {{ item }} -t 1 -W 5 -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
       loop: [1, 3]
       retries: "{{ 10 if item == 1 else 0 }}"
       delay: 2
@@ -213,9 +212,9 @@
 
         - name: "L2POD [k8s]: the VM answers the pod's HTTP request"
           kubernetes.core.k8s_exec:
-            namespace: ega-evpn
-            pod: ega-test-workload
-            command: curl -sf --noproxy '*' --interface {{ evpn_kind_workload_pod_ip }} --max-time 5 http://{{ _l2_host_ip }}:8080/hostname
+            namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+            pod: "{{ kind_workloads[l2_stretch.name].name }}"
+            command: curl -sf --noproxy '*' --interface {{ _l2_pod.ip }} --max-time 5 http://{{ _l2_host_ip }}:8080/hostname
           delegate_to: localhost
           register: _l2_from_pod_http
           failed_when: (_l2_from_pod_http.rc | default(1)) != 0 or _l2_from_pod_http.stdout != _l2_host_ns
@@ -229,9 +228,19 @@
           become: true
           when: _l2_responder is changed
 
+    - name: "L2POD: record the endpoints for the per-VNI checks"
+      vars:
+        _l2_endpoint:
+          host_ip: "{{ _l2_host_ip }}"
+          host_mac: "{{ _l2_host_mac }}"
+          pod_ip: "{{ _l2_pod.ip }}"
+          pod_mac: "{{ _l2_pod.mac }}"
+      ansible.builtin.set_fact:
+        evpn_tests_l2_endpoints: "{{ evpn_tests_l2_endpoints | default({}) | combine({l2_stretch.name: _l2_endpoint}) }}"
+
     - name: "L2POD: report"
       ansible.builtin.debug:
         msg: >-
           l2-pod ok: the simulated VM ({{ _l2_host_ns }}, {{ _l2_host_ip }}) and the workload pod
-          ({{ evpn_kind_workload_pod_ip }} on {{ evpn_kind_workload_pod_node }}) exchanged type-2 routes
-          and reached each other through the appliance ({{ stretches[0].onprem_gateway }})
+          ({{ _l2_pod.ip }} on {{ _l2_pod.node }}) exchanged type-2 routes
+          and reached each other through the appliance ({{ l2_stretch.onprem_gateway }})

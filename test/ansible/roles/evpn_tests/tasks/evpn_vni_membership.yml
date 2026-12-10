@@ -1,0 +1,41 @@
+# For every stretch, on the appliance and on each kind node's FRR speaker:
+# exact route targets, the selected Type-2 routes of the stretch's host and pod
+# (and, on the speakers, the appliance's gateway via the appliance VTEP), the
+# expected remote VTEPs, and no Type-2 route from the other stretch. Needs
+# evpn_tests_l2_endpoints from evpn_onprem_l2_reachability for every stretch.
+- name: "VNI [k8s]: get the kind nodes"
+  kubernetes.core.k8s_info:
+    kind: Node
+  register: _vni_nodes
+  failed_when: _vni_nodes.resources | default([]) | length == 0
+  delegate_to: localhost
+
+- name: "VNI [k8s]: find one Ready, non-terminating FRR speaker on every kind node"
+  kubernetes.core.k8s_info:
+    kind: Pod
+    namespace: "{{ frr_kubernetes_namespace }}"
+    label_selectors: ["{{ frr_kubernetes_label }}"]
+    field_selectors:
+      - "spec.nodeName={{ item.metadata.name }}"
+      - status.phase=Running
+  loop: "{{ _vni_nodes.resources }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+  register: _vni_speaker_lookups
+  until: >-
+    _vni_speaker_lookups.resources | default([]) | length == 1
+    and _vni_speaker_lookups.resources[0].metadata.deletionTimestamp | default(none) is none
+    and _vni_speaker_lookups.resources[0].status.conditions | default([])
+    | selectattr('type', '==', 'Ready') | selectattr('status', '==', 'True') | list | length == 1
+  retries: 36
+  delay: 5
+  delegate_to: localhost
+
+- name: "VNI: check each VNI on the appliance and every kind speaker"
+  vars:
+    _vni_speakers: "{{ _vni_speaker_lookups.results | map(attribute='resources') | map('first') | list }}"
+  ansible.builtin.include_tasks: evpn_vni_endpoint.yml
+  loop: "{{ stretches | product(['appliance'] + (_vni_speakers | map(attribute='metadata.name') | list)) }}"
+  loop_control:
+    loop_var: endpoint
+    label: "{{ endpoint.0.name }} on {{ endpoint.1 }}"

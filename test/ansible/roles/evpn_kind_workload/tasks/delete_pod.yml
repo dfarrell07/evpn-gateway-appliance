@@ -1,11 +1,11 @@
-# Removes the workload pod and waits for its deletion, so the fixture leaves
-# the cluster clean (stretched address, MAC and netns released).
+# Removes the workload pod of stretch `l2_stretch` and waits for its deletion,
+# so the fixture leaves the cluster clean (stretched address, MAC and netns released).
 - name: "L2POD [k8s]: remove the workload pod"
   kubernetes.core.k8s:
     state: absent
     wait: true
     kind: Pod
-    namespace: ega-evpn
-    name: ega-test-workload
+    namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+    name: "{{ kind_workloads[l2_stretch.name].name }}"
   delegate_to: localhost
   run_once: true

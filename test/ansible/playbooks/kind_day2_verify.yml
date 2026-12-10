@@ -1,0 +1,47 @@
+---
+# Kind scenario, after the day-2 rerun of network.evpn_gateway.deploy: put a pod
+# on each stretch, check each stretch's routes and traffic, every VNI's
+# membership on the appliance and each kind speaker, and that broadcasts stay
+# on their own stretch. The pods are removed even when a check fails.
+- name: Verify both stretches after the day-2 deploy
+  hosts: onprem_appliances
+  gather_facts: false
+  tasks:
+    - name: Check both stretches, always removing the workloads
+      block:
+        - name: Apply each stretch's workload pod
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: create_pod
+          loop: "{{ stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+
+        - name: Check each stretch's routes and traffic
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_onprem_l2_reachability
+          loop: "{{ stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+
+        - name: Check each VNI's route targets, routes and VTEPs
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_vni_membership
+
+        - name: Check that broadcasts stay on their own stretch
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_broadcast_isolation
+      always:
+        - name: Remove each stretch's workload pod
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: delete_pod
+          loop: "{{ stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"

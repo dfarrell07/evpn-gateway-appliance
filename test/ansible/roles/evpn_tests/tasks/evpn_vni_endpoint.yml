@@ -1,0 +1,74 @@
+# One stretch (endpoint.0) on the appliance or one kind speaker (endpoint.1); see evpn_vni_membership.yml.
+- name: Verify the route targets, Type-2 routes and remote VTEPs in this VNI
+  vars:
+    _vni: "{{ 10000 + endpoint.0.vlan }}"
+    _onprem: "{{ endpoint.1 == 'appliance' }}"
+    _workload_rt: "{{ bgp.workload_asn }}:{{ _vni }}"
+    _onprem_rt: "{{ bgp.onprem_asn }}:{{ _vni }}"
+    _expected_import_rts: "{{ [_workload_rt, _onprem_rt] if _onprem else [_workload_rt] }}"
+    _expected_export_rts: "{{ [_onprem_rt] if _onprem else [_workload_rt] }}"
+    _own: "{{ evpn_tests_l2_endpoints[endpoint.0.name] }}"
+    _other: "{{ stretches | rejectattr('name', 'equalto', endpoint.0.name) | first }}"
+    _queries:
+      - "show bgp l2vpn evpn vni {{ _vni }} json"
+      - "show bgp l2vpn evpn route vni {{ _vni }} type macip json"
+      # Zebra installs remote VTEPs from the Type-3 routes.
+      - "show evpn vni {{ _vni }} json"
+    _sample: "{{ _vni_appliance if _onprem else _vni_speaker }}"
+    _doc: "{{ _sample.stdout | from_json }}"
+    _vteps: "{{ _vni_speakers | map(attribute='status.hostIP') if _onprem else [tunnel.onprem_ip] }}"
+    _type2_paths: "{{ _doc.values() | selectattr('paths', 'defined') | map(attribute='paths') | flatten }}"
+    _selected: >-
+      {{ _type2_paths | selectattr('mac', 'defined') | selectattr('ip', 'defined')
+         | selectattr('valid', 'defined') | selectattr('valid', 'true')
+         | selectattr('bestpath', 'defined') | selectattr('bestpath', 'true') | list }}
+    _gateway_nexthops: >-
+      {{ _selected | selectattr('ip', '==', endpoint.0.onprem_gateway)
+         | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') }}
+    # vtysh can exit 0 with plain text while the VNI is still being created.
+    _own_present: >-
+      {{ _sample.rc | default(1) == 0 and _sample.stdout is match('\s*\{')
+         and (item != _queries[0] or
+           (_doc.get('importRts', []) | sort == _expected_import_rts | sort
+            and _doc.get('exportRts', []) | sort == _expected_export_rts | sort))
+         and (item != _queries[1] or
+           (_own.host_mac | lower in _selected | selectattr('ip', '==', _own.host_ip) | map(attribute='mac')
+            and _own.pod_mac | lower in _selected | selectattr('ip', '==', _own.pod_ip) | map(attribute='mac')
+            and (_onprem or tunnel.onprem_ip in _gateway_nexthops)))
+         and (item != _queries[2] or _vteps | difference(_doc.get('remoteVteps', []) | map(attribute='ip')) | length == 0) }}
+  block:
+    - name: Read the appliance VNI
+      ansible.builtin.command:
+        argv: [podman, exec, frr, vtysh, -c, "{{ item }}"]
+      loop: "{{ _queries }}"
+      register: _vni_appliance
+      until: _own_present
+      retries: 20
+      delay: 2
+      changed_when: false
+      when: _onprem
+
+    - name: Read the speaker VNI
+      kubernetes.core.k8s_exec:
+        namespace: "{{ frr_kubernetes_namespace }}"
+        pod: "{{ endpoint.1 }}"
+        container: frr
+        command: 'vtysh -c "{{ item }}"'
+      delegate_to: localhost
+      loop: "{{ _queries }}"
+      register: _vni_speaker
+      until: _own_present
+      retries: 20
+      delay: 2
+      changed_when: false
+      when: not _onprem
+
+    - name: Reject foreign Type-2 routes in the populated VNI
+      vars:
+        _doc: "{{ _sample.results[1].stdout | from_json }}"
+        _foreign: "{{ evpn_tests_l2_endpoints[_other.name] }}"
+      ansible.builtin.assert:
+        that:
+          - _type2_paths | selectattr('ip', 'defined') | map(attribute='ip') | list | ansible.utils.ipaddr(_other.subnet) | length == 0
+          - ([_foreign.host_mac, _foreign.pod_mac] | map('lower') | intersect(_type2_paths | map(attribute='mac', default=''))) | length == 0
+        fail_msg: "VNI {{ _vni }} on {{ endpoint.1 }} contains a Type-2 route from {{ _other.name }}: {{ _type2_paths }}"
