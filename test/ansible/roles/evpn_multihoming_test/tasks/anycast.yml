@@ -1,7 +1,30 @@
 ---
+- name: Reach each on-prem gateway from its workload bridge
+  ansible.builtin.script: ping_lossless.sh -i 0.2 -W 1 -I br-vni{{ 10000 + item.vlan }} {{ item.onprem_gateway }}
+  loop: "{{ stretches }}"
+  register: evpn_multihoming_test_gateway_pings
+  ignore_unreachable: true
+  changed_when: false
+
+- name: Require a successful gateway probe before checking MAC ownership
+  ansible.builtin.assert:
+    that:
+      - evpn_multihoming_test_gateway_pings is reachable
+      - evpn_multihoming_test_gateway_pings.results | map(attribute='stdout_lines', default=[]) | map('length') | min | default(0) > 0
+    fail_msg: "Missing workload gateway probe. {{ evpn_multihoming_test_gateway_pings.results }}"
+
 - name: Verify the anycast gateway stays local on every stretch
   ansible.builtin.script:
     cmd: evpn_routes.py anycast {{ hostvars[item].stretches | map(attribute='vlan') | join(' ') }}
   delegate_to: "{{ item }}"
   loop: "{{ anycast_appliances | default(['appliance-a', 'appliance-b']) }}"
+  register: evpn_multihoming_test_anycast
+  ignore_unreachable: true
   changed_when: false
+
+- name: Require confirmation from every selected appliance
+  ansible.builtin.assert:
+    that:
+      - evpn_multihoming_test_anycast is reachable
+      - evpn_multihoming_test_anycast.results | map(attribute='stdout', default='') | map('trim') | unique == ['Anycast gateways verified']
+    fail_msg: "Missing anycast gateway confirmation. {{ evpn_multihoming_test_anycast.results }}"

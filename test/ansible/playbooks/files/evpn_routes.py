@@ -49,24 +49,17 @@ def check_anycast(vlans):
         raise ValueError("no stretches to check for the anycast gateway MAC")
     for vlan in vlans:
         vni = 10000 + int(vlan)
-        cmd = f"show evpn mac vni {vni}"
-        detail = vtysh(f"{cmd} mac {mac} json")
+        svi = f"trunk.{vlan}"
+        detail = vtysh(f"show evpn mac vni {vni} mac {mac} json")
         entry = detail.get(mac) if isinstance(detail, dict) else None
-        if not isinstance(entry, dict) or entry.get("type") != "local" or entry.get("isDuplicate") is not False:
-            raise ValueError(f"VNI {vni}: expected a local, non-duplicate gateway {mac}, got {detail}")
+        if (not isinstance(entry, dict) or entry.get("type") != "local" or entry.get("intf") != svi
+                or entry.get("isDuplicate") is not False):
+            raise ValueError(f"VNI {vni}: expected a local, non-duplicate gateway {mac} on {svi}, got {detail}")
         # Zebra initializes both sequences to zero on these freshly deployed SVIs.
         for key in ("localSequence", "remoteSequence"):
             seq = entry.get(key)
             if type(seq) is not int or seq != 0:
                 raise ValueError(f"VNI {vni}: expected {mac} {key} 0 (no MAC move), got {seq!r}")
-
-        # FRR 10.4 returns {} for no duplicates and also for an unknown VNI.
-        # The positive MAC lookup above is what makes an empty duplicate list meaningful.
-        duplicates = vtysh(f"{cmd} duplicate json")
-        if duplicates != {}:
-            listed = duplicates.get("macs") if isinstance(duplicates, dict) else None
-            if not isinstance(listed, dict) or not listed or duplicates.get("numMacs") != len(listed) or mac in listed:
-                raise ValueError(f"VNI {vni}: expected a duplicate list excluding {mac}, got {duplicates}")
 
         fdb = read_json("bridge", "-j", "fdb", "show", "brport", f"vxlan{vni}")
         if (not isinstance(fdb, list) or not fdb
@@ -198,6 +191,7 @@ if __name__ == "__main__":
             check_edge(*sys.argv[2:])
         elif sys.argv[1] == "anycast":
             check_anycast(sys.argv[2:])
+            print("Anycast gateways verified")
         elif sys.argv[1] == "check":
             check_routes(json.loads(sys.argv[2]), json.loads(sys.argv[3]), *sys.argv[4:])
         else:

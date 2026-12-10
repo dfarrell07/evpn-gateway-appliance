@@ -24,12 +24,6 @@
   delay: 2
   until: next_hops == [surviving_vtep]
 
-# A full outage has already stopped routing on appliance A. Recovery checks it again.
-- name: Check the anycast gateways after the surviving appliance takes over
-  ansible.builtin.include_tasks: anycast.yml
-  vars:
-    anycast_appliances: "{{ ['appliance-b'] if appliance_outage | default(false) else ['appliance-a', 'appliance-b'] }}"
-
 - name: Verify the workload kernel forwards the edge MAC only through the surviving appliance
   ansible.builtin.include_tasks: kernel_fdb.yml
   vars:
@@ -71,3 +65,9 @@
   ansible.builtin.script: ping_lossless.sh -W 1 -I edge-br.100 {{ workload_ip }}
   delegate_to: edge-host
   changed_when: false
+
+# A full outage has already stopped routing on appliance A. Recovery checks it again.
+- name: Check the anycast gateways after the surviving appliance takes over
+  ansible.builtin.include_tasks: anycast.yml
+  vars:
+    anycast_appliances: "{{ ['appliance-b'] if appliance_outage | default(false) else ['appliance-a', 'appliance-b'] }}"

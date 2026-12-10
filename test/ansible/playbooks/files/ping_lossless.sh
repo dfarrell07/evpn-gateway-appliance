@@ -16,4 +16,4 @@ done
 "${probe[@]}" -c 5 "$@" | awk '
 	{ print }
 	/^5 packets transmitted, 5 received, (\+[0-9]+ duplicates, )?0(\.0+)?% packet loss([, ]|$)/ { ok = 1 }
-	END { exit !ok }'
+	END { if (!ok) print "expected 5 transmitted packets and 5 replies" > "/dev/stderr"; exit !ok }'
