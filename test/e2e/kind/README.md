@@ -11,9 +11,12 @@ alongside `emulated`). `scenarios/kind.env` defines its topology
 sequence. `EGA_STAGE=deploy` leaves the cluster and containerlab up;
 `EGA_STAGE=destroy` tears both down. Any other exit destroys them.
 
-After the deploy, the scenario runs `network.evpn_gateway_test.evpn_l2_reachability`:
-an agnhost pod on the primary CUDN whose type-2 route and stretched address
-the appliance must reach.
+After the deploy, the scenario runs `network.evpn_gateway_test.evpn_l2_reachability`
+with an agnhost pod on the primary CUDN. The appliance must select the pod's Type-2 route
+via the pod node's VTEP, and that node the simulated host's route via the appliance VTEP.
+Each side's VXLAN FDB entry must point the remote MAC at the remote VTEP. Ping at TTL 1
+and HTTP must then pass between the host and the pod in both directions, with no loss
+after one warm-up packet.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls

@@ -7,6 +7,7 @@
     wait_condition:
       type: Ready
       status: "True"
+    wait_timeout: 180
     definition:
       apiVersion: v1
       kind: Pod
@@ -20,6 +21,10 @@
             args:
               - netexec
               - --http-port=8080
+            # Ready only once the HTTP server answers: the reachability checks fetch once.
+            readinessProbe:
+              exec:
+                command: [curl, -fsS, --noproxy, '*', 'http://127.0.0.1:8080/hostname']
         restartPolicy: Always
   delegate_to: localhost
   run_once: true
@@ -42,19 +47,22 @@
     _l2_pod_attachment: >-
       {{ _l2_pod_networks | dict2items
          | selectattr('key', '==', 'ega-evpn/ega-evpn-production')
+         | selectattr('value.role', 'defined') | selectattr('value.role', '==', 'primary')
          | map(attribute='value') | list | first | default({}) }}
   ansible.builtin.set_fact:
     # Public facts: consumed by the evpn_tests reachability tasks.
     evpn_kind_workload_pod_ip: "{{ (_l2_pod_attachment.ip_addresses | default([]) | first | default('')).split('/')[0] }}"
     evpn_kind_workload_pod_mac: "{{ _l2_pod_attachment.mac_address | default('') }}"
+    evpn_kind_workload_pod_node: "{{ _l2_pod_pod.resources[0].spec.nodeName }}"
   run_once: true
 
 - name: "L2POD [k8s]: the pod is attached to the primary CUDN"
   ansible.builtin.assert:
     that:
       - evpn_kind_workload_pod_ip | length > 0
+      - evpn_kind_workload_pod_ip is ansible.utils.in_network(stretches[0].subnet)
       - evpn_kind_workload_pod_mac | length > 0
     fail_msg: >-
-      No ega-evpn-production entry in the pod-networks annotation;
+      Expected the ega-evpn-production attachment to have role primary, a MAC and an IP in {{ stretches[0].subnet }};
       annotation: {{ _l2_pod_pod.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | default('<missing>') }}
   run_once: true
