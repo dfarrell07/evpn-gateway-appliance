@@ -61,3 +61,8 @@
   retries: 20
   delay: 2
   until: evpn_multihoming_test_edge_route.rc == 0
+
+- name: Verify the workload kernel forwards the edge MAC through both appliances again
+  ansible.builtin.include_tasks: kernel_fdb.yml
+  vars:
+    expected_vteps: "{{ [failed_vtep, surviving_vtep] }}"
