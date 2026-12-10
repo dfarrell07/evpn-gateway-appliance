@@ -29,17 +29,13 @@
   changed_when: false
 
 - name: Require the surviving appliance's EVPN MAC advertisement
-  ansible.builtin.command: >-
-    podman exec frr vtysh -c
-    "show bgp l2vpn evpn route rd {{ surviving_vtep }}:10100 mac {{ edge_mac }} json"
-  register: evpn_multihoming_test_surviving_mac_route
+  ansible.builtin.script: >-
+    evpn_routes.py edge {{ surviving_vtep }} {{ edge_mac }} {{ esi }} {{ hostvars['appliance-b'].bgp.onprem_asn }}
+  register: evpn_multihoming_test_edge_route
   changed_when: false
   retries: 20
   delay: 2
-  until:
-    - evpn_multihoming_test_surviving_mac_route.rc == 0
-    - surviving_vtep in evpn_multihoming_test_surviving_mac_route.stdout
-    - esi in evpn_multihoming_test_surviving_mac_route.stdout
+  until: evpn_multihoming_test_edge_route.rc == 0
 
 - name: Wait for the exact edge MAC to resolve to the segment or the surviving appliance
   vars:

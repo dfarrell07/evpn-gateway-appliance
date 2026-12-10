@@ -11,18 +11,6 @@
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
 
-- name: "HEALTH [workload]: remote VTEP present per VNI"
-  ansible.builtin.shell: >
-    set -o pipefail;
-    podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
-    grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
-  register: _evpn_cloud_workload_remote_vtep
-  changed_when: false
-  failed_when: _evpn_cloud_workload_remote_vtep.stdout == ""
-  loop: "{{ stretches }}"
-  loop_control:
-    label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
-
 - name: "HEALTH [workload]: Ping on-prem gateway"
   ansible.builtin.script: ping_lossless.sh -W 3 -I {{ item.cloud_gateway }} {{ item.onprem_gateway }}
   changed_when: false

@@ -1,5 +1,8 @@
 ---
 # CORENET-7502 assertions after network.evpn_gateway.deploy.
+- name: Check per-VNI EVPN routes
+  ansible.builtin.import_playbook: evpn_routes.yml
+
 - name: Verify the edge LACP bundle has both appliances in one aggregator
   hosts: edge_hosts
   become: true

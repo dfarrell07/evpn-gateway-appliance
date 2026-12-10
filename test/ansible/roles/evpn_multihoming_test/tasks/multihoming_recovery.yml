@@ -54,11 +54,10 @@
   changed_when: false
 
 - name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
-  ansible.builtin.command: >-
-    podman exec frr vtysh -c
-    "show bgp l2vpn evpn route rd {{ failed_vtep }}:10100 mac {{ edge_mac }} json"
-  register: restored_mac_route
+  ansible.builtin.script: >-
+    evpn_routes.py edge {{ failed_vtep }} {{ edge_mac }} {{ esi }} {{ hostvars['appliance-a'].bgp.onprem_asn }}
+  register: evpn_multihoming_test_edge_route
   changed_when: false
   retries: 20
   delay: 2
-  until: restored_mac_route.rc == 0 and failed_vtep in restored_mac_route.stdout and esi in restored_mac_route.stdout
+  until: evpn_multihoming_test_edge_route.rc == 0
