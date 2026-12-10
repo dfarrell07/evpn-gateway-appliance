@@ -65,6 +65,11 @@
   delay: 2
   until: next_hops == [surviving_vtep]
 
+- name: Verify the workload kernel forwards the edge MAC only through the surviving appliance
+  ansible.builtin.include_tasks: kernel_fdb.yml
+  vars:
+    expected_vteps: "{{ [surviving_vtep] }}"
+
 - name: Verify zero-loss VXLAN traffic after convergence
   ansible.builtin.command: ping -c 5 -W 1 -I br-vni10100 {{ edge_ip }}
   register: evpn_multihoming_test_failover_ping

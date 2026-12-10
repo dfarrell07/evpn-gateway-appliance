@@ -76,6 +76,8 @@ The lane checks the following behavior.
   protodown, and the test then disconnects the access link and stops FRR;
 - the surviving appliance's Type-2 advertisement for the edge-host MAC and
   zero-loss VXLAN traffic initiated from each side after convergence;
+- the next hops in the workload kernel's VXLAN FDB entry for the edge MAC: B alone
+  during each link outage, A and B after each recovery;
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
   appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
