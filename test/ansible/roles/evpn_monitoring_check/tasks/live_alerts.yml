@@ -31,6 +31,11 @@
       retries: 36
       delay: 5
 
+    - name: Require the healthy capture to cover the appliance series named by the rules
+      ansible.builtin.include_tasks: rule_inputs.yml
+      vars:
+        _evpn_monitoring_check_content: "{{ _evpn_monitoring_check_healthy.content }}"
+
     - name: Shut the relay neighbor in the running config only
       ansible.builtin.command: "{{ _evpn_monitoring_check_vtysh }} -c 'neighbor {{ tunnel.cloud_ip }} shutdown'"
       changed_when: true
@@ -61,7 +66,7 @@
 - name: Write the promtool test to the scenario's shared work directory
   ansible.builtin.template:
     src: live-alerts.yml.j2
-    dest: "{{ inventory_dir }}/../live-alerts.yml"
+    dest: "{{ hostvars[inventory_hostname].inventory_dir }}/../live-alerts.yml"
     mode: "0600"
   delegate_to: localhost
   become: false

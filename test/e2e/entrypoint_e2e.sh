@@ -169,6 +169,8 @@ run_scenario() (
 			# The EE writes the suite here. A skipped play must not reuse an older capture.
 			rm -f "${lab_dir}/live-alerts.yml"
 			ee_playbook "$playbook"
+			# Keep the capture, so a failure can be replayed without another lab.
+			cp "${lab_dir}/live-alerts.yml" "$EGA_ARTIFACT_DIR/"
 			promtool test rules "${lab_dir}/live-alerts.yml"
 		else
 			ee_playbook "$playbook"
