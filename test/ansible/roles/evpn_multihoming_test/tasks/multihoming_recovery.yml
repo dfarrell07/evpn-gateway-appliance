@@ -23,14 +23,6 @@
   delay: 2
   until: restored_ead.rc == 0 and esi in restored_ead.stdout
 
-- name: Verify the recovered overlay delivers every ping
-  ansible.builtin.command: ping -c 5 -W 1 -I br-vni10100 {{ edge_ip }}
-  register: recovered_ping
-  changed_when: false
-  retries: 10
-  delay: 2
-  until: recovered_ping.rc == 0 and recovered_ping.stdout is search(ping_ok)
-
 - name: Verify the edge LACP bundle has regained both appliances
   ansible.builtin.command: cat /proc/net/bonding/edge-bond
   delegate_to: edge-host
@@ -39,25 +31,6 @@
   retries: 20
   delay: 2
   until: "'Number of ports: 2' in restored_edge_bond.stdout"
-
-- name: Verify the recovered overlay accepts traffic initiated by the edge
-  ansible.builtin.command: ping -c 5 -W 1 -I edge-br.100 {{ workload_ip }}
-  delegate_to: edge-host
-  register: edge_recovered_ping
-  changed_when: false
-  retries: 10
-  delay: 2
-  until: edge_recovered_ping.rc == 0 and edge_recovered_ping.stdout is search(ping_ok)
-
-- name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
-  ansible.builtin.command: >-
-    podman exec frr vtysh -c
-    "show bgp l2vpn evpn route rd {{ failed_vtep }}:10100 mac {{ edge_mac }} json"
-  register: restored_mac_route
-  changed_when: false
-  retries: 20
-  delay: 2
-  until: restored_mac_route.rc == 0 and failed_vtep in restored_mac_route.stdout and esi in restored_mac_route.stdout
 
 - name: Verify both appliances are active next hops again
   vars:
@@ -70,3 +43,22 @@
   retries: 20
   delay: 2
   until: next_hops == ([failed_vtep, surviving_vtep] | sort)
+
+- name: Verify the recovered overlay delivers every ping
+  ansible.builtin.script: ping_lossless.sh -W 1 -I br-vni10100 {{ edge_ip }}
+  changed_when: false
+
+- name: Verify the recovered overlay accepts traffic initiated by the edge
+  ansible.builtin.script: ping_lossless.sh -W 1 -I edge-br.100 {{ workload_ip }}
+  delegate_to: edge-host
+  changed_when: false
+
+- name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
+  ansible.builtin.command: >-
+    podman exec frr vtysh -c
+    "show bgp l2vpn evpn route rd {{ failed_vtep }}:10100 mac {{ edge_mac }} json"
+  register: restored_mac_route
+  changed_when: false
+  retries: 20
+  delay: 2
+  until: restored_mac_route.rc == 0 and failed_vtep in restored_mac_route.stdout and esi in restored_mac_route.stdout

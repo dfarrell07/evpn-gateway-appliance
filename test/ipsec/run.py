@@ -70,15 +70,29 @@ def main():
         Path(tmp, "ping").symlink_to(Path(__file__).resolve())
         # A separate stub rejects appliance-originated ping and checks the exact namespace command.
         Path(tmp, "ip").unlink()
-        Path(tmp, "ip").write_text("#!/bin/sh\n"
-                                  '[ "$*" = "netns exec vm-production ping -c 2 -W 3 10.42.1.2" ] || exit 99\n'
-                                  'echo namespace-probe\nexit "${PROBE_RC:-0}"\n')
+        Path(tmp, "ip").write_text("""#!/bin/sh
+case "$*" in
+    "netns exec vm-production ping -c 1 -W 3 10.42.1.2") echo 1 >> "$PROBE_COUNTS" ;;
+    "netns exec vm-production ping -c 5 -W 3 10.42.1.2") echo 5 >> "$PROBE_COUNTS"; echo "$PROBE_SUMMARY"; exit "$PROBE_RC" ;;
+    *) exit 99 ;;
+esac
+""")
         Path(tmp, "ip").chmod(0o755)
-        for rc in (0, 1):
-            env["PROBE_RC"] = str(rc)
-            check("simulated-host gateway probe rc=" + str(rc),
+        counts = Path(tmp, "probe-counts")
+        for summary, rc, success in (
+                ("5 packets transmitted, 5 received, 0% packet loss", 0, True),
+                ("5 packets transmitted, 4 received, 20% packet loss", 0, False),
+                ("", 0, False),
+                ("5 packets transmitted, 5 received, 0% packet loss", 2, False)):
+            counts.write_text("")
+            env.update(PROBE_RC=str(rc), PROBE_SUMMARY=summary, PROBE_COUNTS=str(counts))
+            check(f"simulated-host gateway probe rc={rc}, summary={summary!r}",
                   ["-v", "-i", str(inv), str(root / "test/ipsec/healthcheck.yml")],
-                  "appliance-b -> edge", success=rc == 0)
+                  "appliance-b -> edge", success=success)
+            # Each appliance delegates one answered warm-up and one measured batch to the shared edge.
+            if sorted(counts.read_text().splitlines()) != ["1", "1", "5", "5"]:
+                print("FAIL unexpected namespace ping counts:", counts.read_text().splitlines())
+                failed += 1
         return bool(failed)
 
 

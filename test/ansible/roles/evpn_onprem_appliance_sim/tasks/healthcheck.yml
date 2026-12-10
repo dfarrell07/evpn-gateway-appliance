@@ -7,8 +7,7 @@
 # Probe from the simulated host's unique address instead; a failed ping still fails this task.
 - name: "HEALTH [onprem-sim]: Simulated VM can ping cloud gateway"
   delegate_to: "{{ groups.get('edge_hosts', []) | first | default(inventory_hostname) }}"
-  ansible.builtin.command: >
-    ip netns exec vm-{{ item.name }} ping -c 2 -W 3 {{ item.cloud_gateway }}
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_lossless.sh --netns vm-{{ item.name }} -W 3 {{ item.cloud_gateway }}"
   changed_when: false
   loop: "{{ stretches }}"
   loop_control:
@@ -34,6 +33,12 @@
     kernel=$(ip route show 192.0.2.0/24)
     ! printf '%s\n' "$bgp" | grep -q '"paths"' || { echo "test prefix accepted into BGP"; exit 1; }
     [ -z "$kernel" ] || { echo "test prefix in the kernel"; exit 1; }
+  changed_when: false
+  when: tunnel.type | default('wireguard') == 'ipsec'
+
+- name: Confirm the VPC probes work from the VTEP before blocking both tunnels
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_lossless.sh -W 2 -I {{ tunnel.onprem_ip }} {{ item }}"
+  loop: "{{ (groups['cloud_infra'] + groups['cloud_workload']) | map('extract', hostvars, 'private_ip') | list }}"
   changed_when: false
   when: tunnel.type | default('wireguard') == 'ipsec'
 

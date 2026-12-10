@@ -1,11 +1,7 @@
 ---
 - name: Verify the baseline VXLAN path and learn the edge MAC
-  ansible.builtin.command: ping -c 5 -W 1 -I br-vni10100 {{ edge_ip }}
-  register: baseline_ping
+  ansible.builtin.script: ping_lossless.sh -W 1 -I br-vni10100 {{ edge_ip }}
   changed_when: false
-  retries: 10
-  delay: 2
-  until: baseline_ping.rc == 0 and baseline_ping.stdout is search(ping_ok)
 
 - name: Verify both appliances know the same edge MAC on the Ethernet Segment
   vars:

@@ -24,10 +24,8 @@
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
 
 - name: "HEALTH [workload]: Ping on-prem gateway"
-  ansible.builtin.command: ping -c 2 -W 3 -I {{ item.cloud_gateway }} {{ item.onprem_gateway }}
-  register: _evpn_cloud_workload_ping
+  ansible.builtin.script: ping_lossless.sh -W 3 -I {{ item.cloud_gateway }} {{ item.onprem_gateway }}
   changed_when: false
-  failed_when: _evpn_cloud_workload_ping.rc != 0
   loop: "{{ stretches }}"
   loop_control:
     label: "{{ item.cloud_gateway }} → {{ item.onprem_gateway }}"
