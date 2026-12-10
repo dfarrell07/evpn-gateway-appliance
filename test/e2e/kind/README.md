@@ -28,6 +28,13 @@ VNI only, and each pod's broadcast its own simulated host only. It does not meas
 during the rerun: a deploy from a new execution environment generates new WireGuard keys and
 restarts the tunnel.
 
+`network.evpn_gateway_test.kind_restarts` finally kills FRR on the appliance and then on the
+relay. Both run BGP graceful restart, so their peers keep stale routes while the new FRR comes
+up. After each crash every new session must be Established with prefixes received and the
+health check must pass. The relay must again select each simulated host's route from the
+restarted appliance, and both stretches must pass the reachability checks on non-stale routes
+with no warm-up packet and no new ARP from the simulated hosts.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir>` here; the scenario cleanup calls its

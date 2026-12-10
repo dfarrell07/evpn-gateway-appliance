@@ -21,6 +21,10 @@
     _l2_host_mac: "{{ (_l2_host_link.stdout | from_json | first).address }}"
     _l2_speaker: "{{ _l2_speaker_lookup.resources[0] }}"
     _l2_ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
+    # l2_recovery: after an FRR crash, count from the first packet and leave the
+    # VM quiet, so the appliance must re-advertise the VM's MAC it already knew.
+    _l2_recovery: "{{ l2_recovery | default(false) | bool }}"
+    _l2_ping_counts: "{{ [3] if _l2_recovery else [1, 3] }}"
   block:
     - name: "L2POD [k8s]: find the FRR speaker on the workload pod's node"
       kubernetes.core.k8s_info:
@@ -57,7 +61,7 @@
             _l2_pod_macip.rc == 0
             and _l2_pod_macip.stdout is match('^\s*\{')
             and _l2_speaker.status.hostIP in (_l2_pod_macip.stdout | from_json).get('paths', []) | flatten
-            | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+            | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall') | selectattr('stale', 'undefined')
             | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
           retries: 36
           delay: 5
@@ -83,6 +87,7 @@
       ansible.builtin.command: ip netns exec {{ _l2_host_ns }} arping -c 1 -w 3 -I eth0 -s {{ _l2_host_ip }} {{ l2_stretch.onprem_gateway }}
       register: _l2_host_arp
       until: _l2_host_arp.rc == 0
+      when: not _l2_recovery
       retries: 5
       delay: 2
       changed_when: false
@@ -101,7 +106,7 @@
         (_l2_host_macip.rc | default(1)) == 0
         and _l2_host_macip.stdout is match('^\s*\{')
         and tunnel.onprem_ip in (_l2_host_macip.stdout | from_json).get('paths', []) | flatten
-        | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+        | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall') | selectattr('stale', 'undefined')
         | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
       retries: 20
       delay: 2
@@ -156,11 +161,11 @@
       delay: 2
       changed_when: false
 
-    # The routes are in place: warm each path up with one retried packet, then
-    # count three packets once. TTL 1 keeps the probes on the stretch.
+    # The routes are in place: warm each path up with one retried packet (not
+    # after a crash), then count three packets once. TTL 1 keeps the probes on the stretch.
     - name: "L2POD [onprem]: ping the pod from the simulated VM"
       ansible.builtin.command: ip netns exec {{ _l2_host_ns }} ping -c {{ item }} -t 1 -W 5 {{ _l2_pod.ip }}
-      loop: [1, 3]
+      loop: "{{ _l2_ping_counts }}"
       retries: "{{ 10 if item == 1 else 0 }}"
       delay: 2
       register: _l2_to_pod_ping
@@ -182,7 +187,7 @@
         namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
         pod: "{{ kind_workloads[l2_stretch.name].name }}"
         command: ping -c {{ item }} -t 1 -W 5 -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
-      loop: [1, 3]
+      loop: "{{ _l2_ping_counts }}"
       retries: "{{ 10 if item == 1 else 0 }}"
       delay: 2
       delegate_to: localhost
