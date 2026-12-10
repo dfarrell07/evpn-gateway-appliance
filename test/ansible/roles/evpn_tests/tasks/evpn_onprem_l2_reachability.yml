@@ -2,8 +2,8 @@
 # stretch `l2_stretch`: each side selects the other's type-2 (MAC/IP) route via
 # the other's VTEP, each VXLAN FDB points the remote MAC at that VTEP (and, before
 # and after the traffic, holds no kernel-learned entry for it), and ping, HTTP
-# and UDP pass in both directions. DF packets from the pod at the path budget
-# cross the tunnel unfragmented. Needs the pod facts set by the evpn_kind_workload
+# and UDP pass in both directions. DF packets at the smaller of the pod MTU and
+# path budget cross the tunnel unfragmented. Needs the pod facts set by the evpn_kind_workload
 # role's create_pod tasks, and records both endpoints in evpn_tests_l2_endpoints[l2_stretch.name].
 - name: "L2POD [onprem]: the workload pod's address, MAC and node are known"
   ansible.builtin.assert:
@@ -23,6 +23,12 @@
     _l2_speaker: "{{ _l2_speaker_lookup.resources[0] }}"
     # The appliance under test: the loop variable from a localhost play, else the play host.
     _l2_appliance_vtep: "{{ hostvars[appliance | default(inventory_hostname)].evpn_bgp_ip }}"
+    # l2_recovery: after an FRR crash, count from the first packet and leave the
+    # VM quiet, so the appliance must re-advertise the VM's MAC it already knew.
+    # That MAC must still be in the appliance's trunk-br, which ages entries out
+    # after 300 s of silence (the kernel default; nmstate.yml.j2 sets none).
+    _l2_recovery: "{{ l2_recovery | default(false) | bool }}"
+    _l2_quiet_limit: 240
   block:
     - name: "L2POD [k8s]: find the FRR speaker on the workload pod's node"
       kubernetes.core.k8s_info:
@@ -59,7 +65,7 @@
             _l2_pod_macip.rc == 0
             and _l2_pod_macip.stdout is match('^\s*\{')
             and _l2_speaker.status.hostIP in (_l2_pod_macip.stdout | from_json).get('paths', []) | flatten
-            | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+            | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall') | selectattr('stale', 'undefined')
             | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
           retries: 36
           delay: 5
@@ -89,42 +95,78 @@
       changed_when: false
       become: true
 
+    - name: "L2POD [onprem]: the VM was active recently enough for the appliance to still know its MAC"
+      vars:
+        _l2_quiet: "{{ now().strftime('%s') | int - evpn_tests_l2_refreshed_at | int }}"
+      ansible.builtin.assert:
+        that: _l2_quiet | int < _l2_quiet_limit
+        fail_msg: >-
+          The simulated VM of {{ l2_stretch.name }} was last checked {{ _l2_quiet }} s ago. The appliance's trunk-br ages
+          its MAC out after 300 s, so a failure to re-advertise it would not show a product fault; limit {{ _l2_quiet_limit }} s.
+      when: _l2_recovery
+
     - name: "L2POD [onprem]: send ARP to the gateway so the appliance learns the VM's MAC and IP"
       ansible.builtin.command: ip netns exec {{ _l2_host_ns }} arping -c 1 -w 3 -I eth0 -s {{ _l2_host_ip }} {{ l2_stretch.onprem_gateway }}
       register: _l2_host_arp
       until: _l2_host_arp.rc == 0
+      when: not _l2_recovery
       retries: 5
       delay: 2
       changed_when: false
       become: true
 
-    - name: "L2POD [k8s]: the pod's node selects the VM's type-2 route via the appliance"
-      kubernetes.core.k8s_exec:
-        namespace: "{{ evpn_bgp_workload_namespace }}"
-        pod: "{{ _l2_speaker.metadata.name }}"
-        container: frr
-        command: >-
-          vtysh -c "show bgp l2vpn evpn route vni {{ _l2_vni }} mac {{ _l2_host_mac }} ip {{ _l2_host_ip }} json"
-      delegate_to: localhost
-      register: _l2_host_macip
-      until: >-
-        (_l2_host_macip.rc | default(1)) == 0
-        and _l2_host_macip.stdout is match('^\s*\{')
-        and _l2_appliance_vtep in (_l2_host_macip.stdout | from_json).get('paths', []) | flatten
-        | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
-        | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
-      retries: 36
-      delay: 5
-      changed_when: false
+    # The guard above ran after the speaker and pod-route waits (up to 360 s) but before this wait (up to 180 s),
+    # so a pass does not prove the MAC was still known when this wait ended. When it fails in a recovery
+    # run, say how long the VM had been quiet and whether trunk-br still holds the MAC, so an age-out at
+    # 300 s is not read as a product fault.
+    - name: "L2POD [k8s]: the VM's type-2 route reaches the pod's node"
+      block:
+        - name: "L2POD [k8s]: the pod's node selects the VM's type-2 route via the appliance"
+          kubernetes.core.k8s_exec:
+            namespace: "{{ evpn_bgp_workload_namespace }}"
+            pod: "{{ _l2_speaker.metadata.name }}"
+            container: frr
+            command: >-
+              vtysh -c "show bgp l2vpn evpn route vni {{ _l2_vni }} mac {{ _l2_host_mac }} ip {{ _l2_host_ip }} json"
+          delegate_to: localhost
+          register: _l2_host_macip
+          until: >-
+            (_l2_host_macip.rc | default(1)) == 0
+            and _l2_host_macip.stdout is match('^\s*\{')
+            and _l2_appliance_vtep in (_l2_host_macip.stdout | from_json).get('paths', []) | flatten
+            | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall') | selectattr('stale', 'undefined')
+            | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
+          retries: 36
+          delay: 5
+          changed_when: false
+      rescue:
+        - name: "L2POD [onprem]: check whether the appliance's trunk-br still holds the VM's MAC"
+          ansible.builtin.command: bridge fdb show br trunk-br
+          register: _l2_vm_fdb
+          failed_when: false
+          changed_when: false
+          become: true
+          when: _l2_recovery
+
+        - name: "L2POD [k8s]: report the failed type-2 route wait for the simulated VM"
+          ansible.builtin.fail:
+            msg: >-
+              {{ ansible_failed_result.msg | default('The VM type-2 route did not arrive') }}:
+              {{ _l2_host_mac }} / {{ _l2_host_ip }} was not selected via {{ _l2_appliance_vtep }}.
+              {% if _l2_recovery %}The VM had been quiet for up to {{ now().strftime('%s') | int - evpn_tests_l2_refreshed_at | int }} s
+              since the pre-crash refresh; the appliance's trunk-br ages its MAC out after 300 s, so a failure near
+              that is an age-out, not a product fault. trunk-br {{ 'still holds' if _l2_host_mac in _l2_vm_fdb.stdout | default('') else 'no longer holds (or could not be read for)' }}
+              the MAC.{% endif %}
+              stdout: {{ _l2_host_macip.stdout | default('<no output>', true) }}
 
     - name: "L2POD: both sides forward the other's MAC through EVPN-installed entries"
       ansible.builtin.include_tasks: evpn_l2_fdb.yml
 
-    # The routes are in place: each ping first waits for a reply, then counts one
+    # The routes are in place: each ping first waits for a reply (not after a crash), then counts one
     # batch once. TTL 1 keeps the probes on the stretch.
     - name: "L2POD [onprem]: ping the pod from the simulated VM"
       ansible.builtin.script: >-
-        {{ role_path }}/../../playbooks/files/ping_check.py --netns {{ _l2_host_ns }}
+        {{ role_path }}/../../playbooks/files/ping_check.py {{ '--no-warmup ' if _l2_recovery else '' }}--netns {{ _l2_host_ns }}
         -t 1 -W 5 {{ _l2_pod.ip }}
       register: _l2_vm_to_pod_ping
       changed_when: false
@@ -179,6 +221,7 @@
         ping_pod_namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
         ping_pod_name: "{{ kind_workloads[l2_stretch.name].name }}"
         ping_pod_target: -t 1 -W 5 -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
+        ping_pod_warmup: "{{ not _l2_recovery }}"
 
     - name: "L2POD [k8s]: reach the simulated VM's HTTP and UDP responders from the pod"
       block:
@@ -252,6 +295,7 @@
 
     - name: "L2POD: large packets from the pod reach the simulated VM"
       ansible.builtin.include_tasks: evpn_l2_large_packets.yml
+      when: not _l2_recovery
 
     # Traffic is where the kernel would learn a MAC from the data plane.
     - name: "L2POD: the traffic left no kernel-learned entry"

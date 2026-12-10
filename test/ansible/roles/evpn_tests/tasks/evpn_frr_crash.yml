@@ -1,0 +1,91 @@
+# Kills this host's FRR container, waits for systemd to start a new one, then
+# for every BGP session of the new bgpd to be Established with prefixes
+# received. Any Established session after the kill belongs to the new bgpd.
+- name: "CRASH: read the FRR container ID"
+  ansible.builtin.command: podman inspect --format {{ '{{.Id}}' }} frr
+  register: _crash_before
+  changed_when: false
+  become: true
+
+- name: "CRASH: refresh and verify the simulated hosts before the fault"
+  vars:
+    _fixture_appliance: "{{ groups['onprem'] | first }}"
+    _fixture_endpoints: "{{ hostvars[_fixture_appliance].evpn_tests_l2_endpoints }}"
+  delegate_to: "{{ _fixture_appliance }}"
+  become: true
+  block:
+    - name: "CRASH: record when the fixture refresh starts"
+      ansible.builtin.set_fact:
+        evpn_tests_l2_refreshed_at: "{{ now().strftime('%s') }}"
+      delegate_facts: true
+
+    - name: "CRASH: refresh each simulated host's local MAC and IP binding"
+      ansible.builtin.command: >-
+        ip netns exec vm-{{ item.name }} arping -c 1 -w 3 -I eth0
+        -s {{ _fixture_endpoints[item.name].host_ip }} {{ item.onprem_gateway }}
+      loop: "{{ hostvars[_fixture_appliance].evpn_stretches }}"
+      changed_when: false
+
+    - name: "CRASH: require each refreshed MAC in the appliance bridge"
+      vars:
+        _fixture_macs: "{{ _fixture_fdb.stdout | from_json | selectattr('vlan', 'defined') | selectattr('vlan', '==', item.vlan) | map(attribute='mac') | list }}"
+      ansible.builtin.command: bridge -j fdb show brport {{ hostvars[_fixture_appliance].evpn_trunk_interface }}
+      loop: "{{ hostvars[_fixture_appliance].evpn_stretches }}"
+      register: _fixture_fdb
+      failed_when: _fixture_fdb.rc != 0 or _fixture_endpoints[item.name].host_mac not in _fixture_macs
+      changed_when: false
+
+    - name: "CRASH: require a fresh Type-2 route for every refreshed host on the relay"
+      vars:
+        _fixture_host: "{{ _fixture_endpoints[item.name] }}"
+        _fixture_paths: "{{ (_fixture_route.stdout | from_json).get('paths', []) | flatten }}"
+      ansible.builtin.command:
+        argv:
+          - podman
+          - exec
+          - frr
+          - vtysh
+          - -c
+          - show bgp l2vpn evpn route rd {{ hostvars[_fixture_appliance].evpn_bgp_ip }}:{{ 10000 + item.vlan }} mac {{ _fixture_host.host_mac }} ip {{ _fixture_host.host_ip }} json
+      delegate_to: "{{ groups['cloud_infra'] | first }}"
+      loop: "{{ hostvars[_fixture_appliance].evpn_stretches }}"
+      register: _fixture_route
+      until: >-
+        _fixture_route.rc == 0 and
+        _fixture_paths | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+        | selectattr('stale', 'undefined') | list | length > 0
+      retries: 5
+      delay: 1
+      changed_when: false
+
+- name: "CRASH: kill the FRR container"
+  ansible.builtin.command: podman kill frr
+  changed_when: true
+  become: true
+
+- name: "CRASH: wait for a new FRR container"
+  ansible.builtin.command: podman inspect --format {{ '{{.Id}}' }} frr
+  register: _crash_after
+  until: >-
+    _crash_after.rc == 0 and _crash_after.stdout is match('^[0-9a-f]{64}$')
+    and _crash_after.stdout != _crash_before.stdout
+  retries: 36
+  delay: 5
+  changed_when: false
+  become: true
+
+- name: "CRASH: wait for the new bgpd's EVPN sessions"
+  vars:
+    _peers: "{{ (_crash_summary.stdout | from_json).get('peers', {}) | dict2items | map(attribute='value') | list }}"
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, show bgp l2vpn evpn summary json]
+  register: _crash_summary
+  until: >-
+    _crash_summary.rc == 0 and _crash_summary.stdout is match('^\s*\{')
+    and _peers | length > 0
+    and _peers | rejectattr('state', '==', 'Established') | list | length == 0
+    and _peers | rejectattr('pfxRcd', 'gt', 0) | list | length == 0
+  retries: 36
+  delay: 5
+  changed_when: false
+  become: true
