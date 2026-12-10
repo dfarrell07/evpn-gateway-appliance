@@ -1,0 +1,67 @@
+---
+- name: Capture both sides of an emulated relay session failure
+  vars:
+    _evpn_monitoring_check_vtysh: >-
+      podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.onprem_asn }}'
+    _evpn_monitoring_check_resume: >-
+      {{ _evpn_monitoring_check_vtysh }} -c 'no neighbor {{ tunnel.cloud_ip }} shutdown'
+    _evpn_monitoring_check_session: >-
+      (?m)^frrk8s_bgp_session_up\{peer="{{ tunnel.cloud_ip | regex_escape }}",vrf="default"\}
+    _evpn_monitoring_check_prefixes: >-
+      \{afi="l2vpn",peer="{{ tunnel.cloud_ip | regex_escape }}",safi="evpn",vrf="default"\} [1-9]
+  block:
+    - name: Undo a runtime shutdown left by an interrupted check
+      ansible.builtin.command: "{{ _evpn_monitoring_check_resume }}"
+      changed_when: false
+
+    - name: Wait for the relay and EVPN routes before taking the healthy sample
+      ansible.builtin.uri: &scrape
+        url: https://127.0.0.1:7573/metrics
+        validate_certs: false
+        return_content: true
+        timeout: 10
+      register: _evpn_monitoring_check_healthy
+      until:
+        - _evpn_monitoring_check_healthy.status == 200
+        - _evpn_monitoring_check_healthy.content is search(_evpn_monitoring_check_session ~ ' 1$')
+        - _evpn_monitoring_check_healthy.content is search('(?m)^frrk8s_bgp_family_received_prefixes' ~ _evpn_monitoring_check_prefixes)
+        - _evpn_monitoring_check_healthy.content is search('(?m)^frrk8s_bgp_family_announced_prefixes' ~ _evpn_monitoring_check_prefixes)
+        - _evpn_monitoring_check_healthy.content is search('(?m)^frrk8s_evpn_l2_remote_vteps\{[^}]*\} [1-9]')
+        - _evpn_monitoring_check_healthy.content is not search('(?m)^frrk8s_evpn_l2_remote_vteps\{[^}]*\} 0$')
+      retries: 36
+      delay: 5
+
+    - name: Shut the relay neighbor in the running config only
+      ansible.builtin.command: "{{ _evpn_monitoring_check_vtysh }} -c 'neighbor {{ tunnel.cloud_ip }} shutdown'"
+      changed_when: true
+
+    - name: Wait for the exporter to report the same neighbor down
+      ansible.builtin.uri: *scrape
+      register: _evpn_monitoring_check_broken
+      until:
+        - _evpn_monitoring_check_broken.status == 200
+        - _evpn_monitoring_check_broken.content is search(_evpn_monitoring_check_session ~ ' 0$')
+      retries: 36
+      delay: 5
+
+  always:
+    - name: Restore the relay session
+      ansible.builtin.command: "{{ _evpn_monitoring_check_resume }}"
+      changed_when: true
+
+    - name: Wait for the exporter to report the restored peer Established
+      ansible.builtin.uri: *scrape
+      register: _evpn_monitoring_check_restored
+      until:
+        - _evpn_monitoring_check_restored.status == 200
+        - _evpn_monitoring_check_restored.content is search(_evpn_monitoring_check_session ~ ' 1$')
+      retries: 36
+      delay: 5
+
+- name: Write the promtool test to the scenario's shared work directory
+  ansible.builtin.template:
+    src: live-alerts.yml.j2
+    dest: "{{ inventory_dir }}/../live-alerts.yml"
+    mode: "0600"
+  delegate_to: localhost
+  become: false

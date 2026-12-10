@@ -1,0 +1,28 @@
+# The toolchain runs this test against its checkout after the EE restores the appliance.
+rule_files:
+  - /src/monitoring/rules/frr-alerts.yaml
+evaluation_interval: 1m
+tests:
+{% for state, scrape, minutes in [('healthy', _evpn_monitoring_check_healthy, 15), ('broken', _evpn_monitoring_check_broken, 1)] %}
+  - name: {{ state }} relay session
+    interval: 1m
+    input_series:
+      # Prometheus sets up=1 for each successful HTTP scrape.
+      - series: up
+        values: '1+0x{{ minutes }}'
+{% for line in scrape.content.splitlines() if line and not line.startswith('#') %}
+{% set series, value = line.rsplit(' ', 1) %}
+      - series: {{ series | to_json }}
+        values: {{ ([value] * (minutes + 1)) | join(' ') | to_json }}
+{% endfor %}
+    promql_expr_test:
+      - expr: sum by (alertname, peer, vrf, severity, netobserv) (ALERTS{alertstate="firing"})
+        eval_time: {{ minutes }}m
+{% if state == 'healthy' %}
+        exp_samples: []
+{% else %}
+        exp_samples:
+          - labels: '{alertname="EGABgpSessionDown",peer="{{ tunnel.cloud_ip }}",vrf="default",severity="critical",netobserv="true"}'
+            value: 1
+{% endif %}
+{% endfor %}
