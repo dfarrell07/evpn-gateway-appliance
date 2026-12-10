@@ -4,6 +4,8 @@
 ping_check.py [--netns NS] PING_ARGS...
     Wait for a reply without duplicates (neighbor discovery, MAC learning or a converging path floods
     the first ones), then require every reply of one 5-echo batch, none duplicated.
+ping_check.py --no-warmup [--netns NS] PING_ARGS...
+    The same, without the wait for a first reply: the first echo counts.
 ping_check.py --judge N
     Apply the same rule to the output of one `ping -c N` read from stdin, such as a pod's.
 ping_check.py --sample DIR --bound SECONDS [--grace SECONDS] [--strict-start] [--netns NS] PING_ARGS...
@@ -220,9 +222,14 @@ def main(args):
         text = sys.stdin.read()
         print(text, end="")
         fail(judge_batch(text, int(args[1])))
+    # --no-warmup, first: count one batch from the first packet, for a check that must see recovery without help.
+    warmup_wanted = args[:1] != ["--no-warmup"]
+    args = args if warmup_wanted else args[1:]
     directory = grace = None
     strict_start = False
     if args[:1] == ["--sample"] and args[2:3] == ["--bound"]:
+        if not warmup_wanted:
+            sys.exit("--no-warmup applies to a batch, not to --sample")
         directory, bound, args = args[1], float(args[3]), args[4:]
         if args[:1] == ["--grace"]:
             grace, args = float(args[1]), args[2:]
@@ -243,7 +250,7 @@ def main(args):
         fail(judge_sample(lines, last, bound, resumed, grace, strict_start))
 
     replied = False
-    for attempt in range(20):
+    for attempt in range(20 if warmup_wanted else 0):
         warmup = subprocess.run([*prefix, "-c", "2", *args], capture_output=True, text=True)
         if warmup.returncode == 0:
             replied = True
@@ -252,7 +259,7 @@ def main(args):
         if attempt < 19:
             time.sleep(1)
     # Duplicates that never stop go on to the batch, which reports and fails them.
-    if not replied:
+    if warmup_wanted and not replied:
         fail("no reply to 20 probes")
     batch_count = 5
     batch = subprocess.run([*prefix, "-c", str(batch_count), *args], stdout=subprocess.PIPE, text=True)

@@ -10,18 +10,15 @@
   become: false
   tasks:
     - name: Read the kind nodes that run the speaker DaemonSet
-      kubernetes.core.k8s_info:
-        api_version: v1
-        kind: Node
-      register: _kind_nodes
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_kind_workload
+        tasks_from: nodes
 
     - name: Require a discovered workload peer for every kind node
-      vars:
-        _expected_speakers: "{{ _kind_nodes.resources | map(attribute='metadata.name') | list }}"
       ansible.builtin.assert:
         that:
-          - _expected_speakers | length > 0
-          - _expected_speakers | difference(groups.get('cloud_workload', [])) | length == 0
+          - evpn_kind_workload_nodes.names | length > 0
+          - evpn_kind_workload_nodes.names | difference(groups.get('cloud_workload', [])) | length == 0
 
     - name: Record the required result
       ansible.builtin.debug:
