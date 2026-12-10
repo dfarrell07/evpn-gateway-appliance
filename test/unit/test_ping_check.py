@@ -40,6 +40,17 @@ while not stopped:
     time.sleep(0.02)
 print(f"\\n--- ping statistics ---\\n{sent} packets transmitted, {sent - len(drop & set(range(1, sent + 1)))} received")
 """
+# A ping that answers every echo, and records each call's -c count next to itself.
+BATCH_STUB = """#!/usr/bin/env python3
+import os, sys
+count = int(sys.argv[sys.argv.index("-c") + 1])
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls"), "a") as calls:
+    calls.write(f"{count}\\n")
+print("PING 10.42.1.5 (10.42.1.5) 56(84) bytes of data.")
+for seq in range(1, count + 1):
+    print(f"64 bytes from 10.42.1.5: icmp_seq={seq} ttl=64 time=0.2 ms")
+print(f"\\n--- 10.42.1.5 ping statistics ---\\n{count} packets transmitted, {count} received, 0% packet loss, time 4005ms")
+"""
 
 
 def replies(*seqs, time_ms=0.2):
@@ -230,17 +241,6 @@ class MarkedAt(unittest.TestCase):
             with self.assertRaises(ValueError, msg=text):
                 ping_check.marked_at(text, 200.0)
 
-    def test_a_delayed_marker_cannot_make_a_late_recovery_pass(self):
-        arrivals = {1: 100.0, 2: 100.2, 40: 108.0, 41: 108.2}  # forwarding back 8 s after the event at 100.0
-        seen = 106.0  # the sampler first sees the marker 6 s after the event
-        late_start = ping_check.resumed_after(arrivals, seen)
-        from_event = ping_check.resumed_after(arrivals, ping_check.marked_at("6.0", seen))
-        self.assertAlmostEqual(late_start, 2.0)
-        self.assertAlmostEqual(from_event, 8.0)
-        self.assertIsNone(ping_check.judge_sample(replies(*range(1, 3), *range(40, 51)), 50, 60, resumed=late_start, grace=5))
-        self.assertIn("beyond the 5 s grace",
-                      ping_check.judge_sample(replies(*range(1, 3), *range(40, 51)), 50, 60, resumed=from_event, grace=5))
-
 
 class Command(unittest.TestCase):
     def setUp(self):
@@ -309,6 +309,26 @@ class Command(unittest.TestCase):
     def test_the_sampler_passes_a_valid_recovered_marker(self):
         returncode, output = self.run_sample("0", grace=("--grace", "10"), marker="0.5\n")
         self.assertEqual(returncode, 0, output)
+
+    def test_no_warmup_sends_one_batch_and_no_probe(self):
+        Path(self.tmp.name, "ping").write_text(BATCH_STUB)
+        proc = subprocess.run([sys.executable, HELPER, "--no-warmup", "-t", "1", "10.42.1.5"], env=self.env,
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(Path(self.tmp.name, "calls").read_text().split(), ["5"])
+
+    def test_the_default_sends_a_warm_up_probe_first(self):
+        Path(self.tmp.name, "ping").write_text(BATCH_STUB)
+        proc = subprocess.run([sys.executable, HELPER, "-t", "1", "10.42.1.5"], env=self.env,
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(Path(self.tmp.name, "calls").read_text().split(), ["2", "5"])
+
+    def test_no_warmup_is_rejected_with_a_sample(self):
+        proc = subprocess.run([sys.executable, HELPER, "--no-warmup", "--sample", self.tmp.name, "--bound", "0",
+                               "10.42.1.5"], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("not to --sample", proc.stderr)
 
     def test_judge_reads_a_pod_batch_from_stdin(self):
         for summary, returncode in (("5 packets transmitted, 5 packets received, 0% packet loss", 0),

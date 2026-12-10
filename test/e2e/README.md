@@ -38,10 +38,9 @@ Each scenario defines its topology, inventory and ordered playbooks, and may lis
 `required_groups` (default `onprem`). Before deploying the lab, the runner
 requires at least one host in each of those groups. A play that names an unknown group or host fails the
 playbook. A play for a declared empty group still skips quietly, and so does a task skipped
-by `when:`. Each scenario lists its required invocations in order as
-`playbook=marker[,marker...]` entries in `required_results`. Each invocation must
-print its own `EGA_RESULT=<marker>` lines in a `full` run. A scenario
-that runs your own `EGA_PLAYBOOKS` in place of its default skips this (`run.sh` passes the variable
+by `when:`. A playbook entry may carry markers, `playbook=marker[,marker...]`; that invocation must
+print its own `EGA_RESULT=<marker>` lines in a `full` run, and a scenario must carry at least one marker. A scenario
+that runs your own `EGA_PLAYBOOKS` in place of its default has no markers, so it requires nothing (`run.sh` passes the variable
 through, checked to be space-separated playbook names; `run_remote.sh` does not); `multihoming` ignores the
 variable, so its results are still required.
 Scenarios run sequentially with separate work/artifact subdirectories and containerlab names

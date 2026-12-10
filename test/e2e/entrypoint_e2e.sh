@@ -94,28 +94,30 @@ run_scenario() (
 	unset EGA_TOPOLOGY
 	# Scenario definitions are repository-controlled.
 	required_groups=()
-	required_results=()
-	# An EGA_PLAYBOOKS from the caller runs other playbooks, so their results are not required.
+	# An EGA_PLAYBOOKS from the caller is a plain list of playbooks: it requires no results.
 	caller_playbooks="${EGA_PLAYBOOKS:-}"
 	# shellcheck disable=SC1090
 	source "$scenario_file"
 	: "${EGA_TOPOLOGY:?scenario did not define EGA_TOPOLOGY}"
 	: "${EGA_INVENTORY:?scenario did not define EGA_INVENTORY}"
 	: "${EGA_PLAYBOOKS:?scenario did not define EGA_PLAYBOOKS}"
-	: "${required_results[0]:?scenario did not define required_results}"
-	# Each entry is playbook=result[,result]; a bare marker would never match its playbook, and an empty
-	# playbook or result would check nothing.
-	for entry in "${required_results[@]}"; do
-		if [[ ! "$entry" =~ ^[^=,[:space:]]+=[^=,[:space:]]+(,[^=,[:space:]]+)*$ ]]; then
-			echo "error: scenario $scenario: required_results entry '$entry' is not playbook=result[,result]" >&2
+	# A scenario that sets EGA_PLAYBOOKS itself ignores the caller's, so its results stay required.
+	[ "$caller_playbooks" = "$EGA_PLAYBOOKS" ] || caller_playbooks=""
+	# Each scenario owns its ordered setup, deploy and validation playbooks. An entry is
+	# playbook or playbook=result[,result]: the playbook must print each EGA_RESULT=<result>.
+	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
+	: "${playbooks[0]:?scenario lists no playbooks}"
+	# An empty playbook or result, or a stray space after "=", would check nothing.
+	for entry in "${playbooks[@]}"; do
+		if [[ ! "$entry" =~ ^[^=,[:space:]]+(=[^=,[:space:]]+(,[^=,[:space:]]+)*)?$ ]]; then
+			echo "error: scenario $scenario: EGA_PLAYBOOKS entry '$entry' is not playbook[=result[,result]]" >&2
 			exit 1
 		fi
 	done
-	# A scenario that sets EGA_PLAYBOOKS itself ignores the caller's, so its results stay required.
-	[ "$caller_playbooks" = "$EGA_PLAYBOOKS" ] || caller_playbooks=""
-	# Each scenario owns its ordered setup, deploy and validation playbooks.
-	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
-	: "${playbooks[0]:?scenario lists no playbooks}"
+	if [ -z "$caller_playbooks" ] && [[ "$EGA_PLAYBOOKS" != *=* ]]; then
+		echo "error: scenario $scenario: EGA_PLAYBOOKS names no EGA_RESULT marker to require" >&2
+		exit 1
+	fi
 	export EGA_WORK_DIR="${EGA_WORK_DIR}/${scenario}"
 	export EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR}/${scenario}"
 
@@ -234,8 +236,8 @@ run_scenario() (
 		# All execution environments in this pass share one ID, including in a retained lab.
 		read -r EGA_TEST_PASS </proc/sys/kernel/random/uuid
 		export EGA_TEST_PASS
-		next_result=0
-		for playbook in "${playbooks[@]}"; do
+		for entry in "${playbooks[@]}"; do
+			playbook="${entry%%=*}"
 			# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
 			if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
 				echo ">> stage=deploy; skipping ${playbook}"
@@ -243,22 +245,16 @@ run_scenario() (
 			fi
 			log_start=$(wc -l < "${lab_dir}/ansible.log")
 			ee_playbook "$playbook"
-			expected="${required_results[next_result]:-}"
-			if [ "$stage" = full ] && [ -z "$caller_playbooks" ] && [ "${expected%%=*}" = "$playbook" ]; then
-				IFS=, read -r -a markers <<< "${expected#*=}"
+			if [ "$stage" = full ] && [[ "$entry" == *=* ]]; then
+				IFS=, read -r -a markers <<< "${entry#*=}"
 				for result in "${markers[@]}"; do
 					if ! tail -n "+$((log_start + 1))" "${lab_dir}/ansible.log" | grep -E "EGA_RESULT=${result}\"?\$" >/dev/null; then
 						echo "error: scenario $scenario: $playbook did not report $result in pass $pass of $repeat" >&2
 						exit 1
 					fi
 				done
-				next_result=$((next_result + 1))
 			fi
 		done
-		if [ "$stage" = full ] && [ -z "$caller_playbooks" ] && (( next_result < ${#required_results[@]} )); then
-			echo "error: scenario $scenario: missing required invocation ${required_results[next_result]} in pass $pass of $repeat" >&2
-			exit 1
-		fi
 	done
 	echo ">> scenario ${scenario} complete"
 )
@@ -292,7 +288,7 @@ scenario_last_playbook() (
 	# shellcheck disable=SC1090
 	source "${self_dir}/scenarios/${1}.env"
 	read -r -a listed <<< "${EGA_PLAYBOOKS:-}"
-	[ "${#listed[@]}" -eq 0 ] || echo "${listed[-1]}"
+	[ "${#listed[@]}" -eq 0 ] || echo "${listed[-1]%%=*}"
 )
 # A repeat redeploys from scratch, so each pass must end with the lab torn down. Check every
 # selected scenario before any runs, so a later one cannot fail after an earlier one used the lab.

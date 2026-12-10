@@ -1,0 +1,32 @@
+---
+# Waits until the first relay selects a fresh Type-2 route (a best path that is not stale) from the appliance for every
+# simulated host, one stretch at a time; the stretch that never converges is named in the failure. Set
+# relay_host_routes_retries and relay_host_routes_delay (seconds).
+- name: Require a fresh Type-2 route for every simulated host on the relay
+  vars:
+    _relay_appliance: "{{ groups['onprem'] | first }}"
+    _relay_host: "{{ hostvars[_relay_appliance].evpn_tests_l2_endpoints[item.name] }}"
+    _relay_paths: "{{ (_relay_route.stdout | from_json).get('paths', []) | flatten }}"
+  ansible.builtin.command:
+    argv:
+      - podman
+      - exec
+      - frr
+      - vtysh
+      - -c
+      - >-
+        show bgp l2vpn evpn route rd {{ hostvars[_relay_appliance].evpn_bgp_ip }}:{{ 10000 + item.vlan }}
+        mac {{ _relay_host.host_mac }} ip {{ _relay_host.host_ip }} json
+  delegate_to: "{{ groups['cloud_infra'] | first }}"
+  become: true
+  loop: "{{ hostvars[_relay_appliance].evpn_stretches }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: _relay_route
+  until: >-
+    _relay_route.rc == 0 and
+    _relay_paths | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+    | selectattr('stale', 'undefined') | list | length > 0
+  retries: "{{ relay_host_routes_retries }}"
+  delay: "{{ relay_host_routes_delay }}"
+  changed_when: false
