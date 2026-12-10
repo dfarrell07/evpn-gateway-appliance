@@ -1,6 +1,7 @@
 ---
 # Ping ping_pod_target from pod ping_pod_name in ping_pod_namespace (container ping_pod_container, cluster
-# ping_pod_kubeconfig, both optional): retry only the warm-up, then require every echo of one 5-echo batch
+# ping_pod_kubeconfig, both optional): retry only the warm-up (skipped when ping_pod_warmup is false, so the
+# first packet counts), then require every echo of one 5-echo batch
 # answered exactly once, decided by ping_check.py as for a host or namespace.
 - name: Ping from a pod without loss or duplicates
   vars:
@@ -21,6 +22,7 @@
       retries: 20
       delay: 1
       changed_when: false
+      when: ping_pod_warmup | default(true) | bool
 
     - name: Send one 5-echo batch from the pod
       kubernetes.core.k8s_exec:
