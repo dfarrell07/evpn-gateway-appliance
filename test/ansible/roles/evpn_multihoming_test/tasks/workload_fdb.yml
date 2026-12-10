@@ -20,7 +20,11 @@
       rows = [row for row in fdb if row.get("mac") == sys.argv[1]]
       if not any(row.get("master") and row.get("vlan") == vlan for row in rows):
           sys.exit(f"Missing bridge FDB entry for {sys.argv[1]} on {dev} VLAN {vlan}")
-      entry, = (row for row in rows if row.get("src_vni") == vni and "self" in row["flags"])
+      entries = [row for row in rows if row.get("src_vni") == vni and "self" in row["flags"]]
+      if len(entries) != 1:
+          sys.exit(f"{len(entries)} VXLAN FDB entries on {dev} for {sys.argv[1]} VNI {vni}; kernels without "
+                   "upstream fix 7308ef8b4a67 reject FRR next-hop group entries")
+      entry, = entries
       if "dst" in entry:
           if "nhid" in entry:
               sys.exit("VXLAN FDB entry has both dst and nhid")
