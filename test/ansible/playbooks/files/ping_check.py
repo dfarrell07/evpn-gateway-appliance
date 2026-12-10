@@ -125,6 +125,9 @@ def main(args):
     directory = None
     if args[:1] == ["--sample"] and args[2:3] == ["--bound"]:
         directory, bound, args = args[1], float(args[3]), args[4:]
+    # --no-warmup: count from the first packet, for a check that must see recovery without help.
+    warmup_wanted = args[:1] != ["--no-warmup"]
+    args = args[1:] if not warmup_wanted else args
     prefix = ["ping"]
     if args[:1] == ["--netns"]:
         prefix, args = ["ip", "netns", "exec", args[1], "ping"], args[2:]
@@ -134,7 +137,7 @@ def main(args):
         fail(judge_sample(lines, last, bound))
 
     replied = False
-    for attempt in range(20):
+    for attempt in range(20 if warmup_wanted else 0):
         warmup = subprocess.run([*prefix, "-c", "2", *args], capture_output=True, text=True)
         if warmup.returncode == 0:
             replied = True
@@ -143,7 +146,7 @@ def main(args):
         if attempt < 19:
             time.sleep(1)
     # Duplicates that never stop go on to the batch, which reports and fails them.
-    if not replied:
+    if warmup_wanted and not replied:
         fail("no reply to 20 probes")
     batch = subprocess.run([*prefix, "-c", "5", *args], stdout=subprocess.PIPE, text=True)
     print(batch.stdout, end="")

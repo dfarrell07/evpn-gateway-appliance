@@ -44,6 +44,13 @@ the SHA-256 of `/etc/wireguard/wg0.conf`, the SHA-256 of the private key in it a
 `kind_day2_verify` fails if any differs, which a key rotation, a rewritten config or a tunnel
 restart would cause.
 
+`network.evpn_gateway_test.kind_restarts` finally kills FRR on the appliance and then on the
+relay. Both run BGP graceful restart, so their peers keep stale routes while the new FRR comes
+up. After each crash every new session must be Established with prefixes received and the
+health check must pass. The relay must again select each simulated host's route from the
+restarted appliance, and both stretches must pass the reachability checks on non-stale routes
+with no warm-up packet and no new ARP from the simulated hosts.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir>` here; the scenario cleanup calls its
