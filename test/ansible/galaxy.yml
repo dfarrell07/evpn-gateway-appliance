@@ -24,3 +24,5 @@ issues: https://github.com/openshift/evpn-gateway-appliance/issues
 dependencies:
   # ipaddr/ipmath filters, used to derive the simulated VM addresses.
   ansible.utils: ">=2.10.0"
+  # k8s/k8s_info: tests create and wait on cluster objects.
+  kubernetes.core: ">=2.4.0"
