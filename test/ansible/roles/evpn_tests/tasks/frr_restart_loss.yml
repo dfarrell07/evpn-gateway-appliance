@@ -72,21 +72,9 @@
       changed_when: false
 
     - name: Wait for every BGP session of the restarted FRR to be Established
-      ansible.builtin.shell: |
-        set -o pipefail
-        podman exec frr vtysh -c "show bgp summary json" | python3 -c '
-        import json, sys
-        peers = [p for afi in json.load(sys.stdin).values() for p in afi.get("peers", {}).values()]
-        bad = [p.get("state") for p in peers if p.get("state") != "Established"]
-        sys.exit("no BGP peers" if not peers else "not established: %s" % bad if bad else 0)'
-      args:
-        executable: /bin/bash
-      delegate_to: "{{ frr_restart_loss_node }}"
-      register: _frr_restart_loss_bgp
-      changed_when: false
-      until: _frr_restart_loss_bgp.rc == 0
-      retries: 30
-      delay: 5
+      ansible.builtin.include_tasks: bgp_sessions_up.yml
+      vars:
+        bgp_sessions_up_hosts: ["{{ frr_restart_loss_node }}"]
 
     - name: Require a new FRR service instance
       ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
