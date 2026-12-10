@@ -1,0 +1,33 @@
+---
+- name: Wait for both families and the far VTEP's gateway and flood routes
+  ansible.builtin.import_tasks: session_state.yml
+  vars:
+    evpn_tests_session_state: up
+
+- name: Exercise a single BGP hop
+  block:
+    - name: Shut down this VTEP's neighbor on the relay
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Observe the session down and its remote routes withdrawn
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: down
+
+  always:
+    - name: Re-enable this VTEP's neighbor on the relay
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Wait for both families to negotiate again and remote routes to return
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: up
+
+    - name: Check traffic from the simulated host after recovery
+      ansible.builtin.import_tasks: ping_stretch.yml

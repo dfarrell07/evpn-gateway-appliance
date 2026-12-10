@@ -1,0 +1,26 @@
+{
+  "neighbor": {
+    "10.44.44.2": {
+      "bgpState": "Established",
+      "neighborCapabilities": {
+        "multiprotocolExtensions": {
+          "ipv4Unicast": {"advertisedAndReceived": true},
+          "l2VpnEvpn": {"advertisedAndReceived": true}
+        }
+      }
+    }
+  },
+  "rib": {
+    "10.44.44.1:10100": {
+      "rd": "10.44.44.1:10100",
+      "[3]:[0]:[32]:[10.44.44.1]": {"paths": [{"valid": true, "nexthops": [{"ip": "10.44.44.1"}]}]}
+    },
+    "10.200.0.1:10100": {
+      "rd": "10.200.0.1:10100",
+      "[3]:[0]:[32]:[10.200.0.1]": {"paths": [{"valid": true, "nexthops": [{"ip": "10.200.0.1"}]}]},
+      "[2]:[0]:[48]:[02:00:00:00:00:02]:[32]:[10.42.1.2]": {"paths": [{"valid": true, "nexthops": [{"ip": "10.200.0.1"}]}]}
+    },
+    "numPrefix": 3,
+    "totalPrefix": 3
+  }
+}
