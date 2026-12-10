@@ -54,6 +54,16 @@
   register: _evpn_onprem_appliance_state
   changed_when: false
 
+# Removing the last stretch releases the selected trunk just as teardown does.
+- name: Identify the selected trunk profile to release
+  ansible.builtin.set_fact:
+    _evpn_onprem_appliance_release_trunks: >-
+      {{ (_evpn_onprem_appliance_state.stdout | from_yaml).interfaces
+         | selectattr('name', 'equalto', trunk_interface)
+         | selectattr('profile-name', 'defined')
+         | selectattr('profile-name', 'match', _evpn_onprem_appliance_trunk_profile_pattern)
+         | map(attribute='name') | list if not stretches else [] }}
+
 # nmstate renames the selected trunk's active profile. An existing deployment may
 # still have the old bond-member profile name until the first apply.
 - name: Build the absent interface list (our profiles no longer desired)
@@ -66,7 +76,8 @@
          | selectattr('profile-name', 'match', '^ega-')
          | rejectattr('profile-name', 'in', _evpn_onprem_appliance_desired_conns)
          | rejectattr('profile-name', 'equalto', _evpn_onprem_appliance_legacy_trunk_profile)
-         | map(attribute='name') | list }}
+         | map(attribute='name')
+         | reject('in', _evpn_onprem_appliance_release_trunks) | list }}
 
 # Explicitly detach a previous trunk only if the desired state will not reattach
 # it as the bridge's trunk port or as a bond member.
@@ -79,6 +90,7 @@
          | rejectattr('type', 'equalto', 'vxlan')
          | map(attribute='name')
          | reject('in', _evpn_onprem_appliance_absent)
+         | reject('in', _evpn_onprem_appliance_release_trunks)
          | reject('equalto', _evpn_onprem_appliance_trunk_port)
          | reject('equalto', trunk_interface if stretches else '') | list }}
 
@@ -95,6 +107,8 @@
     src: nmstate.yml.j2
     dest: /var/lib/ega/nmstate.yaml
     mode: "0600"
+  vars:
+    _evpn_onprem_appliance_release_profiles: "{{ _evpn_onprem_appliance_release_trunks }}"
 
 - name: Apply the nmstate desired state
   ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
@@ -123,3 +137,4 @@
 - name: Reconcile trunk-br self VLAN membership
   ansible.builtin.command: /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans trunk-br up
   changed_when: true
+  when: stretches | length > 0

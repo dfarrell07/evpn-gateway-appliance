@@ -37,22 +37,26 @@
       delay: 1
       changed_when: false
 
-    - name: Allow NetworkManager to manage the stand-in trunk
+    - name: Allow NetworkManager to manage the stand-in bond member
       ansible.builtin.copy:
         dest: /etc/NetworkManager/conf.d/99-ega-molecule-trunk.conf
         content: |
           [device-ega-molecule-trunk]
-          match-device=interface-name:trunk0
+          match-device=interface-name:trunk-member
           managed=1
         mode: "0644"
 
-    - name: Create and activate the foreign trunk profile
+    - name: Create and activate an operator-managed bond as the trunk
       ansible.builtin.command: "{{ item }}"
       loop:
-        - ip link add trunk0 type veth peer name cpe
+        - ip link add trunk-member type veth peer name cpe
+        - ip link set cpe up
         - nmcli general reload
-        - nmcli connection add type ethernet ifname trunk0 con-name foreign-trunk ethernet.mtu 1450 ipv4.method disabled ipv6.method disabled
+        - nmcli connection add type bond ifname trunk0 con-name foreign-trunk bond.options mode=active-backup ethernet.mtu 1450
+          ipv4.method disabled ipv6.method disabled
+        - nmcli connection add type ethernet ifname trunk-member con-name foreign-trunk-member controller foreign-trunk
         - nmcli connection up foreign-trunk
+        - nmcli connection up foreign-trunk-member
       changed_when: true
 
 - name: Prepare cached keys

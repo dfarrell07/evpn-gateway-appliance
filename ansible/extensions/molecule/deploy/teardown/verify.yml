@@ -139,14 +139,16 @@
       when: "'onprem_appliances' in group_names"
 
     - name: Read the released trunk
-      ansible.builtin.command: ip -json link show dev trunk0
+      ansible.builtin.command: ip -details -json link show dev trunk0
       register: _trunk
       changed_when: false
       when: "'onprem_appliances' in group_names"
 
-    - name: The foreign trunk is detached
+    - name: The foreign trunk survives as a detached bond
       ansible.builtin.assert:
-        that: (_trunk.stdout | from_json | first).master is not defined
+        that:
+          - (_trunk.stdout | from_json | first).master is not defined
+          - (_trunk.stdout | from_json | first).linkinfo.info_kind == 'bond'
       when: "'onprem_appliances' in group_names"
 
 - name: Verify the controller key cache is retained

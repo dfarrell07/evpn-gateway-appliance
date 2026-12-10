@@ -9,12 +9,17 @@
 # Two things nmstate cannot express, handled by dispatchers: trunk-br's own VLAN membership
 # and the VXLAN neigh_suppress flag.
 #
-# The desired state is a pure function of `stretches`: with none, the present body is suppressed and only
-# the teardown lists render. The detach list clears the controller on bridge ports whose
-# profiles will remain. The absent list removes profiles the role owns and no longer needs.
+# With no stretches, render the IPsec VTEP if needed and reconcile the release,
+# detach, and absence lists.
+{% set ipsec = (tunnel | default({})).type | default('wireguard') == 'ipsec' and not (_evpn_onprem_appliance_teardown | default(false)) %}
+{% if ipsec or stretches or _evpn_onprem_appliance_release_profiles | default([])
+      or _evpn_onprem_appliance_detach | default([]) or _evpn_onprem_appliance_absent | default([]) %}
 interfaces:
+{% else %}
+interfaces: []
+{% endif %}
 {# Outside teardown, tunnel.type ipsec also adds the VTEP dummy holding tunnel.onprem_ip. #}
-{% if (tunnel | default({})).type | default('wireguard') == 'ipsec' and not (_evpn_onprem_appliance_teardown | default(false)) %}
+{% if ipsec %}
   - name: ega-vtep
     type: dummy
     state: up
@@ -29,7 +34,6 @@ interfaces:
 {% endif %}
 {% if stretches | length > 0 %}
   - name: {{ trunk_interface }}
-    type: ethernet
     state: up
     profile-name: {{ _evpn_onprem_appliance_trunk_profile }}
 {% if _evpn_onprem_appliance_multihoming %}
@@ -99,7 +103,6 @@ interfaces:
 {% endif %}
 {% for iface in _evpn_onprem_appliance_release_profiles | default([]) %}
   - name: {{ iface }}
-    type: ethernet
     controller: ""
     profile-name: {{ iface }}
 {% endfor %}
@@ -111,7 +114,7 @@ interfaces:
   - name: {{ iface }}
     state: absent
 {% endfor %}
-{% if (tunnel | default({})).type | default('wireguard') == 'ipsec' and not (_evpn_onprem_appliance_teardown | default(false)) %}
+{% if ipsec %}
 {# While neither tunnel provides a route to a VPC, kernel policy rules drop its traffic rather than send cleartext
    VXLAN by a covering route: suppress-prefix-length skips main-table routes shorter than the VPC prefix, so only a
    tunnel's BGP route matches; otherwise the next rule blackholes. The route to ega-vtep's own address keeps the rules on its profile (nmstate stores

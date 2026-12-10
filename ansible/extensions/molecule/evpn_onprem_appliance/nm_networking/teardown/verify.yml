@@ -52,11 +52,11 @@
       ansible.builtin.command: ip -o link show {{ trunk_interface }}
       register: _trunk
       changed_when: false
+      failed_when: false
 
     - name: Verify the released profile is named after the physical NIC
       ansible.builtin.command: nmcli connection show id {{ trunk_interface }}
       changed_when: false
-      failed_when: false
 
     - name: Trunk NIC survives but is released (no bridge master)
       ansible.builtin.assert:
