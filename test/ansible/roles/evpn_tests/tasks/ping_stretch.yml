@@ -12,7 +12,9 @@
       retries: 5
       delay: 1
 
-    # With both a count and a deadline, iputils fails for any lost reply.
+    # ping exits 0 after any reply, so judge the loss it reports.
     - name: Receive all three measured replies
-      ansible.builtin.command: "{{ evpn_tests_vm_ping }} -c 3 -i 0.2 -w 3 {{ stretches[0].cloud_gateway }}"
+      ansible.builtin.command: "{{ evpn_tests_vm_ping }} -c 3 -i 0.2 -W 1 {{ stretches[0].cloud_gateway }}"
+      register: evpn_tests_loss
       changed_when: false
+      failed_when: "' 0% packet loss' not in evpn_tests_loss.stdout"
