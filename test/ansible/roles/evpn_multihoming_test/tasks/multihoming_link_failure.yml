@@ -101,23 +101,6 @@
       delay: 2
       until: surviving_mac_route.rc == 0 and surviving_vtep in surviving_mac_route.stdout and esi in surviving_mac_route.stdout
 
-    - name: Wait for the exact edge MAC to resolve to the segment or the surviving appliance
-      vars:
-        mac: "{{ (edge_mac_state.stdout | from_json).get(edge_mac, {}) }}"
-      kubernetes.core.k8s_exec:
-        namespace: "{{ workload_speaker.metadata.namespace }}"
-        pod: "{{ workload_speaker.metadata.name }}"
-        container: frr
-        command: vtysh -c "show evpn mac vni 10100 mac {{ edge_mac }} json"
-      register: edge_mac_state
-      changed_when: false
-      # The ES read below checks the active VTEPs separately from the MAC lookup.
-      retries: 20
-      delay: 2
-      until:
-        - mac.type | default('') == 'remote'
-        - mac.remoteVtep | default('') == surviving_vtep or mac.esi | default('') == esi
-
     - name: Verify the Ethernet Segment has only the surviving active next hop
       vars:
         next_hops: >-

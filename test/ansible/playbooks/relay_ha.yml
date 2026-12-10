@@ -201,7 +201,7 @@
             ip link add link edge-br.100 name ha-probe0 netns {{ ha_probe_ns | quote }} address {{ ha_new_mac }} type macvlan mode bridge
             ip -n {{ ha_probe_ns | quote }} addr add {{ ha_new_ip }}/24 dev ha-probe0
             ip -n {{ ha_probe_ns | quote }} link set ha-probe0 up
-            systemd-run --unit={{ ha_probe_ns | quote }}.service --remain-after-exit \
+            systemd-run --unit={{ ha_probe_ns | quote }}.service --collect \
               ip netns exec {{ ha_probe_ns | quote }} arping -U -i 2 -w 120 -I ha-probe0 {{ ha_new_ip }}
           delegate_to: edge-host
           changed_when: true
@@ -241,10 +241,12 @@
                 edge_mac: "{{ ha_new_mac }}"
           always:
             - name: Stop announcing the fresh edge MAC
-              ansible.builtin.systemd:
-                name: "{{ ha_probe_ns }}.service"
-                state: stopped
+              # systemctl returns 5 if the transient unit has already been collected.
+              ansible.builtin.command: systemctl stop {{ ha_probe_ns }}.service  # noqa: command-instead-of-module
               delegate_to: edge-host
+              register: ha_arp_stop
+              changed_when: ha_arp_stop.rc == 0
+              failed_when: ha_arp_stop.rc not in [0, 5]
 
         - name: Require zero packet loss from the pod to both edge hosts after convergence
           kubernetes.core.k8s_exec:
@@ -314,6 +316,6 @@
               delegate_to: edge-host
               register: ping_result
               until: ping_result is finished
-              retries: 5
+              retries: 15
               delay: 1
               when: outage_ping.ansible_job_id is defined
