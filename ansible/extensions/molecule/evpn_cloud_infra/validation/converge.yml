@@ -197,3 +197,10 @@
       loop_control:
         loop_var: _validation_case
         label: "{{ _validation_case.0.description }} ({{ _validation_case.1 }})"
+
+    - name: Check multihoming peer ASNs
+      ansible.builtin.include_tasks: ../../resources/validation/multihoming_asns.yml
+      vars:
+        _validation_role: network.evpn_gateway.evpn_cloud_infra
+        _expected_rejection: two multihoming appliances with distinct addresses and ASNs
+        private_ip: "{{ _valid.private_ip }}"

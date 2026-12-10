@@ -1,0 +1,38 @@
+---
+# Run last so earlier cases keep their single-host inventory. onprem-inputs is the
+# appliance scenario's target and the first inventory peer in the relay scenario.
+- name: Add a multihoming pair with distinct VTEPs and on-prem ASNs
+  ansible.builtin.add_host:
+    name: "{{ item.name }}"
+    groups: onprem_appliances
+    tunnel: {type: direct-connect, onprem_ip: "{{ item.ip }}", cloud_ip: 10.44.44.2}
+    bgp: "{{ _valid.bgp | combine({'onprem_asn': item.asn}) }}"
+  loop:
+    - {name: onprem-inputs, ip: 10.44.44.1, asn: 65044}
+    - {name: onprem-peer, ip: 10.44.44.3, asn: 65045}
+
+- name: Accept the pair with distinct on-prem ASNs
+  ansible.builtin.include_role:
+    name: "{{ _validation_role }}"
+    tasks_from: validate
+  vars:
+    tunnel: "{{ hostvars['onprem-inputs'].tunnel }}"
+    bgp: "{{ _valid.bgp }}"
+    stretches: "{{ _valid.stretches }}"
+
+- name: Give the peer the first appliance's ASN
+  ansible.builtin.add_host:
+    name: onprem-peer
+    bgp: "{{ hostvars['onprem-inputs'].bgp }}"
+
+- name: Require the role to reject the shared on-prem ASN
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/reject_case.yml"
+  vars:
+    _case:
+      description: a multihoming pair with the same on-prem ASN
+      vars:
+        tunnel: "{{ hostvars['onprem-inputs'].tunnel }}"
+      expect: "{{ _expected_rejection }}"
+  loop: [validate, main]
+  loop_control:
+    loop_var: _entry_point
