@@ -34,41 +34,14 @@
 
     # The sessions drop with the fault and come back some time after it is removed, and not every health check
     # waits for that. Wait for both ends to show their EVPN sessions Established with prefixes received, then check once.
-    - name: Wait for the relay's EVPN session to the appliance
+    - name: Wait for the relay's and the appliance's BGP sessions
+      ansible.builtin.include_tasks: bgp_sessions_up.yml
       vars:
-        _peer: >-
-          {{ ((evpn_tests_relay_evpn.stdout | from_json).get('peers', {})).get(evpn_tests_vtep, {}) }}
-      ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
-      delegate_to: "{{ evpn_tests_relay }}"
-      become: true
-      register: evpn_tests_relay_evpn
-      changed_when: false
-      until: >-
-        evpn_tests_relay_evpn.rc == 0 and evpn_tests_relay_evpn.stdout is match('^\s*\{')
-        and _peer.get('state') == 'Established' and (_peer.get('pfxRcd', 0) | int) > 0
-      retries: 30
-      delay: 5
-
-    - name: Wait for the appliance's EVPN sessions
-      vars:
-        _peers: >-
-          {{ ((evpn_tests_appliance_evpn.stdout | from_json).get('peers', {})).values() | list }}
-      ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
-      delegate_to: "{{ evpn_tests_appliance }}"
-      become: true
-      register: evpn_tests_appliance_evpn
-      changed_when: false
-      until: >-
-        evpn_tests_appliance_evpn.rc == 0 and evpn_tests_appliance_evpn.stdout is match('^\s*\{')
-        and _peers | length > 0 and _peers | selectattr('state', '==', 'Established')
-        | selectattr('pfxRcd', 'defined') | selectattr('pfxRcd', '>', 0) | list | length == _peers | length
-      retries: 30
-      delay: 5
+        bgp_sessions_up_hosts: ["{{ evpn_tests_relay }}", "{{ evpn_tests_appliance }}"]
 
     # Unlimited: relay and appliance must both be healthy again before the next fault.
     - name: Require the health check to pass after recovery
       ansible.builtin.command:
         argv: "{{ evpn_tests_health_argv }}"
       environment: "{{ evpn_tests_health_env }}"
-      register: evpn_tests_recovered
       changed_when: false
