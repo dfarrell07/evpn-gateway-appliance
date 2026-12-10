@@ -26,11 +26,8 @@
       kind: ClusterUserDefinedNetwork
       metadata: "{{ _removed_cudns[0].metadata | dict2items | selectattr('key', 'in', ['name', 'labels']) | items2dict }}"
       spec: "{{ _removed_cudns[0].spec }}"
-    # Every kind node's VTEP, read as evpn_routes does, so a node whose speaker is down cannot drop out of the checks.
-    _vteps: >-
-      {{ _nodes.resources | map(attribute='metadata.annotations', default={}) | map('dict2items') | flatten
-         | selectattr('key', 'equalto', 'k8s.ovn.org/vteps') | map(attribute='value') | map('from_json')
-         | map(attribute='ega-vtep.ips') | flatten | ansible.utils.ipv4 }}
+    # Every kind node's VTEP, so a node whose speaker is down cannot drop out of the checks.
+    _vteps: "{{ evpn_kind_workload_nodes.vteps | map('from_json') | map(attribute='ega-vtep.ips') | flatten | ansible.utils.ipv4 }}"
   tasks:
     - name: Read the cluster's CUDNs
       kubernetes.core.k8s_info:
@@ -56,17 +53,15 @@
     - name: Remove and recreate the CUDN, always leaving it in place
       block:
         - name: Get the workload VTEPs
-          kubernetes.core.k8s_info:
-            kind: Node
-          register: _nodes
-          failed_when: _nodes.resources | default([]) | length == 0
-          delegate_to: localhost
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: nodes
 
         # An empty list would make every present/absent check below pass without looking at anything.
         - name: Require one workload VTEP address per kind node
           ansible.builtin.assert:
-            that: _vteps | length == _nodes.resources | length
-            fail_msg: "Found {{ _vteps | length }} VTEP addresses for {{ _nodes.resources | length }} kind nodes: {{ _vteps }}."
+            that: _vteps | length == evpn_kind_workload_nodes.names | length
+            fail_msg: "Found {{ _vteps | length }} VTEP addresses for {{ evpn_kind_workload_nodes.names | length }} kind nodes: {{ _vteps }}."
 
         - name: Put a pod on the stretch that stays
           ansible.builtin.include_role:

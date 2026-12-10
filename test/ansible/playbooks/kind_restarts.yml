@@ -1,0 +1,147 @@
+---
+# Kind scenario, last: kill FRR on the appliance, then on the relay. After
+# each crash both stretches must select fresh (not stale) host and pod Type-2
+# routes again and pass traffic both ways with no warm-up, without a scripted
+# ARP or ping from the simulated hosts first. Nothing observes the stale paths a
+# peer holds while the new FRR comes up, so this shows recovery after a crash,
+# not that graceful restart kept the routes. Before each crash, refresh the
+# simulated hosts' bindings so recovery starts with the bridge MACs present.
+# The pods are removed even when a check fails.
+- name: Crash FRR on the appliance and recheck both stretches
+  hosts: onprem
+  any_errors_fatal: true
+  gather_facts: false
+  tasks:
+    - name: Crash the appliance's FRR, removing the workloads on failure
+      block:
+        - name: Apply each stretch's workload pod
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: create_pod
+          loop: "{{ evpn_stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+
+        # Also refreshes each simulated host's MAC and IP on the appliance.
+        - name: Check each stretch before the crash
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_onprem_l2_reachability
+          loop: "{{ evpn_stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+
+        - name: Kill the appliance's FRR and wait for its sessions
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_frr_crash
+
+        # The relay, the appliance's graceful-restart helper, would otherwise
+        # keep passing the pre-crash host routes on to the kind speakers.
+        - name: Wait for the relay to replace each host's stale route with the appliance's new advertisement
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: relay_host_routes
+          vars:
+            relay_host_routes_retries: 36
+            relay_host_routes_delay: 5
+
+        - name: Run the appliance health check
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_onprem_appliance
+            tasks_from: health_check
+            apply:
+              become: true
+
+        - name: Check each stretch after the appliance's crash
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_onprem_l2_reachability
+          vars:
+            l2_recovery: true
+          loop: "{{ evpn_stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+      rescue:
+        - &remove_pods
+          name: Remove each stretch's workload pod
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: delete_pod
+          loop: "{{ evpn_stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+
+        - &reraise
+          name: Fail with the original error
+          ansible.builtin.fail:
+            msg: "{{ ansible_failed_task.name }}: {{ ansible_failed_result.msg | default(ansible_failed_result) }}"
+
+- name: Crash FRR on the relay
+  hosts: cloud_infra
+  any_errors_fatal: true
+  gather_facts: false
+  tasks:
+    - name: Crash the relay's FRR, removing the workloads on failure
+      block:
+        - name: Kill the relay's FRR and wait for its sessions
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_frr_crash
+
+        # The relay health check expects every running speaker as a peer.
+        - name: Rediscover the running speakers
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_cloud_infra
+            tasks_from: discover_peers
+
+        - name: Get the kind nodes
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: nodes
+
+        - name: Require a running speaker on every kind node
+          ansible.builtin.assert:
+            that: groups['cloud_workload'] | sort == evpn_kind_workload_nodes.names
+            fail_msg: "Kind nodes {{ evpn_kind_workload_nodes.names }}, discovered speakers {{ groups['cloud_workload'] | sort }}."
+
+        - name: Run the relay health check
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_cloud_infra
+            tasks_from: health_check
+            apply:
+              become: true
+      rescue:
+        - *remove_pods
+        - *reraise
+
+- name: Recheck both stretches after the relay's crash
+  hosts: onprem
+  any_errors_fatal: true
+  gather_facts: false
+  tasks:
+    - name: Check both stretches, always removing the workloads
+      block:
+        # The kind speakers and the appliance were the relay's helpers: only
+        # non-stale routes count.
+        - name: Check each stretch after the relay's crash
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_onprem_l2_reachability
+          vars:
+            l2_recovery: true
+          loop: "{{ evpn_stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+      always:
+        - *remove_pods
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=kind-restarts

@@ -310,12 +310,25 @@ class Command(unittest.TestCase):
         returncode, output = self.run_sample("0", grace=("--grace", "10"), marker="0.5\n")
         self.assertEqual(returncode, 0, output)
 
+    def test_no_warmup_sends_one_batch_and_no_probe(self):
+        Path(self.tmp.name, "ping").write_text(BATCH_STUB)
+        proc = subprocess.run([sys.executable, HELPER, "--no-warmup", "-t", "1", "10.42.1.5"], env=self.env,
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(Path(self.tmp.name, "calls").read_text().split(), ["5"])
+
     def test_the_default_sends_a_warm_up_probe_first(self):
         Path(self.tmp.name, "ping").write_text(BATCH_STUB)
         proc = subprocess.run([sys.executable, HELPER, "-t", "1", "10.42.1.5"], env=self.env,
                               capture_output=True, text=True, timeout=10)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(Path(self.tmp.name, "calls").read_text().split(), ["2", "5"])
+
+    def test_no_warmup_is_rejected_with_a_sample(self):
+        proc = subprocess.run([sys.executable, HELPER, "--no-warmup", "--sample", self.tmp.name, "--bound", "0",
+                               "10.42.1.5"], env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("not to --sample", proc.stderr)
 
     def test_judge_reads_a_pod_batch_from_stdin(self):
         for summary, returncode in (("5 packets transmitted, 5 packets received, 0% packet loss", 0),
