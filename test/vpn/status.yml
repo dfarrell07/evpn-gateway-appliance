@@ -1,0 +1,10 @@
+---
+- name: Require every VPN tunnel to be UP
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run the VPN tunnel status check
+      ansible.builtin.include_role:
+        name: vpn_provision
+        tasks_from: vpn_status
