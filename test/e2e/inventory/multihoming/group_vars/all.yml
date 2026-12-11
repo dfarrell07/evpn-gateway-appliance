@@ -1,6 +1,10 @@
 ---
 # Common values for the emulated multihoming fabric. Per-appliance underlay
 # addresses and ASNs remain in hosts.yml because they are intentionally unique.
+# After a relay outage the speakers reconnect on FRR's 120-second connect-retry timer, so the route
+# check polls for up to 120 s instead of its default 40 s.
+evpn_routes_retries: 60
+
 evpn_stretches:
   - vlan: 100
     name: production
@@ -30,3 +34,5 @@ evpn_aws_infra_vpc_cidr: 10.100.0.0/16
 evpn_aws_workload_vpc_cidr: 10.89.0.0/24
 evpn_bgp_workload_namespace: frr-k8s-system
 evpn_bgp_workload_label: app=frr-k8s
+# The nodes of the ega-multihoming containerlab cluster; the EVPN route check waits for exactly these and their VTEPs.
+kind_nodes: [ega-multihoming-control-plane, ega-multihoming-worker, ega-multihoming-worker2]

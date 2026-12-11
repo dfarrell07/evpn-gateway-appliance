@@ -1,0 +1,36 @@
+[
+  {
+    "ifname": "vxlan10100",
+    "linkinfo": {
+      "info_kind": "vxlan",
+      "info_data": {
+        "id": 10100,
+        "local": "10.44.44.1",
+        "learning": false
+      },
+      "info_slave_kind": "bridge",
+      "info_slave_data": {
+        "learning": false
+      }
+    }
+  },
+  {
+    "ifname": "vxlan10200",
+    "linkinfo": {
+      "info_kind": "vxlan",
+      "info_data": {
+        "id": 10200,
+        "local": "10.44.44.1",
+        "learning": false
+      },
+      "info_slave_kind": "bridge",
+      "info_slave_data": {
+        "learning": false
+      }
+    }
+  },
+  {
+    "ifname": "eth0",
+    "linkinfo": {}
+  }
+]
