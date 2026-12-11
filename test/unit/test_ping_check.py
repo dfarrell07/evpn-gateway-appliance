@@ -45,6 +45,10 @@ class JudgeBatch(unittest.TestCase):
                         "5 packets transmitted, 5 packets received, 0% packet loss"):  # busybox
             self.assertIsNone(ping_check.judge_batch(IPUTILS.format(summary=summary)), summary)
 
+    def test_crlf_output_from_a_pty_passes(self):
+        text = IPUTILS.format(summary="3 packets transmitted, 3 received, 0% packet loss, time 414ms")
+        self.assertIsNone(ping_check.judge_batch(text.replace("\n", "\r\n")))
+
     def test_loss_duplicates_errors_and_empty_batches_fail(self):
         for summary, reason in (
                 ("5 packets transmitted, 4 received, 20% packet loss, time 4005ms", "4 of 5"),
