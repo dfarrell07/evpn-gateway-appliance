@@ -201,3 +201,11 @@
             path: "{{ ping_sample.dir }}"
             state: absent
           when: ping_sample is defined
+
+# healthcheck.yml, next in dx.env, checks the EVPN routes and the VMs' traffic.
+- name: Require the product health check to pass after the DX faults
+  hosts: cloud_infra:onprem_appliances
+  become: true
+  gather_facts: false
+  roles:
+    - network.evpn_gateway.evpn_health_check
