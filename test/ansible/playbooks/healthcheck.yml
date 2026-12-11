@@ -34,6 +34,12 @@
   hosts: onprem_appliances
   become: true
   tasks:
+    # First, so that it does not run on the heels of the tunnel outage that ends the IPsec checks below.
+    - name: Check that frames at the MTU budget cross without fragmenting
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: frame_budget
+
     - name: Run simulated-VM health checks
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
