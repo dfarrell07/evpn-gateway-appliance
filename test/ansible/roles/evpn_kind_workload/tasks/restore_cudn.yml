@@ -1,0 +1,26 @@
+# Leaves the CUDN `evpn_kind_workload_cudn` present, whether it exists, is gone, or is still terminating from an interrupted run.
+- name: "CUDN [k8s]: wait for a deletion in progress to finish"
+  kubernetes.core.k8s_info:
+    api_version: k8s.ovn.org/v1
+    kind: ClusterUserDefinedNetwork
+    name: "{{ evpn_kind_workload_cudn.metadata.name }}"
+  register: _restore_cudn
+  until: >-
+    _restore_cudn.resources is defined
+    and _restore_cudn.resources | selectattr('metadata.deletionTimestamp', 'defined') | list | length == 0
+  retries: 36
+  delay: 5
+  delegate_to: localhost
+  run_once: true
+
+- name: "CUDN [k8s]: apply the CUDN and wait for its network"
+  kubernetes.core.k8s:
+    state: present
+    definition: "{{ evpn_kind_workload_cudn }}"
+    wait: true
+    wait_condition:
+      type: NetworkCreated
+      status: "True"
+    wait_timeout: 180
+  delegate_to: localhost
+  run_once: true

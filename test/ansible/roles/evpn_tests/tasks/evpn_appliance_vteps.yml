@@ -1,0 +1,34 @@
+# On the appliance, for stretch `l2_stretch`: the imported Type-3 routes and the VXLAN
+# flood list hold every VTEP in `evpn_tests_vteps` (`evpn_tests_vteps_present`) or none.
+# Only those addresses count, so the appliance's own Type-3 route is ignored.
+- name: "VTEP [onprem]: check the VNI's Type-3 routes from the workload VTEPs"
+  vars:
+    _found: >-
+      {{ (_vtep_routes.stdout | from_json).values() | selectattr('paths', 'defined') | map(attribute='paths') | flatten
+         | selectattr('ip', 'defined') | map(attribute='ip') | intersect(evpn_tests_vteps) }}
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, "show bgp l2vpn evpn route vni {{ 10000 + l2_stretch.vlan }} type multicast json"]
+  register: _vtep_routes
+  until: >-
+    _vtep_routes.rc == 0 and _vtep_routes.stdout is match('\s*\{')
+    and _found | sort == (evpn_tests_vteps | sort if evpn_tests_vteps_present else [])
+  retries: 36
+  delay: 5
+  changed_when: false
+  become: true
+
+# The all-zero MAC entries of the VXLAN port are where the appliance floods the VNI.
+- name: "VTEP [onprem]: check the VNI's kernel flood list"
+  vars:
+    _found: >-
+      {{ _vtep_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', '00:00:00:00:00:00')
+         | selectattr('dst', 'defined') | map(attribute='dst') | intersect(evpn_tests_vteps) }}
+  ansible.builtin.command: bridge -j fdb show brport vxlan{{ 10000 + l2_stretch.vlan }}
+  register: _vtep_fdb
+  until: >-
+    _vtep_fdb.rc == 0
+    and _found | sort == (evpn_tests_vteps | sort if evpn_tests_vteps_present else [])
+  retries: 36
+  delay: 5
+  changed_when: false
+  become: true

@@ -1,0 +1,114 @@
+---
+# Kind scenario, after kind_day2_verify (CORENET-7513): delete the production CUDN,
+# require the appliance to forget the workload VTEPs in its VNI and keep staging's,
+# then recreate it from the definition the cluster held. evpn_routes runs next.
+- name: Verify that removing and recreating a CUDN withdraws and restores its VTEPs
+  hosts: onprem_appliances
+  gather_facts: false
+  vars:
+    _removed: "{{ stretches | selectattr('name', 'equalto', 'production') | first }}"
+    _kept: "{{ stretches | selectattr('name', 'equalto', 'staging') | first }}"
+    _removed_cudns: >-
+      {{ _cudns.resources | default([]) | selectattr('spec.network.evpn.macVRF.vni', 'defined')
+         | selectattr('spec.network.evpn.macVRF.vni', 'equalto', 10000 + _removed.vlan) | list }}
+    # Without the fields the server sets, so it can be applied again.
+    _cudn:
+      apiVersion: k8s.ovn.org/v1
+      kind: ClusterUserDefinedNetwork
+      metadata: "{{ _removed_cudns[0].metadata | dict2items | selectattr('key', 'in', ['name', 'labels']) | items2dict }}"
+      spec: "{{ _removed_cudns[0].spec }}"
+    # Every kind node, so a node whose speaker is down cannot drop out of the checks.
+    _vteps: >-
+      {{ _nodes.resources | map(attribute='status.addresses') | flatten | selectattr('type', 'equalto', 'InternalIP')
+         | map(attribute='address') | ansible.utils.ipv4 }}
+  tasks:
+    - name: Read the cluster's CUDNs
+      kubernetes.core.k8s_info:
+        api_version: k8s.ovn.org/v1
+        kind: ClusterUserDefinedNetwork
+      register: _cudns
+      delegate_to: localhost
+
+    - name: Require the CUDN of the stretch to remove, to recreate it from
+      ansible.builtin.assert:
+        that: _removed_cudns | length == 1
+        fail_msg: "Expected one CUDN with VNI {{ 10000 + _removed.vlan }}; apply the kind scenario's CUDN first."
+
+    - name: Let an interrupted run's deletion finish and restore the CUDN
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_kind_workload
+        tasks_from: restore_cudn
+      vars:
+        evpn_kind_workload_cudn: "{{ _cudn }}"
+
+    - name: Remove and recreate the CUDN, always leaving it in place
+      block:
+        - name: Get the workload VTEPs
+          kubernetes.core.k8s_info:
+            kind: Node
+          register: _nodes
+          failed_when: _nodes.resources | default([]) | length == 0
+          delegate_to: localhost
+
+        - name: Check that the appliance has the VTEPs before the removal
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_appliance_vteps
+          vars:
+            l2_stretch: "{{ _removed }}"
+            evpn_tests_vteps: "{{ _vteps }}"
+            evpn_tests_vteps_present: true
+
+        - name: Delete the CUDN and wait until it is gone
+          kubernetes.core.k8s:
+            state: absent
+            definition: "{{ _cudn }}"
+            wait: true
+            wait_timeout: 180
+          delegate_to: localhost
+
+        - name: Check that the appliance forgets the VTEPs
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_appliance_vteps
+          vars:
+            l2_stretch: "{{ _removed }}"
+            evpn_tests_vteps: "{{ _vteps }}"
+            evpn_tests_vteps_present: false
+
+        - name: Check that the appliance keeps the other stretch's VTEPs
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_appliance_vteps
+          vars:
+            l2_stretch: "{{ _kept }}"
+            evpn_tests_vteps: "{{ _vteps }}"
+            evpn_tests_vteps_present: true
+
+        - name: Recreate the CUDN
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: restore_cudn
+          vars:
+            evpn_kind_workload_cudn: "{{ _cudn }}"
+
+        - name: Check that the appliance has the VTEPs again
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_appliance_vteps
+          vars:
+            l2_stretch: "{{ _removed }}"
+            evpn_tests_vteps: "{{ _vteps }}"
+            evpn_tests_vteps_present: true
+
+      always:
+        - name: Restore the CUDN
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: restore_cudn
+          vars:
+            evpn_kind_workload_cudn: "{{ _cudn }}"
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=cudn-lifecycle
