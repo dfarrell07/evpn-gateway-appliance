@@ -244,6 +244,8 @@ convergence. Cleanup restores the access link and connections in `always`, follo
 recovery checks; every wait is bounded. The lane does not prove IKE/ESP proposal compatibility with AWS (the simulator copies
 the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP, route limits, or failover
 after silent loss of a single tunnel (the fault uses an orderly IKE delete).
+Numbered echoes from A's VTEP to the relay run through each single-tunnel cut; their losses must
+span at most 10 s.
 Its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
 after a tunnel is replaced or torn down. It ends with the product teardown and a check that the appliance's
 four VPC policy rules (checked after deploy), XFRM policies, states and interfaces are gone,
@@ -259,6 +261,8 @@ router, transit VIF and DX gateway, in `safe` MTU mode. It does not prove the AW
 Connect checks, VIF BGP, MD5, route limits or failover.
 With TGW eth3 at MTU 1549, small pings must pass and the relay's DF check must fail. At 1550 the relay's DF check must pass.
 With the workload-facing TGW eth2 at MTU 1549, the appliance's DF check to the workload VTEP must fail, and at 1550 it must pass.
+Numbered echoes from a VM to its cloud gateway run through the carrier loss; their losses must span
+at most 180 s.
 During carrier loss, route lookups for both VPCs must hit the kernel blackhole. After recovery the appliance must have an
 Established EVPN session to the relay and ping both peers without loss. Teardown must remove both VPCs' FRR routes and policy rules.
 

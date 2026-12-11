@@ -46,6 +46,16 @@
     responder_deleted: >-
       {{ ('"ega-aws-sim-' ~ active_id ~ '"') not in evpn_multihoming_test_loaded_responders.stdout }}
   block:
+    # The relay path decides the active tunnel. The bound is not measured yet.
+    - name: Send numbered echoes to the relay through the cut
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: appliance-a
+        ping_sample_args: -I {{ failed_vtep }} {{ hostvars['relay'].private_ip }}
+        ping_sample_bound: 10
+
     - name: Delete the active tunnel's responder on the TGW
       ansible.builtin.command: timeout 15 ipsec auto --delete ega-aws-sim-{{ active_id }}
       delegate_to: tgw
@@ -68,10 +78,22 @@
       vars:
         relay_devices: ["{{ surviving_device }}"]
 
+    - name: Require every numbered echo through the cut answered within the bound
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
+
     - name: Record that the single-tunnel check passed
       ansible.builtin.set_fact:
         evpn_multihoming_test_single_tunnel_passed: true
   always:
+    - name: End a ping sample that a failed step left running
+      ansible.builtin.file:
+        path: "{{ ping_sample.dir }}"
+        state: absent
+      delegate_to: appliance-a
+      when: ping_sample is defined
+
     - name: Read the TGW's loaded connections after the single-tunnel fault
       ansible.builtin.command: timeout 10 ipsec connectionstatus
       delegate_to: tgw
@@ -150,6 +172,15 @@
             - evpn_multihoming_test_before_cut.rc == 0
             - (evpn_multihoming_test_before_cut.stdout | from_json | first).dev == ('ipsec' ~ other_id)
 
+        - name: Send numbered echoes to the relay through the cut
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_start
+          vars:
+            ping_sample_host: appliance-a
+            ping_sample_args: -I {{ failed_vtep }} {{ hostvars['relay'].private_ip }}
+            ping_sample_bound: 10
+
         # Delete, rather than down, prevents the initiator from reconnecting during the fault.
         - name: Delete the responder of the tunnel that stayed up
           ansible.builtin.command: timeout 15 ipsec auto --delete ega-aws-sim-{{ other_id }}
@@ -172,7 +203,19 @@
           ansible.builtin.include_tasks: ipsec_relay_path.yml
           vars:
             relay_devices: ["{{ evpn_multihoming_test_active_device }}"]
+
+        - name: Require every numbered echo through the cut answered within the bound
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_check
       always:
+        - name: End a ping sample that a failed step left running
+          ansible.builtin.file:
+            path: "{{ ping_sample.dir }}"
+            state: absent
+          delegate_to: appliance-a
+          when: ping_sample is defined
+
         - name: Remove the temporary BGP path preference
           ansible.builtin.command: '{{ underlay_config }} -c "no neighbor {{ other_peer }} weight"'
           delegate_to: appliance-a

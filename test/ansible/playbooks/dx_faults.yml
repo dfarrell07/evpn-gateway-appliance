@@ -112,68 +112,92 @@
         - name: Expire the appliance's cached path MTU
           ansible.builtin.command: ip -4 route flush cache
           changed_when: true
-    - name: Exercise carrier loss as seen by the appliance
+    # The relay's EVPN session may take FRR's 120 s connect retry to come back. The bound is not measured yet.
+    - name: Send numbered echoes from a VM through the carrier loss
       block:
-        - name: Save the TGW return route, which link down deletes
-          ansible.builtin.command: ip -4 route show exact {{ tunnel.network_cidr }} dev eth3
-          register: tgw_route
-          delegate_to: tgw
-          changed_when: false
-          failed_when: tgw_route.rc != 0 or tgw_route.stdout_lines | length != 1
-        - name: Take the TGW's DX link down
-          ansible.builtin.command: ip link set dev eth3 down
-          delegate_to: tgw
-          changed_when: true
-        - name: Wait for the main table to have no VPC routes and require both policy rules per VPC
+        - name: Start the numbered ping sample
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_start
+          vars:
+            ping_sample_host: "{{ inventory_hostname }}"
+            ping_sample_netns: "vm-{{ stretches[0].name }}"
+            ping_sample_args: "{{ stretches[0].cloud_gateway }}"
+            ping_sample_bound: 180
+
+        - name: Exercise carrier loss as seen by the appliance
+          block:
+            - name: Save the TGW return route, which link down deletes
+              ansible.builtin.command: ip -4 route show exact {{ tunnel.network_cidr }} dev eth3
+              register: tgw_route
+              delegate_to: tgw
+              changed_when: false
+              failed_when: tgw_route.rc != 0 or tgw_route.stdout_lines | length != 1
+            - name: Take the TGW's DX link down
+              ansible.builtin.command: ip link set dev eth3 down
+              delegate_to: tgw
+              changed_when: true
+            - name: Wait for the main table to have no VPC routes and require both policy rules per VPC
+              ansible.builtin.shell: |
+                set -eo pipefail
+                routes=$(ip -4 route show table main root {{ item }})
+                test -z "$routes"
+                ip -4 rule show pref {{ 3000 + 2 * vpc_index }} to {{ item }} |
+                  grep -wF 'from all to {{ item }} lookup main suppress_prefixlength {{ (item | ansible.utils.ipaddr('prefix')) - 1 }}'
+                ip -4 rule show pref {{ 3001 + 2 * vpc_index }} to {{ item }} | grep -E 'from all to {{ item }} (lookup main )?blackhole'
+              loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] }}"
+              loop_control:
+                index_var: vpc_index
+              changed_when: false
+              retries: 6
+            - name: Wait for both VPCs to hit the kernel blackhole from the VTEP and management addresses
+              ansible.builtin.command: ip -4 route get {{ item.0 }} from {{ item.1 }}
+              loop: "{{ dx_peers | product([tunnel.onprem_ip, ansible_host]) }}"
+              changed_when: false
+              register: dx_lookup
+              failed_when: "dx_lookup.rc == 0 or 'RTNETLINK answers: Invalid argument' not in dx_lookup.stderr"
+              retries: 6
+          always:
+            - name: Bring the TGW link up
+              ansible.builtin.command: ip link set dev eth3 up
+              delegate_to: tgw
+              changed_when: true
+            - name: Restore the TGW return route
+              ansible.builtin.command: ip -4 route replace {{ tgw_route.stdout }} dev eth3
+              delegate_to: tgw
+              changed_when: true
+              when: tgw_route.stdout_lines | default([]) | length == 1
+        - name: Wait for both FRR routes over the uplink and check their policy rules before teardown
           ansible.builtin.shell: |
             set -eo pipefail
-            routes=$(ip -4 route show table main root {{ item }})
-            test -z "$routes"
-            ip -4 rule show pref {{ 3000 + 2 * vpc_index }} to {{ item }} |
-              grep -wF 'from all to {{ item }} lookup main suppress_prefixlength {{ (item | ansible.utils.ipaddr('prefix')) - 1 }}'
-            ip -4 rule show pref {{ 3001 + 2 * vpc_index }} to {{ item }} | grep -E 'from all to {{ item }} (lookup main )?blackhole'
-          loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] }}"
-          loop_control:
-            index_var: vpc_index
+            ip route get {{ item.1 }} from {{ tunnel.onprem_ip }} | grep -wF 'via {{ tunnel.next_hop }} dev eth1'
+            ip route show exact {{ item.0 }} proto 196 | grep -wF 'via {{ tunnel.next_hop }} dev eth1'
+            ip -4 rule show to {{ item.0 }} |
+              grep -wF 'from all to {{ item.0 }} lookup main suppress_prefixlength {{ (item.0 | ansible.utils.ipaddr('prefix')) - 1 }}'
+            ip -4 rule show to {{ item.0 }} | grep -E 'from all to {{ item.0 }} (lookup main )?blackhole'
+          loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] | zip(dx_peers) }}"
           changed_when: false
-          retries: 6
-        - name: Wait for both VPCs to hit the kernel blackhole from the VTEP and management addresses
-          ansible.builtin.command: ip -4 route get {{ item.0 }} from {{ item.1 }}
-          loop: "{{ dx_peers | product([tunnel.onprem_ip, ansible_host]) }}"
+          retries: 24
+        - name: Wait for the appliance's EVPN BGP session to the relay to be Established
+          ansible.builtin.command: timeout 5 podman exec frr vtysh -c 'show bgp l2vpn evpn summary json'
+          register: dx_evpn
+          until: >-
+            dx_evpn.rc == 0 and dx_evpn.stdout is match('^\s*\{') and
+            (dx_evpn.stdout | from_json).get('peers', {}).get(relay_ip, {}).get('state') == 'Established'
           changed_when: false
-          register: dx_lookup
-          failed_when: "dx_lookup.rc == 0 or 'RTNETLINK answers: Invalid argument' not in dx_lookup.stderr"
-          retries: 6
+          retries: 24
+        - name: Require zero loss from the VTEP over the recovered DX link
+          ansible.builtin.script: ping_check.py -W 1 -I {{ tunnel.onprem_ip }} {{ item }}
+          loop: "{{ dx_peers }}"
+          changed_when: false
+
+        - name: Require every numbered echo through the carrier loss answered within the bound
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_check
       always:
-        - name: Bring the TGW link up
-          ansible.builtin.command: ip link set dev eth3 up
-          delegate_to: tgw
-          changed_when: true
-        - name: Restore the TGW return route
-          ansible.builtin.command: ip -4 route replace {{ tgw_route.stdout }} dev eth3
-          delegate_to: tgw
-          changed_when: true
-          when: tgw_route.stdout_lines | default([]) | length == 1
-    - name: Wait for both FRR routes over the uplink and check their policy rules before teardown
-      ansible.builtin.shell: |
-        set -eo pipefail
-        ip route get {{ item.1 }} from {{ tunnel.onprem_ip }} | grep -wF 'via {{ tunnel.next_hop }} dev eth1'
-        ip route show exact {{ item.0 }} proto 196 | grep -wF 'via {{ tunnel.next_hop }} dev eth1'
-        ip -4 rule show to {{ item.0 }} |
-          grep -wF 'from all to {{ item.0 }} lookup main suppress_prefixlength {{ (item.0 | ansible.utils.ipaddr('prefix')) - 1 }}'
-        ip -4 rule show to {{ item.0 }} | grep -E 'from all to {{ item.0 }} (lookup main )?blackhole'
-      loop: "{{ [infra_vpc_cidr, workload_vpc_cidr] | zip(dx_peers) }}"
-      changed_when: false
-      retries: 24
-    - name: Wait for the appliance's EVPN BGP session to the relay to be Established
-      ansible.builtin.command: timeout 5 podman exec frr vtysh -c 'show bgp l2vpn evpn summary json'
-      register: dx_evpn
-      until: >-
-        dx_evpn.rc == 0 and dx_evpn.stdout is match('^\s*\{') and
-        (dx_evpn.stdout | from_json).get('peers', {}).get(relay_ip, {}).get('state') == 'Established'
-      changed_when: false
-      retries: 24
-    - name: Require zero loss from the VTEP over the recovered DX link
-      ansible.builtin.script: ping_check.py -W 1 -I {{ tunnel.onprem_ip }} {{ item }}
-      loop: "{{ dx_peers }}"
-      changed_when: false
+        - name: End a ping sample that a failed step left running
+          ansible.builtin.file:
+            path: "{{ ping_sample.dir }}"
+            state: absent
+          when: ping_sample is defined
