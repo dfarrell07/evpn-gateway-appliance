@@ -3,3 +3,7 @@
 # stretch the same VNIs need different values, or their VMs would collide across the stretch.
 evpn_onprem_appliance_sim_vm_host: 10
 evpn_onprem_appliance_sim_bridge: cpe-br
+# VTEPs other than this appliance's that receive each flooded frame of its VNIs: every workload VTEP and every peer
+# appliance. Derive it from the inventory, never from the appliance's own flood list or Type-3 routes: a missing VTEP
+# would then lower the expectation of the check that exists to catch it. A lane without cloud_workload hosts sets it.
+evpn_onprem_appliance_sim_remote_vteps: "{{ groups.get('cloud_workload', []) | length + groups['onprem'] | length - 1 }}"
