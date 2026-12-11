@@ -12,7 +12,7 @@
     # Inner IP packet bytes. WireGuard: wg0's 1420 less VXLAN's 50 (the networking spec). IPsec: AWS's 1446 less 50,
     # because this lab has no NAT-T; behind NAT-T the budget is 1388 (evpn_onprem_appliance's README).
     # This is the most the transport carries, not the MTU workloads are given: the ipsec inventory declares that one,
-    # lower, as evpn_health_check_workload_mtu (1300).
+    # lower, as evpn_preflight_workload_mtu (1300).
     _budget: "{{ 1396 if tunnel.type | default('wireguard') == 'ipsec' else 1370 }}"
     _fabric: >-
       {{ groups['onprem_appliances'] + groups.get('cloud_infra', []) + groups.get('cloud_workload', []) }}

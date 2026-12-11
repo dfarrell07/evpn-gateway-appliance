@@ -15,9 +15,22 @@ After the deploy, the scenario runs `network.evpn_gateway_test.evpn_l2_reachabil
 with an agnhost pod on the primary CUDN. The appliance must select the pod's Type-2 route
 via the pod node's VTEP, and that node the simulated host's route via the appliance VTEP.
 Each side's VXLAN FDB entry must point the remote MAC at the remote VTEP, and no entry
-for it may be kernel-learned, before or after the traffic. Ping at TTL 1 and HTTP must
+for it may be kernel-learned, before or after the traffic. Ping at TTL 1, HTTP and UDP must
 then pass between the host and the pod in both directions. Each ping first waits for a
 reply, then every echo of one five-echo batch must be answered once.
+
+A ping from the pod at its own MTU, read from the pod at run time and capped at the path budget
+(1370 bytes: `wg0`'s 1420 less VXLAN's 50), must arrive with DF set, and no IPv4 fragment may come
+off `wg0` on the appliance or relay. Where the inventory declares the workload MTU
+(`evpn_preflight_workload_mtu`), the pod's MTU must equal it. Known gap (CORENET-7514): with a pod
+MTU above the budget the tunnel fragments a larger packet instead of dropping it, and no size between
+the budget and the pod's MTU is checked.
+
+A 3000-byte ping, which the pod itself splits, must reach the host. `setup-cluster.sh`
+turns bridge netfilter off in each node for this: with it on, the kernel drops such
+datagrams on the EVPN bridge. Its replies are not checked. Known gap (CORENET-7514): this
+setting differs from a production node's, which is not tested, so the check shows the
+forwarding path carries fragments, not that production nodes forward them.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
