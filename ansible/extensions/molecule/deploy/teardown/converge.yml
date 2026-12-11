@@ -15,6 +15,70 @@
   roles:
     - network.evpn_gateway.evpn_onprem_appliance
 
+# The teardown also removes these files, so check what the deploy did before it runs.
+- name: Verify the WireGuard deploy removed the IPsec files
+  hosts: onprem_appliances
+  gather_facts: false
+  tasks:
+    - name: Check the earlier IPsec files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/ipsec.d/ega-aws.conf
+        - /etc/ipsec.d/ega-aws.secrets
+        - /etc/ipsec.d/ega-aws.applied
+        - /etc/ipsec.d/ega-aws-link
+        - /etc/systemd/system/ipsec.service.d/ega-aws.conf
+      register: _ipsec_files
+
+    - name: No IPsec configuration or key remains
+      ansible.builtin.assert:
+        that: not item.stat.exists
+      loop: "{{ _ipsec_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+# Direct Connect needs no handoff, so it stands in for any transport other than WireGuard.
+- name: Switch the on-prem appliance from WireGuard to Direct Connect
+  hosts: onprem_appliances
+  tasks:
+    - name: Deploy with Direct Connect
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+      vars:
+        tunnel: {type: direct-connect, onprem_ip: 10.44.44.1, cloud_ip: 10.44.44.2}
+
+    - name: Check whether WireGuard is running
+      ansible.builtin.command: systemctl is-active wg-quick@wg0
+      register: _wg_active
+      changed_when: false
+      failed_when: false
+
+    - name: Check whether WireGuard starts at boot
+      ansible.builtin.command: systemctl is-enabled wg-quick@wg0
+      register: _wg_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Query the WireGuard interface
+      ansible.builtin.command: ip link show dev wg0
+      register: _wg_link
+      changed_when: false
+      failed_when: false
+
+    - name: The old tunnel and its routes are gone and will not return at boot
+      ansible.builtin.assert:
+        that:
+          - _wg_active.stdout == 'inactive'
+          - _wg_enabled.stdout == 'disabled'
+          - _wg_link.rc != 0
+
+# Also restores the WireGuard deployment that the teardown starts from.
+- name: Switch the on-prem appliance back to WireGuard
+  hosts: onprem_appliances
+  roles:
+    - network.evpn_gateway.evpn_onprem_appliance
+
 - name: Verify the teardown starting state
   hosts: onprem_appliances:cloud_infra
   gather_facts: false

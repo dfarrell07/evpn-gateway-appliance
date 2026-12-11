@@ -49,3 +49,73 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance
         tasks_from: nm_networking
+
+# IPsec adds the VTEP dummy and the VPC policy rules that live on its profile. Switching back must remove
+# both, or the old rules keep blackholing the VPCs. The stand-in tunnel address on lo stays throughout, and
+# verify then checks that config B survived the round trip.
+- name: Side effect — switch to IPsec and back
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../resources/modify_vars.yml
+  tasks:
+    - name: Reconcile for IPsec
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: nm_networking
+      vars:
+        tunnel: {type: ipsec, onprem_ip: 10.44.44.1}
+
+    - name: Read the VTEP address
+      ansible.builtin.command: ip -4 -o addr show dev ega-vtep
+      register: _vtep
+      changed_when: false
+
+    - name: Read the policy rules
+      ansible.builtin.command: ip -4 rule show
+      register: _rules
+      changed_when: false
+
+    - name: IPsec adds the VTEP dummy and a lookup and a blackhole rule for each VPC
+      vars:
+        _vpc_rules: "{{ _rules.stdout_lines | select('match', '^300[0-3]:') | list }}"
+      ansible.builtin.assert:
+        that:
+          - "' 10.44.44.1/32 ' in _vtep.stdout"
+          - _vpc_rules | length == 4
+          - _vpc_rules | select('search', 'to 10.100.0.0/16 ') | list | length == 2
+          - _vpc_rules | select('search', 'to 10.200.0.0/16 ') | list | length == 2
+          - _vpc_rules | select('search', 'blackhole') | list | length == 2
+        fail_msg: "VTEP: {{ _vtep.stdout }} rules: {{ _rules.stdout_lines }}"
+
+    - name: Reconcile for WireGuard again
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: nm_networking
+
+    - name: Query the VTEP dummy
+      ansible.builtin.command: ip link show dev ega-vtep
+      register: _vtep
+      changed_when: false
+      failed_when: false
+
+    - name: List NetworkManager connections
+      ansible.builtin.command: nmcli -t -f NAME connection show
+      register: _conns
+      changed_when: false
+
+    - name: Wait for the VPC policy rules to go
+      ansible.builtin.command: ip -4 rule show
+      register: _rules
+      until: _rules.stdout_lines | select('match', '^300[0-3]:') | list | length == 0
+      retries: 5
+      delay: 1
+      changed_when: false
+
+    - name: The VTEP dummy, its profile and the VPC rules are gone
+      ansible.builtin.assert:
+        that:
+          - _vtep.rc != 0
+          - "'ega-dummy-vtep' not in _conns.stdout_lines"
+          - _rules.stdout_lines | select('match', '^300[0-3]:') | list | length == 0
+        fail_msg: "IPsec leftovers: {{ _conns.stdout_lines }} {{ _rules.stdout_lines }}"
