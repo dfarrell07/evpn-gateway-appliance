@@ -1,0 +1,12 @@
+---
+# ARP suppression: run by the emulated scenario AFTER network.evpn_gateway.deploy, which leaves the standalone
+# workload VTEP in cloud_workload.
+- name: ARP for a workload address is answered by the appliance
+  hosts: onprem_appliances[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check ARP suppression
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: arp_suppression

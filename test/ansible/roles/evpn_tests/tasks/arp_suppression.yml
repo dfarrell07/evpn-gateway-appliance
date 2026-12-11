@@ -1,0 +1,134 @@
+---
+# The appliance answers ARP for a workload address from EVPN: a simulated on-prem host gets the endpoint's MAC and
+# no request crosses VXLAN to the workload VTEP. Withdrawing the endpoint's MAC/IP binding is the control: the same
+# requests then cross, which also shows that the counter counts. The endpoint is a temporary namespace behind the
+# standalone workload VTEP (the first cloud_workload host); both it and the counter are removed again.
+- name: ARP suppression for a workload endpoint
+  vars:
+    _arp_workload: "{{ groups['cloud_workload'][0] }}"
+    _arp_stretch: "{{ stretches[0] }}"
+    _arp_vni: "{{ 10000 + stretches[0].vlan }}"
+    _arp_ip: "{{ stretches[0].subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(50) }}"
+    _arp_prefix: "{{ stretches[0].subnet | ansible.utils.ipaddr('prefix') }}"
+    _arp_mac: "02:ee:6a:00:00:50"
+    _arp_crossed: >-
+      {{ (_arp_counter.stdout | from_json).nftables | selectattr('counter', 'defined')
+         | map(attribute='counter.packets') | first }}
+    _arp_repliers: >-
+      {{ _arp_reply.stdout | lower | regex_findall('reply from \S+ \[([0-9a-f:]+)\]') }}
+  block:
+    # Also clears what an interrupted run left behind.
+    - &arp_cleanup
+      name: "ARP [workload]: remove the test endpoint and counter"
+      ansible.builtin.shell: |
+        set -eu
+        ! nft list table netdev ega_arp >/dev/null 2>&1 || nft delete table netdev ega_arp
+        [ ! -e /sys/class/net/ega-arp ] || ip link del ega-arp
+        [ ! -e /run/netns/ega-arp ] || ip netns del ega-arp
+        ip neigh flush to {{ _arp_ip }} dev br-vni{{ _arp_vni }} nud all || true
+      delegate_to: "{{ _arp_workload }}"
+      changed_when: true
+
+    # Before adding the endpoint, so a leftover binding cannot satisfy the wait for the new one.
+    - &arp_dropped
+      name: "ARP [onprem]: wait for the appliance to drop the binding"
+      ansible.builtin.command: ip neigh show to {{ _arp_ip }} dev trunk.{{ _arp_stretch.vlan }} nud all
+      register: _arp_binding
+      until: _arp_mac not in _arp_binding.stdout
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    # The ping makes the VTEP learn the endpoint's address, which FRR advertises as a MAC/IP route.
+    - name: "ARP [workload]: add an endpoint behind the VTEP"
+      ansible.builtin.shell: |
+        set -eu
+        ip netns add ega-arp
+        ip link add ega-arp type veth peer name eth0 netns ega-arp
+        ip -n ega-arp link set eth0 address {{ _arp_mac }}
+        ip link set ega-arp master br-vni{{ _arp_vni }} up
+        ip -n ega-arp addr add {{ _arp_ip }}/{{ _arp_prefix }} dev eth0
+        ip -n ega-arp link set eth0 up
+        ip netns exec ega-arp ping -c 3 -W 2 {{ _arp_stretch.cloud_gateway }}
+      delegate_to: "{{ _arp_workload }}"
+      changed_when: true
+
+    # zebra installs remote bindings as extern_learn NOARP neighbors, which only "nud all" lists.
+    - name: "ARP [onprem]: wait for the appliance to hold the endpoint's binding from EVPN"
+      ansible.builtin.command: ip neigh show to {{ _arp_ip }} dev trunk.{{ _arp_stretch.vlan }} nud all
+      register: _arp_binding
+      until: _arp_mac in _arp_binding.stdout and 'extern_learn' in _arp_binding.stdout
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    # The appliance answers from the neighbor entry only once it also forwards to the MAC over VXLAN.
+    - name: "ARP [onprem]: wait for the appliance's forwarding entry for the endpoint"
+      ansible.builtin.command: bridge fdb show dev vxlan{{ _arp_vni }}
+      register: _arp_fdb
+      until: _arp_fdb.stdout_lines | select('search', _arp_mac) | select('search', 'extern_learn') | list | length > 0
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    - name: "ARP [workload]: count ARP requests for the endpoint arriving over VXLAN"
+      ansible.builtin.command:
+        argv: [nft, -f, "-"]
+        stdin: |
+          table netdev ega_arp {
+            counter crossed {}
+            chain arriving {
+              type filter hook ingress device "vxlan{{ _arp_vni }}" priority 0; policy accept;
+              arp operation request arp daddr ip {{ _arp_ip }} counter name "crossed"
+            }
+          }
+      delegate_to: "{{ _arp_workload }}"
+      changed_when: true
+
+    # -b keeps every request broadcast; arping would otherwise unicast after the first reply.
+    - &arp_request
+      name: "ARP [onprem]: the simulated host asks for the endpoint's address"
+      ansible.builtin.command:
+        argv: [ip, netns, exec, "vm-{{ _arp_stretch.name }}", arping, -b, -c, "3", -w, "5", -I, eth0, "{{ _arp_ip }}"]
+      register: _arp_reply
+      changed_when: false
+      failed_when: false # asserted below, with the output
+
+    - &arp_count
+      name: "ARP [workload]: read the counter"
+      ansible.builtin.command: nft -j list counter netdev ega_arp crossed
+      register: _arp_counter
+      delegate_to: "{{ _arp_workload }}"
+      changed_when: false
+
+    - name: "ARP [onprem]: assert the request was answered without crossing VXLAN"
+      ansible.builtin.assert:
+        that:
+          - _arp_repliers | unique == [_arp_mac]
+          - _arp_crossed | int == 0
+        fail_msg: >-
+          Expected replies only from {{ _arp_mac }} for {{ _arp_ip }} and no request at the workload VTEP while the
+          appliance holds the binding; {{ _arp_crossed }} request(s) crossed VXLAN. arping:
+          {{ _arp_reply.stdout }} {{ _arp_reply.stderr }}
+
+    - name: "ARP [workload]: withdraw the endpoint's MAC/IP binding"
+      ansible.builtin.command: ip neigh del {{ _arp_ip }} dev br-vni{{ _arp_vni }}
+      delegate_to: "{{ _arp_workload }}"
+      changed_when: true
+
+    - *arp_dropped
+    - *arp_request
+    - *arp_count
+
+    - name: "ARP [onprem]: assert the same request now crosses VXLAN"
+      ansible.builtin.assert:
+        that:
+          - _arp_repliers | unique == [_arp_mac]
+          - _arp_crossed | int > 0
+        fail_msg: >-
+          Control failed: without the binding, requests for {{ _arp_ip }} should cross VXLAN and be answered by
+          {{ _arp_mac }}, but the workload VTEP counted {{ _arp_crossed }}. arping:
+          {{ _arp_reply.stdout }} {{ _arp_reply.stderr }}
+
+  always:
+    - *arp_cleanup
