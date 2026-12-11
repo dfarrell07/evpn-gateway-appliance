@@ -1,17 +1,32 @@
 ---
 - name: Disconnect the selected appliance paths and verify failover
   block:
+    # The edge's LACP bond sends each echo identifier down one member (layer3+4), so an arbitrary ping may never
+    # cross appliance A. eth1 is the edge's link to A.
+    - name: Find an echo identifier that leaves the edge toward appliance A
+      ansible.builtin.shell: |
+        for id in $(seq 101 132); do
+          before=$(cat /sys/class/net/eth1/statistics/tx_packets)
+          ping -q -c 50 -i 0.01 -W 1 -e "$id" -I edge-br.100 {{ workload_ip }} >/dev/null || exit 1
+          after=$(cat /sys/class/net/eth1/statistics/tx_packets)
+          if [ $((after - before)) -ge 50 ]; then echo "$id"; exit 0; fi
+        done
+        echo "no identifier from 101 to 132 left through eth1" >&2
+        exit 1
+      delegate_to: edge-host
+      register: evpn_multihoming_test_echo_id
+      changed_when: false
+
     # Edge-initiated echoes cross the access link and return from the workload through the segment. The access
-    # failure is lost only until the workload drops appliance A's next hop. In the full outage, edge frames hashed
-    # to A are lost until the test downs its access link, because veth ignores protodown. Neither bound is
-    # measured yet.
+    # failure is lost only until the workload drops appliance A's next hop. In the full outage, edge frames are
+    # lost until the test downs the access link, because veth ignores protodown.
     - name: Send numbered echoes from the edge through the fault
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
         tasks_from: ping_sample_start
       vars:
         ping_sample_host: edge-host
-        ping_sample_args: -I edge-br.100 {{ workload_ip }}
+        ping_sample_args: -e {{ evpn_multihoming_test_echo_id.stdout }} -I edge-br.100 {{ workload_ip }}
         ping_sample_bound: "{{ 30 if appliance_outage else 10 }}"
 
     - name: Take the appliance uplink down for the full outage
@@ -101,7 +116,7 @@
       ansible.builtin.file:
         path: "{{ ping_sample.dir }}"
         state: absent
-      delegate_to: "{{ ping_sample.host }}"
+      delegate_to: edge-host
       when: ping_sample is defined
 
     - name: Restore the appliance access link
