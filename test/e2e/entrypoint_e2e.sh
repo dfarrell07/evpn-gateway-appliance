@@ -55,6 +55,7 @@ ee_playbook() {
 		-v "${EGA_WORK_DIR}:${EGA_WORK_DIR}:Z" \
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
 		-e ANSIBLE_HOST_PATTERN_MISMATCH=error \
+		-e "ANSIBLE_PRIVATE_KEY_FILE=${ssh_key}" \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
