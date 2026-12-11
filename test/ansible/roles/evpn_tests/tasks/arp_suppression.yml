@@ -1,0 +1,8 @@
+---
+# Every stretch gets the check: the dispatcher that turns ARP suppression on loops over them.
+- name: "ARP suppression on every stretch"
+  ansible.builtin.include_tasks: arp_suppression_stretch.yml
+  loop: "{{ stretches }}"
+  loop_control:
+    loop_var: arp_stretch
+    label: "{{ arp_stretch.name }}"
