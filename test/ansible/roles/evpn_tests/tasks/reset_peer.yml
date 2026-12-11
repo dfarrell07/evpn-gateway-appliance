@@ -1,0 +1,84 @@
+---
+- name: Wait for both families and the far VTEP's gateway and flood routes
+  ansible.builtin.import_tasks: session_state.yml
+  vars:
+    evpn_tests_session_state: up
+
+- name: Read the relay's neighbor state before shutdown
+  ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+  register: evpn_tests_before
+  changed_when: false
+
+- name: Exercise a single BGP hop
+  block:
+    # Echoes cross the primary stretch while the session is shut down and comes back. A reset once stalled forwarding
+    # for about 120 s while every session returned, so the sessions alone do not show recovery. The sample takes one
+    # run of lost echoes spanning at most 20 s (ping_sample_bound), counted from the first to the last unanswered
+    # echo, and the sampler's final echo, sent after recovery, must be answered. It is read once, not retried.
+    - name: Send numbered echoes across the primary stretch through the reset
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ groups['onprem_appliances'] | first }}"
+        ping_sample_netns: "vm-{{ stretches[0].name }}"
+        ping_sample_args: -I eth0 {{ stretches[0].cloud_gateway }}
+        ping_sample_bound: 20
+
+    - name: Shut down this VTEP's neighbor on the relay
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Observe the session down and its remote routes withdrawn
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: down
+
+  always:
+    - name: Re-enable this VTEP's neighbor on the relay
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Wait for the sessions, then judge the numbered echoes sent through the reset
+      block:
+        - name: Wait for both families to negotiate again and remote routes to return
+          ansible.builtin.import_tasks: session_state.yml
+          vars:
+            evpn_tests_session_state: up
+
+        - name: Require every numbered echo answered once, losses within 20 s
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_check
+      always:
+        - name: End a ping sample that a failed step left running
+          ansible.builtin.file:
+            path: "{{ ping_sample.dir }}"
+            state: absent
+          delegate_to: "{{ ping_sample.host }}"
+          when: ping_sample is defined
+
+    - name: Check traffic from the simulated host after recovery
+      ansible.builtin.import_tasks: ping_stretch.yml
+
+    - name: Read the relay's neighbor state after recovery
+      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+      register: evpn_tests_after
+      changed_when: false
+
+    - name: Require the other relay session to have stayed up
+      vars:
+        evpn_tests_other_vtep: "{{ (evpn_tests_endpoints | rejectattr('host', 'equalto', evpn_tests_reset.host) | first).vtep }}"
+        evpn_tests_before_drops: "{{ ((evpn_tests_before.stdout or '{}') | from_json)[evpn_tests_other_vtep].connectionsDropped | default(none) }}"
+        evpn_tests_after_drops: "{{ ((evpn_tests_after.stdout or '{}') | from_json)[evpn_tests_other_vtep].connectionsDropped | default(none) }}"
+      ansible.builtin.assert:
+        that:
+          - evpn_tests_before_drops is integer and evpn_tests_after_drops is integer
+          - evpn_tests_before_drops == evpn_tests_after_drops
+        fail_msg: >-
+          Expected an unchanged connectionsDropped counter for {{ evpn_tests_other_vtep }},
+          got {{ evpn_tests_before_drops | to_json }} before shutdown and {{ evpn_tests_after_drops | to_json }} after recovery.
