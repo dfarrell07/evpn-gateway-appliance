@@ -54,6 +54,11 @@ on each, the SHA-256 of `/etc/wireguard/wg0.conf`, the SHA-256 of the private ke
 restart would cause, and if the relay's key differs: the relay's config lists the stretches in
 `AllowedIPs`, so the staging stretch rewrites it and restarts its unit by design.
 
+`network.evpn_gateway_test.kind_cudn_lifecycle` then deletes the production CUDN. The appliance
+must forget the workload VTEPs in its VNI and keep staging's. The CUDN is recreated from the
+definition the cluster held, and numbered pings from staging's simulated host to a staging
+pod run throughout and may lose none. `evpn_routes` then runs again.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir> <cluster-name> <relay_ips>` here, deriving
