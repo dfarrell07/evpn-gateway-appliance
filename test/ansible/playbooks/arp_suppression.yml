@@ -1,0 +1,26 @@
+---
+# ARP suppression: run by the emulated scenario AFTER network.evpn_gateway.deploy, which leaves the standalone
+# workload VTEP in cloud_workload.
+- name: ARP for a workload address is answered by the appliance
+  hosts: onprem[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Require at least one expected stretch
+      ansible.builtin.assert:
+        that: evpn_stretches | length > 0
+
+    # Every stretch gets the check: the dispatcher that turns ARP suppression on loops over them.
+    - name: Check ARP suppression on every stretch
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: arp_suppression_stretch
+      loop: "{{ evpn_stretches }}"
+      loop_control:
+        loop_var: arp_stretch
+        label: "{{ arp_stretch.name }}"
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=arp-suppression
