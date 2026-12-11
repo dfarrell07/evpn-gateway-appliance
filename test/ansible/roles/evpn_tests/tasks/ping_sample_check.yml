@@ -1,0 +1,26 @@
+---
+# Stop the sample ping_sample_start.yml began, after one more reply, and judge it. Call it once the
+# fault's traffic should have recovered; in the fault's always section, remove ping_sample.dir instead,
+# which ends a sample left running without judging it.
+- name: Stop and judge the numbered ping sample
+  delegate_to: "{{ ping_sample.host }}"
+  block:
+    - name: Stop the numbered echoes after the next reply
+      ansible.builtin.file:
+        path: "{{ ping_sample.dir }}/run"
+        state: absent
+
+    - name: Require every numbered echo answered once, losses within {{ ping_sample.bound }} s
+      ansible.builtin.async_status:
+        jid: "{{ ping_sample.job }}"
+      register: _ping_sample_result
+      until: _ping_sample_result is finished
+      # The sampler waits up to the bound plus 2 s for a reply after the stop.
+      retries: "{{ (ping_sample.bound | float + 10) | int }}"
+      delay: 1
+      changed_when: false
+  always:
+    - name: Remove the ping sample directory
+      ansible.builtin.file:
+        path: "{{ ping_sample.dir }}"
+        state: absent

@@ -1,6 +1,19 @@
 ---
 - name: Disconnect the selected appliance paths and verify failover
   block:
+    # Edge-initiated echoes cross the access link and return from the workload through the segment. The access
+    # failure is lost only until the workload drops appliance A's next hop. In the full outage, edge frames hashed
+    # to A are lost until the test downs its access link, because veth ignores protodown. Neither bound is
+    # measured yet.
+    - name: Send numbered echoes from the edge through the fault
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: edge-host
+        ping_sample_args: -I edge-br.100 {{ workload_ip }}
+        ping_sample_bound: "{{ 30 if appliance_outage else 10 }}"
+
     - name: Take the appliance uplink down for the full outage
       ansible.builtin.command: ip link set dev {{ uplink_link }} down
       delegate_to: appliance-a
@@ -78,7 +91,19 @@
       changed_when: false
       failed_when: peer.state | default('') != 'Established'
       when: not appliance_outage
+
+    - name: Require every numbered echo through the fault answered within the bound
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
   always:
+    - name: End a ping sample that a failed step left running
+      ansible.builtin.file:
+        path: "{{ ping_sample.dir }}"
+        state: absent
+      delegate_to: "{{ ping_sample.host }}"
+      when: ping_sample is defined
+
     - name: Restore the appliance access link
       ansible.builtin.command: ip link set dev {{ access_link }} up
       delegate_to: appliance-a
