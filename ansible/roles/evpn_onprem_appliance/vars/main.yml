@@ -4,9 +4,7 @@ _evpn_onprem_appliance_es_sys_mac: "02:65:67:61:00:01"
 _evpn_onprem_appliance_es_id: 1
 _evpn_onprem_appliance_trunk_port: "{{ 'trunk-bond' ~ _evpn_onprem_appliance_es_id if _evpn_onprem_appliance_multihoming else trunk_interface }}"
 _evpn_onprem_appliance_trunk_profile: "ega-trunk-{{ trunk_interface }}"
-# Include the physical bond-member profile name used by main before trunk
-# ownership, so redeploy and teardown also handle those saved profiles.
-_evpn_onprem_appliance_trunk_profile_pattern: 'ega-(trunk-|bond-trunk[0-9]+-)'
+_evpn_onprem_appliance_trunk_profile_pattern: 'ega-trunk-'
 # nmstate omits profile-name on readback when it matches the interface name.
 _evpn_onprem_appliance_bond_profile: "ega-bond-trunk{{ _evpn_onprem_appliance_es_id }}"
 # IPsec peers through AWS with the relay's private address; the other lab transports use cloud_ip.

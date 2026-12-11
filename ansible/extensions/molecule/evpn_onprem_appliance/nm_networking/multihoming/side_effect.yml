@@ -1,20 +1,14 @@
 ---
-- name: Simulate applying over a previous multihoming deployment
+- name: Record the managed trunk profile before switching to single-appliance mode
   hosts: ega-molecule
   gather_facts: false
   vars_files:
     - ../resources/deploy_vars.yml
   tasks:
-    - name: Restore the old bond-member profile name
+    - name: Read the managed trunk profile UUID
       ansible.builtin.command: >-
-        nmcli connection modify ega-trunk-{{ trunk_interface }}
-        connection.id ega-bond-trunk1-{{ trunk_interface }}
-      changed_when: true
-
-    - name: Read the legacy profile UUID
-      ansible.builtin.command: >-
-        nmcli --get-values connection.uuid connection show id ega-bond-trunk1-{{ trunk_interface }}
-      register: _legacy_trunk_uuid
+        nmcli --get-values connection.uuid connection show id ega-trunk-{{ trunk_interface }}
+      register: _multihoming_trunk_uuid
       changed_when: false
 
 - name: Reconfigure the appliance without its multihoming peer
@@ -45,8 +39,8 @@
         that:
           - _trunk.controller == 'trunk-br'
           - _trunk['profile-name'] == 'ega-trunk-' ~ trunk_interface
-          - _legacy_trunk_uuid.stdout | length > 0
-          - _active_trunk_uuid.stdout == _legacy_trunk_uuid.stdout
+          - _multihoming_trunk_uuid.stdout | length > 0
+          - _active_trunk_uuid.stdout == _multihoming_trunk_uuid.stdout
           - trunk_interface in _bridge.bridge.port | map(attribute='name') | list
           - _interfaces | selectattr('name', 'equalto', 'trunk-bond1') | list | length == 0
 

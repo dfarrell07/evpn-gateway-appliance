@@ -64,18 +64,13 @@
          | rejectattr('name', 'in', [trunk_interface] if stretches else [])
          | map(attribute='name') | list }}
 
-# nmstate renames the selected trunk's active profile. An existing deployment may
-# still have the old bond-member profile name until the first apply.
 - name: Build the absent interface list (our profiles no longer desired)
-  vars:
-    _evpn_onprem_appliance_legacy_trunk_profile: "{{ _evpn_onprem_appliance_bond_profile ~ '-' ~ trunk_interface if stretches else '' }}"
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_absent: >-
       {{ (_evpn_onprem_appliance_state.stdout | from_yaml).interfaces
          | selectattr('profile-name', 'defined')
          | selectattr('profile-name', 'match', '^ega-')
          | rejectattr('profile-name', 'in', _evpn_onprem_appliance_desired_conns)
-         | rejectattr('profile-name', 'equalto', _evpn_onprem_appliance_legacy_trunk_profile)
          | map(attribute='name')
          | reject('in', _evpn_onprem_appliance_release_trunks) | list }}
 
