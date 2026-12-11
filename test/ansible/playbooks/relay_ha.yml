@@ -208,3 +208,7 @@
           retries: 30
           delay: 2
           changed_when: false
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=relay-ha
