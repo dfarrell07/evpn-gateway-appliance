@@ -106,3 +106,13 @@
   failed_when: >-
     _evpn_monitoring_check_listen.stdout_lines | length == 0 or
     _evpn_monitoring_check_listen.stdout_lines | reject('search', ' 127[.]0[.]0[.]1:7573 ') | list | length > 0
+
+# Neither exporter authenticates yet, so the loopback binding is what refuses other hosts.
+- name: Check node_exporter listens on loopback only
+  ansible.builtin.command: ss -Hltn 'sport = :9100'
+  register: _evpn_monitoring_check_node
+  changed_when: false
+  failed_when: >-
+    ((monitoring | default({})).node_exporter | default(true) | bool and
+     _evpn_monitoring_check_node.stdout_lines | length == 0) or
+    _evpn_monitoring_check_node.stdout_lines | reject('search', ' 127[.]0[.]0[.]1:9100 ') | list | length > 0
