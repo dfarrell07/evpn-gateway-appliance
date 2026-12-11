@@ -312,12 +312,11 @@ the same control-plane-driven model used by production EVPN fabrics.
 
 ## 4. Tunnel Underlay
 
-The `tunnel.type` variable gates all tunnel-specific tasks:
+The `evpn_transport_type` variable gates all tunnel-specific tasks:
 
 ```yaml
-tunnel:
-  type: wireguard        # or 'aws_vpn' or 'direct-connect'
-  mtu_mode: safe         # or 'unsafe'
+evpn_transport_type: wireguard        # or 'aws_vpn' or 'direct-connect'
+evpn_transport_mtu_mode: safe         # or 'unsafe'
 ```
 
 ### Supported Tunnel Types
@@ -325,12 +324,12 @@ tunnel:
 | Type | Cloud Side | On-Prem Side | MTU | Use Case |
 | --- | --- | --- | --- | --- |
 | `wireguard` | Infra VPC EC2 | Appliance (wg-quick) | ~1400 inner | Dev/test |
-| `ipsec` | AWS TGW (Site-to-Site VPN) | Appliance (Libreswan) | 1399 (AWS-imposed) | Customers without DX |
+| `aws_vpn` | AWS TGW (Site-to-Site VPN) | Appliance (Libreswan) | 1399 (AWS-imposed) | Customers without DX |
 | `direct-connect` | AWS DX Gateway → TGW | Customer's DX circuit | Up to 9001 (jumbo) | Production |
 
 **WireGuard** — terminates on the infra VPC router. Ansible generates
 keys, deploys configs, opens SG rules. Works behind NAT, zero cost.
-Gated: all WireGuard tasks skipped when `tunnel.type != 'wireguard'`.
+Gated: all WireGuard tasks skipped when `evpn_transport_type != 'wireguard'`.
 
 **IPSec** — AWS Site-to-Site VPN. Two endpoints:
 
@@ -371,9 +370,9 @@ fits depends on the underlay MTU:
 | Direct Connect (jumbo) | 9001 | Yes |
 | Any underlay ≥ 1600 | ≥ 1600 | Yes |
 
-The `mtu_mode` setting controls how the appliance handles this:
+The intended MTU modes are:
 
-#### `mtu_mode: safe` (default)
+#### Safe mode
 
 Requires underlay MTU ≥ 1550. The appliance does not clamp, fragment,
 or modify frames. Inner VMs can send full 1500-byte frames and they
@@ -382,7 +381,7 @@ traverse the VXLAN tunnel without any adjustment.
 **Required for:** Direct Connect with jumbo frames, or any underlay
 where the path MTU is ≥ 1600 end-to-end.
 
-#### `mtu_mode: unsafe`
+#### Unsafe mode
 
 For underlays where the path MTU is below 1550 (WireGuard, IPSec, DX
 without jumbo). The appliance takes two measures to avoid fragmentation:
@@ -429,7 +428,7 @@ source VM, allowing PMTUD to converge (when ICMP is not blocked).
 
 ### DX Partner Model
 
-For production deployments with `mtu_mode: safe`, the customer needs a
+For production deployments using safe mode, the customer needs a
 Direct Connect circuit with jumbo frames from a DX partner.
 
 ```mermaid
@@ -626,7 +625,7 @@ The checks do not change managed-host configuration.
 **Infra router:**
 
 - FRR container running
-- WireGuard interface up (if tunnel.type == wireguard)
+- WireGuard interface up (if evpn_transport_type == wireguard)
 - BGP session to workload is Established
 - BGP session to on-prem is Established
 - EVPN prefixes relayed from on-prem (pfxRcd > 0)
@@ -636,7 +635,7 @@ The checks do not change managed-host configuration.
 **On-prem appliance:**
 
 - FRR container running
-- WireGuard interface up (if tunnel.type == wireguard)
+- WireGuard interface up (if evpn_transport_type == wireguard)
 - BGP session to infra is Established
 - Each VNI has ≥ 1 remote VTEP
 - Local Ethernet Segment operationally up (when two appliances are configured)
@@ -653,7 +652,7 @@ simulated-VM isolation assertion is disabled pending the isolation-model decisio
 - Ansible collection for provisioning, deployment, health checks and teardown
 - bootc appliance image (Containerfile, qcow2 build, AMI build script)
 - Multi-VLAN stretch (3 VLANs proven)
-- WireGuard dev/test tunnel (gated on `tunnel.type`)
+- WireGuard dev/test tunnel (gated on `evpn_transport_type`)
 - Automated relay and appliance health checks
 - Monitoring endpoints (frr-metrics + node_exporter)
 

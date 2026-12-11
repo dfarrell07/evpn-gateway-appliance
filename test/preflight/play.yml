@@ -4,10 +4,7 @@
   hosts: all
   gather_facts: false
   vars:
-    tunnel:
-      type: "{{ ttype }}"
-      onprem_ip: 10.44.44.1
-      cloud_ip: 10.44.44.2
+    evpn_transport_type: "{{ ttype }}"
   tasks:
     - name: Run the transport preflight
       ansible.builtin.include_role:

@@ -89,15 +89,15 @@
       {%- set tgw = _evpn_aws_infra_vpn_handoff_tgw.transit_gateways
             | selectattr('transit_gateway_id', 'equalto', vpn.transit_gateway_id) | first -%}
       {%- set tunnels = [] -%}
-      {%- for t in vpn.options.tunnel_options | sort(attribute='tunnel_inside_cidr') -%}
+      {%- for cidr in a.tunnel_inside_cidrs -%}
+      {%- set t = vpn.options.tunnel_options | selectattr('tunnel_inside_cidr', 'equalto', cidr) | first -%}
       {%- set _ = tunnels.append({
             'outside_ip': t.outside_ip_address,
             'inside_cidr': t.tunnel_inside_cidr,
-            'aws_bgp_asn': tgw.options.amazon_side_asn | int,
-            'cgw_bgp_asn': a.customer_gateway_asn,
             'secret_preshared_key': t.pre_shared_key}) -%}
       {%- endfor -%}
-      {%- set _ = handoff.update({a.customer_gateway_ip: {'customer_gateway_ip': a.customer_gateway_ip, 'tunnels': tunnels}}) -%}
+      {%- set _ = handoff.update({a.customer_gateway_ip: {
+            'customer_gateway_ip': a.customer_gateway_ip, 'aws_bgp_asn': tgw.options.amazon_side_asn | int, 'tunnels': tunnels}}) -%}
       {%- endfor -%}
       {{ handoff }}
   no_log: true

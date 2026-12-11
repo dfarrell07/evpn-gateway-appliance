@@ -21,8 +21,7 @@ calls afterward for selected appliances and which can query their uplink routes.
 
 ## Inputs and checks
 
-- `tunnel.type` selects `wireguard`, `aws_vpn` or `direct-connect`. The remaining
-  shared `tunnel` fields are accepted but not used by these checks.
+- `evpn_transport_type` selects `wireguard`, `aws_vpn` or `direct-connect`.
 - WireGuard and IPsec require `evpn_preflight_accept_internet_mode_limits: true`;
   the failure lists their limits. Its default is false.
 - The workload IP MTU must fit the transport's budget: 1370 bytes for WireGuard,
