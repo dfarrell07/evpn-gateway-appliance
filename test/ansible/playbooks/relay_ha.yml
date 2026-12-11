@@ -13,7 +13,6 @@
     ha_peer_ips: >-
       {{ (ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list)
          + (ha_speaker_pods | map(attribute='status.hostIP') | unique | list) }}
-    ha_esi: '03:02:65:67:61:00:01:00:00:01'
     ha_probe_speaker: >-
       {{ ha_speaker_pods | selectattr('spec.nodeName', 'equalto', hostvars['localhost'].ha_probe.resources[0].spec.nodeName) | first }}
     ha_stopped_relay: "{{ hostvars[inventory_hostname] }}"
@@ -105,7 +104,7 @@
               {{ (retained_routes.stdout | from_json | dict2items)
                  | selectattr('key', 'match', '^' ~ (ha_other_vtep | regex_escape) ~ ':')
                  | map(attribute='value') | map('dict2items') | flatten
-                 | selectattr('key', 'contains', ha_esi)
+                 | selectattr('key', 'contains', multihoming_esi)
                  | map(attribute='value.paths') | flatten
                  | selectattr('valid', 'equalto', true) | list }}
           ansible.builtin.command: >-
@@ -115,7 +114,7 @@
           register: retained_routes
           until:
             - retained_routes.rc == 0
-            - ha_peer_es_routes | selectattr('routeType', 'equalto', 1) | length >= 2
+            - ha_peer_es_routes | selectattr('routeType', 'equalto', 1) | length >= (stretches | length) + 1
             - ha_peer_es_routes | selectattr('routeType', 'equalto', 4) | length == 1
           retries: 15
           delay: 2
@@ -157,7 +156,7 @@
             namespace: "{{ ha_probe_speaker.metadata.namespace }}"
             pod: "{{ ha_probe_speaker.metadata.name }}"
             container: frr
-            command: vtysh -c "show evpn es {{ ha_esi }} json"
+            command: vtysh -c "show evpn es {{ multihoming_esi }} json"
           delegate_to: localhost
           become: false
           register: workload_es
@@ -234,7 +233,7 @@
             ping_pod_namespace: ega-evpn
             ping_pod_name: ha-probe
             ping_pod_target: "{{ ha_edge_target }}"
-          loop: [10.42.1.10, "{{ ha_new_ip }}"]
+          loop: ["{{ multihoming_probes[0].edge_ip }}", "{{ ha_new_ip }}"]
           loop_control:
             loop_var: ha_edge_target
       always:
@@ -255,7 +254,7 @@
 
             - name: Wait for the probe's speaker to learn the sampled edge MAC through the restored relay
               vars:
-                ha_lookup_mac: "{{ hostvars['localhost'].ha_edge_mac }}"
+                ha_lookup_mac: "{{ multihoming_probes[0].edge_mac }}"
               kubernetes.core.k8s_exec: *ha_mac_lookup
               delegate_to: localhost
               become: false

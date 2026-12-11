@@ -5,11 +5,12 @@
 - name: Verify kernel forwarding with both appliances active
   ansible.builtin.include_tasks: edge_fdb.yml
 
-- name: Verify both appliances know the same edge MAC on the Ethernet Segment
+- name: Verify both appliances know each stretch's edge MAC on the Ethernet Segment
   vars:
-    mac: "{{ (appliance_mac.stdout | from_json).get(edge_mac, {}) }}"
-  ansible.builtin.command: podman exec frr vtysh -c "show evpn mac vni 10100 mac {{ edge_mac }} json"
-  delegate_to: "{{ item }}"
+    mac: "{{ (appliance_mac.stdout | from_json).get(item.1.edge_mac, {}) }}"
+  ansible.builtin.command: >-
+    podman exec frr vtysh -c "show evpn mac vni {{ 10000 + item.1.vlan }} mac {{ item.1.edge_mac }} json"
+  delegate_to: "{{ item.0 }}"
   register: appliance_mac
   changed_when: false
   retries: 15
@@ -18,7 +19,9 @@
     - mac.type | default('') == 'local'
     - mac.esi | default('') == esi
     - not (mac.isDuplicate | default(true) | bool)
-  loop: "{{ groups['onprem_appliances'] }}"
+  loop: "{{ groups['onprem_appliances'] | product(multihoming_probes) | list }}"
+  loop_control:
+    label: "{{ item.0 }} VLAN {{ item.1.vlan }}"
 
 - name: Verify baseline VXLAN traffic in both directions
   ansible.builtin.include_tasks: traffic.yml

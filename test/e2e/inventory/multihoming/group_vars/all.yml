@@ -18,6 +18,41 @@ stretches:
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
     cloud_gateway: 10.42.1.2
+  - vlan: 200
+    name: staging
+    subnet: 10.42.2.0/24
+    onprem_gateway: 10.42.2.1
+    cloud_gateway: 10.42.2.2
+  - vlan: 300
+    name: management
+    subnet: 10.42.3.0/24
+    onprem_gateway: 10.42.3.1
+    cloud_gateway: 10.42.3.2
+
+# What the scenario's tests expect on each stretch: the edge host's address and MAC, set by
+# multihoming.clab.yml, and the pod the multihoming playbook runs there. Faults and pings use the first.
+multihoming_probes:
+  - vlan: 100
+    edge_ip: 10.42.1.10
+    edge_mac: '02:00:5e:00:10:10'
+    namespace: ega-evpn
+    pod: ha-probe
+    network: ega-evpn-production
+  - vlan: 200
+    edge_ip: 10.42.2.10
+    edge_mac: '02:00:5e:00:10:20'
+    namespace: ega-evpn-staging
+    pod: stretch-probe
+    network: ega-evpn-staging
+  - vlan: 300
+    edge_ip: 10.42.3.10
+    edge_mac: '02:00:5e:00:10:30'
+    namespace: ega-evpn-management
+    pod: stretch-probe
+    network: ega-evpn-management
+
+# The Ethernet Segment the two appliances derive from their shared bond.
+multihoming_esi: '03:02:65:67:61:00:01:00:00:01'
 
 monitoring:
   node_exporter: false

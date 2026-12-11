@@ -1,0 +1,24 @@
+---
+# One pod on each of the added stretches, like ha-probe on the first: a remote MAC in that
+# VNI for the appliances to learn, and a sender for its broadcast after a takeover.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: stretch-probe
+  namespace: ega-evpn-staging
+spec:
+  containers:
+    - name: probe
+      image: quay.io/frrouting/frr:10.4.3
+      command: [sleep, infinity]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: stretch-probe
+  namespace: ega-evpn-management
+spec:
+  containers:
+    - name: probe
+      image: quay.io/frrouting/frr:10.4.3
+      command: [sleep, infinity]

@@ -11,7 +11,7 @@
       python3 -c '
       import json, sys
       from subprocess import check_output
-      vni = 10100
+      vni = {{ edge_vni | default(10100) }}
       ports = json.loads(check_output(["bridge", "-j", "vlan", "tunnelshow"]))
       (dev, vlan), = ((port["ifname"], tunnel["vlan"] + vni - tunnel["tunid"])
                      for port in ports for tunnel in port["tunnels"]

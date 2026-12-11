@@ -170,6 +170,9 @@
     - name: Verify VXLAN traffic in both directions after failover
       ansible.builtin.include_tasks: traffic.yml
 
+    - name: Verify the survivor floods every stretch to the edge
+      ansible.builtin.include_tasks: bum.yml
+
     # A full outage has already stopped routing on appliance A. Recovery checks it again.
     - name: Check the anycast gateways after the surviving appliance takes over
       ansible.builtin.include_tasks: anycast.yml

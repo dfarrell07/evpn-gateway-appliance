@@ -1,0 +1,64 @@
+---
+# FRR elects the designated forwarder per Ethernet Segment, so after a takeover the survivor has to
+# flood every VNI of the segment to the edge. Each probe pod sends one broadcast on its own stretch.
+- name: Count one broadcast per stretch at the edge host
+  block:
+    - name: Add a counter for each stretch on the edge host
+      ansible.builtin.command:
+        cmd: nft -f -
+        stdin: |
+          table netdev ega_bum
+          delete table netdev ega_bum
+          table netdev ega_bum {
+          {% for probe in multihoming_probes %}
+            counter vlan{{ probe.vlan }} { }
+            chain vlan{{ probe.vlan }} {
+              type filter hook ingress device "edge-br.{{ probe.vlan }}" priority 0;
+              ip daddr {{ (probe.edge_ip ~ '/24') | ansible.utils.ipaddr('broadcast') }} udp dport 9 counter name vlan{{ probe.vlan }}
+            }
+          {% endfor %}
+          }
+      delegate_to: edge-host
+      changed_when: true
+
+    - name: Broadcast one datagram from the probe pod of each stretch
+      kubernetes.core.k8s_exec:
+        namespace: "{{ item.namespace }}"
+        pod: "{{ item.pod }}"
+        command: >-
+          python3 -c 'import socket, sys;
+          s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM);
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1);
+          s.sendto(b"ega-bum", (sys.argv[1], 9))'
+          {{ (item.edge_ip ~ '/24') | ansible.utils.ipaddr('broadcast') }}
+      register: evpn_multihoming_test_bum_send
+      failed_when: evpn_multihoming_test_bum_send.rc != 0
+      changed_when: true
+      loop: "{{ multihoming_probes }}"
+      loop_control:
+        label: "{{ item.vlan }}"
+
+    # Settle before reading, so that a duplicate has time to arrive.
+    - name: Read the edge host's counters
+      ansible.builtin.shell: sleep 2 && nft -j list table netdev ega_bum
+      delegate_to: edge-host
+      register: evpn_multihoming_test_bum
+      changed_when: false
+
+    - name: Require exactly one copy of each stretch's broadcast
+      vars:
+        counters: >-
+          {{ (evpn_multihoming_test_bum.stdout | from_json).nftables
+             | selectattr('counter', 'defined') | map(attribute='counter') | list }}
+      ansible.builtin.assert:
+        that:
+          - counters | length == multihoming_probes | length
+          - counters | rejectattr('packets', 'equalto', 1) | list | length == 0
+        fail_msg: "Expected one broadcast per stretch at the edge, got {{ counters }}"
+  always:
+    - name: Remove the edge host's counters
+      ansible.builtin.command: nft delete table netdev ega_bum
+      delegate_to: edge-host
+      register: evpn_multihoming_test_bum_cleanup
+      changed_when: evpn_multihoming_test_bum_cleanup.rc == 0
+      failed_when: false
