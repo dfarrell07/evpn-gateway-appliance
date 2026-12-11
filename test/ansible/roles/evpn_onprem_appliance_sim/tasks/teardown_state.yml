@@ -1,0 +1,60 @@
+---
+# After network.evpn_gateway.teardown, on any transport: the appliance and the relay keep no WireGuard tunnel
+# and FRR runs with its empty configuration, both running and saved in /etc/frr/frr.conf; the appliance also keeps none of the interfaces, profiles, policy
+# rules or files the role created. IPsec kernel objects have their own checks in teardown_check.yml.
+# The teardown keeps /etc/sysctl.d/99-ip-forward.conf, so that file is not checked.
+- name: "TEARDOWN: List what remains of the configuration"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    for path in /etc/wireguard/wg0.conf; do
+      if [ -e "$path" ]; then echo "file $path"; fi
+    done
+    if [ -e /sys/class/net/wg0 ]; then echo "link wg0"; fi
+    # A failed systemctl query stops the task (errexit), so it cannot pass as a clean teardown:
+    # a unit that does not exist or is stopped and disabled reports inactive and an empty or disabled file state.
+    active=$(systemctl show -p ActiveState --value wg-quick@wg0)
+    case "$active" in inactive | failed) ;; *) echo "wg-quick@wg0 $active" ;; esac
+    enabled=$(systemctl show -p UnitFileState --value wg-quick@wg0)
+    case "$enabled" in enabled | enabled-runtime | linked | linked-runtime) echo "wg-quick@wg0 $enabled" ;; esac
+    frr_leftovers='^(router bgp|ip route .* blackhole|ip prefix-list EGA-)|^ +vni |^ *evpn mh '
+    config=$(podman exec frr vtysh -c 'show running-config')
+    grep -E "$frr_leftovers" <<<"$config" | sed 's/^/frr /' || true
+    # The saved startup file is what FRR loads on its next restart; the running config does not show it.
+    # It gets the same checks as the running one.
+    if [ ! -r /etc/frr/frr.conf ]; then
+      echo "file /etc/frr/frr.conf is missing"
+    else
+      grep -E "$frr_leftovers" /etc/frr/frr.conf | sed 's/^/saved frr.conf /' || true
+    fi
+    {% if inventory_hostname in groups['onprem_appliances'] %}
+    profiles=$(nmcli -g NAME connection show)
+    grep '^ega-' <<<"$profiles" | sed 's/^/profile /' || true
+    for dev in /sys/class/net/*; do
+      case "${dev##*/}" in
+        ega-* | trunk-br | trunk-bond* | trunk.[0-9]* | vxlan1[0-9]*) echo "link ${dev##*/}" ;;
+      esac
+    done
+    rules=$({ ip -4 rule show; ip -6 rule show; })
+    grep -E '^30[0-9][0-9]:' <<<"$rules" | sed 's/^/rule /' || true
+    trunk_if={{ trunk_interface | quote }}
+    trunk="/sys/class/net/$trunk_if"
+    if [ ! -e "$trunk" ]; then echo "trunk interface $trunk_if is gone"; fi
+    if [ -e "$trunk/master" ]; then echo "$trunk_if still enslaved"; fi
+    for path in /var/lib/ega /etc/ega/es-fdb-flush.sh /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf \
+        /etc/NetworkManager/dispatcher.d/90-ega-neigh-suppress /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans \
+        /etc/ipsec.d/ega-aws.conf /etc/ipsec.d/ega-aws.secrets /etc/ipsec.d/ega-aws.applied /etc/ipsec.d/ega-aws-link \
+        /etc/systemd/system/ipsec.service.d/ega-aws.conf; do
+      if [ -e "$path" ]; then echo "file $path"; fi
+    done
+    {% endif %}
+  args:
+    executable: /bin/bash
+  register: _teardown_leftovers
+  changed_when: false
+  # A read-only probe: --check must still run it, or the assertion below reads an undefined result.
+  check_mode: false
+
+- name: "TEARDOWN: Nothing of the configuration remains"
+  ansible.builtin.assert:
+    that: _teardown_leftovers.stdout_lines | length == 0
+    fail_msg: "Teardown left: {{ _teardown_leftovers.stdout_lines | join(', ') }}"
