@@ -8,6 +8,9 @@
 # cloud_gateway SVI on the stretch subnets — so only that fixture can exercise
 # them.
 
+- name: Check per-VNI EVPN routes
+  ansible.builtin.import_playbook: evpn_routes.yml
+
 - name: Shared multihoming edge checks
   hosts: edge_hosts
   become: true
@@ -51,7 +54,6 @@
     failed_vtep: "{{ hostvars['appliance-a'].tunnel.onprem_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].tunnel.onprem_ip }}"
     access_link: "{{ hostvars['appliance-a'].trunk_interface }}"
-    ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
   tasks:
     - name: Run the IPsec tunnel fault check
       ansible.builtin.include_role:

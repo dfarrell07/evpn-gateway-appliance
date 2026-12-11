@@ -1,0 +1,63 @@
+---
+- name: Read each managed VTEP's VXLAN source and gateway MAC/IPs
+  hosts: onprem_appliances:cloud_workload
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Read the local VXLAN devices and gateway SVIs
+      vars:
+        onprem: "{{ 'onprem_appliances' in group_names }}"
+      ansible.builtin.script: >-
+        evpn_routes.py local {{ stretches | to_json | quote }} {{ 'onprem' if onprem else 'cloud' }}
+        {{ tunnel.onprem_ip if onprem else private_ip }} {{ bgp.onprem_asn if onprem else bgp.workload_asn }}
+      register: evpn_local_origins
+      changed_when: false
+
+- name: Verify EVPN advertisements and installed remote VTEPs for every stretch
+  hosts: cloud_infra:onprem_appliances:cloud_workload
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    expected_nodes: [ega-kind-control-plane, ega-kind-worker, ega-kind-worker2]
+    node_names: "{{ evpn_kind_nodes.resources | default([]) | map(attribute='metadata.name') | sort }}"
+    kind_vteps: >-
+      {{ evpn_kind_nodes.resources | default([]) | map(attribute='metadata.annotations', default={})
+         | map('dict2items') | flatten | selectattr('key', 'equalto', 'k8s.ovn.org/vteps') | map(attribute='value') | list }}
+  tasks:
+    - name: Read the kind nodes that host the unmanaged VTEPs
+      delegate_to: localhost
+      run_once: true
+      when: groups.get('cloud_workload', []) | length == 0
+      block:
+        - name: Wait for all three topology nodes and their VTEP annotations
+          kubernetes.core.k8s_info:
+            api_version: v1
+            kind: Node
+          register: evpn_kind_nodes
+          retries: 20
+          delay: 2
+          until:
+            - evpn_kind_nodes is succeeded and node_names == expected_nodes
+            - kind_vteps | select('search', '"ega-vtep"\s*:') | list | length == expected_nodes | length
+      rescue:
+        - name: Report the missing kind nodes
+          ansible.builtin.fail:
+            msg: >-
+              Missing kind nodes {{ expected_nodes | difference(node_names) | sort }}.
+              {% for node in evpn_kind_nodes.resources | default([]) %}
+              {{ node.metadata.name }} VTEP annotation {{ (node.metadata.annotations | default({})).get('k8s.ovn.org/vteps', 'missing') }}.
+              {% endfor %}
+
+    - name: Require the Type-3 VTEPs and Type-2 gateway bindings with their originating route targets
+      vars:
+        managed: "{{ groups['onprem_appliances'] + groups.get('cloud_workload', []) }}"
+        origins: "{{ managed | map('extract', hostvars, 'evpn_local_origins') | map(attribute='stdout') | map('from_json') | flatten }}"
+        local_vtep: "{{ tunnel.onprem_ip if 'onprem_appliances' in group_names else private_ip if 'cloud_workload' in group_names else '' }}"
+      ansible.builtin.script: >-
+        evpn_routes.py check {{ origins | to_json | quote }} {{ kind_vteps | to_json | quote }}
+        {{ bgp.workload_asn }} {{ local_vtep | quote }} {{ bgp.infra_asn }}
+      register: evpn_routes
+      retries: 20
+      delay: 2
+      until: evpn_routes.rc == 0
+      changed_when: false

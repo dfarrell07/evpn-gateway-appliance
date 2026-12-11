@@ -142,7 +142,9 @@ podman. The CI image (`Dockerfile.ci`) carries the toolchain — containerlab, A
 pytest, testinfra — so the same image runs the static checks and this lane, the host
 installs nothing, and tool versions are pinned in one place. containerlab runs from that
 image against the host's podman socket, so the node containers are siblings on the host
-runtime and get the host kernel.
+runtime and get the host kernel. The `ipsec` and `multihoming` scenarios need one that installs
+FRR's FDB next-hop entry for a MAC behind two appliances. RHEL 10 does; Fedora's 7.2.11 does not, so
+unicast floods to both appliances and the ping checks fail on duplicate replies.
 
 `deploy.yml` itself runs from an **execution environment** (`test/e2e/ee/`, built by
 `make ee-image`) — the same artifact AAP runs, built from the collection's own EE metadata
