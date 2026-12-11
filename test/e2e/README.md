@@ -151,6 +151,7 @@ test/
     scenarios/            *.env definitions: topology, inventory, ordered playbooks
     kind/                 kind scenario assets: cluster config, setup-cluster.sh, manifests
     ee/                   execution-environment definition + build.sh (make ee-image)
+  vpn/                    offline VPN lifecycle with the AWS CLI v1 and amazon.aws against fake EC2 (make check-ansible-vpn; host runs need boto3, awscli, amazon.aws; the fake replaces botocore's `_make_api_call`, so botocore's own retries never run and only the playbooks' retries are exercised)
 
 ansible/
   extensions/molecule/    molecule scenarios (collection-mode; run by the molecule lane)
