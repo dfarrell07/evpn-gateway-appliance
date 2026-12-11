@@ -34,7 +34,8 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | --- | --- | --- |
 | `network.evpn_gateway_test.simulate` | before `network.evpn_gateway.deploy` | build the simulated on-prem environment; for IPsec, add the TGW in memory and configure the AWS VPN endpoint there |
 | `network.evpn_gateway_test.deploy_workload` | before `network.evpn_gateway.deploy` | deploy the standalone workload VTEP |
-| `network.evpn_gateway_test.healthcheck` | after the deploy | simulated-host and standalone VTEP checks; in `ipsec`, also the tunnel-loss checks (`test/e2e/README.md`) |
+| `network.evpn_gateway_test.healthcheck` | after the deploy | simulated-host and standalone VTEP checks |
+| `network.evpn_gateway_test.ipsec_faults` | after `healthcheck` (ipsec scenario) | tunnel loss and recovery (`test/e2e/README.md` lists the assertions) |
 | `network.evpn_gateway_test.evpn_routes` | imported by `healthcheck`; run on its own in `kind` | require each stretch's Type-3 VTEPs, installed as remote VTEPs, and Type-2 gateway bindings with the originator's route target, next hop and AS path through the relay |
 | `network.evpn_gateway_test.dx_faults` | after DX preflight | verify the 1550-byte DF threshold, the blackhole on carrier loss and recovery after carrier returns (`test/e2e/README.md` lists the assertions) |
 | `network.evpn_gateway_test.monitoring` | after `healthcheck` | check that turning frr-metrics off masks it, that it recovers after an FRR crash with FRR's SELinux label, loopback binding, an Established BGP session, received prefixes and that every served `frrk8s_` family is in `monitoring/frrk8s-metrics.txt` |
