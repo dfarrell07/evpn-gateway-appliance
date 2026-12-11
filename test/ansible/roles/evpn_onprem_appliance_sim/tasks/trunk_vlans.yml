@@ -1,38 +1,72 @@
 ---
-# Write directly to the CPE end of the trunk veth. Sending from an access port
-# would let the simulated CPE filter a bad VLAN before the appliance ever saw it.
-- name: Count marked trunk arrivals and VXLAN transmissions on the appliance
-  ansible.builtin.include_tasks: trunk_probe_counters.yml
+- name: Check admission of tagged and untagged traffic written to the CPE end of the trunk
+  ansible.builtin.include_tasks: trunk_admission.yml
+  vars:
+    evpn_onprem_appliance_sim_trunk_sender: cpe-uplink
 
-- name: Exercise admission of tagged and untagged trunk traffic
+- name: Exercise forwarding of control frames from the trunk
   block:
-    - name: Transmit the marked broadcast with a configured VLAN tag
-      ansible.builtin.command:
-        cmd: python3 - cpe-uplink {{ evpn_stretches[0].vlan }} 02005e749801 ff:ff:ff:ff:ff:ff
-        stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
-      changed_when: false
+    - name: Count marked trunk arrivals and VXLAN transmissions on the appliance
+      ansible.builtin.include_tasks: trunk_probe_counters.yml
 
-    - name: Require every marked broadcast at the trunk and in outbound VXLAN
-      ansible.builtin.script:
-        cmd: check_counters.py netdev,inet ega_trunk_probe arrivals=3 encapsulated=3
-        executable: python3
-      changed_when: false
-
-    - name: Transmit the same broadcast with an unconfigured VLAN tag, with VLAN 1 and without a tag
+    - name: Count marked control frames after decapsulation on every workload VNI
       ansible.builtin.command:
-        cmd: python3 - cpe-uplink {{ item }} 02005e749801 ff:ff:ff:ff:ff:ff
+        cmd: nft -f -
+        stdin: |
+          table netdev ega_control
+          delete table netdev ega_control
+          table netdev ega_control {
+            counter lldp {}
+          {% for s in evpn_stretches %}
+            counter pvst{{ s.vlan }} {}
+            counter stp{{ s.vlan }} {}
+            chain vni{{ s.vlan }} {
+              type filter hook ingress device "vxlan{{ 10000 + s.vlan }}" priority 0;
+              ether saddr 02:00:5e:74:98:01 ether daddr 01:80:c2:00:00:0e counter name lldp
+              ether saddr 02:00:5e:74:98:01 ether daddr 01:80:c2:00:00:00 counter name stp{{ s.vlan }}
+              ether saddr 02:00:5e:74:98:01 ether daddr 01:00:0c:cc:cc:cd counter name pvst{{ s.vlan }}
+            }
+          {% endfor %}
+          }
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: true
+
+    # Real switches send 802.1D BPDUs untagged. The bridge runs no STP, so Linux forwards a tagged one like any
+    # multicast; LLDP's address stays link-local either way.
+    - name: Send tagged PVST+, 802.1D BPDU and LLDP, and an untagged 802.1D BPDU, directly onto the trunk
+      ansible.builtin.command:
+        cmd: python3 - cpe-uplink {{ item.vlan }} 02005e749801 {{ item.frames }}
         stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
       loop:
-        - "{{ range(2, 4095) | difference(evpn_stretches | map(attribute='vlan')) | min }}"
-        - 1
-        - untagged
+        - {vlan: "{{ evpn_stretches[0].vlan }}", frames: "pvst stp lldp"}
+        - {vlan: untagged, frames: stp}
       changed_when: false
 
-    - name: Require all nine strays at the trunk and zero additional VXLAN transmissions
+    # The per-frame counts go first, so that a failure names the frame type.
+    - name: Require PVST+ and the tagged 802.1D BPDU only on their stretch and zero LLDP on any VNI
       ansible.builtin.script:
-        cmd: check_counters.py netdev,inet ega_trunk_probe arrivals=12 encapsulated=3
+        cmd: >-
+          check_counters.py netdev ega_control lldp=0
+          {% for s in evpn_stretches %} pvst{{ s.vlan }}={{ 3 if loop.first else 0 }}
+          stp{{ s.vlan }}={{ 3 if loop.first else 0 }} {% endfor %}
+        executable: python3
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: false
+
+    - name: Require twelve trunk arrivals and only six VXLAN transmissions per remote VTEP
+      ansible.builtin.script:
+        cmd: check_counters.py netdev,inet ega_trunk_probe arrivals=12 encapsulated={{ 6 * (evpn_onprem_appliance_sim_remote_vteps | int) }}
         executable: python3
       changed_when: false
   always:
     - name: Remove the trunk probe counters
       ansible.builtin.include_tasks: trunk_probe_remove.yml
+
+    - name: Remove the workload control frame counters
+      ansible.builtin.command:
+        cmd: nft -f -
+        stdin: |
+          table netdev ega_control
+          delete table netdev ega_control
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: true
