@@ -11,6 +11,7 @@
       - item.customer_gateway_asn < 4294967295
       # main.yml creates the TGW with AWS's default Amazon-side ASN; AWS reserves the others.
       - item.customer_gateway_asn not in [64512, 7224, 9059, 10124, 17943]
+      - item.aws_bgp_asn is undefined or item.aws_bgp_asn == 64512
       - item.tunnel_inside_cidrs | unique | length == 2
       - item.tunnel_inside_cidrs | map('ansible.utils.ipv4', 'network/prefix') | list == item.tunnel_inside_cidrs
       - item.tunnel_inside_cidrs | map('ansible.utils.ipv4', 'prefix') | unique == [30]
@@ -23,6 +24,7 @@
       evpn_bgp_asn (the customer gateway ASN) to a valid ASN other than the TGW's 64512 and AWS's reserved 7224,
       9059, 10124 and 17943, and
        evpn_aws_vpn_tunnels[].inside_cidr to two distinct, canonical, non-reserved /30s in 169.254.0.0/16.
+      Provisioning uses TGW ASN 64512; leave evpn_aws_vpn_bgp_asn unset or set it to 64512.
   loop: "{{ _evpn_aws_infra_vpn_appliances }}"
   loop_control:
     label: "{{ item.customer_gateway_ip }}"
@@ -33,12 +35,13 @@
   ansible.builtin.assert:
     that:
       - _evpn_aws_infra_vpn_appliances | length <= 2
+      - _evpn_aws_infra_vpn_appliances | selectattr('aws_bgp_asn', 'defined') | map(attribute='aws_bgp_asn') | unique | length <= 1
       - _evpn_aws_infra_vpn_appliances | map(attribute='customer_gateway_asn') | unique | length == _evpn_aws_infra_vpn_appliances | length
       - _evpn_aws_infra_vpn_appliances | map(attribute='customer_gateway_ip') | unique | length == _evpn_aws_infra_vpn_appliances | length
       - _cidrs | unique | length == _cidrs | length
     fail_msg: >-
       Define one appliance or a multihoming pair with distinct evpn_bgp_asn values, customer gateway IPs
-      and two tunnel inside networks per appliance, set in host variables.
+      and two tunnel inside networks per appliance, set in host variables. If supplied, evpn_aws_vpn_bgp_asn must be shared under onprem.
   vars:
     _cidrs: "{{ _evpn_aws_infra_vpn_appliances | map(attribute='tunnel_inside_cidrs') | flatten }}"
 
