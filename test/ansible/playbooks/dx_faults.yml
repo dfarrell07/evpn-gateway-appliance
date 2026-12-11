@@ -252,3 +252,11 @@
       ansible.builtin.debug:
         msg: EGA_RESULT=dx-carrier-loss
       run_once: true
+
+# healthcheck.yml, next in dx.env, checks the EVPN routes and the VMs' traffic.
+- name: Require the product health check to pass after the DX faults
+  hosts: cloud_infra:onprem_appliances
+  become: true
+  gather_facts: false
+  roles:
+    - network.evpn_gateway.evpn_health_check

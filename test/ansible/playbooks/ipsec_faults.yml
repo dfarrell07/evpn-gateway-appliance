@@ -20,3 +20,14 @@
     - name: Record the required result
       ansible.builtin.debug:
         msg: EGA_RESULT=ipsec-failover
+
+# The fault tasks end on lossless traffic; also require the product's checks and the exact routes.
+- name: Require the product health check to pass after the IPsec faults
+  hosts: cloud_infra:onprem_appliances
+  become: true
+  gather_facts: false
+  roles:
+    - network.evpn_gateway.evpn_health_check
+
+- name: Check per-VNI EVPN routes after the IPsec faults
+  ansible.builtin.import_playbook: evpn_routes.yml

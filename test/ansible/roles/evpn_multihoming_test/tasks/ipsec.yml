@@ -17,6 +17,9 @@
 - name: Lose only one tunnel and restore it
   ansible.builtin.include_tasks: ipsec_single_tunnel.yml
 
+- name: Lose one tunnel silently and restore it
+  ansible.builtin.include_tasks: ipsec_path_fault.yml
+
 - name: Require both Child SAs and both underlay BGP sessions on each appliance before the two-tunnel fault
   ansible.builtin.include_role:
     name: network.evpn_gateway.evpn_health_check

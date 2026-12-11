@@ -29,6 +29,15 @@
       changed_when: false
       loop: "{{ stretches }}"
 
+# The teardown check requires both undone, so the deploy must have set them.
+- name: "HEALTH [onprem-sim]: The Direct Connect deploy set arp_announce 2 and wrote its sysctl file"
+  ansible.builtin.shell: >-
+    set -e;
+    [ "$(sysctl -n net.ipv4.conf.all.arp_announce)" = 2 ];
+    grep -qx 'net.ipv4.conf.all.arp_announce *= *2' /etc/sysctl.d/99-ega-direct-connect.conf
+  changed_when: false
+  when: tunnel.type | default('wireguard') == 'direct-connect'
+
 - name: Require each VPC's policy rules after deploy
   ansible.builtin.include_tasks: vpc_rules.yml
   vars:
