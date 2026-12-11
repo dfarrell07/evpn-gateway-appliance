@@ -4,7 +4,6 @@ all:
     evpn_transport_type: "{{ _relay_test_transport | default('direct-connect') }}"
     evpn_bgp_workload_asn: 65200
     evpn_wireguard_port: 51820
-    infra_relay_host: relay-a
     evpn_stretches:
       - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
   children:

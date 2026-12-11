@@ -140,7 +140,7 @@ attachment, both of which terminate directly on the TGW. The TGW's
 route table knows:
 
 - `10.200.0.0/16 → Workload VPC attachment` (propagated from VPC attachment)
-- `10.44.44.0/24 → DX/VPN attachment` (propagated via BGP from on-prem)
+- `10.44.44.1/32 → DX/VPN attachment` (each appliance's VTEP address, propagated via BGP from on-prem)
 
 So when a VXLAN packet arrives from on-prem with destination
 `10.200.1.47` (an OCP node), TGW routes it directly to the workload
@@ -173,7 +173,7 @@ all VTEP IPs. This happens automatically:
 | Route | How TGW Learns It |
 | --- | --- |
 | Workload VPC CIDRs (contain VTEP IPs) | **VPC attachment propagation** — TGW automatically learns the CIDR of every attached VPC |
-| On-prem VTEP CIDR (e.g. 10.44.44.0/24) | **BGP propagation** — the on-prem appliance advertises its prefix via BGP over the DX/VPN attachment, TGW installs it in its route table |
+| On-prem VTEP addresses (e.g. 10.44.44.1/32) | **BGP propagation** — each on-prem appliance advertises its VTEP address as a /32 via BGP over the DX/VPN attachment, TGW installs it in its route table |
 
 No static routes needed. TGW's route table contains everything it needs
 to forward VXLAN packets directly between any pair of VTEPs.
@@ -274,7 +274,6 @@ evpn_stretches:
     name: production
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
-    cloud_gateway: 10.42.1.2
 ```
 
 | Customer Provides | Ansible Derives |
@@ -303,7 +302,7 @@ graph LR
 
 ```mermaid
 graph LR
-    VX["vxlan-vni<br/>nolearning<br/>local=evpn_bgp_ip, dstport=4789"] --> Bridge["br-vni-vni<br/>gateway: cloud_gateway"]
+    VX["vxlan-vni<br/>nolearning<br/>local=evpn_bgp_ip, dstport=4789"] --> Bridge["br-vni-vni<br/>gateway: evpn_test_workload_gateway_ips"]
 ```
 
 The `nolearning` flag on VXLAN interfaces means all MAC learning is
@@ -559,7 +558,6 @@ ansible-playbook playbooks/health_check.yml    # Validate (~1 min)
     name: database
     subnet: 10.42.4.0/24
     onprem_gateway: 10.42.4.1
-    cloud_gateway: 10.42.4.2
 ```
 
 ```bash
