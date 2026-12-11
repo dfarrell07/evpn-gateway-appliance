@@ -1,0 +1,94 @@
+---
+# The relay has one TCP session per VTEP. Each carries IPv4 unicast and EVPN.
+- name: Exercise relay session faults and check both VTEPs
+  hosts: cloud_infra
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  vars:
+    evpn_tests_endpoints:
+      - host: "{{ groups['onprem_appliances'] | first }}"
+        vtep: "{{ tunnel.onprem_ip }}"
+        relay: "{{ tunnel.cloud_ip }}"
+        gateway: onprem_gateway
+      - host: "{{ groups['cloud_workload'] | first }}"
+        vtep: "{{ hostvars[groups['cloud_workload'] | first].private_ip }}"
+        relay: "{{ hostvars[infra_relay_host].private_ip }}"
+        gateway: cloud_gateway
+  tasks:
+    - name: Read the relay's neighbors as the earlier plays left them
+      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+      register: evpn_tests_relay
+      changed_when: false
+
+    # A lost connection can skip a fault's own restore. Write only over what a fault leaves,
+    # so that the assert below still judges the limit the deploy configured.
+    - name: Undo a neighbor shutdown, lowered limit or overflow that an interrupted run left behind
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'no neighbor {{ item.vtep }} shutdown' -c 'address-family l2vpn evpn'
+        -c 'neighbor {{ item.vtep }} maximum-prefix {{ bgp.max_prefix | default(1000) }}'
+        -c 'end' -c 'clear bgp {{ item.vtep }}'
+      vars:
+        evpn_tests_peer: "{{ (evpn_tests_relay.stdout | from_json)[item.vtep] }}"
+      when: >-
+        evpn_tests_peer.adminShutDown | default(false) or evpn_tests_peer.prefixesConfigExceedMax | default(false)
+        or evpn_tests_peer.addressFamilyInfo.l2VpnEvpn.prefixAllowedMax | default(0) == 1
+      loop: "{{ evpn_tests_endpoints }}"
+      loop_control:
+        label: "{{ item.host }}"
+      changed_when: true
+
+    - name: Read the relay's neighbors again
+      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+      register: evpn_tests_relay
+      changed_when: false
+
+    - name: Require the deployed EVPN prefix limit on both sessions
+      vars:
+        evpn_tests_family: "{{ (evpn_tests_relay.stdout | from_json)[item.vtep].addressFamilyInfo.l2VpnEvpn }}"
+      ansible.builtin.assert:
+        that: evpn_tests_family.prefixAllowedMax | default(0) == bgp.max_prefix | default(1000) | int
+        fail_msg: >-
+          The relay's maximum-prefix for {{ item.vtep }} is {{ evpn_tests_family.prefixAllowedMax | default('unset') }},
+          not {{ bgp.max_prefix | default(1000) }}.
+      loop: "{{ evpn_tests_endpoints }}"
+      loop_control:
+        label: "{{ item.host }}"
+
+    - name: Exercise one relay session at a time
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: reset_peer
+      loop: "{{ evpn_tests_endpoints }}"
+      loop_control:
+        loop_var: evpn_tests_reset
+        label: "{{ evpn_tests_reset.host }}"
+
+    - name: Exceed the relay's EVPN prefix limit for the on-prem VTEP
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: prefix_limit
+      vars:
+        evpn_tests_reset: "{{ evpn_tests_endpoints | first }}"
+        evpn_tests_other_vtep: "{{ (evpn_tests_endpoints | last).vtep }}"
+        evpn_tests_max_prefix: "{{ bgp.max_prefix | default(1000) }}"
+        evpn_tests_evpn_config: >-
+          podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+          -c 'address-family l2vpn evpn'
+
+- name: Withdraw and relearn one simulated on-prem host
+  hosts: onprem_appliances
+  gather_facts: false
+  become: true
+  vars:
+    evpn_tests_stretch: "{{ stretches | first }}"
+    evpn_tests_vni: "{{ 10000 + evpn_tests_stretch.vlan }}"
+    evpn_tests_vm_link: "{{ (evpn_tests_vm_address.stdout | from_json) | first }}"
+    evpn_tests_mac: "{{ evpn_tests_vm_link.address }}"
+    evpn_tests_ip: "{{ evpn_tests_vm_link.addr_info | selectattr('family', 'equalto', 'inet') | map(attribute='local') | first }}"
+  tasks:
+    - name: Exercise removal of the host behind the trunk
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: withdraw_host
