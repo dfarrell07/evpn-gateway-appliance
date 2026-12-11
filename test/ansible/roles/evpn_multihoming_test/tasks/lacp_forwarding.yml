@@ -1,0 +1,20 @@
+---
+- name: Wait for both edge LACP members and their partners to collect and distribute
+  ansible.builtin.command: |
+    python3 -c '
+    import re, sys
+    from pathlib import Path
+    bond = Path("/proc/net/bonding/edge-bond").read_text()
+    states = re.findall(r"port state: (\d+)", bond)
+    # The kernel reports one actor and one partner state per slave.
+    forwarding = 0x10 | 0x20
+    ready = len(states) == 4 and all(int(state) & forwarding == forwarding for state in states)
+    if not ready or not re.search(r"Number of ports: 2$", bond, re.MULTILINE):
+        sys.exit(bond)
+    '
+  delegate_to: edge-host
+  register: evpn_multihoming_test_restored_edge_bond
+  changed_when: false
+  retries: 20
+  delay: 2
+  until: evpn_multihoming_test_restored_edge_bond.rc == 0

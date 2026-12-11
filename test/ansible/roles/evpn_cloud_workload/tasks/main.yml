@@ -34,8 +34,8 @@
   failed_when: _evpn_cloud_workload_vxlan_create.rc != 0 and 'File exists' not in _evpn_cloud_workload_vxlan_create.stderr
   changed_when: _evpn_cloud_workload_vxlan_create.rc == 0
 
-- name: Bring up VXLAN interfaces
-  ansible.builtin.command: ip link set vxlan{{ 10000 + item.vlan }} up
+- name: Bring up VXLAN interfaces with learning disabled
+  ansible.builtin.command: ip link set vxlan{{ 10000 + item.vlan }} up type vxlan nolearning
   loop: "{{ stretches }}"
   loop_control:
     label: "vxlan{{ 10000 + item.vlan }}"
@@ -65,6 +65,13 @@
   register: _evpn_cloud_workload_br_add
   failed_when: _evpn_cloud_workload_br_add.rc != 0 and 'already a member' not in _evpn_cloud_workload_br_add.stderr
   changed_when: _evpn_cloud_workload_br_add.rc == 0
+
+- name: Disable learning on the VXLAN bridge ports
+  ansible.builtin.command: bridge link set dev vxlan{{ 10000 + item.vlan }} learning off
+  loop: "{{ stretches }}"
+  loop_control:
+    label: "vxlan{{ 10000 + item.vlan }}"
+  changed_when: false
 
 - name: Assign IPs to bridge SVIs
   ansible.builtin.command: >-

@@ -1,0 +1,46 @@
+---
+# Zebra can show the right Ethernet Segment next hops while the kernel forwards
+# through a stale group, a per-MAC VTEP list, or floods because it rejected
+# the entry. Print the VTEPs the workload's VXLAN FDB entry actually uses.
+- name: Wait for the edge MAC to use exactly the expected kernel next hops on the workload
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import json
+        import sys
+        from subprocess import DEVNULL, check_output, run
+
+        mac, ip = sys.argv[1:]
+        # Stimulate learning on each retry, even if this probe loses its reply.
+        run(["ping", "-c", "1", "-W", "1", "-I", "br-vni10100", ip], stdout=DEVNULL)
+        fdb = json.loads(check_output(["bridge", "-j", "fdb", "show", "brport", "vxlan10100"]))
+        rows = [row for row in fdb if row["mac"] == mac]
+        if not any(row.get("master") == "br-vni10100" and row.get("state") != "permanent" for row in rows):
+            sys.exit(f"No forwarding bridge FDB entry for {mac} on vxlan10100, found {rows}")
+        neigh = json.loads(check_output(["ip", "-j", "neigh", "show", "to", ip, "dev", "br-vni10100"]))
+        if not any(n.get("lladdr") == mac for n in neigh):
+            sys.exit(f"Expected neighbour {ip} at {mac} on br-vni10100, found {neigh}")
+        entries = [row for row in rows if "self" in row["flags"]]
+        if len(entries) != 1:
+            sys.exit(f"Expected one VXLAN FDB entry for {mac}, found {entries}")
+        entry = entries[0]
+        # Only EVPN installs remote entries as externally learned; a data-plane one does not count.
+        if "extern_learn" not in entry["flags"]:
+            sys.exit(f"VXLAN FDB entry for {mac} was not installed by EVPN: {entry}")
+        if "nhid" not in entry:
+            print(entry["dst"])
+            sys.exit()
+        hops = {hop["id"]: hop for hop in json.loads(check_output(["ip", "-j", "nexthop", "show", "fdb"]))}
+        if entry["nhid"] not in hops:
+            sys.exit(f"FDB next hop {entry['nhid']} for {mac} is not installed")
+        for member in hops[entry["nhid"]].get("group", [{"id": entry["nhid"]}]):
+            print(hops[member["id"]]["gateway"])
+      - "{{ edge_mac }}"
+      - "{{ edge_ip }}"
+  register: evpn_multihoming_test_kernel_fdb
+  changed_when: false
+  retries: 20
+  delay: 2
+  until: evpn_multihoming_test_kernel_fdb.rc == 0 and evpn_multihoming_test_kernel_fdb.stdout_lines | sort == expected_vteps | sort

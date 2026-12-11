@@ -55,9 +55,10 @@
         local_vtep: "{{ tunnel.onprem_ip if 'onprem_appliances' in group_names else private_ip if 'cloud_workload' in group_names else '' }}"
       ansible.builtin.script: >-
         evpn_routes.py check {{ origins | to_json | quote }} {{ kind_vteps | to_json | quote }}
-        {{ bgp.workload_asn }} {{ local_vtep | quote }} {{ bgp.infra_asn }}
+        {{ bgp.workload_asn }} {{ local_vtep | quote }} {{ bgp.infra_asn }} {{ groups['cloud_infra'] | length }}
       register: evpn_routes
-      retries: 20
+      # Speaker sessions can still be coming up.
+      retries: 60
       delay: 2
       until: evpn_routes.rc == 0
       changed_when: false

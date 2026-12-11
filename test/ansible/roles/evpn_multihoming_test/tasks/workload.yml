@@ -1,11 +1,9 @@
 ---
-- name: Verify the baseline VXLAN path and learn the edge MAC
-  kubernetes.core.k8s_exec:
-    namespace: ega-evpn
-    pod: ha-probe
-    command: ping -c 5 -W 1 {{ edge_ip }}
-  register: baseline_ping
-  changed_when: false
+- name: Check the deployed anycast gateways before injecting faults
+  ansible.builtin.import_tasks: anycast.yml
+
+- name: Verify kernel forwarding with both appliances active
+  ansible.builtin.include_tasks: edge_fdb.yml
 
 - name: Verify both appliances know the same edge MAC on the Ethernet Segment
   vars:
@@ -21,6 +19,9 @@
     - mac.esi | default('') == esi
     - not (mac.isDuplicate | default(true) | bool)
   loop: "{{ groups['onprem_appliances'] }}"
+
+- name: Verify baseline VXLAN traffic in both directions
+  ansible.builtin.include_tasks: traffic.yml
 
 - name: Discover the appliance uplink used by the lab
   ansible.builtin.command:

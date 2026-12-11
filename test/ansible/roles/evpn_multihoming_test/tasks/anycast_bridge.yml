@@ -1,0 +1,16 @@
+---
+- name: Reach each on-prem gateway from its workload bridge
+  ansible.builtin.script: >-
+    {{ role_path }}/../../playbooks/files/ping_check.py -i 0.2 -W 1 -I br-vni{{ 10000 + item.vlan }}
+    {{ item.onprem_gateway }}
+  loop: "{{ stretches }}"
+  register: evpn_multihoming_test_gateway_pings
+  ignore_unreachable: true
+  changed_when: false
+
+- name: Require the anycast gateway to answer on every stretch
+  ansible.builtin.assert:
+    that:
+      - evpn_multihoming_test_gateway_pings is reachable
+      - evpn_multihoming_test_gateway_pings.results | map(attribute='stdout_lines', default=[]) | map('length') | min | default(0) > 0
+    fail_msg: "Missing workload gateway probe. {{ evpn_multihoming_test_gateway_pings.results }}"

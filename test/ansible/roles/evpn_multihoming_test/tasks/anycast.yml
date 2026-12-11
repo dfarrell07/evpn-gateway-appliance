@@ -1,0 +1,19 @@
+---
+- name: Reach the on-prem gateways from the workload
+  ansible.builtin.include_tasks: "{{ 'anycast_pod' if workload_speaker is defined else 'anycast_bridge' }}.yml"
+
+- name: Verify learning is off and the gateway MAC is still local on every stretch
+  ansible.builtin.script:
+    cmd: evpn_routes.py anycast {{ hostvars[item].stretches | map(attribute='vlan') | join(' ') }}
+  delegate_to: "{{ item }}"
+  loop: "{{ anycast_appliances | default(['appliance-a', 'appliance-b']) }}"
+  register: evpn_multihoming_test_anycast
+  ignore_unreachable: true
+  changed_when: false
+
+- name: Require confirmation from every selected appliance
+  ansible.builtin.assert:
+    that:
+      - evpn_multihoming_test_anycast is reachable
+      - evpn_multihoming_test_anycast.results | map(attribute='stdout', default='') | map('trim') | unique == ['Anycast gateways verified']
+    fail_msg: "Missing anycast gateway confirmation. {{ evpn_multihoming_test_anycast.results }}"

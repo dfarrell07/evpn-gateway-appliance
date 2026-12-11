@@ -112,16 +112,10 @@
         - "'operUp' in segment.flags | default([])"
         - "'df' in segment.flags | default([])"
 
-    - name: Prime the overlay path so the surviving appliance learns the source
-      kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ha-probe
-        command: ping -c 1 -W 1 {{ edge_ip }}
-      register: overlay_probe
-      changed_when: false
-      retries: 25
-      delay: 1
-      until: overlay_probe.rc == 0
+    - name: Verify kernel forwarding through the surviving appliance alone
+      ansible.builtin.include_tasks: edge_fdb.yml
+      vars:
+        active_appliances: [appliance-b]
 
     - name: Require the surviving appliance's EVPN MAC advertisement
       kubernetes.core.k8s_exec:
@@ -135,17 +129,22 @@
       delay: 2
       until: surviving_mac_route.rc == 0 and surviving_vtep in surviving_mac_route.stdout and esi in surviving_mac_route.stdout
 
+    - name: Require that route's segment, route target and next hop
+      ansible.builtin.script: >-
+        evpn_routes.py edge {{ surviving_vtep }} {{ edge_mac }} {{ esi }} {{ hostvars['appliance-b'].bgp.onprem_asn }}
+        {{ surviving_mac_route.stdout | quote }}
+      changed_when: false
+
     - name: Wait for the exact edge MAC to resolve to the segment or the surviving appliance
       vars:
-        mac: "{{ (edge_mac_state.stdout | from_json).get(edge_mac, {}) }}"
+        mac: "{{ (evpn_multihoming_test_edge_mac_state.stdout | from_json).get(edge_mac, {}) }}"
       kubernetes.core.k8s_exec:
         namespace: "{{ workload_speaker.metadata.namespace }}"
         pod: "{{ workload_speaker.metadata.name }}"
         container: frr
         command: vtysh -c "show evpn mac vni 10100 mac {{ edge_mac }} json"
-      register: edge_mac_state
+      register: evpn_multihoming_test_edge_mac_state
       changed_when: false
-      # The ES read below checks the active VTEPs separately from the MAC lookup.
       retries: 20
       delay: 2
       until:
@@ -168,21 +167,14 @@
       delay: 2
       until: next_hops == [surviving_vtep]
 
-    - name: Verify zero-loss VXLAN traffic after convergence
-      kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ha-probe
-        command: ping -c 5 -W 1 {{ edge_ip }}
-      register: failover_ping
-      changed_when: false
-      failed_when: failover_ping.rc != 0 or failover_ping.stdout is not search(ping_ok)
+    - name: Verify VXLAN traffic in both directions after failover
+      ansible.builtin.include_tasks: traffic.yml
 
-    - name: Verify zero-loss VXLAN traffic initiated by the edge after convergence
-      ansible.builtin.command: ping -c 5 -W 1 -I edge-br.100 {{ workload_ip }}
-      delegate_to: edge-host
-      register: edge_failover_ping
-      changed_when: false
-      failed_when: edge_failover_ping.rc != 0 or edge_failover_ping.stdout is not search(ping_ok)
+    # A full outage has already stopped routing on appliance A. Recovery checks it again.
+    - name: Check the anycast gateways after the surviving appliance takes over
+      ansible.builtin.include_tasks: anycast.yml
+      vars:
+        anycast_appliances: "{{ ['appliance-b'] if appliance_outage else ['appliance-a', 'appliance-b'] }}"
 
     - name: Verify appliance A's BGP session stays established during access failure
       vars:
