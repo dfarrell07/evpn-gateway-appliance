@@ -301,6 +301,20 @@ sudo env FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
     test/e2e/run_remote.sh
 ```
 
+## IPsec lifecycle checks
+
+The `ipsec` scenario reruns the unchanged deploy while each appliance pings the workload VTEP from its own VTEP
+and a simulated on-prem host pings the cloud gateway. No ping may be lost, no Child SA may be new and
+`ega-aws.applied` may not be rewritten.
+
+It then restarts IPsec on one appliance at a time under the same two kinds of ping, which may lose packets while the
+tunnels come back, but every ping in the last 10 s of a 100 s wait must be answered. Both Child SAs must be new, both
+AWS BGP sessions established and, before the next restart, both appliances back in the Ethernet Segment.
+
+The teardown check also requires that no `ega-vtep` link, `ega-*` NetworkManager profile or `/etc/ipsec.d/ega-aws*`
+file is left, apart from the lock file `ega-aws.lock`, which stays by design. The health checks require the same
+link, profiles and files after the deploy.
+
 ## Molecule lane
 
 The Molecule lane tests role behavior in isolation. The on-prem networking scenarios cover

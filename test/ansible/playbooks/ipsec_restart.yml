@@ -1,0 +1,114 @@
+---
+# ipsec scenario, on the deployed lab: restart ipsec.service on one appliance at a time. Within about 90 s its pings to
+# the workload VTEP and a simulated on-prem host's pings to the cloud gateway must be delivering again, over new Child
+# SAs with both AWS BGP sessions up.
+- name: Restart IPsec on one appliance at a time
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Read the Child SAs
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Keep the Child SAs from before the restart
+      ansible.builtin.set_fact:
+        ipsec_before: "{{ ipsec_child_sas }}"
+
+    - name: Start the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_start
+      vars:
+        probe_name: underlay
+        probe_host: "{{ inventory_hostname }}"
+        probe_exec: ping
+        probe_args: "-I {{ tunnel.onprem_ip }} {{ hostvars[groups['cloud_workload'][0]].private_ip }}"
+
+    - name: Start the overlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_start
+      vars:
+        probe_name: overlay
+        probe_host: "{{ groups['edge_hosts'][0] }}"
+        probe_exec: "ip netns exec vm-{{ stretches[0].name }} ping"
+        probe_args: "{{ stretches[0].cloud_gateway }}"
+
+    - name: Restart IPsec and give it time to recover
+      block:
+        - name: Restart ipsec.service
+          ansible.builtin.systemd:
+            name: ipsec
+            state: restarted
+
+        # The probes' judged last 10 s then start no earlier than 90 s after the restart.
+        - name: Wait out the recovery bound
+          ansible.builtin.pause:
+            seconds: 100
+      always:
+        - name: Ensure IPsec is started
+          ansible.builtin.systemd:
+            name: ipsec
+            state: started
+
+    - name: Stop and judge the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_stop
+      vars:
+        probe_name: underlay
+        probe_host: "{{ inventory_hostname }}"
+        probe_expect: recovered
+
+    - name: Stop and judge the overlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_stop
+      vars:
+        probe_name: overlay
+        probe_host: "{{ groups['edge_hosts'][0] }}"
+        probe_expect: recovered
+
+    # One attempt each: the bound has passed.
+    - name: Read the Child SAs after the restart
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Require new Child SAs, so the restart reached the tunnels
+      ansible.builtin.assert:
+        that: ipsec_child_sas | intersect(ipsec_before) | length == 0
+        fail_msg: "Child SAs before {{ ipsec_before }}, after {{ ipsec_child_sas }}."
+
+    - name: Read the AWS BGP sessions
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp ipv4 unicast summary json"
+      register: _ipsec_bgp
+      changed_when: false
+
+    - name: Require both AWS BGP sessions established
+      ansible.builtin.assert:
+        that: >-
+          (_ipsec_bgp.stdout | from_json).peers.values() | map(attribute='state')
+          | select('equalto', 'Established') | list | length == 2
+        fail_msg: "{{ _ipsec_bgp.stdout }}"
+
+    # Losing both tunnels takes the appliance out of its Ethernet Segment, for FRR's startup hold-down at most
+    # (180 s). Restart the next appliance only once this one is back.
+    - name: Require both appliances in the Ethernet Segment
+      vars:
+        segment: "{{ _ipsec_es.stdout | from_json }}"
+      ansible.builtin.command: podman exec frr vtysh -c "show evpn es 03:02:65:67:61:00:01:00:00:01 json"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['onprem_appliances'] }}"
+      register: _ipsec_es
+      changed_when: false
+      retries: 45
+      delay: 5
+      until:
+        - _ipsec_es.rc == 0
+        - "'operUp' in segment.flags | default([])"
+        - segment.vteps | default([]) | length == 1

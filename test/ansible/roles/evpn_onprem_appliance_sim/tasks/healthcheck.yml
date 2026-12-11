@@ -85,6 +85,12 @@
   changed_when: false
   when: tunnel.type | default('wireguard') == 'ipsec'
 
+- name: "HEALTH [onprem-sim]: the objects the teardown must remove are there"
+  ansible.builtin.include_tasks: ipsec_host_objects.yml
+  vars:
+    ipsec_host_objects_present: true
+  when: tunnel.type | default('wireguard') == 'ipsec'
+
 # DISABLED pending the isolation-model decision — destined for the pytest/testinfra
 # layer as an xfail (see test/e2e/README.md). Carried over from evpn_health_check:
 # it fails today because prod reaches staging via L3 routing (ttl=63, one routed

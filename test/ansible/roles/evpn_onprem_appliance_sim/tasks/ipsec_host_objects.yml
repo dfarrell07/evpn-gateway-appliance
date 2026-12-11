@@ -1,0 +1,51 @@
+---
+# The appliance's ega-vtep link, ega-* NetworkManager profiles and /etc/ipsec.d/ega-aws* files: all there after the
+# deploy (ipsec_host_objects_present true), so that finding none after the teardown with the same probes means
+# something. ega-aws.lock stays by design: a new file would be a second lock (evpn_onprem_appliance README).
+- name: "IPSEC OBJECTS: Look for the VTEP interface"
+  ansible.builtin.stat:
+    path: /sys/class/net/ega-vtep
+    get_attributes: false
+    get_checksum: false
+    get_mime: false
+  register: _ipsec_vtep
+
+- name: "IPSEC OBJECTS: List the NetworkManager profiles"
+  ansible.builtin.command: nmcli -g NAME connection show
+  register: _ipsec_profiles
+  changed_when: false
+
+- name: "IPSEC OBJECTS: Look for the AWS IPsec files"
+  ansible.builtin.find:
+    paths: /etc/ipsec.d
+    patterns: ['ega-aws*', '.ega-aws*']
+    hidden: true
+    file_type: any
+  register: _ipsec_files
+
+- name: "IPSEC OBJECTS: All present after the deploy"
+  vars:
+    _names: "{{ _ipsec_files.files | map(attribute='path') | map('basename') | list }}"
+    _expected: [ega-aws.conf, ega-aws.secrets, ega-aws.applied, ega-aws-link, ega-aws.lock]
+  ansible.builtin.assert:
+    that:
+      - _ipsec_vtep.stat.exists
+      - "['ega-dummy-vtep', 'ega-bridge-trunk'] | difference(_ipsec_profiles.stdout_lines) | length == 0"
+      - _expected | difference(_names) | length == 0
+    fail_msg: >-
+      ega-vtep present: {{ _ipsec_vtep.stat.exists }}; profiles {{ _ipsec_profiles.stdout_lines }};
+      files {{ _names }}.
+  when: ipsec_host_objects_present
+
+- name: "IPSEC OBJECTS: None left after the teardown"
+  vars:
+    _names: "{{ _ipsec_files.files | map(attribute='path') | map('basename') | list }}"
+    _profiles: "{{ _ipsec_profiles.stdout_lines | select('match', 'ega-') | list }}"
+  ansible.builtin.assert:
+    that:
+      - not _ipsec_vtep.stat.exists
+      - _profiles | length == 0
+      - _names | difference(['ega-aws.lock']) | length == 0
+    fail_msg: >-
+      ega-vtep present: {{ _ipsec_vtep.stat.exists }}; profiles {{ _profiles }}; files {{ _names }}.
+  when: not ipsec_host_objects_present

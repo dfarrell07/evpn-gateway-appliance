@@ -1,0 +1,92 @@
+---
+# ipsec scenario, after the health checks: an unchanged rerun of network.evpn_gateway.deploy must leave the AWS IPsec
+# tunnels in place and lose none of the pings running across it, from each appliance's VTEP to the workload VTEP and
+# from a simulated on-prem host to the cloud gateway.
+- name: Record the IPsec tunnels and start the probes
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Read the Child SAs
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Read the applied record of the IPsec files and the IPsec daemon's PID
+      ansible.builtin.shell: stat -c '%i %y' /etc/ipsec.d/ega-aws.applied && systemctl show -p MainPID ipsec.service
+      register: _ipsec_state
+      changed_when: false
+
+    - name: Keep the state from before the rerun
+      ansible.builtin.set_fact:
+        ipsec_before: "{{ {'sas': ipsec_child_sas, 'state': _ipsec_state.stdout} }}"
+
+    - name: Start the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_start
+      vars:
+        probe_name: underlay
+        probe_host: "{{ inventory_hostname }}"
+        probe_exec: ping
+        probe_args: "-I {{ tunnel.onprem_ip }} {{ hostvars[groups['cloud_workload'][0]].private_ip }}"
+
+    - name: Start the overlay probe
+      when: inventory_hostname == groups['onprem_appliances'][0]
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_start
+      vars:
+        probe_name: overlay
+        probe_host: "{{ groups['edge_hosts'][0] }}"
+        probe_exec: "ip netns exec vm-{{ stretches[0].name }} ping"
+        probe_args: "{{ stretches[0].cloud_gateway }}"
+
+- name: Rerun the unchanged deploy
+  ansible.builtin.import_playbook: network.evpn_gateway.deploy
+
+- name: Check that the rerun left the tunnels and traffic alone
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Stop and judge the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_stop
+      vars:
+        probe_name: underlay
+        probe_host: "{{ inventory_hostname }}"
+
+    - name: Stop and judge the overlay probe
+      when: inventory_hostname == groups['onprem_appliances'][0]
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_stop
+      vars:
+        probe_name: overlay
+        probe_host: "{{ groups['edge_hosts'][0] }}"
+
+    - name: Read the Child SAs again
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Read the applied record and the PID again
+      ansible.builtin.shell: stat -c '%i %y' /etc/ipsec.d/ega-aws.applied && systemctl show -p MainPID ipsec.service
+      register: _ipsec_state
+      changed_when: false
+
+    # A replacement rewrites the record and brings a Child SA with a new serial. A restarted daemon counts serials
+    # again, so its PID must not change either. add_time is not compared: it can read 0 just after negotiation.
+    - name: Require the rerun to have replaced no tunnel
+      ansible.builtin.assert:
+        that:
+          - >-
+            ipsec_child_sas | map('regex_replace', ' add_time=.*', '') |
+            difference(ipsec_before.sas | map('regex_replace', ' add_time=.*', '')) | length == 0
+          - _ipsec_state.stdout == ipsec_before.state
+        fail_msg: >-
+          Child SAs before {{ ipsec_before.sas }}, after {{ ipsec_child_sas }}; applied record and PID before
+          {{ ipsec_before.state }}, after {{ _ipsec_state.stdout }}.

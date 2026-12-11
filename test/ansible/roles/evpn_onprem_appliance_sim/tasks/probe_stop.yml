@@ -1,0 +1,45 @@
+---
+# Stop probe_start.yml's probe (same probe_name and probe_host) and judge its replies. By default every ping sent must
+# be answered and only the last one may still be in flight. With probe_expect "recovered", pings may be lost but the
+# last 50 (10 s) before the one in flight must all be answered.
+- name: "PROBE: The probe ran until now ({{ probe_name }})"
+  delegate_to: "{{ probe_host }}"
+  ansible.builtin.command: systemctl is-active ega-probe-{{ probe_name }}.service
+  changed_when: false
+
+- name: "PROBE: Interrupt the probe for its statistics ({{ probe_name }})"
+  delegate_to: "{{ probe_host }}"
+  ansible.builtin.command: systemctl kill --signal=SIGINT ega-probe-{{ probe_name }}.service
+  changed_when: true
+
+- name: "PROBE: Wait for the probe to exit ({{ probe_name }})"
+  delegate_to: "{{ probe_host }}"
+  ansible.builtin.command: systemctl is-active ega-probe-{{ probe_name }}.service
+  register: _probe_active
+  changed_when: false
+  failed_when: _probe_active.rc == 0
+  retries: 10
+  delay: 1
+  until: _probe_active.rc != 0
+
+- name: "PROBE: Read the probe's output ({{ probe_name }})"
+  delegate_to: "{{ probe_host }}"
+  ansible.builtin.slurp:
+    src: "/run/ega-probe-{{ probe_name }}.log"
+  register: _probe_log
+
+# Replies carry "ttl="; ICMP errors, which also name an icmp_seq, do not.
+- name: "PROBE: Judge the replies ({{ probe_name }})"
+  vars:
+    _log: "{{ _probe_log.content | b64decode }}"
+    _replies: "{{ _log | regex_findall('icmp_seq=([0-9]+) ttl=') | map('int') | unique }}"
+    _sent: "{{ _log | regex_findall('([0-9]+) packets transmitted') | first | int }}"
+    _lossless: >-
+      {{ _replies | length > 0 and _replies | max == _replies | length
+      and _sent | int - _replies | length <= 1 }}
+    _recovered: "{{ range((_sent | int) - 50, _sent | int) | difference(_replies) | length == 0 }}"
+  ansible.builtin.assert:
+    that: (_recovered if probe_expect | default('lossless') == 'recovered' else _lossless) | bool
+    fail_msg: >-
+      {{ probe_name }}: {{ _sent }} sent, {{ _replies | length }} answered; last unanswered
+      {{ (range(1, _sent | int) | difference(_replies))[-20:] }}
