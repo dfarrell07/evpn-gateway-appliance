@@ -1,0 +1,56 @@
+---
+- name: Wait for both families and the far VTEP's gateway and flood routes
+  ansible.builtin.import_tasks: session_state.yml
+  vars:
+    evpn_tests_session_state: up
+
+- name: Read the relay's neighbor state before shutdown
+  ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+  register: evpn_tests_before
+  changed_when: false
+
+- name: Exercise a single BGP hop
+  block:
+    - name: Shut down this VTEP's neighbor on the relay
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Observe the session down and its remote routes withdrawn
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: down
+
+  always:
+    - name: Re-enable this VTEP's neighbor on the relay
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Wait for both families to negotiate again and remote routes to return
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: up
+
+    - name: Check traffic from the simulated host after recovery
+      ansible.builtin.import_tasks: ping_stretch.yml
+
+    - name: Read the relay's neighbor state after recovery
+      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+      register: evpn_tests_after
+      changed_when: false
+
+    - name: Require the other relay session to have stayed up
+      vars:
+        evpn_tests_other_vtep: "{{ (evpn_tests_endpoints | rejectattr('host', 'equalto', evpn_tests_reset.host) | first).vtep }}"
+        evpn_tests_before_drops: "{{ ((evpn_tests_before.stdout or '{}') | from_json)[evpn_tests_other_vtep].connectionsDropped | default(none) }}"
+        evpn_tests_after_drops: "{{ ((evpn_tests_after.stdout or '{}') | from_json)[evpn_tests_other_vtep].connectionsDropped | default(none) }}"
+      ansible.builtin.assert:
+        that:
+          - evpn_tests_before_drops is integer and evpn_tests_after_drops is integer
+          - evpn_tests_before_drops == evpn_tests_after_drops
+        fail_msg: >-
+          Expected an unchanged connectionsDropped counter for {{ evpn_tests_other_vtep }},
+          got {{ evpn_tests_before_drops | to_json }} before shutdown and {{ evpn_tests_after_drops | to_json }} after recovery.

@@ -1,0 +1,26 @@
+---
+- name: "Check both VTEPs with the selected session {{ evpn_tests_session_state }}"
+  ansible.builtin.script:
+    cmd: >-
+      emulated_state.py session {{ evpn_tests_session_state if observer.host == evpn_tests_reset.host else 'up' }}
+      {{ evpn_tests_session_state }} {{ observer.relay }} {{ observer.vtep }} {{ far.vtep }} {{ far.gateway }}
+      {{ stretches | to_json | quote }}
+  vars:
+    far: "{{ evpn_tests_endpoints | rejectattr('host', 'equalto', observer.host) | first }}"
+  delegate_to: "{{ observer.host }}"
+  loop: "{{ evpn_tests_endpoints }}"
+  loop_control:
+    loop_var: observer
+    label: "{{ observer.host }}"
+  register: evpn_tests_session
+  # Keep the relay available for 'always' if a delegated SSH connection fails.
+  any_errors_fatal: false
+  ignore_unreachable: true
+  changed_when: false
+  until: evpn_tests_session.rc == 0
+  retries: 30
+  delay: 2
+
+- name: Require both observers to have answered
+  ansible.builtin.assert:
+    that: evpn_tests_session is reachable

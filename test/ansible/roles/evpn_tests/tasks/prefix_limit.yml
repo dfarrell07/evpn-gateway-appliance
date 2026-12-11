@@ -1,0 +1,84 @@
+---
+- name: Read the relay's neighbor state before lowering the limit
+  ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+  register: evpn_tests_before
+  changed_when: false
+
+- name: Require an Established peer already sending more than one EVPN prefix
+  vars:
+    evpn_tests_peers: "{{ evpn_tests_before.stdout | from_json }}"
+    evpn_tests_family: "{{ evpn_tests_peers[evpn_tests_reset.vtep].addressFamilyInfo.l2VpnEvpn }}"
+  ansible.builtin.assert:
+    that:
+      - evpn_tests_before.stdout | length > 0
+      - evpn_tests_peers[evpn_tests_reset.vtep].bgpState == 'Established'
+      - evpn_tests_peers[evpn_tests_other_vtep].bgpState == 'Established'
+      - evpn_tests_family.acceptedPrefixCounter > 1
+      - evpn_tests_family.prefixAllowedMax == evpn_tests_max_prefix | int
+      - "'prefixAllowedMaxWarning' not in evpn_tests_family"
+      - "'prefixAllowedRestartIntervalMsecs' not in evpn_tests_family"
+    fail_msg: >-
+      Expected both peers to be Established and {{ evpn_tests_reset.vtep }} to have multiple accepted EVPN prefixes
+      and maximum-prefix {{ evpn_tests_max_prefix }} with no warning-only or restart option.
+
+- name: Exercise the EVPN prefix limit on one relay session
+  block:
+    # Restart the session so incoming routes cross the limit, as they would in service.
+    # Lowering it on an Established peer only rechecks the routes already accepted.
+    - name: Lower this neighbor's EVPN limit below its prefix count and restart its session
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'neighbor {{ evpn_tests_reset.vtep }} shutdown' -c 'address-family l2vpn evpn'
+        -c 'neighbor {{ evpn_tests_reset.vtep }} maximum-prefix 1' -c 'exit-address-family'
+        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Wait for the relay to report the maximum-prefix Cease with no restart timer
+      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors {{ evpn_tests_reset.vtep }} json'
+      register: evpn_tests_overflow
+      changed_when: false
+      vars:
+        evpn_tests_peer: "{{ (evpn_tests_overflow.stdout | from_json)[evpn_tests_reset.vtep] }}"
+      until:
+        - evpn_tests_overflow.rc == 0
+        - evpn_tests_peer.bgpState == 'Idle'
+        - evpn_tests_peer.get('prefixesConfigExceedMax') is true
+        - evpn_tests_peer.get('lastNotificationReason') == 'Cease/Maximum Number of Prefixes Reached'
+        - "'restartInTimerMsec' not in evpn_tests_peer"
+      retries: 30
+      delay: 2
+
+    - name: Verify the affected session is down and remote routes are withdrawn on both VTEPs
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: down
+
+  always:
+    - name: Restore the configured EVPN limit and clear only the affected session
+      ansible.builtin.command: >-
+        {{ evpn_tests_evpn_config }} -c 'neighbor {{ evpn_tests_reset.vtep }} maximum-prefix {{ evpn_tests_max_prefix }}'
+        -c 'end' -c 'clear bgp {{ evpn_tests_reset.vtep }}'
+      changed_when: true
+
+    - name: Wait for both sessions and the remote routes on every stretch to recover
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: up
+
+    - name: Verify traffic across the recovered stretch
+      ansible.builtin.import_tasks: ping_stretch.yml
+
+    - name: Read the relay's neighbor state after recovery
+      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+      register: evpn_tests_after
+      changed_when: false
+
+    - name: Require the configured limit to be restored and the workload session to have stayed up
+      vars:
+        evpn_tests_peers: "{{ evpn_tests_after.stdout | from_json }}"
+        evpn_tests_control: "{{ (evpn_tests_before.stdout | from_json)[evpn_tests_other_vtep] }}"
+      ansible.builtin.assert:
+        that:
+          - evpn_tests_peers[evpn_tests_reset.vtep].addressFamilyInfo.l2VpnEvpn.prefixAllowedMax == evpn_tests_max_prefix | int
+          - evpn_tests_peers[evpn_tests_other_vtep].bgpState == 'Established'
+          - evpn_tests_peers[evpn_tests_other_vtep].connectionsDropped == evpn_tests_control.connectionsDropped

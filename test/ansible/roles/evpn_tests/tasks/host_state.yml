@@ -1,0 +1,17 @@
+---
+- name: "Check flood membership and whether the remote host is {{ evpn_tests_host_state }}"
+  ansible.builtin.script: >-
+    emulated_state.py host {{ evpn_tests_host_state }} {{ tunnel.onprem_ip }}
+    {{ evpn_tests_vni }} {{ evpn_tests_mac }} {{ evpn_tests_ip }}
+  delegate_to: "{{ groups['cloud_workload'] | first }}"
+  register: evpn_tests_host
+  # Report an observer connection failure on the appliance so 'always' can reconnect the host.
+  ignore_unreachable: true
+  changed_when: false
+  until: evpn_tests_host.rc == 0
+  retries: 15
+  delay: 1
+
+- name: Require the workload to have answered
+  ansible.builtin.assert:
+    that: evpn_tests_host is reachable
