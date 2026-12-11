@@ -1,0 +1,15 @@
+---
+- name: Provision the VPNs using existing VPC and TGW resources
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    _evpn_aws_infra_region: "{{ evpn_aws_infra_aws_region }}"
+    _evpn_aws_infra_tgw: {stdout: tgw-1}
+    _evpn_aws_infra_tgw_infra: {stdout: tgw-attach-infra}
+    _evpn_aws_infra_infra_rt: {stdout: rtb-infra}
+    _evpn_aws_infra_workload_rt: {stdout: rtb-workload}
+  tasks:
+    - name: Run the VPN provisioning tasks
+      ansible.builtin.include_role:
+        name: vpn_provision
