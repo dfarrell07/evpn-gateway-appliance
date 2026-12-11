@@ -43,22 +43,9 @@
 # route poll above proves the control plane, the data plane may still be
 # converging.
 - name: "L2POD [onprem]: ping the pod from the simulated VM"
-  ansible.builtin.command:
-    argv:
-      - ip
-      - netns
-      - exec
-      - "vm-{{ stretches[0].name }}"
-      - ping
-      - -c
-      - "3"
-      - -W
-      - "5"
-      - "{{ evpn_kind_workload_pod_ip }}"
-  register: _l2_pod_vm_ping
-  until: _l2_pod_vm_ping.rc == 0
-  retries: 12
-  delay: 5
+  ansible.builtin.script: >-
+    {{ role_path }}/../../playbooks/files/ping_check.py --netns vm-{{ stretches[0].name }}
+    -W 5 {{ evpn_kind_workload_pod_ip }}
   changed_when: false
   become: true
 
