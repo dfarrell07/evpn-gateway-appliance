@@ -4,6 +4,8 @@
 # reachability assertions fail.
 - name: L2 pod reachability on the primary CUDN
   hosts: onprem_appliances
+  vars:
+    l2_stretch: "{{ stretches[0] }}"
   tasks:
     - name: Assert L2 reachability, always removing the workload
       block:
