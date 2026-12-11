@@ -164,6 +164,10 @@ against `onprem_appliances` and the relay checks against `cloud_infra`.
   Segment. The role creates a persistent NetworkManager bond profile.
 - The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
   pair would advertise the same ESI.
+- The trunk carries only tagged stretch VLANs. The bridge has no default VLAN, so untagged frames
+  and tags that are not a configured stretch are dropped. A deploy that changes this re-applies the
+  bridge and may bounce the trunk (and the bond with multihoming). The deploy playbook applies both
+  appliances of a pair at once; run it with `--limit` for one appliance at a time.
 
 Both modes attach fixed-VNI VXLAN interfaces to the shared VLAN-aware bridge
 as access ports. Each gateway SVI lives on the corresponding VLAN interface.
