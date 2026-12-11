@@ -4,7 +4,8 @@
 # VXLAN directly between the appliances and kind and carries the control plane
 # between the relays and their peers. There is no shared switch, and the
 # management network has no external access, so a relay cut from its fabric
-# link cannot reach the workload through it.
+# link cannot reach the workload through it. Each relay uses its sole fabric
+# interface address for peering with both appliances and workload nodes via TGW.
 name: ega-multihoming
 
 mgmt:
@@ -34,8 +35,8 @@ topology:
         - touch /run/ostree-booted
         - ip addr replace 10.44.44.1/30 dev eth2
         - ip link set eth2 up
-        - ip route replace 10.44.44.8/29 via 10.44.44.2
         - ip route replace 10.89.0.0/24 via 10.44.44.2
+        - ip route replace 10.100.0.0/16 via 10.44.44.2
     appliance-b:
       mgmt-ipv4: 172.20.20.12
       binds:
@@ -44,30 +45,28 @@ topology:
         - touch /run/ostree-booted
         - ip addr replace 10.44.44.5/30 dev eth2
         - ip link set eth2 up
-        - ip route replace 10.44.44.8/29 via 10.44.44.6
         - ip route replace 10.89.0.0/24 via 10.44.44.6
+        - ip route replace 10.100.0.0/16 via 10.44.44.6
     relay-a:
       mgmt-ipv4: 172.20.20.13
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
         - touch /run/ostree-booted
-        - ip addr replace 10.44.44.10/30 dev eth1
-        - ip addr replace 10.100.0.1/32 dev lo
+        - ip addr replace 10.100.0.1/30 dev eth1
         - ip link set eth1 up
-        - ip route replace 10.44.44.0/29 via 10.44.44.9
-        - ip route replace 10.89.0.0/24 via 10.44.44.9 src 10.100.0.1
+        - ip route replace 10.44.44.0/29 via 10.100.0.2
+        - ip route replace 10.89.0.0/24 via 10.100.0.2
     relay-b:
       mgmt-ipv4: 172.20.20.14
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
         - touch /run/ostree-booted
-        - ip addr replace 10.44.44.14/30 dev eth1
-        - ip addr replace 10.100.1.1/32 dev lo
+        - ip addr replace 10.100.1.1/30 dev eth1
         - ip link set eth1 up
-        - ip route replace 10.44.44.0/29 via 10.44.44.13
-        - ip route replace 10.89.0.0/24 via 10.44.44.13 src 10.100.1.1
+        - ip route replace 10.44.44.0/29 via 10.100.1.2
+        - ip route replace 10.89.0.0/24 via 10.100.1.2
     edge-host:
       mgmt-ipv4: 172.20.20.15
       binds:
@@ -84,16 +83,14 @@ topology:
         - sysctl -w net.ipv4.conf.all.forwarding=1
         - ip addr replace 10.44.44.2/30 dev eth1
         - ip addr replace 10.44.44.6/30 dev eth2
-        - ip addr replace 10.44.44.9/30 dev eth3
-        - ip addr replace 10.44.44.13/30 dev eth4
+        - ip addr replace 10.100.0.2/30 dev eth3
+        - ip addr replace 10.100.1.2/30 dev eth4
         - ip addr replace 10.89.0.2/24 dev eth5
         - ip link set eth1 up
         - ip link set eth2 up
         - ip link set eth3 up
         - ip link set eth4 up
         - ip link set eth5 up
-        - ip route replace 10.100.0.1/32 via 10.44.44.10
-        - ip route replace 10.100.1.1/32 via 10.44.44.14
   links:
     - endpoints: ["tgw:eth5", "ega-kind-br:tgw-eth5"]
     - endpoints: ["appliance-a:eth1", "edge-host:eth1"]

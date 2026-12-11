@@ -1,15 +1,9 @@
 ---
 # Shared fabric settings for the IPsec scenario. Per-appliance addresses and ASNs are in hosts.yml.
 infra_relay_host: relay
-bgp:
-  onprem_asn: 65044
-  infra_asn: 65100
-  workload_asn: 65200
+evpn_bgp_workload_asn: 65200
 
-monitoring:
-  frr_exporter: false
-  node_exporter: false
-stretches:
+evpn_stretches:
   - vlan: 100
     name: production
     subnet: 10.42.1.0/24

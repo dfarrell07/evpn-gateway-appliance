@@ -20,6 +20,7 @@ all:
           ansible_host: {{ evpn_aws_infra_infra_public_ip }}
           ansible_user: ec2-user
           evpn_bgp_ip: {{ evpn_aws_infra_infra_private_ip }}
+          evpn_wireguard_endpoint_ip: {{ evpn_aws_infra_infra_public_ip }}
 
     # Filled by evpn_cloud_infra from running frr-k8s pods.
     cloud_workload:

@@ -17,7 +17,8 @@
         tasks_from: nm_networking
       vars:
         evpn_stretches: []
-        tunnel: {type: aws_vpn, onprem_ip: 10.44.44.1}
+        evpn_transport_type: aws_vpn
+        evpn_bgp_ip: 10.44.44.1
       loop: [first_apply, reapply]
       loop_control:
         loop_var: _release_pass

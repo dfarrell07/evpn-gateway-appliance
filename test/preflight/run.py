@@ -59,7 +59,7 @@ CASES = [
     ("second host over the budget", "play.yml", vars_(ttype="aws_vpn", second_workload_mtu=1389, **ACK), "budget of"),
     ("direct-connect defers transport checks", "play.yml", vars_(ttype="direct-connect", evpn_preflight_workload_mtu=0), None),
     # Provisioning runs the preflight on localhost, which may not see per-appliance addresses.
-    ("provisioning on localhost", "play.yml", vars_(tunnel={"type": "wireguard"}, **ACK), None),
+    ("provisioning on localhost", "play.yml", vars_(evpn_transport_type="wireguard", **ACK), None),
     # Unset, the MTU comes from the stretches' CUDNs, else the cluster's clusterNetworkMTU.
     ("discovered CUDN MTU fits", "play.yml", vars_(ttype="aws_vpn", **STRETCH, **ACK), None, cluster(8901, (10100, 1300))),
     ("discovered CUDN MTU over the budget", "play.yml", vars_(ttype="aws_vpn", **STRETCH, **ACK), "is 1400 (from the cluster)",
@@ -101,7 +101,7 @@ CASES = [
 
 
 def fake_ping(argv):
-    """iputils ping as baseline.yml runs it: 20 pings from the VTEP address (tunnel.onprem_ip) to the workload VTEP
+    """iputils ping as baseline.yml runs it: 20 pings from the VTEP address (evpn_bgp_ip) to the workload VTEP
     (evpn_bgp_ip), in the C locale it parses."""
     if os.environ.get("LC_ALL") != "C":
         sys.exit("fake ping: LC_ALL is not C")
@@ -156,7 +156,8 @@ def main():
                         "success, no facts, changed=0", rc, out))
         # After input validation, one host's preflight failure stops deployment for every host.
         rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "deploy.yml"),
-                       vars_(tunnel={"type": "aws_vpn", "onprem_ip": "10.44.44.1"}, second_workload_mtu=1389, **ACK))
+                       vars_(evpn_preflight_workload_mtu="{{ 1389 if inventory_hostname == 'appliance-peer' else 1300 }}", **ACK),
+                       inventory=os.path.join(ANSIBLE, "extensions/molecule/deploy/validation/inventory-ipsec.yml"))
         results.append(("deploy.yml stops at its preflight", bad(rc, out, "budget of")
                         or bool(re.search(r"changed=[1-9]", out))
                         or not out.rsplit("\nPLAY [", 1)[-1].startswith("Check the transport before deployment]"),
@@ -164,8 +165,8 @@ def main():
         # provision-aws.yml runs the preflight before any AWS call: the `aws` symlink records any call it gets.
         os.symlink(os.path.abspath(__file__), os.path.join(tmp, "aws"))
         for name, extra, want in (
-                ("provisioning without the acknowledgment", vars_(tunnel={"type": "wireguard"}), "crosses the internet"),
-                ("provisioning with an undeclared MTU", vars_(tunnel={"type": "wireguard"}, evpn_preflight_workload_mtu=0,
+                ("provisioning without the acknowledgment", vars_(evpn_transport_type="wireguard"), "crosses the internet"),
+                ("provisioning with an undeclared MTU", vars_(evpn_transport_type="wireguard", evpn_preflight_workload_mtu=0,
                                                           **ACK), "Set evpn_preflight_workload_mtu")):
             rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "provision-aws.yml"), extra)
             called = os.path.exists(os.path.join(tmp, "aws.calls"))
@@ -178,7 +179,7 @@ def main():
                 f.write("all: {}\n")
         os.symlink(os.path.join(ANSIBLE, "inventory", "group_vars"), os.path.join(tmp, "shipped", "group_vars"))
         for name, inv, extra, want in (
-                ("role default MTU is undeclared", "empty", vars_(tunnel={"type": "wireguard"}, **ACK), "Set evpn_preflight_workload_mtu"),
+                ("role default MTU is undeclared", "empty", vars_(evpn_transport_type="wireguard", **ACK), "Set evpn_preflight_workload_mtu"),
                 ("shipped inventory lacks the acknowledgment", "shipped", "{}", "crosses the internet"),
                 ("shipped inventory MTU is undeclared", "shipped", vars_(**ACK), "Set evpn_preflight_workload_mtu")):
             rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "provision-aws.yml"), extra,
@@ -187,10 +188,12 @@ def main():
             results.append((name, bad(rc, out, want) or called, want + ", with no AWS call", rc, out))
         # preflight.yml checks every transport, gathers no facts and changes nothing.
         rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"),
-                       vars_(tunnel={"type": "wireguard", "onprem_ip": "10.44.44.1", "cloud_ip": "10.44.44.2", "port": 51820}))
+                       vars_(evpn_transport_type="wireguard", evpn_preflight_accept_internet_mode_limits=False),
+                       inventory=os.path.join(HERE, "../e2e/inventory/emulated/hosts.yml"))
         results.append(("preflight.yml checks wireguard", bad(rc, out, "crosses the internet"), "crosses the internet", rc, out))
         rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"),
-                       vars_(tunnel={"type": "aws_vpn", "onprem_ip": "10.44.44.1"}, **ACK))
+                       vars_(evpn_transport_type="aws_vpn", **ACK),
+                       inventory=os.path.join(ANSIBLE, "extensions/molecule/deploy/validation/inventory-ipsec.yml"))
         results.append(("preflight.yml is read-only", rc != 0 or "Gathering Facts" in out or bool(re.search(r"changed=[1-9]", out)),
                         "success, no facts, changed=0", rc, out))
         rc, out = play(tmp, "baseline.yml", vars_(ping_out=OK))

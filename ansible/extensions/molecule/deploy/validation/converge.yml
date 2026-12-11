@@ -5,8 +5,8 @@
   connection: local
   gather_facts: false
   tasks:
-    # Run the collection's actual playbook, not a copy of its preflight plays. Each group has a
-    # valid and an invalid host, so host-local failure alone cannot satisfy this regression.
+    # Run the collection's actual playbook, not a copy of its preflight plays. The appliance
+    # group has a valid and an invalid host, so host-local failure cannot satisfy that case.
     - name: Run deployment with one invalid host in the selected group
       ansible.builtin.command:
         argv:
@@ -77,19 +77,16 @@
       vars:
         _relay_cases:
           - {name: valid relay pair, args: {}, expected: ""}
-          - {name: valid IPsec relay pair, args: {_relay_test_transport: ipsec}, expected: ""}
+          - {name: valid IPsec relay pair, args: {_relay_test_transport: aws_vpn}, expected: ""}
           - name: WireGuard relay pair
             args: {_relay_test_transport: wireguard}
-            expected: Two relays require a shared routed transport
+            expected: WireGuard requires exactly one relay
           - name: IPsec relay outside the infra VPC
-            args: {_relay_test_transport: ipsec, _relay_b_private_ip: 10.250.0.1}
-            expected: inside infra_vpc_cidr
+            args: {_relay_test_transport: aws_vpn, _relay_b_bgp_ip: 10.250.0.1}
+            expected: inside evpn_aws_infra_vpc_cidr
           - name: shared appliance-facing address
-            args: {_relay_b_cloud_ip: 10.44.44.2}
+            args: {_relay_b_bgp_ip: 10.100.0.1}
             expected: Each relay must have a distinct peer address
-          - name: appliance validation ignores workload-facing addresses on a direct underlay
-            args: {_relay_b_private_ip: 10.100.0.1}
-            expected: ""
       ansible.builtin.command:
         argv:
           - ansible-playbook

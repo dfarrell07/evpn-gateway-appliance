@@ -36,7 +36,7 @@
         expected_bfd_status: "{{ ['down', 'absent'] if appliance_outage else ['up'] }}"
       ansible.builtin.command: >-
         podman exec frr vtysh -c
-        "show bfd peer {{ failed_vtep }} {{ 'multihop' if hostvars[item].tunnel.type != 'wireguard' else '' }} json"
+        "show bfd peer {{ failed_vtep }} multihop local-address {{ hostvars[item].evpn_bgp_ip }} json"
       delegate_to: "{{ item }}"
       loop: "{{ groups['cloud_infra'] }}"
       register: evpn_multihoming_test_failed_bfd
@@ -185,8 +185,8 @@
         ip route replace {{ item }} via 10.44.44.2 dev {{ uplink_link }}
       delegate_to: appliance-a
       loop:
-        - "{{ hostvars['appliance-a'].workload_vpc_cidr }}"
-        - 10.44.44.8/29
+        - "{{ hostvars['appliance-a'].evpn_aws_workload_vpc_cidr }}"
+        - "{{ hostvars['appliance-a'].evpn_aws_infra_vpc_cidr }}"
       changed_when: true
       when: appliance_outage
 

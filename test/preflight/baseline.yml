@@ -25,7 +25,7 @@
   environment:
     PING_OUT: "{{ ping_out }}"
   vars:
-    tunnel: {onprem_ip: 10.44.44.1}
+    evpn_bgp_ip: 10.44.44.1
   tasks:
     - name: Run the baseline tasks
       ansible.builtin.include_role:
