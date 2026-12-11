@@ -36,6 +36,8 @@
       retries: 15
       delay: 1
       until:
+        - evpn_multihoming_test_tunnel_tracking.rc == 0
+        - evpn_multihoming_test_tunnel_tracking.stdout is match('^\s*\{')
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkConfigCount == 2
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 0
         - "'uplinkDown' in (evpn_multihoming_test_tunnel_tracking.stdout | from_json).protodownReasons | default([])"
@@ -78,6 +80,8 @@
       retries: 15
       delay: 1
       until:
+        - evpn_multihoming_test_tunnel_tracking.rc == 0
+        - evpn_multihoming_test_tunnel_tracking.stdout is match('^\s*\{')
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkConfigCount == 2
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 2
 
@@ -95,6 +99,8 @@
       retries: 15
       delay: 1
       until:
+        - evpn_multihoming_test_tunnel_tracking.rc == 0
+        - evpn_multihoming_test_tunnel_tracking.stdout is match('^\s*\{')
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkConfigCount == 2
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 0
         - "'uplinkDown' in (evpn_multihoming_test_tunnel_tracking.stdout | from_json).protodownReasons | default([])"
