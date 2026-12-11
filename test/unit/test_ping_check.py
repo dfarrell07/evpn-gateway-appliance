@@ -1,10 +1,15 @@
-"""Check that the ping helper fails on loss, duplicates and empty batches."""
+"""Check that the ping helper fails on loss, duplicates and empty samples, with ping stubbed."""
 
 import importlib.util
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
+from unittest.mock import Mock, patch
 
 HELPER = Path(__file__).resolve().parents[2] / "test/ansible/playbooks/files/ping_check.py"
 SPEC = importlib.util.spec_from_file_location("ping_check", HELPER)
@@ -15,21 +20,105 @@ IPUTILS = ("PING 10.42.1.10 (10.42.1.10) from 10.42.1.2 br-vni10100: 56(84) byte
            "64 bytes from 10.42.1.10: icmp_seq=1 ttl=64 time=0.351 ms\n\n"
            "--- 10.42.1.10 ping statistics ---\n"
            "{summary}\nrtt min/avg/max/mdev = 0.281/0.330/0.351/0.026 ms\n")
+# Continuous ping stubbed as the sampler runs it, including outstanding notices for $DROP.
+STUB = """#!/usr/bin/env python3
+import os, signal, time
+drop, dup = (set(map(int, os.environ.get(name, "").split())) for name in ("DROP", "DUP"))
+sent = 0
+stopped = False
+def stop(*_):
+    global stopped
+    stopped = True
+signal.signal(signal.SIGINT, stop)
+while not stopped:
+    if sent in drop:
+        print(f"[{time.time():.6f}] no answer yet for icmp_seq={sent}", flush=True)
+    sent += 1
+    for copy in range(1 + (sent in dup)) if sent not in drop else ():
+        line = f"[{time.time():.6f}] 64 bytes from 10.42.1.10: icmp_seq={sent} ttl=64 time=0.2 ms"
+        print(line + (" (DUP!)" if copy else ""), flush=True)
+    time.sleep(0.02)
+print(f"\\n--- ping statistics ---\\n{sent} packets transmitted, {sent - len(drop & set(range(1, sent + 1)))} received")
+"""
 
 
 def replies(*seqs, time_ms=0.2):
     return [f"64 bytes from 10.42.1.10: icmp_seq={seq} ttl=64 time={time_ms} ms" for seq in seqs]
 
 
+class SampleProgress(unittest.TestCase):
+    def run_events(self, events):
+        with tempfile.TemporaryDirectory() as directory:
+            clock = 100.0
+            data = b""
+
+            def ready(*_):
+                nonlocal clock, data
+                clock, line = next(events)
+                if line is None:
+                    Path(directory, "run").unlink()
+                    return ([], [], [])
+                data = (line + "\n").encode() if line else b""
+                return ([10], [], [])
+
+            probe = Mock(returncode=0)
+            with (patch.object(ping_check.pty, "openpty", return_value=(10, 11)),
+                  patch.object(ping_check.subprocess, "Popen", return_value=probe),
+                  patch.object(ping_check.os, "close"),
+                  patch.object(ping_check.os, "read", side_effect=lambda *_: data),
+                  patch.object(ping_check.select, "select", side_effect=ready),
+                  patch.object(ping_check.time, "time", side_effect=lambda: clock),
+                  patch.object(ping_check.time, "monotonic", side_effect=lambda: clock)):
+                result = ping_check.sample(directory, 0, ["ping"])
+            probe.send_signal.assert_called_once_with(signal.SIGINT)
+            return result
+
+    def test_an_in_flight_reply_cannot_end_the_sample(self):
+        lines, last = self.run_events(iter([
+            (100.01, "[100.01] " + replies(1)[0]),
+            (100.20, None),
+            (100.21, "[100.21] " + replies(2, time_ms=12)[0]),
+            (100.41, "[100.41] " + replies(3)[0]),
+            (101.42, "[101.42] " + replies(4)[0]),
+            (101.43, ""),
+        ]))
+        self.assertEqual(last, 3, lines)
+        self.assertIsNone(ping_check.judge_sample(lines, last, 0))
+
+    def test_a_stalled_transmitter_fails_even_if_it_recovers_after_stop(self):
+        lines, last = self.run_events(iter([
+            (100.01, "[100.01] " + replies(1)[0]),
+            (103.00, None),
+            (103.01, "[103.01] " + replies(2)[0]),
+            (104.02, "summary"),
+            (104.03, ""),
+        ]))
+        self.assertIsNone(last, lines)
+        self.assertTrue(any("transmit progress stalled" in line for line in lines), lines)
+
+    def test_the_sampler_gives_echoes_in_flight_their_full_reply_window(self):
+        lines, last = self.run_events(iter([
+            (100.01, "[100.01] " + replies(1)[0]),
+            (100.30, None),
+            (100.41, "[100.41] no answer yet for icmp_seq=2"),
+            (100.412, "[100.412] " + replies(3)[0]),
+            (101.19, "[101.19] " + replies(2, time_ms=980)[0]),
+            (101.42, "summary"),
+            (101.43, ""),
+        ]))
+        self.assertEqual(last, 3, lines)
+        self.assertIsNone(ping_check.judge_sample(lines, last, 0))
+
+
 class JudgeBatch(unittest.TestCase):
     def test_complete_batches_pass(self):
         for summary in ("5 packets transmitted, 5 received, 0% packet loss, time 4005ms",
                         "5 packets transmitted, 5 packets received, 0% packet loss"):  # busybox
-            self.assertIsNone(ping_check.judge_batch(IPUTILS.format(summary=summary)), summary)
+            self.assertIsNone(ping_check.judge_batch(IPUTILS.format(summary=summary), 5), summary)
 
     def test_crlf_output_from_a_pty_passes(self):
         text = IPUTILS.format(summary="3 packets transmitted, 3 received, 0% packet loss, time 414ms")
-        self.assertIsNone(ping_check.judge_batch(text.replace("\n", "\r\n")))
+        self.assertIsNone(ping_check.judge_batch(text.replace("\n", "\r\n"), 3))
 
     def test_loss_duplicates_errors_and_empty_batches_fail(self):
         for summary, reason in (
@@ -39,20 +128,123 @@ class JudgeBatch(unittest.TestCase):
                 ("5 packets transmitted, 5 received, +1 errors, 0% packet loss", "errors"),
                 ("0 packets transmitted, 0 received", "no echo requests"),
                 ("", "found 0")):
-            self.assertIn(reason, ping_check.judge_batch(IPUTILS.format(summary=summary)) or "", summary)
+            self.assertIn(reason, ping_check.judge_batch(IPUTILS.format(summary=summary), 5) or "", summary)
 
     def test_a_duplicate_reply_line_fails_without_a_duplicate_count(self):
         text = IPUTILS.format(summary="5 packets transmitted, 5 received, 0% packet loss")
-        self.assertIn("duplicate", ping_check.judge_batch(text + replies(1)[0] + " (DUP!)\n"))
+        self.assertIn("duplicate", ping_check.judge_batch(text + replies(1)[0] + " (DUP!)\n", 5))
+
+
+class JudgeSample(unittest.TestCase):
+    def test_every_request_answered_passes(self):
+        self.assertIsNone(ping_check.judge_sample(replies(*range(1, 51)), 50, 0))
+
+    def test_requests_before_the_first_reply_are_warm_up(self):
+        self.assertIsNone(ping_check.judge_sample(replies(*range(4, 51)), 50, 0))
+
+    def test_a_single_loss_fails_a_path_that_must_survive(self):
+        self.assertIn("icmp_seq 20 to 20", ping_check.judge_sample(replies(*range(1, 20), *range(21, 51)), 50, 0))
+
+    def test_one_outage_within_the_bound_passes_and_beyond_it_fails(self):
+        lines = replies(*range(1, 11), *range(21, 51))  # 10 requests unanswered: 2 s
+        self.assertIsNone(ping_check.judge_sample(lines, 50, 2))
+        self.assertIn("2.0 s exceeds the 1.9 s bound", ping_check.judge_sample(lines, 50, 1.9))
+
+    def test_separate_losses_count_as_one_outage_from_first_to_last(self):
+        lines = replies(*range(1, 10), *range(11, 40), *range(41, 51))
+        self.assertIn("icmp_seq 10 to 40", ping_check.judge_sample(lines, 50, 2))
+
+    def test_a_late_reply_counts_as_lost(self):
+        lines = replies(*range(1, 10), *range(11, 51)) + replies(10, time_ms=1500)
+        self.assertIn("icmp_seq 10 to 10", ping_check.judge_sample(lines, 50, 0))
+
+    def test_duplicates_fail_even_inside_the_bound(self):
+        for lines in (replies(*range(1, 51)) + [replies(7)[0] + " (DUP!)"], replies(*range(1, 51), 7)):
+            self.assertIn("duplicate replies to icmp_seq [7]", ping_check.judge_sample(lines, 50, 60))
+
+    def test_zero_samples_fail(self):
+        self.assertIn("nothing was sampled", ping_check.judge_sample(["From 10.42.1.2 icmp_seq=1 Unreachable"], None, 60))
+
+    def test_a_sample_without_a_reply_after_the_stop_fails(self):
+        self.assertIn("after the sample was stopped", ping_check.judge_sample(replies(*range(1, 51)), None, 60))
 
 
 class Command(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        Path(self.tmp.name, "ping").write_text(STUB)
+        Path(self.tmp.name, "ping").chmod(0o755)
+        self.env = dict(os.environ, PATH=self.tmp.name + os.pathsep + os.environ["PATH"])
+
+    def run_sample(self, bound, **env):
+        directory = Path(self.tmp.name, "sample")
+        directory.mkdir()
+        proc = subprocess.Popen([sys.executable, HELPER, "--sample", directory, "--bound", bound, "-I", "edge-br.100",
+                                 "10.42.1.5"], env=dict(self.env, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, start_new_session=True)
+        try:
+            deadline = time.monotonic() + 30
+            log = Path(directory, "log")
+            while not log.exists() or "icmp_seq=12 " not in log.read_text():
+                self.assertIsNone(proc.poll(), "the sampler exited before logging the expected reply")
+                self.assertLess(time.monotonic(), deadline, "the sampler never logged a reply")
+                time.sleep(0.05)
+            Path(directory, "run").unlink()
+            output = proc.communicate(timeout=30)[0]
+            return proc.returncode, output
+        finally:
+            if proc.returncode is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.communicate()
+            proc.stdout.close()
+
+    def test_the_sampler_passes_a_clean_sample(self):
+        returncode, output = self.run_sample("0")
+        self.assertEqual(returncode, 0, output)
+        self.assertIn("packets transmitted", output)
+
+    def test_the_sampler_fails_loss_beyond_its_bound(self):
+        returncode, output = self.run_sample("0.5", DROP="3 4 5")
+        self.assertEqual(returncode, 1, output)
+        self.assertIn("icmp_seq 3 to 5: 0.6 s exceeds the 0.5 s bound", output)
+
+    def test_the_sampler_passes_loss_within_its_bound(self):
+        returncode, output = self.run_sample("0.6", DROP="3 4 5")
+        self.assertEqual(returncode, 0, output)
+
+    def test_the_sampler_fails_duplicates(self):
+        returncode, output = self.run_sample("60", DUP="4")
+        self.assertEqual(returncode, 1, output)
+        self.assertIn("duplicate replies to icmp_seq [4]", output)
+
     def test_judge_reads_a_pod_batch_from_stdin(self):
         for summary, returncode in (("5 packets transmitted, 5 packets received, 0% packet loss", 0),
+                                    ("1 packets transmitted, 1 received, 0% packet loss", 1),
                                     ("5 packets transmitted, 4 packets received, 20% packet loss", 1)):
-            result = subprocess.run([sys.executable, HELPER, "--judge"], input=IPUTILS.format(summary=summary),
+            result = subprocess.run([sys.executable, HELPER, "--judge", "5"], input=IPUTILS.format(summary=summary),
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, returncode, result.stderr)
+
+    def test_a_short_successful_ping_fails_the_five_echo_batch(self):
+        Path(self.tmp.name, "ping").write_text(
+            '#!/bin/sh\nprintf "%s\\n" "1 packets transmitted, 1 received, 0% packet loss"\n')
+        result = subprocess.run([sys.executable, HELPER, "10.42.1.5"],
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("expected 5 echo requests, sent 1", result.stderr)
+
+    def test_a_complete_summary_does_not_hide_a_failed_ping(self):
+        Path(self.tmp.name, "ping").write_text(
+            '#!/bin/sh\n[ "$2" = 2 ] && exit 0\n'
+            'printf "%s\\n" "5 packets transmitted, 5 received, 0% packet loss"\nexit 2\n')
+        result = subprocess.run([sys.executable, HELPER, "10.42.1.5"],
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("ping exited with status 2", result.stderr)
 
 
 if __name__ == "__main__":
