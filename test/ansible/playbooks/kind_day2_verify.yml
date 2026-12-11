@@ -1,0 +1,44 @@
+---
+# Kind scenario, after the day-2 rerun of network.evpn_gateway.deploy and
+# evpn_routes: put a pod on each stretch, check the new stretch's routes and
+# traffic, and that broadcasts stay on their own stretch. The pods are removed
+# even when a check fails.
+- name: Verify both stretches after the day-2 deploy
+  hosts: onprem_appliances
+  gather_facts: false
+  tasks:
+    - name: Check both stretches, always removing the workloads
+      block:
+        - name: Apply each stretch's workload pod
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: create_pod
+          loop: "{{ stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+
+        - name: Check the new stretch's routes and traffic
+          vars:
+            l2_stretch: "{{ stretches | selectattr('name', 'equalto', 'staging') | first }}"
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_onprem_l2_reachability
+
+        - name: Check that broadcasts stay on their own stretch
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: evpn_broadcast_isolation
+      always:
+        - name: Remove each stretch's workload pod
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_kind_workload
+            tasks_from: delete_pod
+          loop: "{{ stretches }}"
+          loop_control:
+            loop_var: l2_stretch
+            label: "{{ l2_stretch.name }}"
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=kind-day2
