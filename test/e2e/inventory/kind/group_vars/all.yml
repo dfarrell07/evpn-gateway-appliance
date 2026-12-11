@@ -37,6 +37,9 @@ evpn_preflight_accept_internet_mode_limits: true
 evpn_preflight_workload_mtu: 1300
 
 
+# The nodes of the cluster in test/e2e/kind/kind.yaml, which host the unmanaged VTEPs.
+kind_nodes: [ega-kind-control-plane, ega-kind-worker, ega-kind-worker2]
+
 # frr-k8s pod discovery inputs for the cloud infra role.
 frr_kubernetes_namespace: frr-k8s-system
 frr_kubernetes_label: app=frr-k8s
