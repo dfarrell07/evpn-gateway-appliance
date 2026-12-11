@@ -264,7 +264,7 @@
     # packet instead of dropping it. No size over the budget is checked here. The pod's ping cannot ask for DF:
     # count what arrives with it set. Fragments are counted as they come off the tunnel, ahead of reassembly:
     # the appliance sees the request's, the relay the reply's.
-    - name: "L2POD: DF packets from the pod at the path budget cross the tunnel unfragmented"
+    - name: "L2POD: large packets from the pod reach the simulated VM"
       block:
         - name: "L2POD [onprem]: count the pod's DF echo requests in the simulated VM"
           ansible.builtin.command:
@@ -330,6 +330,45 @@
               Expected 3 DF echo requests of {{ _l2_budget }} bytes in the VM and no IPv4 fragments from wg0 on the
               appliance or relay. VM: {{ _l2_df.stdout }}; appliance: {{ _l2_frag.results[0].stdout }};
               relay: {{ _l2_frag.results[1].stdout }}
+
+        # The input hook sees a datagram once, after reassembly. Replies are not required: the VM splits them
+        # at its own MTU of 1500, more than the pod accepts.
+        - name: "L2POD [onprem]: count the pod's 3000-byte echo requests in the simulated VM"
+          ansible.builtin.command:
+            cmd: ip netns exec {{ _l2_host_ns }} nft -f -
+            stdin: |
+              destroy table ip ega_l2_df
+              table ip ega_l2_df {
+                chain input {
+                  type filter hook input priority 0;
+                  icmp type echo-request ip length 3028 counter
+                }
+              }
+          changed_when: true
+          become: true
+
+        - name: "L2POD [k8s]: ping from the pod with a datagram larger than its MTU"
+          kubernetes.core.k8s_exec:
+            namespace: ega-evpn
+            pod: ega-test-workload
+            command: ping -c 3 -t 1 -W 1 -s 3000 -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
+          delegate_to: localhost
+          register: _l2_big_ping
+          failed_when: false
+          changed_when: false
+
+        - name: "L2POD [onprem]: read the 3000-byte echo request count"
+          ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft list table ip ega_l2_df
+          register: _l2_big
+          changed_when: false
+          become: true
+
+        - name: "L2POD: every datagram the pod split arrived whole"
+          ansible.builtin.assert:
+            that: _l2_big.stdout is search('counter packets 3 ')
+            fail_msg: >-
+              Expected 3 echo requests of 3028 bytes from the pod in the VM. VM: {{ _l2_big.stdout }};
+              ping: {{ _l2_big_ping.stdout | default(_l2_big_ping.msg | default('')) }}
       always:
         - name: "L2POD [onprem]: remove the DF echo request counter"
           ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft destroy table ip ega_l2_df

@@ -57,8 +57,9 @@ case "$cmd" in
 esac
 
 # Host kernel tuning: inotify limits for ovnkube-node, bridge netfilter off
-# for route advertisements. These sysctls are global, so they apply from inside
-# the privileged CI image; the modules themselves are loaded on the host by
+# for route advertisements. They apply from inside the privileged CI image on
+# the host network; bridge netfilter is per network namespace, so each kind
+# node gets it again below; the modules themselves are loaded on the host by
 # run.sh (their packages live in the host's own repos).
 current="$(sysctl -n fs.inotify.max_user_watches)"
 if [ "$current" -lt 524288 ]; then
@@ -119,6 +120,9 @@ while IFS= read -r node; do
 	[ -n "$node" ] || continue
 	podman exec "$node" sysctl --ignore net.ipv6.conf.all.disable_ipv6=0
 	podman exec "$node" sysctl --ignore net.ipv4.conf.all.forwarding=1
+	# On, the kernel drops a pod's fragmented datagrams on the EVPN bridge.
+	podman exec "$node" sysctl --ignore net.bridge.bridge-nf-call-iptables=0
+	podman exec "$node" sysctl --ignore net.bridge.bridge-nf-call-ip6tables=0
 	podman exec "$node" ip route replace 10.100.0.0/16 via "$kind_tgw_ip"
 	podman exec "$node" ip route replace 10.44.44.0/24 via "$kind_tgw_ip"
 done <<< "$nodes"

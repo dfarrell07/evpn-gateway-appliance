@@ -21,7 +21,12 @@ loss after one warm-up packet.
 A DF ping from the pod at the path budget (1370 bytes: `wg0`'s 1420 less VXLAN's 50) must
 arrive with DF set, and no IPv4 fragment may come off `wg0` on the appliance or relay.
 Known gap (CORENET-7514): the pod's MTU here is 1400, above that budget, and the tunnel
-fragments a larger packet instead of dropping it. No size over the budget is checked.
+fragments a larger packet instead of dropping it. No size between the budget and 1400 is
+checked.
+
+A 3000-byte ping, which the pod itself splits, must reach the host. `setup-cluster.sh`
+turns bridge netfilter off in each node for this: with it on, the kernel drops such
+datagrams on the EVPN bridge. Its replies are not checked.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
