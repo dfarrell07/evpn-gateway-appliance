@@ -1,6 +1,5 @@
 ---
-# FRR elects the designated forwarder per Ethernet Segment, so after a takeover the survivor has to
-# flood every VNI of the segment to the edge. Each probe pod sends one broadcast on its own stretch.
+# After takeover, the surviving appliance must flood each stretch's broadcast to the edge exactly once.
 - name: Count one broadcast per stretch at the edge host
   block:
     - name: Add a counter for each stretch on the edge host
@@ -38,17 +37,36 @@
       loop_control:
         label: "{{ item.vlan }}"
 
-    # Settle before reading, so that a duplicate has time to arrive.
-    - name: Read the edge host's counters
-      ansible.builtin.shell: sleep 2 && nft -j list table netdev ega_bum
+    - name: Wait for each stretch's broadcast to reach the edge host
+      vars:
+        counters: >-
+          {{ (evpn_multihoming_test_bum.stdout | from_json).nftables
+             | selectattr('counter', 'defined') | map(attribute='counter') | list }}
+      ansible.builtin.command: nft -j list table netdev ega_bum
       delegate_to: edge-host
       register: evpn_multihoming_test_bum
+      changed_when: false
+      retries: 10
+      delay: 1
+      until:
+        - evpn_multihoming_test_bum.rc == 0
+        - counters | length == multihoming_probes | length
+        - counters | selectattr('packets', 'gt', 0) | list | length == counters | length
+
+    - name: Allow late broadcast copies to reach the edge
+      ansible.builtin.pause:
+        seconds: 2
+
+    - name: Read the settled broadcast counters
+      ansible.builtin.command: nft -j list table netdev ega_bum
+      delegate_to: edge-host
+      register: evpn_multihoming_test_bum_settled
       changed_when: false
 
     - name: Require exactly one copy of each stretch's broadcast
       vars:
         counters: >-
-          {{ (evpn_multihoming_test_bum.stdout | from_json).nftables
+          {{ (evpn_multihoming_test_bum_settled.stdout | from_json).nftables
              | selectattr('counter', 'defined') | map(attribute='counter') | list }}
       ansible.builtin.assert:
         that:

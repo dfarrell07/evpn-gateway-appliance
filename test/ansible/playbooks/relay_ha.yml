@@ -312,3 +312,7 @@
                     name: network.evpn_gateway_test.evpn_tests
                     tasks_from: ping_sample_check
                   when: ping_sample is defined
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=relay-ha

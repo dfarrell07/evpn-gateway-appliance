@@ -137,7 +137,10 @@
       changed_when: false
       retries: 20
       delay: 2
-      until: evpn_multihoming_test_surviving_mac_route.rc == 0 and surviving_vtep in evpn_multihoming_test_surviving_mac_route.stdout and esi in evpn_multihoming_test_surviving_mac_route.stdout
+      until:
+        - evpn_multihoming_test_surviving_mac_route.rc == 0
+        - surviving_vtep in evpn_multihoming_test_surviving_mac_route.stdout
+        - esi in evpn_multihoming_test_surviving_mac_route.stdout
 
     - name: Require that route's segment, route target and next hop
       ansible.builtin.script: >-
