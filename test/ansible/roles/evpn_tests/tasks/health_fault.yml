@@ -1,0 +1,46 @@
+---
+- name: "Require the health check to catch: {{ evpn_tests_fault.name }}"
+  block:
+    - name: Inject the fault
+      ansible.builtin.command: "{{ evpn_tests_fault.inject }}"
+      delegate_to: "{{ evpn_tests_fault.host }}"
+      become: true
+      changed_when: true
+
+    - name: Run the health check against the fault
+      ansible.builtin.command:
+        argv: "{{ evpn_tests_health_argv + ['--limit=' ~ evpn_tests_fault.limit] }}"
+      environment: "{{ evpn_tests_health_env }}"
+      register: evpn_tests_health
+      changed_when: false
+      failed_when: false
+
+    - name: Require it to fail for that reason
+      ansible.builtin.assert:
+        that:
+          - evpn_tests_health.rc == 2
+          - evpn_tests_health.stdout is search(evpn_tests_fault.reason, multiline=true)
+        fail_msg: |-
+          Expected the health check to fail on "{{ evpn_tests_fault.reason }}", got rc {{ evpn_tests_health.rc }}:
+          {{ evpn_tests_health.stdout }}
+          {{ evpn_tests_health.stderr }}
+
+  always:
+    - name: Remove the fault
+      ansible.builtin.command: "{{ evpn_tests_fault.restore }}"
+      delegate_to: "{{ evpn_tests_fault.host }}"
+      become: true
+      changed_when: true
+
+    # Unlimited: relay and appliance must both be healthy again before the next fault.
+    - name: Require the health check to pass after recovery
+      ansible.builtin.command:
+        argv: "{{ evpn_tests_health_argv }}"
+      environment: "{{ evpn_tests_health_env }}"
+      register: evpn_tests_recovered
+      changed_when: false
+      # Not every on-prem check waits for convergence itself. Few retries: a relay
+      # that stays broken costs minutes per attempt.
+      until: evpn_tests_recovered.rc == 0
+      retries: 3
+      delay: 15

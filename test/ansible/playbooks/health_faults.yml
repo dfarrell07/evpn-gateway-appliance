@@ -1,0 +1,74 @@
+---
+# Negative controls for the product health check: break one thing at a time,
+# require the playbook users run to fail for that reason, restore and require a pass.
+# The nested ansible-playbook takes its SSH key from the environment.
+- name: Require the health check to catch each fault
+  hosts: localhost
+  gather_facts: false
+  vars:
+    evpn_tests_relay: "{{ groups['cloud_infra'] | first }}"
+    evpn_tests_appliance: "{{ groups['onprem_appliances'] | first }}"
+    evpn_tests_vtep: "{{ hostvars[evpn_tests_appliance].tunnel.onprem_ip }}"
+    evpn_tests_neighbor_config: >-
+      podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+    # Each reason matches the failing host's result line, not role or variable names.
+    evpn_tests_faults:
+      - name: a VXLAN device on the relay
+        host: "{{ evpn_tests_relay }}"
+        limit: cloud_infra
+        inject: ip link add ega-stray type vxlan id 4242 dstport 4790
+        restore: ip link del ega-stray
+        reason: >-
+          ^fatal: \[{{ evpn_tests_relay | regex_escape }}\]: FAILED! => .*"stdout": "\d+: ega-stray:
+      - name: FRR stopped on the appliance
+        host: "{{ evpn_tests_appliance }}"
+        limit: onprem_appliances
+        inject: systemctl stop frr-container.service
+        restore: systemctl start frr-container.service
+        # The container listing ran and found no FRR.
+        reason: >-
+          ^fatal: \[{{ evpn_tests_appliance | regex_escape }}\]: FAILED! => (?=.*"name=\^frr\$")(?=.*"stdout": "")
+      - name: the appliance's neighbor shut down on the relay
+        host: "{{ evpn_tests_relay }}"
+        limit: cloud_infra
+        inject: "{{ evpn_tests_neighbor_config }} -c 'neighbor {{ evpn_tests_vtep }} shutdown'"
+        restore: "{{ evpn_tests_neighbor_config }} -c 'no neighbor {{ evpn_tests_vtep }} shutdown'"
+        reason: >-
+          ^failed: \[{{ evpn_tests_relay | regex_escape }}\] .*On-prem peer {{ evpn_tests_appliance | regex_escape }}
+          \({{ evpn_tests_vtep | regex_escape }}\) is down or has advertised no EVPN prefixes
+    # A path, because the hyphenated name is not addressable as a collection playbook.
+    # Either name, so a rename to health_check.yml keeps working.
+    evpn_tests_health_playbook: >-
+      {{ lookup('ansible.builtin.first_found', files=['health_check.yml', 'health-check.yml'],
+                paths=[playbook_dir ~ '/../../evpn_gateway/playbooks']) }}
+    evpn_tests_health_argv: >-
+      {{ ['ansible-playbook', evpn_tests_health_playbook]
+         + ansible_inventory_sources | map('regex_replace', '^', '--inventory=') | list }}
+    # The reasons above parse one-line JSON results from the default callback.
+    evpn_tests_health_env:
+      ANSIBLE_STDOUT_CALLBACK: ansible.builtin.default
+      ANSIBLE_CALLBACK_RESULT_FORMAT: json
+      ANSIBLE_CALLBACK_FORMAT_PRETTY: "false"
+      ANSIBLE_FORCE_COLOR: "false"
+      ANSIBLE_NOCOLOR: "true"
+      ANSIBLE_VERBOSITY: "0"
+  tasks:
+    - name: Undo any fault that an interrupted run left behind
+      ansible.builtin.command: "{{ item.restore }}"
+      delegate_to: "{{ item.host }}"
+      become: true
+      loop: "{{ evpn_tests_faults }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+      # Deleting an absent device fails.
+      failed_when: false
+
+    - name: Break one thing at a time
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: health_fault
+      loop: "{{ evpn_tests_faults }}"
+      loop_control:
+        loop_var: evpn_tests_fault
+        label: "{{ evpn_tests_fault.name }}"
