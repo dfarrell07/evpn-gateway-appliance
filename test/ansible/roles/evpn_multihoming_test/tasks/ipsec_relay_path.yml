@@ -36,12 +36,10 @@
     - (evpn_multihoming_test_relay_route.stdout | from_json | first).dev in relay_devices
 
 - name: Require zero loss from appliance A's VTEP to the relay and the workload
-  ansible.builtin.command: ping -c 5 -W 1 -I {{ failed_vtep }} {{ item }}
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I {{ failed_vtep }} {{ item }}"
   delegate_to: appliance-a
   loop: ["{{ hostvars['relay'].private_ip }}", "{{ hostvars['workload'].private_ip }}"]
-  register: evpn_multihoming_test_relay_ping
   changed_when: false
-  failed_when: evpn_multihoming_test_relay_ping.rc != 0 or evpn_multihoming_test_relay_ping.stdout is not search(ping_ok)
 
 - name: Require no protodown request after the sample
   ansible.builtin.command: timeout 10 podman exec frr vtysh -c "show evpn json"
