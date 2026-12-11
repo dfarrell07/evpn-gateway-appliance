@@ -14,9 +14,14 @@ sequence. `EGA_STAGE=deploy` leaves the cluster and containerlab up;
 After the deploy, the scenario runs `network.evpn_gateway_test.evpn_l2_reachability`
 with an agnhost pod on the primary CUDN. The appliance must select the pod's Type-2 route
 via the pod node's VTEP, and that node the simulated host's route via the appliance VTEP.
-Each side's VXLAN FDB entry must point the remote MAC at the remote VTEP. Ping at TTL 1
-and HTTP must then pass between the host and the pod in both directions, with no loss
-after one warm-up packet.
+Each side's VXLAN FDB entry must point the remote MAC at the remote VTEP. Ping at TTL 1,
+HTTP and UDP must then pass between the host and the pod in both directions, with no ping
+loss after one warm-up packet.
+
+A DF ping from the pod at the path budget (1370 bytes: `wg0`'s 1420 less VXLAN's 50) must
+arrive with DF set, and no IPv4 fragment may come off `wg0` on the appliance or relay.
+Known gap (CORENET-7514): the pod's MTU here is 1400, above that budget, and the tunnel
+fragments a larger packet instead of dropping it. No size over the budget is checked.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
