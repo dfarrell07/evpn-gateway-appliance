@@ -67,6 +67,20 @@ def main():
         check("AWS VPN appliance inputs do not require an AWS ASN",
               ["-i", str(inv), str(root / "test/ipsec/render.yml"), "--tags", "vpn_inputs"],
               "failed=0", success=True)
+        for group, count, want in (("cloud_infra", 0, "Define exactly one relay host in cloud_infra"),
+                                   ("cloud_infra", 2, "Define exactly one relay host in cloud_infra"),
+                                   ("onprem", 0, "Define on-prem peer addresses and ASNs in onprem")):
+            inventory = yaml.safe_load(fixture.read_text())
+            hosts = inventory["all"]["children"][group]["hosts"]
+            if count == 0:
+                hosts.clear()
+            else:
+                hosts["relay-second"] = dict(hosts["relay-valid"], evpn_bgp_ip="10.100.0.2")
+            inv.write_text(yaml.safe_dump(inventory))
+            for playbook in ("validate_inputs", "health_check"):
+                check(f"{playbook} rejects {count} hosts in {group}",
+                      ["-i", str(inv), str(root / f"ansible/playbooks/{playbook}.yml")], want,
+                      forbidden=("PLAY [Check relay and appliance health]", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC"))
         complete = yaml.safe_load(fixture.read_text())["all"]["children"]["onprem"]["hosts"]["appliance-valid"]["evpn_aws_vpn_tunnels"]
         for field, value, want in (
                 ("evpn_aws_vpn_bgp_asn", 0, "distinct canonical link-local /30 inside networks"),
