@@ -38,6 +38,31 @@
       loop_control:
         label: "{{ item.item }}"
 
+# Check before any later deploy: enabling a unit there would reload systemd and hide a missing reload.
+- name: Verify the single appliance removed the ES FDB flush
+  hosts: onprem_appliances
+  gather_facts: false
+  tasks:
+    - name: Check the leftover flush files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/ega/es-fdb-flush.sh
+        - /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+      register: _flush_files
+
+    - name: Read the FRR service start hooks
+      ansible.builtin.command: systemctl show -p ExecStartPost --value frr-container.service
+      register: _start_post
+      changed_when: false
+
+    - name: FRR starts without the flush hook
+      ansible.builtin.assert:
+        that:
+          - _flush_files.results | selectattr('stat.exists') | list | length == 0
+          - "'es-fdb-flush.sh' not in _start_post.stdout"
+        fail_msg: "ExecStartPost: {{ _start_post.stdout }}"
+
 # Direct Connect needs no handoff, so it stands in for any transport other than WireGuard.
 - name: Switch the on-prem appliance from WireGuard to Direct Connect
   hosts: onprem_appliances
