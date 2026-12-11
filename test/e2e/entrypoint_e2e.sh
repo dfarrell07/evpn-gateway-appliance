@@ -165,7 +165,16 @@ run_scenario() (
 			echo ">> stage=deploy; skipping ${playbook}"
 			continue
 		fi
-		ee_playbook "$playbook"
+		if [ "$playbook" = network.evpn_gateway_test.live_alerts ]; then
+			# The EE writes the suite here. A skipped play must not reuse an older capture.
+			rm -f "${lab_dir}/live-alerts.yml" "${lab_dir}/frr-alerts.yaml"
+			ee_playbook "$playbook"
+			# Keep the capture, so a failure can be replayed without another lab.
+			cp "${lab_dir}/live-alerts.yml" "${lab_dir}/frr-alerts.yaml" "$EGA_ARTIFACT_DIR/"
+			promtool test rules "${lab_dir}/live-alerts.yml"
+		else
+			ee_playbook "$playbook"
+		fi
 	done
 	echo ">> scenario ${scenario} complete"
 )

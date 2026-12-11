@@ -1,0 +1,33 @@
+# The toolchain runs this test after the EE restores the appliance, against the rules the EE copied here.
+rule_files:
+  - frr-alerts.yaml
+evaluation_interval: 1m
+tests:
+{% set target = 'job="frr-metrics",instance="appliance"' %}
+# At 10m a sustained session loss has fired the BGP rule. Loss of its
+# last remote VTEP can legitimately fire a separate VNI alert at 15m.
+{% for state, scrape, minutes in [('healthy', _evpn_monitoring_check_healthy, 15), ('broken', _evpn_monitoring_check_broken, 10)] %}
+  - name: {{ state }} relay session
+    interval: 1m
+    input_series:
+      # Prometheus sets up=1 for each successful HTTP scrape.
+      - series: '{{ "up{" ~ target ~ "}" }}'
+        values: '1+0x{{ minutes }}'
+{% for line in scrape.content.splitlines() if line and not line.startswith('#') %}
+{% set name, value = line.rsplit(' ', 1) %}
+{# Prometheus adds these on scrape; the rules join on them. #}
+{% set series = name.replace('{', '{' ~ target ~ ',', 1) if '{' in name else name ~ '{' ~ target ~ '}' %}
+      - series: {{ series | to_json }}
+        values: {{ ([value] * (minutes + 1)) | join(' ') | to_json }}
+{% endfor %}
+    promql_expr_test:
+      - expr: sum by (alertname, job, instance, peer, vrf, severity, netobserv) (ALERTS{alertstate="firing"})
+        eval_time: {{ minutes }}m
+{% if state == 'healthy' %}
+        exp_samples: []
+{% else %}
+        exp_samples:
+          - labels: '{alertname="EGABgpSessionDown",job="frr-metrics",instance="appliance",peer="{{ tunnel.cloud_ip }}",vrf="default",severity="critical",netobserv="true"}'
+            value: 1
+{% endif %}
+{% endfor %}
