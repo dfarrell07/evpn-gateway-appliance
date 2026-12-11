@@ -1,0 +1,32 @@
+---
+- name: Require the emulated inventory for the forwarding checks
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require both stretches, both VTEPs and their relay
+      ansible.builtin.assert:
+        that:
+          - groups.get('onprem_appliances', []) | length == 1
+          - groups.get('cloud_infra', []) == [infra_relay_host]
+          - groups.get('cloud_workload', []) | length == 1
+          - stretches | length >= 2
+
+- name: Check forwarding between the simulated trunk and the standalone workload VTEP
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check unicast and broadcast isolation between stretches
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: l2_frames
+
+    - name: Check which trunk frames enter VXLAN
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: trunk_vlans
+
+    - name: Check import of a route with a foreign target
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_cloud_workload
+        tasks_from: foreign_rt

@@ -63,6 +63,8 @@ interfaces: []
     bridge:
       options:
         stp: {enabled: false}
+        # No default VLAN: it would flood untagged trunk frames into every VXLAN.
+        vlan-default-pvid: 0
       port:
         - name: {{ _evpn_onprem_appliance_trunk_port }}
           vlan:
