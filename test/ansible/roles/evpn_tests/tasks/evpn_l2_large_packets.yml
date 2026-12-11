@@ -15,9 +15,9 @@
   block:
     - name: "L2POD [k8s]: read the MTU of the pod's interface on the primary CUDN"
       kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ega-test-workload
-        command: ip -j addr show to {{ evpn_kind_workload_pod_ip }}
+        namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+        pod: "{{ kind_workloads[l2_stretch.name].name }}"
+        command: ip -j addr show to {{ _l2_pod.ip }}
       delegate_to: localhost
       register: _l2_pod_link
       changed_when: false
@@ -62,9 +62,9 @@
 
     - name: "L2POD [k8s]: ping the simulated VM from the pod with packets at the path budget"
       kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ega-test-workload
-        command: ping -c 3 -t 1 -W 5 -s {{ _l2_budget - 28 }} -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
+        namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+        pod: "{{ kind_workloads[l2_stretch.name].name }}"
+        command: ping -c 3 -t 1 -W 5 -s {{ _l2_budget - 28 }} -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
       delegate_to: localhost
       register: _l2_frame_ping
       failed_when: (_l2_frame_ping.rc | default(1)) != 0 or _l2_frame_ping.stdout is not search(_l2_ping_ok)
@@ -113,9 +113,9 @@
 
     - name: "L2POD [k8s]: ping from the pod with a datagram larger than its MTU"
       kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ega-test-workload
-        command: ping -c 3 -t 1 -W 1 -s 3000 -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
+        namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+        pod: "{{ kind_workloads[l2_stretch.name].name }}"
+        command: ping -c 3 -t 1 -W 1 -s 3000 -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
       delegate_to: localhost
       register: _l2_big_ping
       failed_when: false
