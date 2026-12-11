@@ -62,18 +62,20 @@
   become: true
   gather_facts: false
   serial: 1
+  vars:
+    # cloud_workload is empty in this inventory: the workloads are the kind speakers, one VTEP per node.
+    evpn_onprem_appliance_sim_remote_vteps: >-
+      {{ hostvars['localhost'].ha_speakers.resources | map(attribute='status.hostIP') | unique | list | length
+         + groups.onprem | length - 1 }}
   tasks:
     - name: Check admission of tagged and untagged frames at the bond member
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
-        tasks_from: trunk_vlans_member
+        tasks_from: trunk_admission
       vars:
-        # An include_role parameter outranks the task's own variable of this name, which an import_role one would not.
-        # cloud_workload is empty in this inventory: the workloads are the kind speakers, one VTEP per node. Each marked
-        # broadcast is flooded once to each of them and once to the peer appliance's VTEP.
-        _evpn_onprem_appliance_sim_flood_copies: >-
-          {{ 3 * (hostvars['localhost'].ha_speakers.resources | map(attribute='status.hostIP') | unique | list | length
-                  + groups.onprem | length - 1) }}
+        # The edge-host NIC cabled to this appliance: edge_trunk_member in the inventory, next to the topology's links.
+        evpn_onprem_appliance_sim_trunk_sender: "{{ edge_trunk_member }}"
+        evpn_onprem_appliance_sim_trunk_sender_host: "{{ groups.edge_hosts | first }}"
 
 - name: Exercise the overlay during multihoming failures
   hosts: localhost
