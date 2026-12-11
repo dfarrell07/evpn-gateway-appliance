@@ -2,6 +2,7 @@
 """Check live state on a standalone VTEP in the emulated fabric."""
 
 import json
+import os
 import subprocess
 import sys
 
@@ -94,19 +95,117 @@ def check_host(rib, fdb, neighbors, state, vtep, vni, mac, ip):
         raise ValueError(f"unknown host state: {state}")
 
 
+def window_note(elapsed):
+    # A count older than FRR's 180-second window starts again, which reads like a missed move.
+    if elapsed <= 180:
+        return ""
+    return f"; the lab may be too slow: {elapsed} s since move 1, over FRR's 180 s duplicate-address window"
+
+
+def check_move(move, vni, mac, ip, location, previous, elapsed):
+    row = vtysh(f"show evpn mac vni {vni} mac {mac} json")[mac]
+    neighbor = vtysh(f"show evpn arp-cache vni {vni} ip {ip} json")
+    sequence = row["remoteSequence"]
+    if (row["type"] != "remote" or row["remoteVtep"] != location
+            or type(sequence) is not int or sequence <= previous):
+        raise ValueError(f"move {move}: expected {mac} via {location} with sequence > {previous}, got {row}")
+    if (neighbor["ip"] != ip or neighbor["mac"] != mac or neighbor["type"] != "remote"
+            or neighbor["state"] != "active" or neighbor["remoteVtep"] != location or neighbor["remoteSequence"] != sequence):
+        raise ValueError(f"move {move}: expected {mac}/{ip} installed via {location} at sequence {sequence}, got {neighbor}")
+    # The workload starts counting on its first remote-to-local learn, then
+    # counts both directions. It is the remote observer on even moves.
+    if move and move % 2 == 0 and (row["detectionCount"] != move or row["isDuplicate"] is not False):
+        raise ValueError(f"move {move}: unexpected pre-threshold DAD state for {mac}: {row}{window_note(elapsed)}")
+    print(sequence)
+
+
+def check_duplicate(vni, mac, elapsed):
+    duplicates = vtysh(f"show evpn mac vni {vni} duplicate json")
+    row = duplicates.get("macs", {}).get(mac, {})
+    if row.get("type") != "local" or row.get("detectionCount") != 5 or row.get("isDuplicate") is not True:
+        raise ValueError(f"expected {mac} flagged locally on fifth move, got {duplicates}{window_note(elapsed)}")
+    print(mac)
+
+
+def check_forwarding(svi, old_port, vxlan, mac, ip):
+    for port in (old_port, vxlan):
+        if "LOWER_UP" not in read_json("ip", "-j", "link", "show", "dev", port)[0]["flags"]:
+            raise ValueError(f"{port} has no carrier during forwarding probe")
+
+    # One warm-up echo, ignored, so that the measured batch starts with the kernel's tables programmed.
+    subprocess.run(["ping", "-n", "-I", svi, "-c", "1", "-W", "2", ip], stdout=subprocess.DEVNULL, timeout=5)
+
+    # Count the peer's echoes on VXLAN and all unicast to this MAC on the old
+    # port. The Ethernet match also covers the appliance's tagged trunk.
+    table = f"ega_move_{os.getpid()}"
+    match = f"ip daddr {ip} icmp type echo-request counter"
+    rules = f"""create table netdev {table}
+add chain netdev {table} old {{ type filter hook egress device "{old_port}" priority 0; }}
+add chain netdev {table} move_vxlan {{ type filter hook egress device "{vxlan}" priority 0; }}
+add rule netdev {table} old ether daddr {mac} counter
+add rule netdev {table} move_vxlan ether daddr {mac} {match}
+"""
+    subprocess.run(["nft", "-f", "-"], input=rules, text=True, check=True, timeout=5)
+    try:
+        # Several requests: "ping -c 1" exits on the first reply, before a duplicate of it can be counted.
+        ping = subprocess.run(["ping", "-n", "-I", svi, "-c", "3", "-i", "0.2", "-W", "2", ip],
+                              capture_output=True, text=True, timeout=10)
+        entries = read_json("nft", "-j", "list", "table", "netdev", table)["nftables"]
+        counters = {rule["chain"]: rule["expr"][-1]["counter"]["packets"]
+                    for entry in entries if (rule := entry.get("rule"))}
+    finally:
+        subprocess.run(["nft", "delete", "table", "netdev", table], check=True, timeout=5)
+    if counters.get("old") != 0 or counters.get("move_vxlan") != 3:
+        raise ValueError(f"expected three echo requests on {vxlan} and none on {old_port}: {counters}, {ping.stdout!r}")
+    # The caller judges loss and duplicates of the replies with ping_check.py --judge.
+    print(ping.stdout, end="")
+
+
+def check_dad_settings():
+    evpn = vtysh("show evpn json")
+    default = {"isDuplicateAddrDetection": True, "maxMoves": 5, "detectionTime": 180,
+               "isDetectionFreeze": False, "detectionFreezeTime": 0}
+    wrong = {key: evpn.get(key) for key, value in default.items() if evpn.get(key) != value}
+    if wrong:
+        raise ValueError(f"duplicate address detection is not FRR's default with no freeze, got {wrong} (expected {default})")
+
+
+def clear_duplicate(vni, mac):
+    command = f"show evpn mac vni {vni} mac {mac} json"
+    duplicate = vtysh(command)[mac]["isDuplicate"]
+    if duplicate is True:
+        subprocess.run(["podman", "exec", "frr", "vtysh", "-c", f"clear evpn dup-addr vni {vni} mac {mac}"],
+                       check=True, timeout=30)
+    if vtysh(command)[mac]["isDuplicate"] is not False:
+        raise ValueError(f"{mac} is still duplicate in VNI {vni}")
+    print(f"cleared {mac}" if duplicate else f"clean {mac}")
+
+
 if __name__ == "__main__":
     try:
-        mode, state, *args = sys.argv[1:]
-        rib = vtysh("show bgp l2vpn evpn json")
+        mode, *args = sys.argv[1:]
         if mode == "session":
-            route_state, peer, local, remote, gateway_key, stretches = args
-            check_session(vtysh(f"show bgp neighbors {peer} json"), rib, read_json("bridge", "-j", "fdb", "show"),
+            state, route_state, peer, local, remote, gateway_key, stretches = args
+            check_session(vtysh(f"show bgp neighbors {peer} json"), vtysh("show bgp l2vpn evpn json"),
+                          read_json("bridge", "-j", "fdb", "show"),
                           state, route_state, peer, local, remote, gateway_key, json.loads(stretches))
         elif mode == "host":
-            vtep, vni, mac, ip = args
-            check_host(rib, read_json("bridge", "-j", "fdb", "show"),
+            state, vtep, vni, mac, ip = args
+            check_host(vtysh("show bgp l2vpn evpn json"), read_json("bridge", "-j", "fdb", "show"),
                        read_json("ip", "-j", "neigh", "show", "dev", f"br-vni{vni}"), state, vtep, int(vni), mac, ip)
+        elif mode == "dad":
+            check_dad_settings()
+        elif mode == "move":
+            move, vni, mac, ip, location, previous, elapsed = args
+            check_move(int(move), vni, mac, ip, location, int(previous), int(elapsed))
+        elif mode == "duplicate":
+            vni, mac, elapsed = args
+            check_duplicate(vni, mac, int(elapsed))
+        elif mode == "forward":
+            check_forwarding(*args)
+        elif mode == "clear":
+            clear_duplicate(*args)
         else:
             sys.exit(f"unknown probe: {mode}")
-    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
-        sys.exit(f"emulated EVPN check failed: {exc}")
+    except (KeyError, IndexError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        sys.exit(f"emulated EVPN check {' '.join(sys.argv[1:])} failed: {exc}")
