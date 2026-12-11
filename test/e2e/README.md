@@ -5,6 +5,10 @@ EVPN fabric and validates control-plane and data-plane behavior, using the colle
 own `playbooks/deploy.yml` as the thing under test. It is the simulated-topology gate
 (L7) described in `plans/context/evpn-aws/pipeline-spec.md` and `ci-bootstrap-spec.md`.
 
+It ends with the product teardown, then checks that the appliance and relay keep no WireGuard tunnel and that
+their FRR is back to its empty configuration, and that the appliance keeps none of the role's interfaces,
+NetworkManager profiles, policy rules or files.
+
 This directory is the **CI lane harness** (despite the `e2e` name): it also hosts the molecule
 lane, which reuses the same rootful-target machinery. Both lanes share one core, `run_remote.sh`,
 and differ only in the in-container script it runs (`EGA_ENTRYPOINT`).

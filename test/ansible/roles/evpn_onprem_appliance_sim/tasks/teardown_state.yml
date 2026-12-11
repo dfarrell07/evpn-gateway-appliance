@@ -1,0 +1,45 @@
+---
+# After network.evpn_gateway.teardown, on any transport: the appliance and the relay keep no WireGuard tunnel
+# and FRR runs with its empty configuration; the appliance also keeps none of the interfaces, profiles, policy
+# rules or files the role created. IPsec kernel objects have their own checks in teardown_check.yml.
+- name: "TEARDOWN: List what remains of the configuration"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    for path in /etc/wireguard/wg0.conf; do
+      if [ -e "$path" ]; then echo "file $path"; fi
+    done
+    if [ -e /sys/class/net/wg0 ]; then echo "link wg0"; fi
+    for unit_state in is-active is-enabled; do
+      if systemctl "$unit_state" --quiet wg-quick@wg0; then echo "wg-quick@wg0 $unit_state"; fi
+    done
+    config=$(podman exec frr vtysh -c 'show running-config')
+    grep -E '^(router bgp|ip route .* blackhole|ip prefix-list EGA-)|^ +vni ' <<<"$config" | sed 's/^/frr /' || true
+    {% if inventory_hostname in groups['onprem_appliances'] %}
+    profiles=$(nmcli -g NAME connection show)
+    grep '^ega-' <<<"$profiles" | sed 's/^/profile /' || true
+    for dev in /sys/class/net/*; do
+      case "${dev##*/}" in
+        ega-* | trunk-br | trunk-bond* | trunk.[0-9]* | vxlan1[0-9]*) echo "link ${dev##*/}" ;;
+      esac
+    done
+    rules=$(ip -4 rule show)
+    grep -E '^300[0-3]:' <<<"$rules" | sed 's/^/rule /' || true
+    trunk=/sys/class/net/{{ trunk_interface }}
+    if [ ! -e "$trunk" ]; then echo "trunk interface {{ trunk_interface }} is gone"; fi
+    if [ -e "$trunk/master" ]; then echo "{{ trunk_interface }} still enslaved"; fi
+    for path in /var/lib/ega /etc/ega/es-fdb-flush.sh /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf \
+        /etc/NetworkManager/dispatcher.d/90-ega-neigh-suppress /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans \
+        /etc/ipsec.d/ega-aws.conf /etc/ipsec.d/ega-aws.secrets /etc/ipsec.d/ega-aws-link \
+        /etc/systemd/system/ipsec.service.d/ega-aws.conf; do
+      if [ -e "$path" ]; then echo "file $path"; fi
+    done
+    {% endif %}
+  args:
+    executable: /bin/bash
+  register: _teardown_leftovers
+  changed_when: false
+
+- name: "TEARDOWN: Nothing of the configuration remains"
+  ansible.builtin.assert:
+    that: _teardown_leftovers.stdout_lines | length == 0
+    fail_msg: "Teardown left: {{ _teardown_leftovers.stdout_lines | join(', ') }}"
