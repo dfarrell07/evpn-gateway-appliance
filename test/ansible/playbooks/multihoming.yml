@@ -198,3 +198,31 @@
 
 - name: Exercise relay outages after both appliances have recovered
   ansible.builtin.import_playbook: relay_ha.yml
+
+# The last fault was a relay outage. Leave the lab proven settled: every route, the product's own
+# health check, then lossless traffic. The health check comes after the routes because it adds the
+# speakers to cloud_workload, which the route check would then treat as managed hosts.
+- name: Check per-VNI EVPN routes after the last fault
+  ansible.builtin.import_playbook: evpn_routes.yml
+
+- name: Run the product health check after the last fault
+  hosts: cloud_infra:onprem_appliances
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - name: Run the deployment's health checks
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_health_check
+
+- name: Require lossless traffic after the last fault
+  hosts: localhost
+  any_errors_fatal: true
+  gather_facts: false
+  vars:
+    edge_ip: "{{ multihoming_probes[0].edge_ip }}"
+    workload_ip: "{{ ha_probe_ip }}"
+  tasks:
+    - name: Run the traffic checks in both directions
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_multihoming_test
+        tasks_from: traffic

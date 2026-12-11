@@ -91,7 +91,8 @@ The lane checks the following behavior.
   to appliance B alone during each link failure and to both again after recovery.
   The VXLAN entry must be one EVPN installed (`extern_learn`), not one learned from traffic.
 - the Type-3 and gateway Type-2 routes of every stretch, with their route targets and next hops,
-  before the faults and again after the last recovery.
+  before the faults, after the appliance faults and again after the relay outages. The run ends
+  with the product's health check and a lossless ping in each direction.
 
 Fedora 44 lab hosts (kernel 7.2) reject FRR's bridge FDB entry for a MAC behind a remote
 Ethernet Segment, so the kernel next-hop check fails there and passes on RHEL 10, which CI runs.
