@@ -1,6 +1,7 @@
 ---
-# FRR elects the designated forwarder per Ethernet Segment, so after a takeover the survivor has to
-# flood every VNI of the segment to the edge. Each probe pod sends one broadcast on its own stretch.
+# FRR elects the designated forwarder per Ethernet Segment. With both appliances active only the elected one
+# may flood a VNI to the edge, or the edge sees duplicates; after a takeover the survivor has to flood every
+# VNI of the segment. Each probe pod sends one broadcast on its own stretch.
 - name: Count one broadcast per stretch at the edge host
   block:
     - name: Add a counter for each stretch on the edge host
@@ -38,12 +39,23 @@
       loop_control:
         label: "{{ item.vlan }}"
 
-    # Settle before reading, so that a duplicate has time to arrive.
-    - name: Read the edge host's counters
-      ansible.builtin.shell: sleep 2 && nft -j list table netdev ega_bum
+    # Poll until every stretch's first copy has arrived. A second forwarder floods in the same instant, so
+    # its copy is counted with the first or a moment later; this cannot wait out a copy that never comes.
+    - name: Wait for each stretch's broadcast to reach the edge host, then read the counters
+      vars:
+        counters: >-
+          {{ (evpn_multihoming_test_bum.stdout | from_json).nftables
+             | selectattr('counter', 'defined') | map(attribute='counter') | list }}
+      ansible.builtin.command: nft -j list table netdev ega_bum
       delegate_to: edge-host
       register: evpn_multihoming_test_bum
       changed_when: false
+      retries: 10
+      delay: 1
+      until:
+        - evpn_multihoming_test_bum.rc == 0
+        - counters | length == multihoming_probes | length
+        - counters | selectattr('packets', 'gt', 0) | list | length == counters | length
 
     - name: Require exactly one copy of each stretch's broadcast
       vars:

@@ -26,6 +26,9 @@
 - name: Verify baseline VXLAN traffic in both directions
   ansible.builtin.include_tasks: traffic.yml
 
+- name: Verify only the elected forwarder floods each stretch to the edge
+  ansible.builtin.include_tasks: bum.yml
+
 - name: Discover the appliance uplink used by the lab
   ansible.builtin.command:
     argv: [ip, -j, route, get, "{{ hostvars['appliance-a'].tunnel.cloud_ip }}"]

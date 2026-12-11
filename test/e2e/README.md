@@ -63,8 +63,9 @@ this avoids requiring the SVD-only NetworkManager/nmstate attributes.
 
 The pair carries three stretches (VLANs 100, 200 and 300, VNIs 10100, 10200 and 10300), each
 with a CUDN and a probe pod in the kind cluster and an address on the edge host. Faults are
-judged by traffic on VLAN 100; the other two are judged by routes, forwarding entries and one
-broadcast after each takeover.
+judged by traffic on VLAN 100; the other two are judged by routes, forwarding entries, gateway
+state and one broadcast per stretch, with both appliances active, after each takeover and after
+the FRR restart.
 
 The lane checks the following behavior.
 
@@ -83,15 +84,16 @@ The lane checks the following behavior.
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
   appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops;
-- after each takeover, one broadcast from each stretch's probe pod reaches the edge host
-  exactly once;
+- with both appliances active, after each takeover and after the FRR restart, one broadcast from
+  each stretch's probe pod reaches the edge host exactly once (a second forwarder would duplicate it);
 - kernel forwarding for the edge MAC of every stretch. Each active appliance's bond has a
   non-permanent bridge FDB entry for it on the stretch's VLAN, learned locally or synchronized from its peer.
   On the probe pod's kind node, its kernel FDB next-hop group resolves to both VTEPs,
   to appliance B alone during each link failure and to both again after recovery.
   The VXLAN entry must be one EVPN installed (`extern_learn`), not one learned from traffic.
 - the Type-3 and gateway Type-2 routes of every stretch, with their route targets and next hops,
-  before the faults and again after the last recovery.
+  before the faults, after the appliance faults and again after the relay outages. The run ends
+  with the product's health check and a lossless ping in each direction.
 
 Fedora 44 lab hosts (kernel 7.2) reject FRR's bridge FDB entry for a MAC behind a remote
 Ethernet Segment, so the kernel next-hop check fails there and passes on RHEL 10, which CI runs.
