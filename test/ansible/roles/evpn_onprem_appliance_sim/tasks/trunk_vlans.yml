@@ -50,6 +50,56 @@
         cmd: check_counters.py netdev,inet ega_trunk_probe arrivals=9 encapsulated=3
         executable: python3
       changed_when: false
+
+    - name: Count marked control frames after decapsulation on every workload VNI
+      ansible.builtin.command:
+        cmd: nft -f -
+        stdin: |
+          table netdev ega_control
+          delete table netdev ega_control
+          table netdev ega_control {
+            counter lldp {}
+          {% for s in stretches %}
+            counter pvst{{ s.vlan }} {}
+            counter stp{{ s.vlan }} {}
+            chain vni{{ s.vlan }} {
+              type filter hook ingress device "vxlan{{ 10000 + s.vlan }}" priority 0;
+              ether saddr 02:00:5e:74:98:01 ether daddr 01:80:c2:00:00:0e counter name lldp
+              ether saddr 02:00:5e:74:98:01 ether daddr 01:80:c2:00:00:00 counter name stp{{ s.vlan }}
+              ether saddr 02:00:5e:74:98:01 ether daddr 01:00:0c:cc:cc:cd counter name pvst{{ s.vlan }}
+            }
+          {% endfor %}
+          }
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: true
+
+    # Real switches send 802.1D BPDUs untagged. The bridge runs no STP, so Linux forwards a tagged one like any
+    # multicast; LLDP's address stays link-local either way.
+    - name: Send tagged PVST+, 802.1D BPDU and LLDP, and an untagged 802.1D BPDU, directly onto the trunk
+      ansible.builtin.command:
+        cmd: python3 - cpe-uplink {{ item.vlan }} 02005e749801 {{ item.frames }}
+        stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
+      loop:
+        - {vlan: "{{ stretches[0].vlan }}", frames: "pvst stp lldp"}
+        - {vlan: untagged, frames: stp}
+      changed_when: false
+
+    # The per-frame counts go first, so that a failure names the frame type.
+    - name: Require PVST+ and the tagged 802.1D BPDU only on their stretch and zero LLDP on any VNI
+      ansible.builtin.script:
+        cmd: >-
+          check_counters.py netdev ega_control lldp=0
+          {% for s in stretches %} pvst{{ s.vlan }}={{ 3 if loop.first else 0 }}
+          stp{{ s.vlan }}={{ 3 if loop.first else 0 }} {% endfor %}
+        executable: python3
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: false
+
+    - name: Require twelve more trunk arrivals and only six more VXLAN transmissions
+      ansible.builtin.script:
+        cmd: check_counters.py netdev,inet ega_trunk_probe arrivals=21 encapsulated=9
+        executable: python3
+      changed_when: false
   always:
     - name: Remove the trunk probe counters
       ansible.builtin.command:
@@ -57,4 +107,13 @@
         stdin: |
           delete table netdev ega_trunk_probe
           delete table inet ega_trunk_probe
+      changed_when: true
+
+    - name: Remove the workload control frame counters
+      ansible.builtin.command:
+        cmd: nft -f -
+        stdin: |
+          table netdev ega_control
+          delete table netdev ega_control
+      delegate_to: "{{ groups.cloud_workload | first }}"
       changed_when: true
