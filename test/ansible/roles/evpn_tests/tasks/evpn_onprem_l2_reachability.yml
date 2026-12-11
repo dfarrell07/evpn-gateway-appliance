@@ -227,7 +227,7 @@
             state: absent
           become: true
 
-    - name: "L2POD: packets at the path budget cross the tunnel whole"
+    - name: "L2POD: large packets from the pod reach the simulated VM"
       ansible.builtin.include_tasks: evpn_l2_large_packets.yml
 
     # Traffic is where the kernel would learn a MAC from the data plane.
