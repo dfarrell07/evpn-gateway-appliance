@@ -29,16 +29,10 @@
         - evpn_multihoming_test_failed_sas.stdout is not search('"ega-aws-[12]"')
 
     - name: Require FRR to request access protodown from tunnel tracking
-      ansible.builtin.command: podman exec frr vtysh -c "show evpn json"
-      delegate_to: appliance-a
-      register: evpn_multihoming_test_tunnel_tracking
-      changed_when: false
-      retries: 15
-      delay: 1
-      until:
-        - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkConfigCount == 2
-        - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 0
-        - "'uplinkDown' in (evpn_multihoming_test_tunnel_tracking.stdout | from_json).protodownReasons | default([])"
+      ansible.builtin.include_tasks: uplink_tracking.yml
+      vars:
+        evpn_multihoming_test_uplinks_active: 0
+        evpn_multihoming_test_uplinks_protodown: true
 
     - name: Stop appliance A's pluto while AWS is unreachable
       ansible.builtin.systemd:
@@ -71,15 +65,9 @@
         link.linkinfo.info_kind != 'xfrm' or link.linkinfo.info_data.if_id | int(base=0) != item
 
     - name: Require FRR to see both stale uplinks active before starting pluto
-      ansible.builtin.command: podman exec frr vtysh -c "show evpn json"
-      delegate_to: appliance-a
-      register: evpn_multihoming_test_tunnel_tracking
-      changed_when: false
-      retries: 15
-      delay: 1
-      until:
-        - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkConfigCount == 2
-        - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 2
+      ansible.builtin.include_tasks: uplink_tracking.yml
+      vars:
+        evpn_multihoming_test_uplinks_active: 2
 
     - name: Start appliance A's pluto with stale UP links while AWS is unreachable
       ansible.builtin.systemd:
@@ -88,16 +76,10 @@
       delegate_to: appliance-a
 
     - name: Require FRR uplinks down and access protodown after starting without AWS
-      ansible.builtin.command: podman exec frr vtysh -c "show evpn json"
-      delegate_to: appliance-a
-      register: evpn_multihoming_test_tunnel_tracking
-      changed_when: false
-      retries: 15
-      delay: 1
-      until:
-        - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkConfigCount == 2
-        - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 0
-        - "'uplinkDown' in (evpn_multihoming_test_tunnel_tracking.stdout | from_json).protodownReasons | default([])"
+      ansible.builtin.include_tasks: uplink_tracking.yml
+      vars:
+        evpn_multihoming_test_uplinks_active: 0
+        evpn_multihoming_test_uplinks_protodown: true
 
     - name: Require appliance A's Ethernet links to remain administratively up before simulating protodown
       ansible.builtin.command: ip -j link show {{ item }}

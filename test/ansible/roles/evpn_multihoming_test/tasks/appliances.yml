@@ -16,6 +16,7 @@
     bond_network_state.rc != 0 or
     ((bond_network_state.stdout | from_json).interfaces | first)['profile-name'] | default('') != 'ega-bond-trunk1'
 
+# Fails after the retries unless this appliance's member negotiated LACP with the shared edge peer.
 - name: Read the negotiated bond state
   ansible.builtin.command: cat /proc/net/bonding/trunk-bond1
   register: bond_state
@@ -34,15 +35,6 @@
     fail_msg: >-
       {{ inventory_hostname }} did not configure the requested 802.3ad bond with its
       local member. The shared edge bond contributes one link per appliance.
-
-- name: Assert both appliances negotiated the shared upstream LACP peer
-  ansible.builtin.assert:
-    that:
-      - "'Partner Mac Address:' in bond_state.stdout"
-      - "'Partner Mac Address: 00:00:00:00:00:00' not in bond_state.stdout"
-    fail_msg: >-
-      {{ inventory_hostname }} did not negotiate its LACP member with the
-      emulated shared edge peer.
 
 - name: Assert the appliance presents the shared LACP actor identity
   ansible.builtin.assert:
