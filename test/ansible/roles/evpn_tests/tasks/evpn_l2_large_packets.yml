@@ -1,0 +1,88 @@
+---
+# Included by evpn_onprem_l2_reachability.yml, with that file's block variables, after its small-packet traffic.
+# Known gap, CORENET-7514: the pod's MTU (1400) exceeds the path budget, and the tunnel fragments a larger
+# packet instead of dropping it. No size between the budget and 1400 is checked here. The pod's ping cannot
+# ask for DF: count what arrives with it set. Fragments are counted as they come off the tunnel, ahead of
+# reassembly: the appliance sees the request's, the relay the reply's.
+- name: "L2POD: DF packets from the pod at the path budget cross the tunnel unfragmented"
+  vars:
+    _l2_ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
+    # Largest inner IP packet the path carries whole: wg0's 1420 less VXLAN's 50.
+    _l2_budget: 1370
+  block:
+    - name: "L2POD [onprem]: count the pod's DF echo requests in the simulated VM"
+      ansible.builtin.command:
+        cmd: ip netns exec {{ _l2_host_ns }} nft -f -
+        stdin: |
+          destroy table ip ega_l2_df
+          table ip ega_l2_df {
+            chain input {
+              type filter hook input priority 0;
+              icmp type echo-request ip frag-off & 0x4000 != 0 ip length {{ _l2_budget }} counter
+            }
+          }
+      changed_when: true
+      become: true
+
+    - name: "L2POD [onprem]: count IPv4 fragments arriving over the tunnel"
+      ansible.builtin.command:
+        cmd: nft -f -
+        stdin: |
+          destroy table ip ega_l2_frag
+          table ip ega_l2_frag {
+            chain prerouting {
+              type filter hook prerouting priority -500;
+              iifname "wg0" ip frag-off & 0x3fff != 0 counter
+            }
+          }
+      loop: ["{{ inventory_hostname }}", "{{ infra_relay_host }}"]
+      delegate_to: "{{ item }}"
+      changed_when: true
+      become: true
+
+    - name: "L2POD [k8s]: ping the simulated VM from the pod with packets at the path budget"
+      kubernetes.core.k8s_exec:
+        namespace: ega-evpn
+        pod: ega-test-workload
+        command: ping -c 3 -t 1 -W 5 -s {{ _l2_budget - 28 }} -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
+      delegate_to: localhost
+      register: _l2_frame_ping
+      failed_when: (_l2_frame_ping.rc | default(1)) != 0 or _l2_frame_ping.stdout is not search(_l2_ping_ok)
+      changed_when: false
+
+    - name: "L2POD [onprem]: read the DF echo request count"
+      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft list table ip ega_l2_df
+      register: _l2_df
+      changed_when: false
+      become: true
+
+    - name: "L2POD [onprem]: read the tunnel fragment counts"
+      ansible.builtin.command: nft list table ip ega_l2_frag
+      loop: ["{{ inventory_hostname }}", "{{ infra_relay_host }}"]
+      delegate_to: "{{ item }}"
+      register: _l2_frag
+      changed_when: false
+      become: true
+
+    - name: "L2POD: the packets arrived with DF set and nothing was fragmented"
+      ansible.builtin.assert:
+        that:
+          - _l2_df.stdout is search('counter packets 3 ')
+          - _l2_frag.results[0].stdout is search('counter packets 0 ')
+          - _l2_frag.results[1].stdout is search('counter packets 0 ')
+        fail_msg: >-
+          Expected 3 DF echo requests of {{ _l2_budget }} bytes in the VM and no IPv4 fragments from wg0 on the
+          appliance or relay. VM: {{ _l2_df.stdout }}; appliance: {{ _l2_frag.results[0].stdout }};
+          relay: {{ _l2_frag.results[1].stdout }}
+  always:
+    - name: "L2POD [onprem]: remove the DF echo request counter"
+      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft destroy table ip ega_l2_df
+      changed_when: false
+      become: true
+
+    - name: "L2POD [onprem]: remove the tunnel fragment counters"
+      ansible.builtin.command: nft destroy table ip ega_l2_frag
+      loop: ["{{ inventory_hostname }}", "{{ infra_relay_host }}"]
+      delegate_to: "{{ item }}"
+      changed_when: false
+      become: true
