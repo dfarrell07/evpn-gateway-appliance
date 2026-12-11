@@ -155,6 +155,12 @@ not a configured stretch are dropped. This is a known limitation for a customer 
 native (untagged) VLAN. A deploy that changes this re-applies the bridge and may bounce the trunk (and the bond with
 multihoming). The deploy playbook applies both appliances of a pair at once.
 
+## On-prem control frames
+
+The trunk bridge runs no spanning tree. It floods tagged PVST+ BPDUs, and 802.1D BPDUs that carry a stretch VLAN
+tag, across that stretch. Tagged LLDP to `01:80:c2:00:00:0e` stays link-local. Untagged 802.1D BPDUs, as switches
+normally send them, are dropped because the trunk has no PVID.
+
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
