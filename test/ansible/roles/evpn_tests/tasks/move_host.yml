@@ -1,0 +1,53 @@
+---
+# Disconnect the on-prem VM behind its CPE, or remove the cloud host's IP.
+# Both measured VTEP ports (appliance trunk and cloud veth) stay up.
+- name: Note when move 1 starts, to report a lab too slow for FRR's duplicate-address window
+  ansible.builtin.set_fact:
+    evpn_tests_started: "{{ now().timestamp() | int }}"
+  when: evpn_tests_move == 1
+
+- name: Release the address at its old location
+  ansible.builtin.command: "{{ evpn_tests_old.release }}"
+  delegate_to: "{{ evpn_tests_old.host }}"
+  register: evpn_tests_release
+  when: evpn_tests_move > 0
+  changed_when: true
+
+- name: Activate the new location after the old host releases its address
+  ansible.builtin.include_tasks: announce_host.yml
+  when: evpn_tests_move > 0 and evpn_tests_release.rc | default(-1) == 0
+
+- name: Wait for the peer to install the moved MAC/IP and its higher sequence via the new VTEP
+  ansible.builtin.script: >-
+    emulated_state.py move {{ evpn_tests_move }} {{ evpn_tests_vni }} {{ evpn_tests_mac }} {{ evpn_tests_ip }}
+    {{ evpn_tests_new.vtep }} {{ evpn_tests_previous if evpn_tests_move else -1 }}
+    {{ now().timestamp() | int - evpn_tests_started | int if evpn_tests_move else 0 }}
+  delegate_to: "{{ evpn_tests_old.host }}"
+  register: evpn_tests_observation
+  until: evpn_tests_observation.rc == 0
+  retries: 10
+  delay: 1
+  changed_when: false
+
+- name: Send measured traffic from the former owner's SVI and watch both egress ports
+  ansible.builtin.script: >-
+    emulated_state.py forward {{ evpn_tests_old.svi }} {{ evpn_tests_old.port }} vxlan{{ evpn_tests_vni }}
+    {{ evpn_tests_mac }} {{ evpn_tests_ip }}
+  delegate_to: "{{ evpn_tests_old.host }}"
+  register: evpn_tests_forward
+  until: evpn_tests_forward.rc == 0
+  retries: 3
+  delay: 1
+  changed_when: false
+
+- name: Require the transfer, remote sequence and packet observations before continuing
+  ansible.builtin.assert:
+    that:
+      - evpn_tests_move == 0 or (evpn_tests_release.rc | default(-1) == 0 and evpn_tests_announcement.rc | default(-1) == 0)
+      - evpn_tests_observation.stdout | default('') | trim is match('^[0-9]+$')
+      - evpn_tests_forward.stdout | default('') | trim == evpn_tests_ip
+    fail_msg: "Incomplete transfer or forwarding evidence for {{ evpn_tests_mac }}/{{ evpn_tests_ip }} on move {{ evpn_tests_move }}."
+
+- name: Remember the sequence for the next move
+  ansible.builtin.set_fact:
+    evpn_tests_previous: "{{ evpn_tests_observation.stdout | trim | int }}"

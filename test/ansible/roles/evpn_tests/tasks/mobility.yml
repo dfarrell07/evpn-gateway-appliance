@@ -1,0 +1,131 @@
+---
+- name: Allocate a host namespace on the workload VTEP
+  ansible.builtin.command: ip netns add ega-move-{{ evpn_tests_vni }}
+  delegate_to: "{{ groups['cloud_workload'] | first }}"
+  changed_when: true
+
+- name: Exercise MAC mobility and duplicate detection
+  # Keep the play host available for cleanup when either SSH connection fails.
+  ignore_unreachable: true
+  vars:
+    evpn_tests_cidr: "{{ evpn_tests_ip }}/{{ evpn_tests_stretch.subnet | ansible.utils.ipaddr('prefix') }}"
+    evpn_tests_sites:
+      - host: "{{ inventory_hostname }}"
+        ns: vm-{{ evpn_tests_stretch.name }}
+        port: "{{ trunk_interface }}"
+        release: ip link set veth-{{ evpn_tests_stretch.name }} down
+        activate: ip link set veth-{{ evpn_tests_stretch.name }} up
+        svi: trunk.{{ evpn_tests_stretch.vlan }}
+        vtep: "{{ tunnel.onprem_ip }}"
+        gateway: "{{ evpn_tests_stretch.onprem_gateway }}"
+      - host: "{{ groups['cloud_workload'] | first }}"
+        ns: ega-move-{{ evpn_tests_vni }}
+        port: move-{{ evpn_tests_vni }}
+        release: ip -n ega-move-{{ evpn_tests_vni }} -4 addr flush to {{ evpn_tests_ip }}/32
+        activate: ip -n ega-move-{{ evpn_tests_vni }} addr replace {{ evpn_tests_cidr }} dev eth0
+        svi: br-vni{{ evpn_tests_vni }}
+        vtep: "{{ hostvars[groups['cloud_workload'] | first].private_ip }}"
+        gateway: "{{ evpn_tests_stretch.cloud_gateway }}"
+    evpn_tests_cloud: "{{ evpn_tests_sites[1] }}"
+  block:
+    - name: Attach a temporary host to the workload bridge with the simulated host's MAC
+      ansible.builtin.shell: |
+        set -eu
+        # Keep the bridge MAC selected from its existing VXLAN port.
+        ip link add {{ evpn_tests_cloud.port }} address fe:ff:ff:ff:ff:ff type veth peer name eth0 netns {{ evpn_tests_cloud.ns }}
+        ip netns exec {{ evpn_tests_cloud.ns }} sysctl -qw net.ipv6.conf.eth0.disable_ipv6=1
+        ip -n {{ evpn_tests_cloud.ns }} link set eth0 address {{ evpn_tests_mac }} up
+        ip link set {{ evpn_tests_cloud.port }} master {{ evpn_tests_cloud.svi }} up
+      delegate_to: "{{ evpn_tests_cloud.host }}"
+      changed_when: true
+
+    - name: Read any move count that an interrupted run left on either VTEP
+      ansible.builtin.command: podman exec frr vtysh -c 'show evpn mac vni {{ evpn_tests_vni }} mac {{ evpn_tests_mac }} json'
+      delegate_to: "{{ item.host }}"
+      loop: "{{ evpn_tests_sites }}"
+      loop_control:
+        label: "{{ item.host }}"
+      register: evpn_tests_leftover
+      changed_when: false
+
+    # No command clears a count below the threshold. FRR restarts it on the first
+    # move after the 180-second window.
+    - name: Wait out that count
+      ansible.builtin.pause:
+        seconds: 181
+      when: >-
+        evpn_tests_leftover.results | map(attribute='stdout') | map('from_json') | map('dict2items') | flatten
+        | selectattr('key', 'equalto', evpn_tests_mac) | selectattr('value.detectionCount', 'defined')
+        | selectattr('value.detectionCount', 'gt', 0) | length > 0
+
+    - name: Observe the starting location, then alternate owners five times
+      ansible.builtin.include_tasks: move_host.yml
+      loop: "{{ range(6) | list }}"
+      loop_control:
+        loop_var: evpn_tests_move
+      vars:
+        evpn_tests_new: "{{ evpn_tests_sites[evpn_tests_move % 2] }}"
+        evpn_tests_old: "{{ evpn_tests_sites[(evpn_tests_move + 1) % 2] }}"
+
+    - name: Check that the first VTEP to learn a move flagged this MAC on its fifth move
+      ansible.builtin.script: >-
+        emulated_state.py duplicate {{ evpn_tests_vni }} {{ evpn_tests_mac }}
+        {{ now().timestamp() | int - evpn_tests_started | int }}
+      delegate_to: "{{ evpn_tests_cloud.host }}"
+      register: evpn_tests_duplicate
+      changed_when: false
+
+    # FRR restarts its count after 180 seconds, so a count of five is within that window.
+    - name: Require the duplicate flag on the fifth move
+      ansible.builtin.assert:
+        that: evpn_tests_duplicate.stdout | default('') | trim == evpn_tests_mac
+        fail_msg: "Expected {{ evpn_tests_mac }} to be listed as duplicate on {{ evpn_tests_cloud.host }}."
+
+  always:
+    - name: Restore the original host before clearing duplicate state on both VTEPs
+      block:
+        # Defer a flush error so the original endpoint is still restored.
+        - name: Remove the cloud address without withdrawing its access MAC
+          ansible.builtin.command: "{{ evpn_tests_cloud.release }}"
+          delegate_to: "{{ evpn_tests_cloud.host }}"
+          register: evpn_tests_flush
+          failed_when: false
+          changed_when: true
+
+        - name: Reconnect the original host and announce its location
+          ansible.builtin.import_tasks: announce_host.yml
+          vars:
+            evpn_tests_new: "{{ evpn_tests_sites[0] }}"
+
+        - name: Wait for the original binding and remote FDB
+          ansible.builtin.import_tasks: learn_host.yml
+      always:
+        - name: Clear this MAC on each VTEP that detected it
+          ansible.builtin.script: emulated_state.py clear {{ evpn_tests_vni }} {{ evpn_tests_mac }}
+          delegate_to: "{{ item.host }}"
+          loop: "{{ evpn_tests_sites }}"
+          loop_control:
+            label: "{{ item.host }}"
+          register: evpn_tests_cleared
+          failed_when: false
+          changed_when: "'cleared' in evpn_tests_cleared.stdout | default('')"
+
+        - name: Remove the cloud namespace and veth pair
+          ansible.builtin.command: ip netns del {{ evpn_tests_cloud.ns }}
+          delegate_to: "{{ evpn_tests_cloud.host }}"
+          ignore_unreachable: false
+          changed_when: true
+
+        - name: Require the address removed and both VTEPs to confirm recovery
+          ansible.builtin.assert:
+            that:
+              - evpn_tests_flush.rc | default(-1) == 0
+              - evpn_tests_announcement.rc | default(-1) == 0
+              - >-
+                evpn_tests_cleared.results | selectattr('stdout', 'defined') | map(attribute='stdout') | map('trim')
+                | select('in', ['clean ' ~ evpn_tests_mac, 'cleared ' ~ evpn_tests_mac]) | length == 2
+            fail_msg: "Could not recover {{ evpn_tests_mac }}/{{ evpn_tests_ip }}: {{ evpn_tests_flush }}, {{ evpn_tests_cleared.results }}"
+
+    - name: Verify traffic from the restored simulated host
+      ansible.builtin.import_tasks: ping_stretch.yml
+      ignore_unreachable: false
