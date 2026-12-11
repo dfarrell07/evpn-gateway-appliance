@@ -357,6 +357,13 @@ test/e2e/run_remote.sh
 - Select one scenario with `EGA_SCENARIOS` to keep a run short; the artifacts of a failed run are
   copied into `ARTIFACTS` as for CI.
 - Run one lane per VM at a time: scenarios use fixed containerlab names.
+## IPsec lifecycle checks
+
+After its health checks the `ipsec` scenario reruns the deploy, restarts IPsec on each appliance in turn and, at
+teardown, checks that the host objects are gone. The checks and their bounds are in the headers of
+`test/ansible/playbooks/ipsec_rerun.yml` and `ipsec_restart.yml`, and in `ipsec_host_objects.yml` for the
+teardown. They add a second deploy and two restarts, each with
+a fixed 100 s recovery wait, so the scenario runs at least 200 s longer.
 
 ## Molecule lane
 
