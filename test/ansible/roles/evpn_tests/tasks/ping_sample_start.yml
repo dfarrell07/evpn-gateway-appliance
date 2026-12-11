@@ -1,0 +1,50 @@
+---
+# Send numbered echoes through a fault: from ping_sample_host (inside ping_sample_netns when set) with
+# ping_sample_args, such as "-I edge-br.100 10.42.1.2". ping_sample_check.yml stops them and fails on a
+# duplicate, or unless every echo but one run of losses spanning at most ping_sample_bound seconds is
+# answered within 1 s. A path that should survive the fault takes a bound of 0.
+- name: Start a numbered ping sample
+  vars:
+    _ping_sample_netns: "{{ '--netns ' ~ ping_sample_netns if ping_sample_netns | default('') else '' }}"
+  delegate_to: "{{ ping_sample_host }}"
+  block:
+    - name: Require lossless traffic before sampling through the fault
+      ansible.builtin.script: >-
+        {{ role_path }}/../../playbooks/files/ping_check.py {{ _ping_sample_netns }} -W 1 {{ ping_sample_args }}
+      changed_when: false
+
+    - name: Create the ping sample directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .ping-sample
+      register: _ping_sample_dir
+
+    - name: Copy the ping sampler
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../playbooks/files/ping_check.py"
+        dest: "{{ _ping_sample_dir.path }}/ping_check.py"
+        mode: "0700"
+
+    - name: Send numbered echoes until the sample is stopped
+      ansible.builtin.command: >-
+        python3 {{ _ping_sample_dir.path }}/ping_check.py --sample {{ _ping_sample_dir.path }}
+        --bound {{ ping_sample_bound | float }} {{ _ping_sample_netns }} {{ ping_sample_args }}
+      # Only a cap: ping_sample_check.yml ends the sample.
+      async: 3600
+      poll: 0
+      register: _ping_sample_job
+      changed_when: false
+
+    - name: Wait for the first numbered reply before injecting the fault
+      ansible.builtin.wait_for:
+        path: "{{ _ping_sample_dir.path }}/log"
+        search_regex: " bytes from "
+        timeout: 10
+
+    - name: Record the running ping sample
+      ansible.builtin.set_fact:
+        ping_sample:
+          host: "{{ ping_sample_host }}"
+          dir: "{{ _ping_sample_dir.path }}"
+          job: "{{ _ping_sample_job.ansible_job_id }}"
+          bound: "{{ ping_sample_bound | float }}"
