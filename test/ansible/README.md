@@ -28,6 +28,12 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | `evpn_kind_workload` | Kind-scenario workload fixtures: `tasks/create_pod.yml` applies the agnhost pod on the primary CUDN and extracts its stretched address and MAC; `tasks/delete_pod.yml` removes it and waits for the deletion. |
 | `evpn_tests` | Kind-scenario assertions: `tasks/evpn_onprem_l2_reachability.yml` checks the appliance learned the pod's type-2 route and reaches its stretched address. |
 
+The [offline VPN check](../vpn/run.py) exercises `evpn_aws_infra` with the pair's tunnel fixtures.
+It checks provisioning retries, both tunnels' settings, refusal before writes with one or both VPNs,
+per-appliance handoff, the wait for every tunnel to be UP, attachment waits, teardown errors and
+reprovisioning. Key redaction checks cover every run at `-v`. The fake checks each request and response
+against botocore's EC2 model.
+
 ## Playbooks
 
 | Playbook | When | What |
