@@ -31,7 +31,7 @@
           onprem_gateway: 10.42.1.1
           cloud_gateway: 10.42.1.2
     _invalid_cases:
-      - description: a stretch on VLAN 1 (the trunk port's untagged/native VLAN)
+      - description: a stretch on VLAN 1 (the conventional native VLAN)
         expect: must be 2-4094
         vars:
           stretches:

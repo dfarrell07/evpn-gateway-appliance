@@ -53,6 +53,18 @@
       loop_control:
         label: "vlan {{ item.vlan }}"
 
+    - name: Query every bridge VLAN membership
+      ansible.builtin.command: bridge -j vlan show
+      register: _vlans
+      changed_when: false
+
+    - name: No port carries the default VLAN, so untagged frames reach no VXLAN
+      ansible.builtin.assert:
+        that:
+          - _vlans.stdout | from_json | length > 0
+          - 1 not in (_vlans.stdout | from_json | map(attribute='vlans') | flatten | map(attribute='vlan'))
+        fail_msg: "VLAN 1 is still configured: {{ _vlans.stdout }}"
+
     - name: Query each VXLAN bridge-port detail
       ansible.builtin.command: bridge -d link show dev vxlan{{ 10000 + item.vlan }}
       loop: "{{ stretches }}"

@@ -1,0 +1,66 @@
+---
+- name: Check RT import for the workload IMET route on the second stretch
+  vars:
+    _evpn_cloud_workload_probe_host: "{{ groups.cloud_workload | first }}"
+    _evpn_cloud_workload_probe_vni: "{{ 10000 + stretches[1].vlan }}"
+    _evpn_cloud_workload_probe_args: >-
+      {{ hostvars[_evpn_cloud_workload_probe_host].private_ip }} {{ tunnel.onprem_ip }} {{ _evpn_cloud_workload_probe_vni }}
+    _evpn_cloud_workload_valid_rt: "{{ bgp.workload_asn }}:{{ _evpn_cloud_workload_probe_vni }}"
+    # Use a different ASN with the SAME VNI. A receiver matching just the VNI would import this route.
+    _evpn_cloud_workload_foreign_rt: "{{ bgp.infra_asn }}:{{ _evpn_cloud_workload_probe_vni }}"
+  block:
+    - name: Undo any export RT that an interrupted run left behind
+      ansible.builtin.command: podman exec frr /usr/lib/frr/frr-reload.py --reload /etc/frr/desired/frr.conf
+      delegate_to: "{{ _evpn_cloud_workload_probe_host }}"
+      changed_when: false
+
+    - name: Require the workload IMET route in BGP, the appliance VNI and the kernel flood table
+      ansible.builtin.script:
+        cmd: >-
+          observe_imet.py control {{ _evpn_cloud_workload_probe_args }}
+          {{ _evpn_cloud_workload_valid_rt }}
+        executable: python3
+      register: _evpn_cloud_workload_imet
+      until: _evpn_cloud_workload_imet.rc == 0
+      retries: 20
+      delay: 2
+      changed_when: false
+
+    - name: Change the workload export RT and verify the same advertisement at the appliance
+      block:
+        - name: Set the temporary export target on the standalone workload VTEP
+          ansible.builtin.command: >-
+            podman exec frr vtysh -c "configure terminal" -c "router bgp {{ bgp.workload_asn }}"
+            -c "address-family l2vpn evpn" -c "vni {{ _evpn_cloud_workload_probe_vni }}"
+            -c "no route-target export" -c "route-target export {{ _evpn_cloud_workload_foreign_rt }}"
+          delegate_to: "{{ _evpn_cloud_workload_probe_host }}"
+          changed_when: true
+
+        - name: Require the foreign RT in global BGP and its exclusion from the appliance VNI and kernel
+          ansible.builtin.script:
+            cmd: >-
+              observe_imet.py foreign {{ _evpn_cloud_workload_probe_args }}
+              {{ _evpn_cloud_workload_foreign_rt }}
+            executable: python3
+          register: _evpn_cloud_workload_foreign_imet
+          until: _evpn_cloud_workload_foreign_imet.rc == 0
+          retries: 20
+          delay: 2
+          changed_when: false
+      always:
+        - name: Restore the workload role's deployed FRR configuration
+          ansible.builtin.command: podman exec frr /usr/lib/frr/frr-reload.py --reload /etc/frr/desired/frr.conf
+          delegate_to: "{{ _evpn_cloud_workload_probe_host }}"
+          changed_when: true
+
+        - name: Require the original workload route and flood destination to return
+          ansible.builtin.script:
+            cmd: >-
+              observe_imet.py restore {{ _evpn_cloud_workload_probe_args }}
+              {{ _evpn_cloud_workload_valid_rt }}
+            executable: python3
+          register: _evpn_cloud_workload_restored_imet
+          until: _evpn_cloud_workload_restored_imet.rc == 0
+          retries: 20
+          delay: 2
+          changed_when: false

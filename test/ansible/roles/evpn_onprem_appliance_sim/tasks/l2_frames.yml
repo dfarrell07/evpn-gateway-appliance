@@ -1,0 +1,84 @@
+---
+- name: Read the second workload gateway's MAC for the unicast probe
+  ansible.builtin.command: cat /sys/class/net/br-vni{{ 10000 + stretches[1].vlan }}/address
+  delegate_to: "{{ groups.cloud_workload | first }}"
+  register: _evpn_onprem_appliance_sim_gateway_mac
+  changed_when: false
+
+- name: Verify the appliance knows the second gateway behind the workload VTEP
+  ansible.builtin.command: bridge -j fdb show dev vxlan{{ 10000 + stretches[1].vlan }}
+  register: _evpn_onprem_appliance_sim_fdb
+  vars:
+    _evpn_onprem_appliance_sim_fdb_rows: "{{ _evpn_onprem_appliance_sim_fdb.stdout | from_json }}"
+    _evpn_onprem_appliance_sim_bridge_macs: >-
+      {{ _evpn_onprem_appliance_sim_fdb_rows | selectattr('master', 'defined') | selectattr('master', 'equalto', 'trunk-br')
+         | selectattr('vlan', 'defined') | selectattr('vlan', 'equalto', stretches[1].vlan) | map(attribute='mac') }}
+    _evpn_onprem_appliance_sim_remote_macs: >-
+      {{ _evpn_onprem_appliance_sim_fdb_rows | selectattr('dst', 'defined')
+         | selectattr('dst', 'equalto', hostvars[groups.cloud_workload | first].private_ip) | map(attribute='mac') }}
+  until:
+    - _evpn_onprem_appliance_sim_fdb.rc == 0
+    - _evpn_onprem_appliance_sim_gateway_mac.stdout in _evpn_onprem_appliance_sim_bridge_macs
+    - _evpn_onprem_appliance_sim_gateway_mac.stdout in _evpn_onprem_appliance_sim_remote_macs
+  retries: 15
+  delay: 2
+  changed_when: false
+
+# Count after decapsulation. A copy delivered on both stretches must fail even when
+# the intended gateway receives its copy. No IP routing or ARP enters the measurement.
+- name: Count marked unicast and broadcast at each workload VNI
+  ansible.builtin.command:
+    cmd: nft -f -
+    stdin: |
+      # Replace anything an interrupted run left behind.
+      table netdev ega_l2_frames
+      delete table netdev ega_l2_frames
+      create table netdev ega_l2_frames
+      {% for stretch in stretches[:2] %}
+      add counter netdev ega_l2_frames unicast{{ loop.index }}
+      add counter netdev ega_l2_frames broadcast{{ loop.index }}
+      add chain netdev ega_l2_frames vni{{ loop.index }} { type filter hook ingress device "vxlan{{ 10000 + stretch.vlan }}" priority 0; }
+      add rule netdev ega_l2_frames vni{{ loop.index }} ether saddr 02:00:5e:74:98:02 ether daddr != ff:ff:ff:ff:ff:ff counter name unicast{{ loop.index }}
+      add rule netdev ega_l2_frames vni{{ loop.index }} ether saddr 02:00:5e:74:98:02 ether daddr ff:ff:ff:ff:ff:ff counter name broadcast{{ loop.index }}
+      {% endfor %}
+  delegate_to: "{{ groups.cloud_workload | first }}"
+  changed_when: true
+
+- name: Exercise L2 isolation between the first two stretches
+  vars:
+    # Identical bytes on both stretches. On the second, the second gateway's MAC is a known remote destination. On the
+    # first it is unknown, so unicast1=3 requires the appliance to flood unknown unicast into VXLAN: if the product
+    # turns that off, this probe needs a MAC known on the first stretch.
+    _evpn_onprem_appliance_sim_frame_args: >-
+      python3 - eth0 untagged 02005e749802 {{ _evpn_onprem_appliance_sim_gateway_mac.stdout }} ff:ff:ff:ff:ff:ff
+  block:
+    - name: Send both control frames from the first simulated host
+      ansible.builtin.command:
+        cmd: ip netns exec vm-{{ stretches[0].name }} {{ _evpn_onprem_appliance_sim_frame_args }}
+        stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
+      changed_when: false
+
+    - name: Require both control frames on the first workload VNI and zero copies on the second
+      ansible.builtin.script:
+        cmd: check_counters.py netdev ega_l2_frames unicast1=3 broadcast1=3 unicast2=0 broadcast2=0
+        executable: python3
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: false
+
+    - name: Send the same unicast and broadcast from the second simulated host
+      ansible.builtin.command:
+        cmd: ip netns exec vm-{{ stretches[1].name }} {{ _evpn_onprem_appliance_sim_frame_args }}
+        stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
+      changed_when: false
+
+    - name: Require both probes on the second VNI and no further copies on the first
+      ansible.builtin.script:
+        cmd: check_counters.py netdev ega_l2_frames unicast1=3 broadcast1=3 unicast2=3 broadcast2=3
+        executable: python3
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: false
+  always:
+    - name: Remove the workload probe counters
+      ansible.builtin.command: nft delete table netdev ega_l2_frames
+      delegate_to: "{{ groups.cloud_workload | first }}"
+      changed_when: true

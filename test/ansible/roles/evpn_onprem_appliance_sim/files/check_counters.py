@@ -1,0 +1,30 @@
+"""Wait for probe delivery, then require exact nft packet counts through a quiet window."""
+
+import json
+import subprocess
+import sys
+import time
+
+families, table, *checks = sys.argv[1:]
+expected = {name: int(value) for name, value in (check.split("=") for check in checks)}
+deadline = time.monotonic() + 8
+matched_at = None
+while True:
+    packets = {}
+    for family in families.split(","):
+        data = subprocess.check_output(["nft", "-j", "list", "table", family, table])
+        for entry in json.loads(data)["nftables"]:
+            if "counter" in entry:
+                counter = entry["counter"]
+                packets[counter["name"]] = counter["packets"]
+    actual = {name: packets[name] for name in expected}  # A missing counter is a broken capture.
+    now = time.monotonic()
+    if any(actual[name] > limit for name, limit in expected.items()) or now >= deadline:
+        sys.exit(f"{table}: expected {expected}, observed {actual}")
+    if actual == expected:
+        if matched_at is None:
+            matched_at = now
+        elif now - matched_at >= 1:
+            print(f"{table}: observed {actual}")
+            break
+    time.sleep(0.1)

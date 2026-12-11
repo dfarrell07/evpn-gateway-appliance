@@ -17,7 +17,7 @@
       - item.vlan | int <= 4094
     fail_msg: >-
       stretches[].vlan must be 2-4094 (got {{ item.vlan }} for '{{ item.name }}'). VLAN 1 is the
-      trunk port's untagged/native VLAN and would collide with the trunk's untagged membership;
+      conventional native VLAN, which the trunk bridge does not carry;
       802.1Q defines VLAN IDs up to 4094. The VNI is derived as 10000 + vlan.
   loop: "{{ stretches }}"
   loop_control:
