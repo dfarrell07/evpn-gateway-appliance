@@ -148,6 +148,12 @@ checks consume only a subset. See the `health_check` entry in
 The public `network.evpn_gateway.health_check` playbook runs these checks
 against `onprem_appliances` and the relay checks against `cloud_infra`.
 
+## On-prem control frames
+
+The trunk bridge runs no spanning tree. It floods tagged PVST+ BPDUs, and 802.1D BPDUs that carry a stretch VLAN
+tag, across that stretch. Tagged LLDP to `01:80:c2:00:00:0e` stays link-local. Untagged 802.1D BPDUs, as switches
+normally send them, are dropped because the trunk has no PVID.
+
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
