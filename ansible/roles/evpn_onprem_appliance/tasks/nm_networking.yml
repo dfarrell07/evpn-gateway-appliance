@@ -54,15 +54,15 @@
   register: _evpn_onprem_appliance_state
   changed_when: false
 
-# Removing the last stretch releases the selected trunk just as teardown does.
-- name: Identify the selected trunk profile to release
+# Release unused trunks that still exist so settings such as MTU survive.
+- name: Identify existing trunk profiles to release
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_release_trunks: >-
       {{ (_evpn_onprem_appliance_state.stdout | from_yaml).interfaces
-         | selectattr('name', 'equalto', trunk_interface)
          | selectattr('profile-name', 'defined')
          | selectattr('profile-name', 'match', _evpn_onprem_appliance_trunk_profile_pattern)
-         | map(attribute='name') | list if not stretches else [] }}
+         | rejectattr('name', 'in', [trunk_interface] if stretches else [])
+         | map(attribute='name') | list }}
 
 # nmstate renames the selected trunk's active profile. An existing deployment may
 # still have the old bond-member profile name until the first apply.
@@ -120,7 +120,10 @@
   register: _evpn_onprem_appliance_saved_conns
   changed_when: false
 
-- name: Remove saved profiles for trunks no longer selected
+- name: Remove saved profiles for trunks that no longer exist
+  vars:
+    _evpn_onprem_appliance_saved_trunk: >-
+      {{ item.split(':', 1)[1] | regex_replace('^' ~ _evpn_onprem_appliance_trunk_profile_pattern, '') }}
   ansible.builtin.command:
     argv: [nmcli, connection, delete, uuid, "{{ item.split(':', 1)[0] }}"]
   loop: >-
@@ -128,7 +131,9 @@
        | select('match', '[^:]+:' ~ _evpn_onprem_appliance_trunk_profile_pattern) | list }}
   loop_control:
     label: "{{ item.split(':', 1)[1] }}"
-  when: item.split(':', 1)[1] not in _evpn_onprem_appliance_desired_conns
+  when:
+    - item.split(':', 1)[1] not in _evpn_onprem_appliance_desired_conns
+    - _evpn_onprem_appliance_saved_trunk not in (_evpn_onprem_appliance_state.stdout | from_yaml).interfaces | map(attribute='name')
   changed_when: true
 
 # nmstate reconciles the devices but cannot manage trunk-br's own (self) VLAN membership, and a modify

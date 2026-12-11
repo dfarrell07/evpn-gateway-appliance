@@ -66,6 +66,21 @@
       ansible.builtin.command: nmcli device set {{ spare_trunk }} managed yes
       changed_when: true
 
+    - name: Create an operator profile on the spare trunk with a custom MTU
+      ansible.builtin.command: >-
+        nmcli connection add type ethernet ifname {{ spare_trunk }} con-name spare-trunk
+        ethernet.mtu 1460 ipv4.method disabled ipv6.method disabled
+      changed_when: true
+
+    - name: Activate the spare trunk's operator profile
+      ansible.builtin.command: nmcli connection up id spare-trunk
+      changed_when: true
+
+    - name: Record the spare profile UUID before the role adopts it
+      ansible.builtin.command: nmcli --get-values connection.uuid connection show id spare-trunk
+      register: _spare_trunk_uuid
+      changed_when: false
+
     - name: Simulate removing the old trunk NIC
       ansible.builtin.command: ip link delete {{ trunk_interface }}
       changed_when: true
@@ -111,6 +126,40 @@
 
 - name: Move the trunk configuration back to the original device
   ansible.builtin.import_playbook: ../resources/converge.yml
+
+- name: Verify the spare trunk was released during redeploy
+  hosts: ega-molecule
+  gather_facts: false
+  vars:
+    spare_trunk: trunk1
+  tasks:
+    - name: Read the released profile's UUID and MTU
+      ansible.builtin.command: >-
+        nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id {{ spare_trunk }}
+      register: _released_spare_profile
+      changed_when: false
+
+    - name: List saved profiles before teardown
+      ansible.builtin.command: nmcli --get-values NAME connection show
+      register: _connections_after_swap
+      changed_when: false
+
+    - name: Read the released trunk's live state
+      ansible.builtin.command: nmstatectl show --json
+      register: _network_after_swap
+      changed_when: false
+
+    - name: Assert redeploy retained and detached the spare trunk profile
+      vars:
+        _spare: >-
+          {{ (_network_after_swap.stdout | from_json).interfaces
+             | selectattr('name', 'equalto', spare_trunk) | first }}
+      ansible.builtin.assert:
+        that:
+          - _spare_trunk_uuid.stdout | length > 0
+          - _released_spare_profile.stdout_lines == [_spare_trunk_uuid.stdout, '1460']
+          - not (_spare.controller | default(''))
+          - ('ega-trunk-' ~ spare_trunk) not in _connections_after_swap.stdout_lines
 
 - name: Apply the product teardown tasks
   ansible.builtin.import_playbook: ../teardown/side_effect.yml

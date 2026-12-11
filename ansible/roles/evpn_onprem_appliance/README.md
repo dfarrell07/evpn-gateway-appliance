@@ -129,10 +129,11 @@ hook once the pinned FRR image has the fix.
 
 The role manages the physical trunk's NetworkManager profile as
 `ega-trunk-<nic>` in both modes. Applying the role can rename an active profile
-on the selected NIC. Changing `trunk_interface` removes the previously managed
-profile, even if its NIC is no longer present. Teardown in either mode detaches
-the selected trunk, renames its profile to the interface name, and preserves
-settings such as MTU. In single-appliance mode, redeploying with no stretches
+on the selected NIC. Changing `trunk_interface` releases the previous trunk
+if its device is still present and removes its saved profile if the device is gone.
+Release detaches the trunk, renames its profile to the interface name, and
+preserves settings such as MTU. Teardown releases the selected trunk in either
+mode. In single-appliance mode, redeploying with no stretches
 also releases the trunk, and an existing bond can serve as the selected trunk.
 Multihoming requires at least one stretch.
 
