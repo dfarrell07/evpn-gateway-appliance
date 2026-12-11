@@ -1,0 +1,9 @@
+---
+- name: Require the configured node_exporter listener state
+  ansible.builtin.command: ss -Hltn 'sport = :9100'
+  register: _evpn_monitoring_check_node
+  changed_when: false
+  failed_when: >-
+    _evpn_monitoring_check_node.rc != 0 or
+    (_evpn_monitoring_check_node.stdout_lines | map('split') | map(attribute=3) | list !=
+     (_evpn_monitoring_check_node_enabled | bool | ternary(['127.0.0.1:9100'], [])))
