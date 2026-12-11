@@ -77,6 +77,18 @@ topology:
         - ip link set edge-br.100 address 02:00:5e:00:10:10
         - ip addr add 10.42.1.10/24 dev edge-br.100
         - ip link set edge-br.100 up
+        - bridge vlan add vid 200 dev edge-bond
+        - bridge vlan add vid 200 dev edge-br self
+        - ip link add link edge-br name edge-br.200 type vlan id 200
+        - ip link set edge-br.200 address 02:00:5e:00:10:20
+        - ip addr add 10.42.2.10/24 dev edge-br.200
+        - ip link set edge-br.200 up
+        - bridge vlan add vid 300 dev edge-bond
+        - bridge vlan add vid 300 dev edge-br self
+        - ip link add link edge-br name edge-br.300 type vlan id 300
+        - ip link set edge-br.300 address 02:00:5e:00:10:30
+        - ip addr add 10.42.3.10/24 dev edge-br.300
+        - ip link set edge-br.300 up
     tgw:
       mgmt-ipv4: 172.20.20.16
       binds:

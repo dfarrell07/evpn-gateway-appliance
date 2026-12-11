@@ -25,6 +25,36 @@
           status: "True"
         wait_timeout: 180
 
+    - name: Create the networks of the other stretches
+      kubernetes.core.k8s:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        src: "{{ playbook_dir }}/files/multihoming-stretches.yml"
+        state: present
+
+    - name: Wait for OVN-Kubernetes to create those networks
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        api_version: k8s.ovn.org/v1
+        kind: ClusterUserDefinedNetwork
+        name: "{{ item.network }}"
+        wait: true
+        wait_condition:
+          type: NetworkCreated
+          status: "True"
+        wait_timeout: 180
+      loop: "{{ multihoming_probes[1:] }}"
+
+    - name: Create a probe pod on each of those stretches
+      kubernetes.core.k8s:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        src: "{{ playbook_dir }}/files/multihoming-probes.yml"
+        state: present
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: 180
+
     - name: Read all cluster nodes
       kubernetes.core.k8s_info:
         kubeconfig: "{{ ha_kubeconfig }}"
@@ -80,7 +110,6 @@
       ansible.builtin.set_fact:
         ha_probe_ip: "{{ ha_pod_networks['ega-evpn/ega-evpn-production'].ip_address | ansible.utils.ipaddr('address') }}"
         ha_probe_mac: "{{ ha_pod_networks['ega-evpn/ega-evpn-production'].mac_address }}"
-        ha_edge_mac: '02:00:5e:00:10:10'
 
     - name: Check the probe address belongs to the stretch
       ansible.builtin.assert:
@@ -90,6 +119,29 @@
       ansible.builtin.command: arping -f -w 225 -I edge-br.100 {{ ha_probe_ip }}
       delegate_to: edge-host
       changed_when: false
+
+    - name: Read the probe pods on the other stretches
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        api_version: v1
+        kind: Pod
+        namespace: "{{ item.namespace }}"
+        name: "{{ item.pod }}"
+      loop: "{{ multihoming_probes[1:] }}"
+      register: ha_stretch_probes
+
+    - name: Resolve each of those pods from the edge on its own stretch
+      vars:
+        ha_networks: "{{ probe.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | from_json }}"
+        ha_network: "{{ ha_networks[probe.item.namespace ~ '/' ~ probe.item.network] }}"
+      ansible.builtin.command: >-
+        arping -f -w 225 -I edge-br.{{ probe.item.vlan }} {{ ha_network.ip_address | ansible.utils.ipaddr('address') }}
+      delegate_to: edge-host
+      changed_when: false
+      loop: "{{ ha_stretch_probes.results }}"
+      loop_control:
+        loop_var: probe
+        label: "{{ probe.item.vlan }}"
 
 # The speakers are ready by now, so their routes should be too.
 - name: Check per-VNI EVPN routes
@@ -122,12 +174,12 @@
   any_errors_fatal: true
   gather_facts: false
   vars:
-    edge_ip: 10.42.1.10
+    edge_ip: "{{ multihoming_probes[0].edge_ip }}"
     workload_ip: "{{ ha_probe_ip }}"
     workload_speaker: >-
       {{ ha_speakers.resources | selectattr('spec.nodeName', 'equalto', ha_probe.resources[0].spec.nodeName) | first }}
-    edge_mac: "{{ ha_edge_mac }}"
-    esi: '03:02:65:67:61:00:01:00:00:01'
+    edge_mac: "{{ multihoming_probes[0].edge_mac }}"
+    esi: "{{ multihoming_esi }}"
     failed_vtep: "{{ hostvars['appliance-a'].tunnel.onprem_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].tunnel.onprem_ip }}"
     access_link: "{{ hostvars['appliance-a'].trunk_interface }}"

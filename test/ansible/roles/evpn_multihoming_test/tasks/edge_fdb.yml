@@ -1,53 +1,7 @@
 ---
-- &stop_edge_arp
-  name: Stop the VLAN 100 edge announcement if its unit is loaded
-  # systemctl returns 5 when the transient unit is absent.
-  ansible.builtin.command: systemctl stop ega-edge-arp.service  # noqa: command-instead-of-module
-  delegate_to: edge-host
-  register: evpn_multihoming_test_arp_stop
-  changed_when: evpn_multihoming_test_arp_stop.rc == 0
-  failed_when: evpn_multihoming_test_arp_stop.rc not in [0, 5]
-
-- name: Announce the VLAN 100 edge MAC throughout access-bond learning
-  ansible.builtin.command: systemd-run --unit=ega-edge-arp --collect arping -U -i 2 -w 120 -I edge-br.100 {{ edge_ip }}
-  delegate_to: edge-host
-  changed_when: true
-
-- name: Check access-bond learning while the edge announces its MAC
-  vars:
-    appliances: "{{ active_appliances | default(groups['onprem_appliances']) }}"
-  block:
-    - name: Wait for the edge MAC on each active appliance's access bond
-      ansible.builtin.command: bridge -j fdb show brport trunk-bond1 vlan 100
-      delegate_to: "{{ item }}"
-      loop: "{{ appliances }}"
-      register: evpn_multihoming_test_access_fdb
-      changed_when: false
-      retries: 20
-      delay: 2
-      until: >-
-        evpn_multihoming_test_access_fdb.rc == 0 and
-        (evpn_multihoming_test_access_fdb.stdout | from_json | selectattr('mac', 'equalto', edge_mac)
-         | selectattr('master', 'defined') | selectattr('master')
-         | selectattr('vlan', 'defined') | selectattr('vlan', 'equalto', 100)
-         | map(attribute='state', default='') | reject('equalto', 'permanent') | list | length > 0)
-
-    - name: Wait for the surviving appliance to learn the edge MAC locally
-      vars:
-        mac: "{{ (evpn_multihoming_test_survivor_mac.stdout | from_json).get(edge_mac, {}) }}"
-      ansible.builtin.command: podman exec frr vtysh -c "show evpn mac vni 10100 mac {{ edge_mac }} json"
-      delegate_to: "{{ appliances | first }}"
-      register: evpn_multihoming_test_survivor_mac
-      changed_when: false
-      retries: 20
-      delay: 2
-      until:
-        - evpn_multihoming_test_survivor_mac.rc == 0
-        - mac.type | default('') == 'local'
-        - mac.localInactive is undefined
-      when: appliances | length == 1
-  always:
-    - *stop_edge_arp
-
-- name: Verify kernel forwarding at the workload speaker
-  ansible.builtin.include_tasks: workload_fdb.yml
+- name: Verify kernel forwarding of the edge MAC on every stretch
+  ansible.builtin.include_tasks: edge_fdb_stretch.yml
+  loop: "{{ multihoming_probes }}"
+  loop_control:
+    loop_var: probe
+    label: "{{ probe.vlan }}"
