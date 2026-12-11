@@ -23,23 +23,16 @@
     mode: "0755"
 
 # ── Ownership: find ega-* profiles no longer desired ────────────
-- name: Seed the desired profile names with the trunk bridge profile
+- name: Seed the desired profile names with the trunk and bridge profiles
   ansible.builtin.set_fact:
-    _evpn_onprem_appliance_desired_conns:
-      - ega-bridge-trunk
+    _evpn_onprem_appliance_desired_conns: >-
+      {{ ['ega-bridge-trunk', _evpn_onprem_appliance_trunk_profile] if stretches else [] }}
 
 - name: Add the multihoming bond profile name
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_desired_conns: >-
       {{ _evpn_onprem_appliance_desired_conns + [_evpn_onprem_appliance_bond_profile] }}
-  when: _evpn_onprem_appliance_multihoming
-
-- name: Add multihoming bond-member profile names
-  ansible.builtin.set_fact:
-    _evpn_onprem_appliance_desired_conns: >-
-      {{ _evpn_onprem_appliance_desired_conns +
-         [_evpn_onprem_appliance_bond_profile ~ '-' ~ trunk_interface] }}
-  when: _evpn_onprem_appliance_multihoming
+  when: stretches | length > 0 and _evpn_onprem_appliance_multihoming
 
 - name: Add the IPsec VTEP profile name
   # Keep the profile name different from the interface name: nmstate omits profile-name when they match.
@@ -61,8 +54,16 @@
   register: _evpn_onprem_appliance_state
   changed_when: false
 
-# Keep the selected physical trunk when it moves from the bond to trunk-br.
-# The current profile may still carry the role's bond-member name.
+# Release unused trunks that still exist so settings such as MTU survive.
+- name: Identify existing trunk profiles to release
+  ansible.builtin.set_fact:
+    _evpn_onprem_appliance_release_trunks: >-
+      {{ (_evpn_onprem_appliance_state.stdout | from_yaml).interfaces
+         | selectattr('profile-name', 'defined')
+         | selectattr('profile-name', 'match', _evpn_onprem_appliance_trunk_profile_pattern)
+         | rejectattr('name', 'in', [trunk_interface] if stretches else [])
+         | map(attribute='name') | list }}
+
 - name: Build the absent interface list (our profiles no longer desired)
   ansible.builtin.set_fact:
     _evpn_onprem_appliance_absent: >-
@@ -71,7 +72,7 @@
          | selectattr('profile-name', 'match', '^ega-')
          | rejectattr('profile-name', 'in', _evpn_onprem_appliance_desired_conns)
          | map(attribute='name')
-         | reject('equalto', trunk_interface if stretches else '') | list }}
+         | reject('in', _evpn_onprem_appliance_release_trunks) | list }}
 
 # Explicitly detach a previous trunk only if the desired state will not reattach
 # it as the bridge's trunk port or as a bond member.
@@ -84,6 +85,7 @@
          | rejectattr('type', 'equalto', 'vxlan')
          | map(attribute='name')
          | reject('in', _evpn_onprem_appliance_absent)
+         | reject('in', _evpn_onprem_appliance_release_trunks)
          | reject('equalto', _evpn_onprem_appliance_trunk_port)
          | reject('equalto', trunk_interface if stretches else '') | list }}
 
@@ -100,9 +102,33 @@
     src: nmstate.yml.j2
     dest: /var/lib/ega/nmstate.yaml
     mode: "0600"
+  vars:
+    _evpn_onprem_appliance_release_profiles: "{{ _evpn_onprem_appliance_release_trunks }}"
 
 - name: Apply the nmstate desired state
   ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
+  changed_when: true
+
+# A disconnected NIC can leave a saved profile that nmstatectl show cannot see.
+- name: Read saved NetworkManager profiles after reconciliation
+  ansible.builtin.command: nmcli --escape no --get-values UUID,NAME connection show
+  register: _evpn_onprem_appliance_saved_conns
+  changed_when: false
+
+- name: Remove saved profiles for trunks that no longer exist
+  vars:
+    _evpn_onprem_appliance_saved_trunk: >-
+      {{ item.split(':', 1)[1] | regex_replace('^' ~ _evpn_onprem_appliance_trunk_profile_pattern, '') }}
+  ansible.builtin.command:
+    argv: [nmcli, connection, delete, uuid, "{{ item.split(':', 1)[0] }}"]
+  loop: >-
+    {{ _evpn_onprem_appliance_saved_conns.stdout_lines
+       | select('match', '[^:]+:' ~ _evpn_onprem_appliance_trunk_profile_pattern) | list }}
+  loop_control:
+    label: "{{ item.split(':', 1)[1] }}"
+  when:
+    - item.split(':', 1)[1] not in _evpn_onprem_appliance_desired_conns
+    - _evpn_onprem_appliance_saved_trunk not in (_evpn_onprem_appliance_state.stdout | from_yaml).interfaces | map(attribute='name')
   changed_when: true
 
 # nmstate reconciles the devices but cannot manage trunk-br's own (self) VLAN membership, and a modify
@@ -111,3 +137,4 @@
 - name: Reconcile trunk-br self VLAN membership
   ansible.builtin.command: /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans trunk-br up
   changed_when: true
+  when: stretches | length > 0

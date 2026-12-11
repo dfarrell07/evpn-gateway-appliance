@@ -109,7 +109,7 @@ MTU/MSS/DF control yet.
   `templates/frr-onprem-appliance.conf.j2`.
 - One appliance in `onprem_appliances` uses single-link mode. Two appliances
   use all-active multihoming and require an upstream LACP-capable Ethernet
-  Segment. The role creates persistent NetworkManager bond and member profiles.
+  Segment. The role creates a persistent NetworkManager bond profile.
 - The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
   pair would advertise the same ESI.
 
@@ -126,6 +126,16 @@ FDB entries (including non-permanent static ones) once and log `ES_FDB_FLUSHED` 
 MACs. A flush can cause brief flooding or loss. Failures of the check are ignored. A
 zebra-only restart inside the container is not covered; redeploy to repair it. Remove the
 hook once the pinned FRR image has the fix.
+
+The role manages the physical trunk's NetworkManager profile as
+`ega-trunk-<nic>` in both modes. Applying the role can rename an active profile
+on the selected NIC. Changing `trunk_interface` releases the previous trunk
+if its device is still present and removes its saved profile if the device is gone.
+Release detaches the trunk, renames its profile to the interface name, and
+preserves settings such as MTU. Teardown releases the selected trunk in either
+mode. In single-appliance mode, redeploying with no stretches
+also releases the trunk, and an existing bond can serve as the selected trunk.
+Multihoming requires at least one stretch.
 
 ## Example
 
