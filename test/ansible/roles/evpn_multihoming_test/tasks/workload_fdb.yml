@@ -1,0 +1,18 @@
+---
+# Print the VTEPs the speaker's VXLAN FDB entry actually uses (see playbooks/files/kernel_fdb.py).
+- name: Resolve the workload kernel's edge MAC through the exact active VTEPs
+  vars:
+    expected_vteps: "{{ active_appliances | default(groups['onprem_appliances']) | map('extract', hostvars, ['tunnel', 'onprem_ip']) | sort }}"
+  kubernetes.core.k8s_exec:
+    kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
+    namespace: "{{ workload_speaker.metadata.namespace }}"
+    pod: "{{ workload_speaker.metadata.name }}"
+    container: frr
+    command: >-
+      python3 -c {{ lookup('ansible.builtin.file', playbook_dir ~ '/files/kernel_fdb.py') | quote }}
+      {{ edge_mac }} 10100
+  register: evpn_multihoming_test_kernel_fdb
+  changed_when: false
+  retries: 20
+  delay: 2
+  until: evpn_multihoming_test_kernel_fdb.rc == 0 and evpn_multihoming_test_kernel_fdb.stdout_lines | sort == expected_vteps

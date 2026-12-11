@@ -1,5 +1,5 @@
 ---
-- name: Discover the workload speakers and verify baseline traffic
+- name: Discover the workload speakers and the probe address
   hosts: localhost
   any_errors_fatal: true
   gather_facts: false
@@ -7,6 +7,13 @@
     ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
   tasks:
+    - name: Remove any probe pod left by a previous run
+      kubernetes.core.k8s:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        src: "{{ playbook_dir }}/files/ha-probe.yml"
+        state: absent
+        wait: true
+
     - name: Create the probe pod on the production stretch
       kubernetes.core.k8s:
         kubeconfig: "{{ ha_kubeconfig }}"
@@ -18,7 +25,26 @@
           status: "True"
         wait_timeout: 180
 
-    - name: Read the running frr-k8s pods
+    - name: Read all cluster nodes
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        api_version: v1
+        kind: Node
+      register: ha_nodes
+
+    - name: Wait for the frr-k8s speaker DaemonSet to be ready
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        api_version: apps/v1
+        kind: DaemonSet
+        namespace: "{{ ha_relay.frr_kubernetes_namespace }}"
+        name: frr-k8s-daemon
+        wait: true
+        wait_timeout: 180
+      register: ha_speaker_daemonset
+      failed_when: ha_speaker_daemonset.resources | default([]) | length != 1
+
+    - name: Wait for a running frr-k8s speaker on every node
       kubernetes.core.k8s_info:
         kubeconfig: "{{ ha_kubeconfig }}"
         api_version: v1
@@ -27,6 +53,13 @@
         label_selectors: ["{{ ha_relay.frr_kubernetes_label }}"]
         field_selectors: [status.phase=Running]
       register: ha_speakers
+      retries: 36
+      delay: 5
+      until:
+        - ha_speakers.resources | default([]) | length > 0
+        - >-
+          (ha_speakers.resources | map(attribute='spec.nodeName') | unique | sort)
+          == (ha_nodes.resources | map(attribute='metadata.name') | sort)
 
     - name: Read the probe pod on the EVPN network
       kubernetes.core.k8s_info:
@@ -37,31 +70,30 @@
         name: ha-probe
       register: ha_probe
 
-    - name: Check that the cluster has workload speakers and a probe on the stretch
+    - name: Require the probe on the stretch
       ansible.builtin.assert:
-        that:
-          - ha_speakers.resources | length > 0
-          - ha_probe.resources | length == 1
+        that: ha_probe.resources | length == 1
 
-    - name: Read the probe's EVPN network address
+    - name: Record the probe's EVPN network address and the sampled MACs
       vars:
         ha_pod_networks: "{{ ha_probe.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | from_json }}"
       ansible.builtin.set_fact:
         ha_probe_ip: "{{ ha_pod_networks['ega-evpn/ega-evpn-production'].ip_address | ansible.utils.ipaddr('address') }}"
+        ha_probe_mac: "{{ ha_pod_networks['ega-evpn/ega-evpn-production'].mac_address }}"
+        ha_edge_mac: '02:00:5e:00:10:10'
 
     - name: Check the probe address belongs to the stretch
       ansible.builtin.assert:
         that: ha_probe_ip | ansible.utils.ipaddr(ha_relay.stretches[0].subnet) is truthy
 
-    - name: Wait for baseline traffic across VXLAN
-      ansible.builtin.command:
-        argv: [ping, -I, edge-br.100, -c, "5", -W, "1", "{{ ha_probe_ip }}"]
-      delegate_to: "{{ groups['edge_hosts'] | first }}"
-      register: baseline_traffic
-      until: baseline_traffic.rc == 0 and baseline_traffic.stdout is search(' 0% packet loss')
-      retries: 12
-      delay: 5
+    - name: Resolve the pod's address on the stretch before measuring traffic
+      ansible.builtin.command: arping -f -w 225 -I edge-br.100 {{ ha_probe_ip }}
+      delegate_to: edge-host
       changed_when: false
+
+# The speakers are ready by now, so their routes should be too.
+- name: Check per-VNI EVPN routes
+  ansible.builtin.import_playbook: evpn_routes.yml
 
 - name: Verify the edge LACP bundle has both appliances in one aggregator
   hosts: edge_hosts
@@ -94,12 +126,11 @@
     workload_ip: "{{ ha_probe_ip }}"
     workload_speaker: >-
       {{ ha_speakers.resources | selectattr('spec.nodeName', 'equalto', ha_probe.resources[0].spec.nodeName) | first }}
-    edge_mac: '02:00:5e:00:10:10'
+    edge_mac: "{{ ha_edge_mac }}"
     esi: '03:02:65:67:61:00:01:00:00:01'
     failed_vtep: "{{ hostvars['appliance-a'].tunnel.onprem_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].tunnel.onprem_ip }}"
     access_link: "{{ hostvars['appliance-a'].trunk_interface }}"
-    ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
   module_defaults:
     kubernetes.core.k8s_exec:
       kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
@@ -108,6 +139,10 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_multihoming_test
         tasks_from: workload
+
+# The per-fault checks follow one edge MAC; this covers every stretch again.
+- name: Check per-VNI EVPN routes after recovery
+  ansible.builtin.import_playbook: evpn_routes.yml
 
 - name: Exercise relay outages after both appliances have recovered
   ansible.builtin.import_playbook: relay_ha.yml

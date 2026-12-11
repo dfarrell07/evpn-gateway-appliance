@@ -27,34 +27,14 @@
   delay: 2
   until: restored_ead.rc == 0 and esi in restored_ead.stdout
 
-- name: Verify the recovered overlay delivers every ping
-  kubernetes.core.k8s_exec:
-    namespace: ega-evpn
-    pod: ha-probe
-    command: ping -c 5 -W 1 {{ edge_ip }}
-  register: recovered_ping
-  changed_when: false
-  retries: 10
-  delay: 2
-  until: recovered_ping.rc == 0 and recovered_ping.stdout is search(ping_ok)
+- name: Verify the recovered edge bundle forwards on both members
+  ansible.builtin.include_tasks: lacp_forwarding.yml
 
-- name: Verify the edge LACP bundle has regained both appliances
-  ansible.builtin.command: cat /proc/net/bonding/edge-bond
-  delegate_to: edge-host
-  register: restored_edge_bond
-  changed_when: false
-  retries: 20
-  delay: 2
-  until: "'Number of ports: 2' in restored_edge_bond.stdout"
+- name: Verify kernel forwarding through the recovered pair
+  ansible.builtin.include_tasks: edge_fdb.yml
 
-- name: Verify the recovered overlay accepts traffic initiated by the edge
-  ansible.builtin.command: ping -c 5 -W 1 -I edge-br.100 {{ workload_ip }}
-  delegate_to: edge-host
-  register: edge_recovered_ping
-  changed_when: false
-  retries: 10
-  delay: 2
-  until: edge_recovered_ping.rc == 0 and edge_recovered_ping.stdout is search(ping_ok)
+- name: Verify VXLAN traffic in both directions after recovery
+  ansible.builtin.include_tasks: traffic.yml
 
 - name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
   kubernetes.core.k8s_exec:
@@ -67,6 +47,12 @@
   retries: 20
   delay: 2
   until: restored_mac_route.rc == 0 and failed_vtep in restored_mac_route.stdout and esi in restored_mac_route.stdout
+
+- name: Require that route's segment, route target and next hop
+  ansible.builtin.script: >-
+    evpn_routes.py edge {{ failed_vtep }} {{ edge_mac }} {{ esi }} {{ hostvars['appliance-a'].bgp.onprem_asn }}
+    {{ restored_mac_route.stdout | quote }}
+  changed_when: false
 
 - name: Verify both appliances are active next hops again
   vars:
@@ -83,3 +69,6 @@
   retries: 20
   delay: 2
   until: next_hops == ([failed_vtep, surviving_vtep] | sort)
+
+- name: Check the anycast gateways after recovery
+  ansible.builtin.import_tasks: anycast.yml

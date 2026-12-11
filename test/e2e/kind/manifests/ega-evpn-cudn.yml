@@ -19,6 +19,7 @@ spec:
       reservedSubnets:
         - 10.42.1.1/32
         - 10.42.1.10/32
+        - 10.42.1.20/31  # Temporary edge hosts for the two relay outages.
       infrastructureSubnets:
         - 10.42.1.240/28
       defaultGatewayIPs:

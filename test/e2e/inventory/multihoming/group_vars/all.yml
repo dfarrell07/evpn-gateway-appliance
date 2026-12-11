@@ -12,6 +12,10 @@ bgp:
   infra_asn: 65100
   workload_asn: 65200
 
+# After a relay outage the speakers reconnect on FRR's 120-second connect-retry timer, so the route
+# check polls for up to 120 s instead of its default 40 s.
+evpn_routes_retries: 60
+
 stretches:
   - vlan: 100
     name: production
