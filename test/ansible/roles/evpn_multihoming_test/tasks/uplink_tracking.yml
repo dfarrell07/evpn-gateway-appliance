@@ -1,0 +1,23 @@
+---
+# Wait for appliance A's FRR to report its uplink tracking. Set evpn_multihoming_test_uplinks_active to also require
+# both configured uplinks to have that many active, and evpn_multihoming_test_uplinks_protodown: true to require FRR
+# to request access protodown for the uplink.
+- name: Read FRR's uplink tracking and protodown request
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn json"
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_uplink_state
+  changed_when: false
+  retries: 15
+  delay: 1
+  vars:
+    evpn_multihoming_test_evpn: "{{ evpn_multihoming_test_uplink_state.stdout | from_json }}"
+  until:
+    - evpn_multihoming_test_uplink_state.rc == 0
+    - evpn_multihoming_test_uplink_state.stdout is match('^\s*\{')
+    - >-
+      evpn_multihoming_test_uplinks_active is not defined or
+      (evpn_multihoming_test_evpn.uplinkConfigCount == 2 and
+      evpn_multihoming_test_evpn.uplinkActiveCount == evpn_multihoming_test_uplinks_active)
+    - >-
+      not evpn_multihoming_test_uplinks_protodown | default(false) or
+      'uplinkDown' in evpn_multihoming_test_evpn.protodownReasons | default([])
