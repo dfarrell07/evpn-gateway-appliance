@@ -10,7 +10,7 @@
     container: frr
     command: >-
       python3 -c {{ lookup('ansible.builtin.file', playbook_dir ~ '/files/kernel_fdb.py') | quote }}
-      {{ edge_mac }} 10100
+      {{ edge_mac }} {{ edge_vni | default(10100) }}
   register: evpn_multihoming_test_kernel_fdb
   changed_when: false
   retries: 20
