@@ -58,6 +58,10 @@
        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_scrape_success\\{collector="evpn"\\} 1$') and
        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_vni_info\\{[^}]*type="L2"[^}]*\\} 1$') and
        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_l2_remote_vteps\\{[^}]*\\} [1-9]'))
+    # FRR serves a peer's announced count only once it has built the update group.
+    - >-
+      'onprem_appliances' not in group_names or
+      _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_family_announced_prefixes\{afi="l2vpn",[^}]*safi="evpn"')
   retries: 36
   delay: 5
 
@@ -98,6 +102,32 @@
     that: _evpn_monitoring_check_unlisted | length == 0
     fail_msg: "frr-metrics serves families missing from monitoring/frrk8s-metrics.txt: {{ _evpn_monitoring_check_unlisted }}"
     quiet: true
+
+# The promtool tests feed the rules synthetic series, so nothing else shows that an appliance serves them.
+# BFD series are left out: only multihomed appliances run BFD, and no scenario that runs this check has them.
+- name: Check an appliance serves every exporter series the FRR alerts read, with the labels they select
+  vars:
+    _evpn_monitoring_check_read: >-
+      {{ (lookup('ansible.builtin.file', 'frr-alerts.yaml') | from_yaml).groups
+         | map(attribute='rules') | flatten | map(attribute='expr') | join(' ')
+         | regex_findall('\b(?:frrk8s|promhttp)_\w+') | unique | reject('match', 'frrk8s_bfd_') | list }}
+    _evpn_monitoring_check_served: >-
+      {{ _evpn_monitoring_check_metrics.content | regex_findall('(?m)^((?:frrk8s|promhttp)_\w+)[{ ]') | unique }}
+  ansible.builtin.assert:
+    that:
+      - _evpn_monitoring_check_read | length > 0
+      - _evpn_monitoring_check_read | difference(_evpn_monitoring_check_served) | length == 0
+      - >-
+        _evpn_monitoring_check_metrics.content is search('(?m)^promhttp_metric_handler_errors_total\{cause="gathering"\} ')
+      - >-
+        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_family_received_prefixes\{afi="l2vpn",[^}]*safi="evpn"')
+      - >-
+        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_family_announced_prefixes\{afi="l2vpn",[^}]*safi="evpn"')
+    fail_msg: >-
+      frr-metrics does not serve a series or label the alerts read. Missing names, if any:
+      {{ _evpn_monitoring_check_read | difference(_evpn_monitoring_check_served) }}
+    quiet: true
+  when: "'onprem_appliances' in group_names"
 
 - name: Check frr-metrics listens on loopback only
   ansible.builtin.command: ss -Hltn 'sport = :7573'
