@@ -25,6 +25,12 @@ Known gap (CORENET-7514): the pod's MTU here is 1400, above that budget, and the
 fragments a larger packet instead of dropping it. No size between the budget and 1400 is
 checked.
 
+A 3000-byte ping, which the pod itself splits, must reach the host. `setup-cluster.sh`
+turns bridge netfilter off in each node for this: with it on, the kernel drops such
+datagrams on the EVPN bridge. Its replies are not checked. Known gap (CORENET-7514): this
+setting differs from a production node's, which is not tested, so the check shows the
+forwarding path carries fragments, not that production nodes forward them.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir> <cluster-name>` here, deriving the cluster
