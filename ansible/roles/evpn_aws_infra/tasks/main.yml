@@ -426,6 +426,8 @@
     port: 22
     timeout: 300
 
+# test/vpn/run.py runs this role from the task after this one (plus the VPN includes), found by this name. Renaming
+# the task or moving the return routes before it changes what that offline test exercises.
 - name: Wait for SSH on Workload
   ansible.builtin.wait_for:
     host: "{{ evpn_aws_infra_workload_public_ip }}"

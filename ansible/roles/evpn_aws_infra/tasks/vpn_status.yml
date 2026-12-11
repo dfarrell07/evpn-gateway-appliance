@@ -24,6 +24,7 @@
         - >-
           _evpn_aws_infra_vpn_status.vpn_connections | map(attribute='vgw_telemetry') | flatten
           | selectattr('status', 'equalto', 'UP') | list | length == 2 * _evpn_aws_infra_vpn_appliances | length
+      # test/vpn/run.py shortens the retries value below (matched as text, so keep it on one line) to test the failing wait.
       retries: 30
       delay: 10
       # The module also returns tunnel options and customer_gateway_configuration, which contain keys.
