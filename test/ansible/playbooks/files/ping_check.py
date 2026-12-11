@@ -34,6 +34,8 @@ DUPLICATE_HINT = ("duplicate replies: a loop, or a kernel without the FDB next h
 
 def judge_batch(text):
     """Return why one `ping -c N` output shows loss or duplicates, or None when it shows neither."""
+    # Output read through a PTY, as ansible.builtin.script's is, ends each line in CRLF.
+    text = text.replace("\r\n", "\n")
     summaries = SUMMARY.findall(text)
     if len(summaries) != 1:
         return f"expected one ping summary, found {len(summaries)}"
