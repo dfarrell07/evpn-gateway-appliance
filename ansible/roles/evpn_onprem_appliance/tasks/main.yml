@@ -2,6 +2,10 @@
 - name: Validate the on-prem appliance inputs
   ansible.builtin.include_tasks: validate.yml
 
+- name: Validate the complete IPsec handoff before changing the appliance
+  ansible.builtin.include_tasks: validate_ipsec_handoff.yml
+  when: evpn_transport_type == 'aws_vpn'
+
 - name: Run the on-prem appliance preflight before changing the appliance
   ansible.builtin.include_tasks: preflight.yml
 
