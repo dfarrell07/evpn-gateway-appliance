@@ -4,21 +4,36 @@
 ping_check.py [--netns NS] PING_ARGS...
     Wait for a reply without duplicates (neighbor discovery, MAC learning or a converging path floods
     the first ones), then require every reply of one 5-echo batch, none duplicated.
-ping_check.py --judge
+ping_check.py --judge N
     Apply the same rule to the output of one `ping -c N` read from stdin, such as a pod's.
+ping_check.py --sample DIR --bound SECONDS [--netns NS] PING_ARGS...
+    Send numbered echoes every 0.2 s through a reply to an echo sent after DIR/run is removed.
+    Every request from the first reply through that final sequence must be answered within 1 s, none
+    duplicated, except for one run of losses spanning at most SECONDS (0: none may be lost).
 """
 
+import os
+from pathlib import Path
+import pty
 import re
+import select
+import signal
 import subprocess
 import sys
 import time
 
+INTERVAL = 0.2
+TIMEOUT_MS = 1000
+MAX_TRANSMIT_GAP = 1.0
+REPLY = re.compile(r" bytes from .*\b(?:icmp_)?seq=(\d+)\b.* time=([\d.]+) ms")
+TIMESTAMP = re.compile(r"^\[([\d.]+)\] ")
+OUTSTANDING = re.compile(r"no answer yet for icmp_seq=(\d+)\b")
 SUMMARY = re.compile(r"^(\d+) packets transmitted, (\d+) (?:packets )?received((?:, [^,\n]+)*)$", re.M)
 DUPLICATE_HINT = ("duplicate replies: a loop, or a kernel without the FDB next hops these labs need "
                   "(test/e2e/README.md)")
 
 
-def judge_batch(text):
+def judge_batch(text, expected_count):
     """Return why one `ping -c N` output shows loss or duplicates, or None when it shows neither."""
     # Output read through a PTY, as ansible.builtin.script's is, ends each line in CRLF.
     text = text.replace("\r\n", "\n")
@@ -28,6 +43,8 @@ def judge_batch(text):
     sent, received, rest = summaries[0]
     if int(sent) == 0:
         return "no echo requests were sent"
+    if int(sent) != expected_count:
+        return f"expected {expected_count} echo requests, sent {sent}"
     if received != sent:
         return f"{received} of {sent} echo requests answered"
     # Duplicates and errors sit between "received" and the loss figure in iputils and busybox.
@@ -37,14 +54,126 @@ def judge_batch(text):
     return "unexpected " + ", ".join(extra) if extra else None
 
 
+def judge_sample(lines, last, bound):
+    """Return why a numbered sample failed, or None; last is the reply that ended the sample."""
+    answered, seen, duplicated = set(), set(), set()
+    for line in lines:
+        reply = REPLY.search(line)
+        if not reply:
+            continue
+        seq = int(reply.group(1))
+        if "DUP!" in line or seq in seen:
+            duplicated.add(seq)
+        seen.add(seq)
+        if float(reply.group(2)) <= TIMEOUT_MS:
+            answered.add(seq)
+    if not answered:
+        return "no echo request was answered, so nothing was sampled"
+    if duplicated:
+        return f"duplicate replies to icmp_seq {sorted(duplicated)}; {DUPLICATE_HINT}"
+    if last is None:
+        return "no reply arrived after the sample was stopped"
+    first = min(answered)
+    lost = [seq for seq in range(first, last + 1) if seq not in answered]
+    if lost:
+        span = round((lost[-1] - lost[0] + 1) * INTERVAL, 3)
+        if span > bound:
+            return (f"{len(lost)} of {last - first + 1} echo requests unanswered within {TIMEOUT_MS} ms, "
+                    f"icmp_seq {lost[0]} to {lost[-1]}: {span:.1f} s exceeds the {bound:g} s bound")
+    return None
+
+
+def sample(directory, bound, probe):
+    """Require transmit progress through a reply to an echo sent after the stop.
+
+    Return the output and that reply. The window lets every earlier echo that is still in flight be answered
+    before it is counted as lost."""
+    run = Path(directory, "run")
+    run.touch()
+    master, slave = pty.openpty()  # a terminal, so ping writes each line as it happens
+    proc = subprocess.Popen(probe, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave)
+    os.close(slave)
+    lines, pending = [], ""
+    sent_at, outstanding_at, timely = {}, {}, set()
+    stopped_at = last = deadline = interrupt_at = None
+    interrupted = False
+    with open(Path(directory, "log"), "w", buffering=1) as log:
+        while True:
+            readable = select.select([master], [], [], 0.1)[0]
+            if stopped_at is None and not run.exists():
+                stopped_at, deadline = time.time(), time.monotonic() + bound + 2
+            if readable:
+                try:
+                    data = os.read(master, 4096).decode(errors="replace")
+                except OSError:  # EIO once ping has exited
+                    data = ""
+                if not data:
+                    break
+                *complete, pending = (pending + data).replace("\r", "").split("\n")
+                for line in complete:
+                    lines.append(line)
+                    log.write(line + "\n")
+                    stamp = TIMESTAMP.match(line)
+                    if not stamp:
+                        continue
+                    timestamp = float(stamp.group(1))
+                    outstanding = OUTSTANDING.search(line)
+                    if outstanding:
+                        # iputils reports the preceding unanswered request before its next send.
+                        outstanding_at.setdefault(int(outstanding.group(1)), timestamp)
+                    reply = REPLY.search(line)
+                    if not reply or "DUP!" in line:
+                        continue
+                    seq, rtt = int(reply.group(1)), float(reply.group(2))
+                    sent_at.setdefault(seq, timestamp - rtt / 1000)
+                    if rtt > TIMEOUT_MS:
+                        continue
+                    timely.add(seq)
+                    if stopped_at is not None and last is None and sent_at[seq] > stopped_at:
+                        last = seq
+                        interrupt_at = time.monotonic() + TIMEOUT_MS / 1000
+            end_at = interrupt_at if last is not None else deadline
+            if not interrupted and end_at is not None and time.monotonic() >= end_at:
+                interrupted = True
+                proc.send_signal(signal.SIGINT)
+    os.close(master)
+    lines += [pending] if pending else []
+    proc.wait()
+    if not interrupted or proc.returncode or any("ping: sendmsg:" in line for line in lines):
+        lines.append(f"ping exited before completing the sample or had a send error (status {proc.returncode})")
+        return lines, None
+    if last is not None:
+        # Prefer the send time derived from the RTT. Outstanding notices are timestamped
+        # one send later, so allow an extra interval when comparing progress observations.
+        progress = outstanding_at | sent_at
+        times = [progress.get(seq) for seq in range(min(timely), last + 1)]
+        if None in times or any(right - left > MAX_TRANSMIT_GAP + INTERVAL
+                                for left, right in zip(times, times[1:])):
+            lines.append("ping transmit progress stalled during the sample")
+            return lines, None
+    return lines, last
+
+
 def main(args):
-    if args == ["--judge"]:
+    if args[:1] == ["--judge"]:
+        if len(args) != 2 or not args[1].isdecimal() or int(args[1]) < 1:
+            fail("--judge requires a positive expected echo count")
         text = sys.stdin.read()
         print(text, end="")
-        fail(judge_batch(text))
+        fail(judge_batch(text, int(args[1])))
+    directory = None
+    if args[:1] == ["--sample"] and args[2:3] == ["--bound"]:
+        directory, bound, args = args[1], float(args[3]), args[4:]
     prefix = ["ping"]
     if args[:1] == ["--netns"]:
         prefix, args = ["ip", "netns", "exec", args[1], "ping"], args[2:]
+    if directory:
+        # Use userspace RTT so subtracting it from the reply's print timestamp also
+        # accounts for any wait between kernel receipt and ping reading the reply.
+        lines, last = sample(directory, bound, [*prefix, "-n", "-D", "-O", "-U", "-i", str(INTERVAL), *args])
+        print("\n".join(lines))
+        fail(judge_sample(lines, last, bound))
+
     replied = False
     for attempt in range(20):
         warmup = subprocess.run([*prefix, "-c", "2", *args], capture_output=True, text=True)
@@ -57,9 +186,10 @@ def main(args):
     # Duplicates that never stop go on to the batch, which reports and fails them.
     if not replied:
         fail("no reply to 20 probes")
-    batch = subprocess.run([*prefix, "-c", "5", *args], stdout=subprocess.PIPE, text=True)
+    batch_count = 5
+    batch = subprocess.run([*prefix, "-c", str(batch_count), *args], stdout=subprocess.PIPE, text=True)
     print(batch.stdout, end="")
-    fail(judge_batch(batch.stdout) or (f"ping exited with status {batch.returncode}" if batch.returncode else None))
+    fail(judge_batch(batch.stdout, batch_count) or (f"ping exited with status {batch.returncode}" if batch.returncode else None))
 
 
 def fail(reason):
