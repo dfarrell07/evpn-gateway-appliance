@@ -66,10 +66,10 @@
   until: next_hops == [surviving_vtep]
 
 - name: Verify zero-loss VXLAN traffic after convergence
-  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I br-vni10100 {{ edge_ip }}"
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py --lossless -W 1 -I br-vni10100 {{ edge_ip }}"
   changed_when: false
 
 - name: Verify zero-loss VXLAN traffic initiated by the edge after convergence
-  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I edge-br.100 {{ workload_ip }}"
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py --lossless -W 1 -I edge-br.100 {{ workload_ip }}"
   delegate_to: edge-host
   changed_when: false

@@ -72,6 +72,7 @@ topology:
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
         - ./multihoming-edge.sh:/etc/ega-multihoming-edge.sh:ro
+        - ./edge-sysctl.conf:/etc/sysctl.d/99-ega-edge.conf:ro
       exec:
         - bash /etc/ega-multihoming-edge.sh
     tgw:

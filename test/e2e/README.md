@@ -83,8 +83,8 @@ The lane checks the following behavior.
 - live BFD between each appliance and both relays, and receipt of peer Type-1 and Type-4
   routes over eBGP through the relays;
 - DF election with equal preferences and takeover after the access link alone
-  goes down. Appliance A keeps its BGP and BFD sessions with both relays and
-  withdraws its Type-1 Ethernet A-D per-ES route, leaving appliance B as the
+  goes down. After the fault appliance A still has its BGP and BFD sessions with both relays and
+  has withdrawn its Type-1 Ethernet A-D per-ES route, leaving appliance B as the
   sole active EVPN next hop for the edge MAC;
 - DF takeover after the appliance uplink goes down, FRR requests access
   protodown, and the test then disconnects the access link and stops FRR;
