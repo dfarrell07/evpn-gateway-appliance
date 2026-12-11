@@ -2,6 +2,8 @@
 # Shared LACP edge for the multihoming and IPsec pair labs.
 set -euo pipefail
 
+# `ping -e` needs a raw socket: the multihoming test picks an echo identifier to pick the LACP member.
+sysctl -qw net.ipv4.ping_group_range="1 0"
 ip link add edge-bond type bond mode 802.3ad
 ip link set edge-bond type bond lacp_rate fast miimon 100 min_links 1 xmit_hash_policy layer3+4
 ip link add edge-br type bridge vlan_filtering 1
