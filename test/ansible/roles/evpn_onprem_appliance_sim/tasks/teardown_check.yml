@@ -9,6 +9,8 @@
       set -o pipefail; for kind in state policy; do
       ip xfrm $kind | awk '/^[[:space:]]*if_id 0x[12]([[:space:]]|$)/ {n++} END {print n+0}'; done
     leftover: src 192.0.2.10/32 dst 198.51.100.0/24 dir out if_id 1
+  # Only the AWS VPN transport has IPsec; other transports (direct-connect included) keep nothing to check here.
+  when: evpn_transport_type | default('wireguard') == 'aws_vpn'
   block:
     - name: "TEARDOWN [onprem]: Count leftover IPsec XFRM states and policies"
       ansible.builtin.shell: "{{ count_owned }}"
