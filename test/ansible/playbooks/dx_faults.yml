@@ -4,8 +4,6 @@
   gather_facts: false
   become: true
   environment: {LC_ALL: C}
-  vars:
-    jumbo: "{{ _evpn_health_check_dx_return_ping.results[0] }}"
   tasks:
     - name: Add the simulated TGW for this playbook
       ansible.builtin.add_host: {name: tgw, ansible_host: "{{ evpn_aws_vpn_sim_management_ip }}"}
@@ -23,9 +21,7 @@
               delegate_to: tgw
               changed_when: true
             - name: Require zero loss for small packets on the same path
-              ansible.builtin.command: ping -c 3 -i 0.2 -w 3 -I {{ private_ip }} {{ tunnel.onprem_ip }}
-              register: dx_small_ping
-              failed_when: "dx_small_ping.rc != 0 or ' 0% packet loss' not in dx_small_ping.stdout"
+              ansible.builtin.script: ping_check.py -W 1 -I {{ private_ip }} {{ tunnel.onprem_ip }}
               changed_when: false
             - name: Run the relay health check
               ansible.builtin.include_role: {name: network.evpn_gateway.evpn_health_check}
@@ -40,7 +36,7 @@
               ansible.builtin.assert:
                 that:
                   - "ansible_failed_task.name == 'HEALTH [infra]: Direct Connect return path carries 1550-byte packets'"
-                  - "'100% packet loss' in jumbo.stdout"
+                  - "'100% packet loss' in ansible_failed_result.results[0].stdout"
                   - dx_path.stdout is search('mtu 1549\\b')
           always:
             - name: Raise the TGW MTU to exactly the required size
@@ -95,7 +91,7 @@
           ansible.builtin.assert:
             that:
               - "ansible_failed_task.name == 'HEALTH [onprem]: Direct Connect path reaches each workload VTEP'"
-              - "'100% packet loss' in _evpn_health_check_dx_ping.results[0].stdout"
+              - "'100% packet loss' in ansible_failed_result.results[0].stdout"
               - dx_path.stdout is search('mtu 1549\\b')
         - name: Raise the TGW's workload-facing MTU to exactly the required size
           ansible.builtin.command: ip link set dev eth2 mtu 1550
@@ -177,15 +173,7 @@
         (dx_evpn.stdout | from_json).get('peers', {}).get(relay_ip, {}).get('state') == 'Established'
       changed_when: false
       retries: 24
-    - name: Wait for one reply from each recovered DX peer
-      ansible.builtin.command: ping -c 1 -W 1 -I {{ tunnel.onprem_ip }} {{ item }}
-      loop: "{{ dx_peers }}"
-      changed_when: false
-      retries: 6
-      delay: 1
     - name: Require zero loss from the VTEP over the recovered DX link
-      ansible.builtin.command: ping -c 3 -i 0.2 -w 3 -I {{ tunnel.onprem_ip }} {{ item }}
+      ansible.builtin.script: ping_check.py -W 1 -I {{ tunnel.onprem_ip }} {{ item }}
       loop: "{{ dx_peers }}"
-      register: dx_recovered_ping
-      failed_when: "dx_recovered_ping.rc != 0 or ' 0% packet loss' not in dx_recovered_ping.stdout"
       changed_when: false
