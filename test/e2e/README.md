@@ -5,6 +5,10 @@ EVPN fabric and validates control-plane and data-plane behavior, using the colle
 own `playbooks/deploy.yml` as the thing under test. It is the simulated-topology gate
 (L7) described in `plans/context/evpn-aws/pipeline-spec.md` and `ci-bootstrap-spec.md`.
 
+The emulated, IPsec and multihoming scenarios end with the product teardown, then check that the appliance and relay keep
+no WireGuard tunnel and that their FRR is back to its empty configuration (no BGP, blackhole routes, `EGA-` prefix lists, VNIs or `evpn mh` settings, in the running configuration or in the saved `/etc/frr/frr.conf` that FRR loads on restart), and that the appliance keeps none of
+the role's interfaces, NetworkManager profiles, policy rules or files.
+
 This directory is the **CI lane harness** (despite the `e2e` name): it also hosts the molecule
 lane, which reuses the same rootful-target machinery. Both lanes share one core, `run_remote.sh`,
 and differ only in the in-container script it runs (`EGA_ENTRYPOINT`).
@@ -51,7 +55,8 @@ multi-scenario runs must use the default `full` lifecycle.
 
 The `multihoming` scenario runs the collection's normal deploy playbook for
 both appliances and both relays, discovers the kind workload VTEPs, then runs the multihoming
-assertions. Run the emulated baseline and multihoming scenarios in the shared lane with:
+assertions. It then tears down, checks the teardown, deploys again (the deploy's own
+health check checks BGP and the local Ethernet Segment, not the Type-4 routes or the designated-forwarder role) and tears down once more. Run both scenarios in the shared lane with:
 
 ```bash
 EGA_SCENARIOS=emulated,multihoming test/e2e/run_remote.sh
