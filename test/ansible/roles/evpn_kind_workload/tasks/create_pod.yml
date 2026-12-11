@@ -1,5 +1,6 @@
-# Applies the workload pod on the primary CUDN and extracts its stretched
-# address and MAC for the reachability checks.
+# Applies the workload pod on the CUDN of stretch `l2_stretch` and records its
+# stretched address, MAC and node in evpn_kind_workload_pods[l2_stretch.name].
+# kind_workloads[l2_stretch.name] names the pod and its namespace.
 - name: "L2POD [k8s]: apply the workload pod on the primary CUDN"
   kubernetes.core.k8s:
     state: present
@@ -11,9 +12,7 @@
     definition:
       apiVersion: v1
       kind: Pod
-      metadata:
-        name: ega-test-workload
-        namespace: ega-evpn
+      metadata: "{{ kind_workloads[l2_stretch.name] }}"
       spec:
         containers:
           - name: agnhost
@@ -35,8 +34,8 @@
 - name: "L2POD [k8s]: read the pod's networks"
   kubernetes.core.k8s_info:
     kind: Pod
-    namespace: ega-evpn
-    name: ega-test-workload
+    namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+    name: "{{ kind_workloads[l2_stretch.name].name }}"
   register: _l2_pod_pod
   delegate_to: localhost
   run_once: true
@@ -46,23 +45,27 @@
     _l2_pod_networks: "{{ _l2_pod_pod.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | default('{}') | from_json }}"
     _l2_pod_attachment: >-
       {{ _l2_pod_networks | dict2items
-         | selectattr('key', '==', 'ega-evpn/ega-evpn-production')
+         | selectattr('key', '==', kind_workloads[l2_stretch.name].namespace ~ '/ega-evpn-' ~ l2_stretch.name)
          | selectattr('value.role', 'defined') | selectattr('value.role', '==', 'primary')
          | map(attribute='value') | list | first | default({}) }}
+    _l2_pod:
+      ip: "{{ (_l2_pod_attachment.ip_addresses | default([]) | first | default('')).split('/')[0] }}"
+      mac: "{{ _l2_pod_attachment.mac_address | default('') }}"
+      node: "{{ _l2_pod_pod.resources[0].spec.nodeName }}"
   ansible.builtin.set_fact:
-    # Public facts: consumed by the evpn_tests reachability tasks.
-    evpn_kind_workload_pod_ip: "{{ (_l2_pod_attachment.ip_addresses | default([]) | first | default('')).split('/')[0] }}"
-    evpn_kind_workload_pod_mac: "{{ _l2_pod_attachment.mac_address | default('') }}"
-    evpn_kind_workload_pod_node: "{{ _l2_pod_pod.resources[0].spec.nodeName }}"
+    # Public fact: consumed by the evpn_tests tasks.
+    evpn_kind_workload_pods: "{{ evpn_kind_workload_pods | default({}) | combine({l2_stretch.name: _l2_pod}) }}"
   run_once: true
 
 - name: "L2POD [k8s]: the pod is attached to the primary CUDN"
+  vars:
+    _l2_pod: "{{ evpn_kind_workload_pods[l2_stretch.name] }}"
   ansible.builtin.assert:
     that:
-      - evpn_kind_workload_pod_ip | length > 0
-      - evpn_kind_workload_pod_ip is ansible.utils.in_network(stretches[0].subnet)
-      - evpn_kind_workload_pod_mac | length > 0
+      - _l2_pod.ip | length > 0
+      - _l2_pod.ip is ansible.utils.in_network(l2_stretch.subnet)
+      - _l2_pod.mac | length > 0
     fail_msg: >-
-      Expected the ega-evpn-production attachment to have role primary, a MAC and an IP in {{ stretches[0].subnet }};
+      Expected the ega-evpn-{{ l2_stretch.name }} attachment to have role primary, a MAC and an IP in {{ l2_stretch.subnet }};
       annotation: {{ _l2_pod_pod.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | default('<missing>') }}
   run_once: true

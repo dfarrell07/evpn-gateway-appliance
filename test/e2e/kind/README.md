@@ -19,6 +19,14 @@ for it may be kernel-learned, before or after the traffic. Ping at TTL 1 and HTT
 then pass between the host and the pod in both directions. Each ping first waits for a
 reply, then every echo of one five-echo batch must be answered once.
 
+`network.evpn_gateway_test.kind_day2` then adds VLAN 200 (staging, `10.42.2.0/24`, VNI 10200)
+to the staged inventory, the simulated on-prem side and a new primary CUDN, and the harness
+reruns the shipped deploy playbook. `evpn_routes` runs again for both stretches, then
+`kind_day2_verify` puts a pod on each and repeats the checks above for staging. Each simulated
+host's broadcast must reach every node on its own VNI only, and each pod's broadcast its own
+simulated host only. It does not measure loss during the rerun: a deploy from a new execution
+environment generates new WireGuard keys and restarts the tunnel.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir>` here; the scenario cleanup calls its
