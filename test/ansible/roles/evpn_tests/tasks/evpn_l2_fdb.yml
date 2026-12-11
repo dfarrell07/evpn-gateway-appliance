@@ -5,13 +5,13 @@
 # extern_learn: the kernel learned it from traffic.
 - name: "L2POD [onprem]: the appliance forwards the pod's MAC to the pod's node, learning nothing"
   vars:
-    _fdb: "{{ _l2_appliance_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', evpn_kind_workload_pod_mac) }}"
+    _fdb: "{{ _l2_appliance_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', _l2_pod.mac) }}"
   ansible.builtin.command: bridge -j fdb show brport vxlan{{ _l2_vni }}
   register: _l2_appliance_fdb
   until: >-
     _l2_appliance_fdb.rc == 0
     and _fdb | selectattr('master', 'defined') | selectattr('master', '==', 'trunk-br')
-    | selectattr('vlan', 'defined') | selectattr('vlan', '==', stretches[0].vlan) | list | length > 0
+    | selectattr('vlan', 'defined') | selectattr('vlan', '==', l2_stretch.vlan) | list | length > 0
     and _fdb | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'self')
     | selectattr('flags', 'contains', 'extern_learn')
     | selectattr('dst', 'defined') | map(attribute='dst') | unique == [_l2_speaker.status.hostIP]

@@ -32,6 +32,18 @@ datagrams on the EVPN bridge. Its replies are not checked. Known gap (CORENET-75
 setting differs from a production node's, which is not tested, so the check shows the
 forwarding path carries fragments, not that production nodes forward them.
 
+`network.evpn_gateway_test.kind_day2` then adds VLAN 200 (staging, `10.42.2.0/24`, VNI 10200)
+to the staged inventory, the simulated on-prem side and a new primary CUDN, and the harness
+reruns the shipped deploy playbook. `evpn_routes` runs again for both stretches, then
+`kind_day2_verify` puts a pod on each and repeats the checks above for staging. Each simulated
+host's broadcast must reach every node on its own VNI only, and each pod's broadcast its own
+simulated host only. It does not measure loss during the rerun. The rerun runs from a new
+execution environment and must leave the appliance's WireGuard state alone: `kind_day2` records
+the SHA-256 of `/etc/wireguard/wg0.conf`, the SHA-256 of the private key in it and the
+`wg-quick@wg0` unit's `InvocationID` and `ActiveEnterTimestamp` (no key is printed), and
+`kind_day2_verify` fails if any differs, which a key rotation, a rewritten config or a tunnel
+restart would cause.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir> <cluster-name>` here, deriving the cluster
