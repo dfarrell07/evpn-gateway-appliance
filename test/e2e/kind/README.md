@@ -46,6 +46,6 @@ The relay routes `10.89.0.0/24` at the gateway. `group_vars` sets
 `frr-k8s-system` (`frr_kubernetes_namespace` in the kind group_vars).
 
 The `multihoming` scenario uses the same cluster bootstrap with both relay
-addresses. Its Ansible test creates a pod on the production stretch (VLAN 100)
+addresses. Its Ansible test creates a probe pod on each stretch and judges faults on VLAN 100
 and checks the Ethernet Segment and edge MAC routes in the FRR-K8s speaker
 on that pod's node. Each scenario gets its own cluster lifecycle.
