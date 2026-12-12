@@ -1,0 +1,35 @@
+---
+# After the health checks: restart FRR on the appliance and then on the relay while numbered echoes cross the first
+# stretch between the workload VTEP and the simulated on-prem host, both ways. Each restart must cost at most
+# frr_restart_loss_bound seconds of traffic, and forwarding must be back within frr_restart_loss_grace seconds of the
+# restart returning, with nothing lost after. Full BGP graceful restart fails it on FRR 10.6 but not on
+# the pinned FRR 10.4.3 (test/e2e/README.md).
+- name: Check the traffic lost across an FRR restart
+  hosts: onprem_appliances
+  run_once: true
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    frr_restart_loss_bound: 20
+    # Forwarding may trail the restart returning this long; a loss that outlasts it fails even inside the bound.
+    frr_restart_loss_grace: 10
+    # Sampling goes on this long after BGP is back, so a loss that returns later in it fails too.
+    frr_restart_loss_window: 60
+  tasks:
+    - name: Restart FRR on the appliance, then on the relay
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: frr_restart_loss
+      vars:
+        frr_restart_loss_node: "{{ item }}"
+        frr_restart_loss_workload: "{{ groups['cloud_workload'] | first }}"
+        frr_restart_loss_edge: "{{ groups.get('edge_hosts', []) | first | default(inventory_hostname) }}"
+        frr_restart_loss_stretch: "{{ stretches | first }}"
+      loop:
+        - "{{ groups['onprem_appliances'] | first }}"
+        - "{{ groups['cloud_infra'] | first }}"
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=frr-restart-loss
