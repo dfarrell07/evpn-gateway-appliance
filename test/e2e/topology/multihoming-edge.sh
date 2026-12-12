@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared LACP edge for the multihoming and IPsec pair labs.
+# Shared LACP edge for the IPsec pair lab (the multihoming topology sets up its edge inline).
 set -euo pipefail
 
 # `ping -e` needs a raw socket: the multihoming test picks an echo identifier to pick the LACP member.

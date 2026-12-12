@@ -80,6 +80,9 @@ The lane checks the following behavior.
   protodown, and the test then disconnects the access link and stops FRR;
 - the surviving appliance's Type-2 advertisement for the edge-host MAC and
   zero packet loss in a five-echo VXLAN ping from each side after convergence;
+- numbered echoes from the edge host to the probe pod run through each fault, with an ICMP
+  identifier chosen so the flow leaves through the appliance being cut. Each may lose one
+  run of at most 10 s (access link) or 30 s (appliance down), with no duplicates;
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
   appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops;
