@@ -7,6 +7,30 @@
   hosts: onprem_appliances
   gather_facts: false
   tasks:
+    # The rerun has finished, so nothing to poll: a rerun that changed the tunnel has already done so.
+    - name: Read the WireGuard state kept before the rerun
+      ansible.builtin.slurp:
+        src: /run/ega-e2e-wireguard-before.json
+      register: _wg_before_file
+
+    - name: Read the appliance's WireGuard state after the rerun
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: wireguard_state
+
+    - name: Require the rerun to leave the WireGuard configuration, private key and tunnel alone
+      vars:
+        _wg_before: "{{ _wg_before_file.content | b64decode | from_json }}"
+        _wg_changed: >-
+          {% for name in ['conf', 'key', 'invocation', 'entered'] -%}
+          {% if _wg_before[name] | default('') != wireguard_state[name] %}{{ name }} {% endif %}{%- endfor %}
+      ansible.builtin.assert:
+        that: _wg_changed | trim == ''
+        fail_msg: >-
+          The rerun changed the appliance's WireGuard state: {{ _wg_changed | trim }}.
+          conf is the hash of /etc/wireguard/wg0.conf, key the hash of its private key, and invocation and
+          entered the wg-quick@wg0 unit's InvocationID and ActiveEnterTimestamp.
+
     - name: Check both stretches, always removing the workloads
       block:
         - name: Apply each stretch's workload pod
