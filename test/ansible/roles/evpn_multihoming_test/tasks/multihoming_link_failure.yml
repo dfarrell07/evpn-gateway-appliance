@@ -212,7 +212,7 @@
         path: "{{ ping_sample.dir }}"
         state: absent
       delegate_to: edge-host
-      when: ping_sample is defined
+      when: ping_sample | default(none) is not none
 
     - name: Restore the appliance access link
       ansible.builtin.command: ip link set dev {{ access_link }} up
