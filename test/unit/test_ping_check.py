@@ -71,7 +71,7 @@ class SampleProgress(unittest.TestCase):
                   patch.object(ping_check.time, "monotonic", side_effect=lambda: clock)):
                 result = ping_check.sample(directory, 0, ["ping"])
             probe.send_signal.assert_called_once_with(signal.SIGINT)
-            return result
+            return result[:2]
 
     def test_an_in_flight_reply_cannot_end_the_sample(self):
         lines, last = self.run_events(iter([
@@ -168,6 +168,79 @@ class JudgeSample(unittest.TestCase):
     def test_a_sample_without_a_reply_after_the_stop_fails(self):
         self.assertIn("after the sample was stopped", ping_check.judge_sample(replies(*range(1, 51)), None, 60))
 
+    def test_forwarding_back_within_the_grace_passes_and_beyond_it_fails(self):
+        lines = replies(*range(1, 11), *range(21, 51))  # a 2 s outage inside a 60 s bound
+        self.assertIsNone(ping_check.judge_sample(lines, 50, 60, resumed=9.9, grace=10))
+        self.assertIn("came back 10.5 s after the fault was over, beyond the 10 s grace",
+                      ping_check.judge_sample(lines, 50, 60, resumed=10.5, grace=10))
+
+    def test_strict_start_counts_requests_before_the_first_reply(self):
+        lines = replies(*range(2, 51))
+        self.assertIsNone(ping_check.judge_sample(lines, 50, 0))
+        self.assertIn("icmp_seq 1 to 1", ping_check.judge_sample(lines, 50, 0, strict_start=True))
+
+    def test_a_grace_without_a_recovered_marker_fails(self):
+        self.assertIn("never marked over", ping_check.judge_sample(replies(*range(1, 51)), 50, 60, grace=10))
+
+
+class ResumedAfter(unittest.TestCase):
+    def test_no_marker_or_no_replies_gives_none(self):
+        self.assertIsNone(ping_check.resumed_after({1: 100.0}, None))
+        self.assertIsNone(ping_check.resumed_after({}, 100.0))
+
+    def test_no_loss_gives_zero(self):
+        self.assertEqual(ping_check.resumed_after({1: 100.0, 2: 100.2, 3: 100.4}, 100.1), 0.0)
+
+    def test_the_first_reply_after_the_last_loss_is_measured_from_the_marker(self):
+        arrivals = {1: 100.0, 2: 100.2, 5: 103.0, 6: 103.2}  # 3 and 4 lost
+        self.assertAlmostEqual(ping_check.resumed_after(arrivals, 102.0), 1.0)
+
+    def test_a_reply_before_the_marker_counts_as_zero(self):
+        self.assertEqual(ping_check.resumed_after({1: 100.0, 3: 100.4}, 105.0), 0.0)
+
+
+class WriteMarker(unittest.TestCase):
+    def test_the_marker_holds_the_seconds_since_the_event_and_leaves_no_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ping_check.write_marker(directory, "1000.5", now=1007.0)
+            self.assertEqual(Path(directory, "recovered").read_text(), "6.500\n")
+            self.assertEqual(sorted(path.name for path in Path(directory).iterdir()), ["recovered"])
+
+    def test_an_event_in_the_future_gives_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ping_check.write_marker(directory, "1010", now=1007.0)
+            self.assertEqual(Path(directory, "recovered").read_text(), "0.000\n")
+
+    def test_the_command_line_writes_the_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = ("import runpy, sys; from unittest.mock import patch\n"
+                      "with patch('time.time', return_value=1007.0):\n"
+                      "    runpy.run_path(sys.argv.pop(1), run_name='__main__')\n")
+            subprocess.run([sys.executable, "-c", runner, HELPER, "--mark", directory, "1000.5"],
+                           check=True, timeout=10)
+            self.assertEqual(Path(directory, "recovered").read_text(), "6.500\n")
+
+
+class MarkedAt(unittest.TestCase):
+    def test_a_marker_written_late_moves_the_clock_back_by_its_delay(self):
+        self.assertAlmostEqual(ping_check.marked_at("12.5\n", 200.0), 187.5)
+
+    def test_an_empty_unreadable_or_negative_marker_is_an_error(self):
+        for text in ("", "\n", "soon", "-3", "nan", "inf"):
+            with self.assertRaises(ValueError, msg=text):
+                ping_check.marked_at(text, 200.0)
+
+    def test_a_delayed_marker_cannot_make_a_late_recovery_pass(self):
+        arrivals = {1: 100.0, 2: 100.2, 40: 108.0, 41: 108.2}  # forwarding back 8 s after the event at 100.0
+        seen = 106.0  # the sampler first sees the marker 6 s after the event
+        late_start = ping_check.resumed_after(arrivals, seen)
+        from_event = ping_check.resumed_after(arrivals, ping_check.marked_at("6.0", seen))
+        self.assertAlmostEqual(late_start, 2.0)
+        self.assertAlmostEqual(from_event, 8.0)
+        self.assertIsNone(ping_check.judge_sample(replies(*range(1, 3), *range(40, 51)), 50, 60, resumed=late_start, grace=5))
+        self.assertIn("beyond the 5 s grace",
+                      ping_check.judge_sample(replies(*range(1, 3), *range(40, 51)), 50, 60, resumed=from_event, grace=5))
+
 
 class Command(unittest.TestCase):
     def setUp(self):
@@ -177,11 +250,13 @@ class Command(unittest.TestCase):
         Path(self.tmp.name, "ping").chmod(0o755)
         self.env = dict(os.environ, PATH=self.tmp.name + os.pathsep + os.environ["PATH"])
 
-    def run_sample(self, bound, **env):
+    def run_sample(self, bound, grace=(), marker=None, strict_start=False, **env):
         directory = Path(self.tmp.name, "sample")
         directory.mkdir()
-        proc = subprocess.Popen([sys.executable, HELPER, "--sample", directory, "--bound", bound, "-I", "edge-br.100",
-                                 "10.42.1.5"], env=dict(self.env, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        if marker is not None:
+            Path(directory, "recovered").write_text(marker)
+        proc = subprocess.Popen([sys.executable, HELPER, "--sample", directory, "--bound", bound, *grace, *(["--strict-start"] if strict_start else []), "-I",
+                                 "edge-br.100", "10.42.1.5"], env=dict(self.env, **env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, start_new_session=True)
         try:
             deadline = time.monotonic() + 30
@@ -212,6 +287,11 @@ class Command(unittest.TestCase):
         self.assertEqual(returncode, 1, output)
         self.assertIn("icmp_seq 3 to 5: 0.6 s exceeds the 0.5 s bound", output)
 
+    def test_a_strict_sample_counts_loss_before_the_first_reply(self):
+        returncode, output = self.run_sample("0", strict_start=True, DROP="1")
+        self.assertEqual(returncode, 1, output)
+        self.assertIn("icmp_seq 1 to 1", output)
+
     def test_the_sampler_passes_loss_within_its_bound(self):
         returncode, output = self.run_sample("0.6", DROP="3 4 5")
         self.assertEqual(returncode, 0, output)
@@ -220,6 +300,15 @@ class Command(unittest.TestCase):
         returncode, output = self.run_sample("60", DUP="4")
         self.assertEqual(returncode, 1, output)
         self.assertIn("duplicate replies to icmp_seq [4]", output)
+
+    def test_the_sampler_fails_an_unreadable_recovered_marker(self):
+        returncode, output = self.run_sample("0", grace=("--grace", "10"), marker="soon")
+        self.assertEqual(returncode, 1, output)
+        self.assertIn("recovered marker holds 'soon'", output)
+
+    def test_the_sampler_passes_a_valid_recovered_marker(self):
+        returncode, output = self.run_sample("0", grace=("--grace", "10"), marker="0.5\n")
+        self.assertEqual(returncode, 0, output)
 
     def test_judge_reads_a_pod_batch_from_stdin(self):
         for summary, returncode in (("5 packets transmitted, 5 packets received, 0% packet loss", 0),

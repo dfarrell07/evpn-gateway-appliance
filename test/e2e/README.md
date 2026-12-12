@@ -299,6 +299,9 @@ XFRM policies, states and interfaces are gone, that a rerun retries a failed rem
 that the removal leaves if_id 1 alone without the role's configuration. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
 playbooks so the lab stays deployed for inspection.
 
+`emulated` also restarts FRR on the appliance and then the relay under numbered traffic
+(`frr_restart_loss`): the loss may span at most 20 s, forwarding must be back within 10 s of the restart returning and nothing may be lost in the 60 s after BGP is Established again. On the pinned FRR 10.4.3 a restart loses only 1 to 4 s when measured. This check has not been run on FRR 10.6.2, where full BGP graceful restart was seen losing traffic for minutes, with its last loss 300 s in: a loss that comes later than the 60 s window is not measured with this check.
+
 ## run_remote.sh — remote target (or local, no target)
 
 ### Execution model
