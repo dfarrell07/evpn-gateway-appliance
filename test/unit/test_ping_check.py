@@ -93,6 +93,31 @@ class JudgeSample(unittest.TestCase):
     def test_a_sample_without_a_reply_after_the_stop_fails(self):
         self.assertIn("after the sample was stopped", ping_check.judge_sample(replies(*range(1, 51)), None, 60))
 
+    def test_forwarding_back_within_the_grace_passes_and_beyond_it_fails(self):
+        lines = replies(*range(1, 11), *range(21, 51))  # a 2 s outage inside a 60 s bound
+        self.assertIsNone(ping_check.judge_sample(lines, 50, 60, resumed=9.9, grace=10))
+        self.assertIn("came back 10.5 s after the fault was over, beyond the 10 s grace",
+                      ping_check.judge_sample(lines, 50, 60, resumed=10.5, grace=10))
+
+    def test_a_grace_without_a_recovered_marker_fails(self):
+        self.assertIn("never marked over", ping_check.judge_sample(replies(*range(1, 51)), 50, 60, grace=10))
+
+
+class ResumedAfter(unittest.TestCase):
+    def test_no_marker_or_no_replies_gives_none(self):
+        self.assertIsNone(ping_check.resumed_after({1: 100.0}, None))
+        self.assertIsNone(ping_check.resumed_after({}, 100.0))
+
+    def test_no_loss_gives_zero(self):
+        self.assertEqual(ping_check.resumed_after({1: 100.0, 2: 100.2, 3: 100.4}, 100.1), 0.0)
+
+    def test_the_first_reply_after_the_last_loss_is_measured_from_the_marker(self):
+        arrivals = {1: 100.0, 2: 100.2, 5: 103.0, 6: 103.2}  # 3 and 4 lost
+        self.assertAlmostEqual(ping_check.resumed_after(arrivals, 102.0), 1.0)
+
+    def test_a_reply_before_the_marker_counts_as_zero(self):
+        self.assertEqual(ping_check.resumed_after({1: 100.0, 3: 100.4}, 105.0), 0.0)
+
 
 class Command(unittest.TestCase):
     def setUp(self):
