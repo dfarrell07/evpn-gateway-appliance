@@ -2,7 +2,15 @@
 # Send numbered echoes through a fault: from ping_sample_host (inside ping_sample_netns when set) with
 # ping_sample_args, such as "-I edge-br.100 10.42.1.2". ping_sample_check.yml stops them and fails on a
 # duplicate, or unless every echo but one run of losses spanning at most ping_sample_bound seconds is
-# answered within 1 s. A path that should survive the fault takes a bound of 0.
+# answered within 1 s. A path that should survive the fault takes a bound of 0. With ping_sample_grace, the
+# caller creates {{ ping_sample.dir }}/recovered once the fault is over, holding the seconds it took to write it
+# after the fault ended (0 when none), and the first reply after the last loss must come within that many
+# seconds of the fault's end.
+# Cleared first, so a start that fails early cannot leave the previous pass's sample for a caller's cleanup or mark.
+- name: Forget the previous ping sample
+  ansible.builtin.set_fact:
+    ping_sample: null
+
 - name: Start a numbered ping sample
   vars:
     _ping_sample_netns: "{{ '--netns ' ~ ping_sample_netns if ping_sample_netns | default('') else '' }}"
@@ -32,7 +40,9 @@
         - name: Send numbered echoes until the sample is stopped
           ansible.builtin.command: >-
             python3 {{ _ping_sample_dir.path }}/ping_check.py --sample {{ _ping_sample_dir.path }}
-            --bound {{ ping_sample_bound | float }} {{ _ping_sample_netns }} {{ ping_sample_args }}
+            --bound {{ ping_sample_bound | float }}{{ ' --grace ' ~ (ping_sample_grace | float) if ping_sample_grace is defined else '' }}
+            {{ '--strict-start' if ping_sample_strict_start | default(false) else '' }}
+            {{ _ping_sample_netns }} {{ ping_sample_args }}
           # Only a cap: ping_sample_check.yml ends the sample.
           async: 3600
           poll: 0
