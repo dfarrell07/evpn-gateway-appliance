@@ -37,8 +37,12 @@ to the staged inventory, the simulated on-prem side and a new primary CUDN, and 
 reruns the shipped deploy playbook. `evpn_routes` runs again for both stretches, then
 `kind_day2_verify` puts a pod on each and repeats the checks above for staging. Each simulated
 host's broadcast must reach every node on its own VNI only, and each pod's broadcast its own
-simulated host only. It does not measure loss during the rerun: a deploy from a new execution
-environment generates new WireGuard keys and restarts the tunnel.
+simulated host only. It does not measure loss during the rerun. The rerun runs from a new
+execution environment and must leave the appliance's WireGuard state alone: `kind_day2` records
+the SHA-256 of `/etc/wireguard/wg0.conf`, the SHA-256 of the private key in it and the
+`wg-quick@wg0` unit's `InvocationID` and `ActiveEnterTimestamp` (no key is printed), and
+`kind_day2_verify` fails if any differs, which a key rotation, a rewritten config or a tunnel
+restart would cause.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
