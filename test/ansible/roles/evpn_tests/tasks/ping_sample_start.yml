@@ -2,7 +2,9 @@
 # Send numbered echoes through a fault: from ping_sample_host (inside ping_sample_netns when set) with
 # ping_sample_args, such as "-I edge-br.100 10.42.1.2". ping_sample_check.yml stops them and fails on a
 # duplicate, or unless every echo but one run of losses spanning at most ping_sample_bound seconds is
-# answered within 1 s. A path that should survive the fault takes a bound of 0.
+# answered within 1 s. A path that should survive the fault takes a bound of 0. With ping_sample_grace, the
+# caller creates {{ ping_sample.dir }}/recovered once the fault is over, and the first reply after the last loss
+# must come within that many seconds of it.
 - name: Start a numbered ping sample
   vars:
     _ping_sample_netns: "{{ '--netns ' ~ ping_sample_netns if ping_sample_netns | default('') else '' }}"
@@ -28,7 +30,8 @@
     - name: Send numbered echoes until the sample is stopped
       ansible.builtin.command: >-
         python3 {{ _ping_sample_dir.path }}/ping_check.py --sample {{ _ping_sample_dir.path }}
-        --bound {{ ping_sample_bound | float }} {{ _ping_sample_netns }} {{ ping_sample_args }}
+        --bound {{ ping_sample_bound | float }}{{ ' --grace ' ~ (ping_sample_grace | float) if ping_sample_grace is defined else '' }}
+        {{ _ping_sample_netns }} {{ ping_sample_args }}
       # Only a cap: ping_sample_check.yml ends the sample.
       async: 3600
       poll: 0
@@ -48,3 +51,14 @@
           dir: "{{ _ping_sample_dir.path }}"
           job: "{{ _ping_sample_job.ansible_job_id }}"
           bound: "{{ ping_sample_bound | float }}"
+  rescue:
+    # No ping_sample exists yet, so the caller's cleanup cannot end a sampler that never got its first reply.
+    - name: End a sampler that did not start
+      ansible.builtin.file:
+        path: "{{ _ping_sample_dir.path }}"
+        state: absent
+      when: _ping_sample_dir.path is defined
+
+    - name: Fail the sample start
+      ansible.builtin.fail:
+        msg: "The numbered ping sample did not start: {{ ansible_failed_result.msg | default('see the failed task above') }}"
