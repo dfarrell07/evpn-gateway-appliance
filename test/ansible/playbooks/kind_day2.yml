@@ -77,3 +77,16 @@
           status: "True"
         wait_timeout: 180
       delegate_to: localhost
+
+    # The harness reruns the deploy next, from a new execution environment. The rerun changes nothing on the
+    # appliance's tunnel, so kind_day2_verify requires this state to be the same afterwards.
+    - name: Read the appliance's WireGuard state before the rerun
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: wireguard_state
+
+    - name: Keep the hashes and the unit invocation for the check after the rerun
+      ansible.builtin.copy:
+        content: "{{ wireguard_state | to_json }}"
+        dest: /run/ega-e2e-wireguard-before.json
+        mode: "0600"
