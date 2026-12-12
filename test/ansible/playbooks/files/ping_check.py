@@ -6,12 +6,20 @@ ping_check.py [--netns NS] PING_ARGS...
     the first ones), then require every reply of one 5-echo batch, none duplicated.
 ping_check.py --judge
     Apply the same rule to the output of one `ping -c N` read from stdin, such as a pod's.
-ping_check.py --sample DIR --bound SECONDS [--netns NS] PING_ARGS...
+ping_check.py --sample DIR --bound SECONDS [--grace SECONDS] [--netns NS] PING_ARGS...
     Send numbered echoes every 0.2 s until DIR/run is removed, then until one more reply arrives.
     Every request from the first reply to that last one must be answered within 1 s, none
     duplicated, except for one run of losses spanning at most SECONDS (0: none may be lost).
+    With --grace, the caller creates DIR/recovered once the fault is over (for frr_restart_loss, when the restart returns):
+    the first reply after the last loss must then arrive within the grace SECONDS of that moment. The file holds
+    the seconds the caller took to write it after that moment, so a delayed marker cannot start the clock late.
+ping_check.py --mark DIR EPOCH
+    Write DIR/recovered for a fault that ended at EPOCH (seconds since 1970 on this host's clock), holding the
+    seconds since then. EPOCH comes from the node that saw the fault end, so that node and the host running this
+    must share one clock source (chrony); a marker that cannot be read as a non-negative number fails the sample.
 """
 
+import math
 import os
 from pathlib import Path
 import pty
@@ -47,8 +55,33 @@ def judge_batch(text):
     return "unexpected " + ", ".join(extra) if extra else None
 
 
-def judge_sample(lines, last, bound):
-    """Return why a numbered sample failed, or None; last is the reply that ended the sample."""
+def marked_at(text, seen):
+    """When the fault ended on the sampler's clock: seen, less the seconds the marker file says it was written late.
+
+    Raise ValueError for a marker that is not a finite, non-negative number of seconds."""
+    try:
+        late = float(text.strip())
+    except ValueError:
+        late = math.nan
+    if not math.isfinite(late) or late < 0:
+        raise ValueError(f"the recovered marker holds {text.strip()[:40]!r}, not a number of seconds")
+    return seen - late
+
+
+def resumed_after(arrivals, marker):
+    """Seconds from marker to the first reply after the last unanswered echo (0: none lost); None without a marker."""
+    if marker is None or not arrivals:
+        return None
+    lost = [seq for seq in range(min(arrivals), max(arrivals) + 1) if seq not in arrivals]
+    if not lost:
+        return 0.0
+    return max(0.0, min(time for seq, time in arrivals.items() if seq > lost[-1]) - marker)
+
+
+def judge_sample(lines, last, bound, resumed=None, grace=None):
+    """Return why a numbered sample failed, or None; last is the reply that ended the sample.
+
+    With a grace, resumed is when forwarding came back, in seconds after the caller marked the fault over."""
     answered, seen, duplicated = set(), set(), set()
     for line in lines:
         reply = REPLY.search(line)
@@ -73,6 +106,11 @@ def judge_sample(lines, last, bound):
         if span > bound:
             return (f"{len(lost)} of {last - first + 1} echo requests unanswered within {TIMEOUT_MS} ms, "
                     f"icmp_seq {lost[0]} to {lost[-1]}: {span:.1f} s exceeds the {bound:g} s bound")
+    if grace is not None:
+        if resumed is None:
+            return "the fault was never marked over (no recovered file), so the loss after it was not judged"
+        if resumed > grace:
+            return f"forwarding came back {resumed:.1f} s after the fault was over, beyond the {grace:g} s grace"
     return None
 
 
@@ -87,6 +125,7 @@ def sample(directory, bound, probe):
     proc = subprocess.Popen(probe, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave)
     os.close(slave)
     lines, pending, answered, stop_after, last, deadline, interrupt_at = [], "", -1, None, None, None, None
+    arrivals, marker, marker_error = {}, None, None
     with open(Path(directory, "log"), "w", buffering=1) as log:
         while True:
             if select.select([master], [], [], 0.1)[0]:
@@ -104,9 +143,15 @@ def sample(directory, bound, probe):
                     if not reply or "DUP!" in line or float(reply.group(2)) > TIMEOUT_MS:
                         continue
                     answered = max(answered, int(reply.group(1)))
+                    arrivals.setdefault(int(reply.group(1)), time.monotonic())
                     if stop_after is not None and last is None and answered > stop_after:
                         last = answered
                         interrupt_at = time.monotonic() + TIMEOUT_MS / 1000
+            if marker is None and marker_error is None and Path(directory, "recovered").exists():
+                try:
+                    marker = marked_at(Path(directory, "recovered").read_text(), time.monotonic())
+                except (OSError, ValueError) as err:
+                    marker_error = str(err)
             if stop_after is None and not run.exists():
                 stop_after, deadline = answered, time.monotonic() + bound + 2
             if last is None and deadline is not None and time.monotonic() > deadline:
@@ -118,26 +163,44 @@ def sample(directory, bound, probe):
     os.close(master)
     lines += [pending] if pending else []
     proc.wait()
+    if marker_error:
+        raise ValueError(marker_error)
     if stop_after is None:
         lines.append(f"ping exited with status {proc.returncode} before the sample was stopped")
-    return lines, last
+    return lines, last, resumed_after(arrivals, marker)
+
+
+def write_marker(directory, event, now=None):
+    """Create directory/recovered holding the seconds since event (epoch seconds, the caller's clock), atomically."""
+    late = max(0.0, (time.time() if now is None else now) - float(event))
+    temporary = Path(directory, "recovered.new")
+    temporary.write_text(f"{late:.3f}\n")
+    temporary.replace(Path(directory, "recovered"))
 
 
 def main(args):
+    if args[:1] == ["--mark"] and len(args) == 3:
+        write_marker(args[1], args[2])
+        return
     if args == ["--judge"]:
         text = sys.stdin.read()
         print(text, end="")
         fail(judge_batch(text))
-    directory = None
+    directory = grace = None
     if args[:1] == ["--sample"] and args[2:3] == ["--bound"]:
         directory, bound, args = args[1], float(args[3]), args[4:]
+        if args[:1] == ["--grace"]:
+            grace, args = float(args[1]), args[2:]
     prefix = ["ping"]
     if args[:1] == ["--netns"]:
         prefix, args = ["ip", "netns", "exec", args[1], "ping"], args[2:]
     if directory:
-        lines, last = sample(directory, bound, [*prefix, "-n", "-i", str(INTERVAL), *args])
+        try:
+            lines, last, resumed = sample(directory, bound, [*prefix, "-n", "-i", str(INTERVAL), *args])
+        except ValueError as err:
+            fail(str(err))
         print("\n".join(lines))
-        fail(judge_sample(lines, last, bound))
+        fail(judge_sample(lines, last, bound, resumed, grace))
 
     replied = False
     for attempt in range(20):
