@@ -1,0 +1,128 @@
+---
+# Restart FRR on frr_restart_loss_node while numbered echoes cross the stretch in both directions, then require the
+# traffic back within frr_restart_loss_bound seconds and none lost afterwards. Set frr_restart_loss_node (an inventory
+# host), frr_restart_loss_workload (the workload VTEP host), frr_restart_loss_edge (the host holding the simulated
+# on-prem namespace) and frr_restart_loss_stretch.
+#
+# The sampler judges one run of losses: its span, from the first lost echo, may be at most the bound, and every echo
+# from the first reply to the last must otherwise be answered. The run starts after the restart does, so the last
+# loss falls within the bound plus the time the restart took to cut the path. The traffic is judged only after the
+# window, so a loss that comes back later in it fails too.
+- name: Restart FRR on {{ frr_restart_loss_node }} under numbered traffic
+  vars:
+    _frr_restart_loss_vm_ip: >-
+      {{ frr_restart_loss_stretch.subnet | ansible.utils.ipaddr('network')
+      | ansible.utils.ipmath(11 if groups.get('edge_hosts', []) | length > 0 else 10) }}
+  block:
+    - name: Sample the workload VTEP to the on-prem host
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ frr_restart_loss_workload }}"
+        ping_sample_grace: "{{ frr_restart_loss_grace }}"
+        ping_sample_args: -I {{ frr_restart_loss_stretch.cloud_gateway }} {{ _frr_restart_loss_vm_ip }}
+        ping_sample_bound: "{{ frr_restart_loss_bound }}"
+
+    - name: Keep the workload-to-on-prem sample
+      ansible.builtin.set_fact:
+        frr_restart_loss_to_onprem: "{{ ping_sample }}"
+
+    - name: Sample the on-prem host to the workload VTEP
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ frr_restart_loss_edge }}"
+        ping_sample_grace: "{{ frr_restart_loss_grace }}"
+        ping_sample_netns: vm-{{ frr_restart_loss_stretch.name }}
+        ping_sample_args: -I {{ _frr_restart_loss_vm_ip }} {{ frr_restart_loss_stretch.cloud_gateway }}
+        ping_sample_bound: "{{ frr_restart_loss_bound }}"
+
+    - name: Keep the on-prem-to-workload sample
+      ansible.builtin.set_fact:
+        frr_restart_loss_to_workload: "{{ ping_sample }}"
+
+    - name: Record the FRR service instance before the restart
+      ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
+      delegate_to: "{{ frr_restart_loss_node }}"
+      register: _frr_restart_loss_before
+      changed_when: false
+
+    - name: Restart FRR
+      ansible.builtin.systemd:
+        name: frr-container.service
+        state: restarted
+      delegate_to: "{{ frr_restart_loss_node }}"
+
+    # The fault is over once the restart returns: the grace then bounds the forwarding outage itself. Marking it
+    # after the sessions are back would leave nothing for the grace to measure.
+    - name: Mark the fault over for both samples
+      ansible.builtin.file:
+        path: "{{ item.dir }}/recovered"
+        state: touch
+        mode: "0600"
+      delegate_to: "{{ item.host }}"
+      loop: "{{ [frr_restart_loss_to_onprem, frr_restart_loss_to_workload] }}"
+      loop_control:
+        label: "{{ item.host }}"
+      changed_when: false
+
+    - name: Wait for every BGP session of the restarted FRR to be Established
+      ansible.builtin.shell: |
+        set -o pipefail
+        podman exec frr vtysh -c "show bgp summary json" | python3 -c '
+        import json, sys
+        peers = [p for afi in json.load(sys.stdin).values() for p in afi.get("peers", {}).values()]
+        bad = [p.get("state") for p in peers if p.get("state") != "Established"]
+        sys.exit("no BGP peers" if not peers else "not established: %s" % bad if bad else 0)'
+      args:
+        executable: /bin/bash
+      delegate_to: "{{ frr_restart_loss_node }}"
+      register: _frr_restart_loss_bgp
+      changed_when: false
+      until: _frr_restart_loss_bgp.rc == 0
+      retries: 30
+      delay: 5
+
+    - name: Require a new FRR service instance
+      ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
+      delegate_to: "{{ frr_restart_loss_node }}"
+      register: _frr_restart_loss_after
+      changed_when: false
+      failed_when: _frr_restart_loss_after.stdout in ['', _frr_restart_loss_before.stdout]
+
+    # An observation window, not a wait for state: a loss that returns after the first recovery must show in the sample.
+    - name: Keep sampling for {{ frr_restart_loss_window }} s
+      ansible.builtin.wait_for:
+        timeout: "{{ frr_restart_loss_window }}"
+      delegate_to: "{{ frr_restart_loss_node }}"
+
+    - name: Require the workload-to-on-prem echoes back within {{ frr_restart_loss_bound }} s and none lost after
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
+      vars:
+        ping_sample: "{{ frr_restart_loss_to_onprem }}"
+
+    - name: Require the on-prem-to-workload echoes back within {{ frr_restart_loss_bound }} s and none lost after
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
+      vars:
+        ping_sample: "{{ frr_restart_loss_to_workload }}"
+  always:
+    - name: End a ping sample that a failed step left running
+      ansible.builtin.file:
+        path: "{{ item.dir }}"
+        state: absent
+      delegate_to: "{{ item.host }}"
+      loop: "{{ [frr_restart_loss_to_onprem | default(None), frr_restart_loss_to_workload | default(None)] | select | list }}"
+      loop_control:
+        label: "{{ item.host }}"
+
+    - name: Leave FRR running
+      ansible.builtin.systemd:
+        name: frr-container.service
+        state: started
+      delegate_to: "{{ frr_restart_loss_node }}"
