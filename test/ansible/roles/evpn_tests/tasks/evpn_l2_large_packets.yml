@@ -1,15 +1,35 @@
 ---
 # Included by evpn_onprem_l2_reachability.yml, with that file's block variables, after its small-packet traffic.
-# Known gap, CORENET-7514: the pod's MTU (1400) exceeds the path budget, and the tunnel fragments a larger
-# packet instead of dropping it. No size between the budget and 1400 is checked here. The pod's ping cannot
-# ask for DF: count what arrives with it set. Fragments are counted as they come off the tunnel, ahead of
-# reassembly: the appliance sees the request's, the relay the reply's.
+# The largest frame the pod may send is its own MTU, read from the pod at run time. It must cross the tunnel
+# whole. Known gap, CORENET-7514: where the pod's MTU exceeds the path budget, the tunnel fragments a larger
+# packet instead of dropping it, so the frame is capped at the budget and no size above it is checked. The
+# pod's ping cannot ask for DF: count what arrives with it set. Fragments are counted as they come off the
+# tunnel, ahead of reassembly: the appliance sees the request's, the relay the reply's.
 - name: "L2POD: large packets from the pod reach the simulated VM"
   vars:
     _l2_ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
     # Largest inner IP packet the path carries whole: wg0's 1420 less VXLAN's 50.
-    _l2_budget: 1370
+    _l2_path_budget: 1370
+    _l2_pod_mtu: "{{ (_l2_pod_link.stdout | from_json | first).mtu }}"
+    _l2_budget: "{{ [_l2_pod_mtu | int, _l2_path_budget] | min }}"
   block:
+    - name: "L2POD [k8s]: read the MTU of the pod's interface on the primary CUDN"
+      kubernetes.core.k8s_exec:
+        namespace: ega-evpn
+        pod: ega-test-workload
+        command: ip -j addr show to {{ evpn_kind_workload_pod_ip }}
+      delegate_to: localhost
+      register: _l2_pod_link
+      changed_when: false
+
+    - name: "L2POD: the pod's MTU is the one the kind inventory declares"
+      ansible.builtin.assert:
+        that: _l2_pod_mtu | int == evpn_health_check_workload_mtu | int
+        fail_msg: >-
+          The pod's interface MTU is {{ _l2_pod_mtu }}, not the {{ evpn_health_check_workload_mtu }} the
+          inventory declares in evpn_health_check_workload_mtu; the cluster's pod network and the declaration disagree.
+      when: evpn_health_check_workload_mtu is defined
+
     - name: "L2POD [onprem]: count the pod's DF echo requests in the simulated VM"
       ansible.builtin.command:
         cmd: ip netns exec {{ _l2_host_ns }} nft -f -
