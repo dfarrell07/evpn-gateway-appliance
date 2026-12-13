@@ -35,6 +35,11 @@ monitoring:
 # The nodes of the cluster in test/e2e/kind/kind.yaml, which host the unmanaged VTEPs.
 kind_nodes: [ega-kind-control-plane, ega-kind-worker, ega-kind-worker2]
 
+# The MTU the workload pod's interface reads: OVN-Kubernetes' default for the CUDN, which the kind manifests leave
+# unset. The L2POD large-packet check asserts the pod's MTU equals it and sizes its ping from the pod's MTU, so
+# without a declaration a pod MTU that dropped would still pass.
+evpn_health_check_workload_mtu: 1400
+
 # frr-k8s pod discovery inputs for the cloud infra role.
 frr_kubernetes_namespace: frr-k8s-system
 frr_kubernetes_label: app=frr-k8s
