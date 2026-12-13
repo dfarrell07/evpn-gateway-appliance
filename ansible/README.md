@@ -153,7 +153,9 @@ and running. It stops and disables any deployment WireGuard tunnel, removes any 
 AWS IPsec (Libreswan) connections and their configuration, and removes appliance-owned networking. Monitoring is unchanged.
 Teardown is safe to repeat or run after a partial deployment. It does not change
 the OCP workload peers. Standalone dev/test VTEPs are managed separately by the
-test collection's teardown playbook.
+test collection's teardown playbook. On a multihoming appliance, where bgpd keeps
+its Ethernet Segment after FRR is reconfigured, teardown also restarts FRR, so a
+deployment in the next three minutes waits for the access bond to come up.
 
 AWS resources, installed packages, embedded images, host-wide IP-forwarding
 settings and the controller's `.wg-keys/keys.yml` cache are retained. Delete cached
