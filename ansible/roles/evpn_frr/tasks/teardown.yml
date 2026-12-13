@@ -44,3 +44,42 @@
     src: empty.conf
     dest: /etc/frr/desired/frr.conf
     mode: "0644"
+
+# bgpd keeps an Ethernet Segment after `router bgp` is removed: it ignores zebra's segment updates without a
+# BGP instance. A redeploy then adds the segment's VNIs to the stale entry and originates no Type-4 route, so
+# both appliances elect themselves DF. Only a restart clears the segment; hosts without one keep FRR running.
+- name: Read the Ethernet Segments bgpd still holds
+  ansible.builtin.shell: |
+    if systemctl is-active --quiet frr-container.service; then
+      podman exec frr vtysh -d bgpd -c 'show bgp l2vpn evpn es json'
+    else
+      echo '[]'
+    fi
+  register: _evpn_frr_stale_es
+  until: _evpn_frr_stale_es.rc == 0 and _evpn_frr_stale_es.stdout | trim is match('\\[')
+  retries: 30
+  delay: 1
+  changed_when: false
+  check_mode: false
+
+- name: Restart FRR to clear the Ethernet Segments left without a BGP instance
+  ansible.builtin.systemd:
+    name: frr-container.service
+    state: restarted
+  when: >-
+    _evpn_frr_stale_es.stdout | from_json | selectattr('type', 'defined')
+    | selectattr('type', 'contains', 'local') | list | length > 0
+
+- name: Wait for the FRR BGP daemon without Ethernet Segments
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -d, bgpd, -c, show bgp l2vpn evpn es json]
+  register: _evpn_frr_restarted_es
+  until: >-
+    _evpn_frr_restarted_es.rc == 0 and _evpn_frr_restarted_es.stdout | trim is match('\\[')
+    and _evpn_frr_restarted_es.stdout | from_json | length == 0
+  retries: 30
+  delay: 1
+  changed_when: false
+  when: >-
+    not ansible_check_mode and _evpn_frr_stale_es.stdout | from_json | selectattr('type', 'defined')
+    | selectattr('type', 'contains', 'local') | list | length > 0

@@ -21,6 +21,8 @@
           {{ (_frr_saved.content | b64decode).splitlines() | map('trim')
              | reject('match', '^!') | reject('equalto', '') | list }}
 
+    # Zebra holds the stand-in segment back from bgpd until an L2VNI is up, which this scenario never has, so
+    # teardown must not restart FRR; the multihoming E2E scenario covers the restart.
     - name: FRR is unconfigured without a service or BGP process restart
       vars:
         _config: "{{ _frr_running.stdout ~ '\n' ~ (_frr_saved.content | b64decode) }}"

@@ -42,7 +42,8 @@ multi-scenario runs must use the default `full` lifecycle.
 
 The `multihoming` scenario runs the collection's normal deploy playbook for
 both appliances, the relay, and the workload VTEP, then runs the multihoming
-assertions. Run both scenarios in the shared lane with:
+assertions. It then tears the appliances and relay down, deploys them again
+and repeats the assertions. Run both scenarios in the shared lane with:
 
 ```bash
 EGA_SCENARIOS=emulated,multihoming test/e2e/run_remote.sh
