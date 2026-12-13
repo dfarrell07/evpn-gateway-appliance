@@ -19,11 +19,12 @@ for it may be kernel-learned, before or after the traffic. Ping at TTL 1, HTTP a
 then pass between the host and the pod in both directions. Each ping first waits for a
 reply, then every echo of one five-echo batch must be answered once.
 
-A DF ping from the pod at the path budget (1370 bytes: `wg0`'s 1420 less VXLAN's 50) must
-arrive with DF set, and no IPv4 fragment may come off `wg0` on the appliance or relay.
-Known gap (CORENET-7514): the pod's MTU here is 1400, above that budget, and the tunnel
-fragments a larger packet instead of dropping it. No size between the budget and 1400 is
-checked.
+A ping from the pod at its own MTU, read from the pod at run time and capped at the path budget
+(1370 bytes: `wg0`'s 1420 less VXLAN's 50), must arrive with DF set, and no IPv4 fragment may come
+off `wg0` on the appliance or relay. Where the inventory declares the workload MTU
+(`evpn_health_check_workload_mtu`), the pod's MTU must equal it. Known gap (CORENET-7514): with a pod
+MTU above the budget the tunnel fragments a larger packet instead of dropping it, and no size between
+the budget and the pod's MTU is checked.
 
 A 3000-byte ping, which the pod itself splits, must reach the host. `setup-cluster.sh`
 turns bridge netfilter off in each node for this: with it on, the kernel drops such
