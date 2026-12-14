@@ -3,22 +3,29 @@
 # CI image with the host runtime socket, so kind's node containers, the podman
 # network, and the host kernel modules are all host-side.
 #
-# usage: setup-cluster.sh <setup|teardown> <work_dir>
+# usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]
 #
 # setup creates the podman network (the containerlab bridge node ega-kind-br),
 # the kind cluster, and the ovn-kubernetes chart with frr-k8s and the EVPN
 # VTEP/CUDN/route advertisements. The kubeconfig lands in <work_dir>/kubeconfig.
-# teardown removes the cluster and the network.
+# teardown removes the cluster and the network; the trailing auto mode is the
+# entrypoint trap's, marker-gated so it only removes what this run created.
 set -euo pipefail
 
 # kind's node containers are siblings on the host runtime; without this kind looks for docker.
 export KIND_EXPERIMENTAL_PROVIDER=podman
 
-cmd="${1:?usage: setup-cluster.sh <setup|teardown> <work_dir>}"
-work_dir="${2:?usage: setup-cluster.sh <setup|teardown> <work_dir>}"
+cmd="${1:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]}"
+work_dir="${2:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]}"
+cluster="${3:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]}"
+mode="${4:-}"
 self_dir="$(cd "$(dirname "$0")" && pwd)"
 
-cluster=ega-kind
+# The podman network carries the same scenario-derived name as the cluster: both are
+# reserved to this lane, so teardown reclaims each by its name alone.
+network="$cluster"
+export KIND_EXPERIMENTAL_PODMAN_NETWORK="$network"
+
 kubeconfig="${work_dir}/kubeconfig"
 # The TGW owns 10.89.0.2 on this bridge; kind nodes draw from the upper half of the prefix.
 kind_prefix=10.89.0.0/24
@@ -28,28 +35,47 @@ kind_bridge=ega-kind-br
 relay_private_ip=10.100.0.1
 
 teardown() {
-	# Only remove what this run created: the kind network name is fixed, so a
-	# pre-existing one may belong to someone else. A failed cluster listing is
-	# an error, not "cluster absent".
-	if [ -f "${work_dir}/kind-cluster" ]; then
-		clusters="$(kind get clusters)"
-		if grep -qx "$cluster" <<< "$clusters"; then
-			kind delete cluster --name "$cluster"
+	# Explicit destroy ignores markers (a wiped work dir must not strand the lab); the auto cleanup stays marker-gated.
+	if [ "${mode}" != auto ] || [ -f "${work_dir}/kind-cluster" ]; then
+		clusters="$(kind get clusters)" # a failed listing is an error, not "absent"
+		if grep -Fqx -- "$cluster" <<< "$clusters"; then
+			# The cluster name is reserved to this lane on this runtime (scenario runs are serialized); destroy deletes by name alone, with no kubeconfig/API check.
+			kind delete cluster --name "$cluster" --kubeconfig "$kubeconfig"
 		fi
-		rm -f "${work_dir}/kind-cluster"
 	fi
-	if [ -f "${work_dir}/kind-network" ] && podman network exists kind; then
-		podman network rm kind
+	rm -f "${work_dir}/kind-cluster"
+
+	# Reclaim the network by its reserved scenario-derived name: explicit destroy
+	# trusts the name alone; the trap's auto cleanup still needs the marker.
+	local names ls_rc
+	if [ "${mode}" != auto ] || [ -f "${work_dir}/kind-network" ]; then
+		# A checked listing keeps a remote/API failure an error instead of
+		# letting it masquerade as absence the way `podman network exists` does.
+		ls_rc=0
+		names="$(podman network ls --format '{{.Name}}')" || ls_rc=$?
+		[ "${ls_rc}" -eq 0 ] || return "${ls_rc}"
+		if grep -Fqx -- "$network" <<< "$names"; then
+			podman network rm "$network"
+		fi
 	fi
 	rm -f "${work_dir}/kind-network"
 }
 
 case "$cmd" in
 	teardown)
-		teardown
+		case "$mode" in
+			auto | manual) ;;
+			*) echo "setup-cluster: teardown mode must be auto or manual" >&2 ; exit 2 ;;
+		esac
+		teardown "$@"
 		exit 0
 		;;
-	setup) ;;
+	setup)
+		[ -z "$mode" ] || { echo "setup-cluster: setup takes no mode argument" >&2; exit 2; }
+		# Markers are strictly per-run: never inherit an earlier run's, or the
+		# trap's auto cleanup would remove that run's lab on this run's failure.
+		rm -f "${work_dir}/kind-cluster" "${work_dir}/kind-network"
+		;;
 	*)
 		echo "setup-cluster: unknown command: $cmd" >&2
 		exit 2
@@ -87,7 +113,7 @@ ip6tables -C FORWARD -j DOCKER-USER 2>/dev/null || ip6tables -I FORWARD -j DOCKE
 # to it after the deploy.
 podman network create --driver bridge --interface-name "$kind_bridge" \
 	--subnet "$kind_prefix" --gateway 10.89.0.1 \
-	--ip-range 10.89.0.128/25 kind
+	--ip-range 10.89.0.128/25 "$network"
 touch "${work_dir}/kind-network"
 
 # ovn-kubernetes v1.4.0 chart: multi-network CRDs first (FRRConfiguration must
@@ -99,18 +125,20 @@ crds="${e2e_inputs}/manifests"
 # Refuse to reuse a cluster with this name: it may belong to someone else.
 # A failed cluster listing is an error, not "no such cluster".
 clusters="$(kind get clusters)"
-if grep -qx "$cluster" <<< "$clusters"; then
+if grep -Fqx -- "$cluster" <<< "$clusters"; then
 	echo "setup-cluster: cluster ${cluster} already exists; destroy it first" >&2
 	exit 1
 fi
+
+# Mark this run as the cluster's owner from now on, so the entrypoint trap's
+# auto cleanup removes it even if this setup fails part-way through.
+touch "${work_dir}/kind-cluster"
 echo ">> kind cluster ${cluster}"
 kind create cluster \
 	--name "$cluster" \
 	--kubeconfig "$kubeconfig" \
 	--image kindest/node:v1.36.1 \
 	--config "${self_dir}/kind.yaml"
-# Mark the cluster as this run's, so teardown removes only what it created.
-touch "${work_dir}/kind-cluster"
 
 # A failed or empty node list would silently skip the route setup.
 nodes="$(kind get nodes --name "$cluster")"
@@ -126,7 +154,7 @@ done <<< "$nodes"
 api="$(kind get kubeconfig --internal --name "$cluster" | awk '/server:/ { print $2; exit }')"
 cp_node="${api#*//}"
 cp_node="${cp_node%:*}"
-cp_ip="$(podman inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' "$cp_node")"
+cp_ip="$(podman inspect -f "{{(index .NetworkSettings.Networks \"$network\").IPAddress}}" "$cp_node")"
 [ -n "$cp_ip" ] || { echo "setup-cluster: no kind-network IP for ${cp_node}" >&2; exit 1; }
 api="${api/${cp_node}/${cp_ip}}"
 
