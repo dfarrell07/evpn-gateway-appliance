@@ -20,7 +20,7 @@
       ansible.builtin.assert:
         that:
           - ansible_failed_task.action == {{ (_case.action | default('ansible.builtin.validate_argument_spec')) | to_json }}
-{% if _case.action | default('ansible.builtin.validate_argument_spec') == 'ansible.builtin.validate_argument_spec' %}
+{% if _case.action | default('ansible.builtin.validate_argument_spec') == 'ansible.builtin.validate_argument_spec' and not (_case.undefined | default(false)) %}
           - ansible_failed_result.argument_errors is defined
 {% if not (_case.peer | default(false)) %}
           - ansible_failed_result.validate_args_context.name == {{ (_validation_role | split('.') | last) | to_json }}

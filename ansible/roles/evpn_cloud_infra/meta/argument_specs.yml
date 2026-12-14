@@ -86,3 +86,17 @@ argument_specs:
       - Uses the cloud_workload inventory peers, or discovers frr-k8s peers on the controller when that group is empty.
       - Requires the same complete role inputs as main, even where the checks consume only a subset.
     options: *role_options
+  validate_onprem:
+    short_description: Validate appliance inventory inputs consumed by the infra relay
+    description:
+      - Validate supplies each appliance's existing input variables explicitly from inventory.
+      - Checks only the appliance BGP inputs, without requiring its trunk, stretches, VPN handoff or a target connection.
+    options:
+      evpn_bgp_ip:
+        type: str
+        required: true
+        description: Appliance BGP IPv4 address without a prefix.
+      evpn_bgp_asn:
+        type: int
+        required: true
+        description: Appliance BGP ASN.

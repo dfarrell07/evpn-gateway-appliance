@@ -35,7 +35,7 @@ and require an uplink distinct from the physical access port. A single appliance
 has no uplink checks.
 
 `playbooks/preflight.yml` calls this entry point only for selected appliances,
-after importing `validate_inputs.yml` and running the shared transport checks,
+after importing `validate-deploy-inputs.yml` and running the shared transport checks,
 and before either relay or appliance configuration.
 `main` calls `validate` first, then `preflight`, so direct role users retain the same protection. A full deploy
 therefore checks the uplink twice; no cached result or skip flag bypasses the second check.

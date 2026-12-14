@@ -9,7 +9,7 @@ internet-mode acknowledgment and workload MTU. See
 
 - `playbooks/preflight.yml` calls this role for every selected host in
   `onprem:cloud_infra`, using each host's inventory settings, after importing
-  `validate_inputs.yml`. `deploy.yml` imports the preflight playbook before changing any host.
+  `validate-deploy-inputs.yml`. `deploy.yml` imports the preflight playbook before changing any host.
 - `provision-aws.yml` calls it on localhost before creating AWS resources.
 - The preflight playbook can also be run independently.
 

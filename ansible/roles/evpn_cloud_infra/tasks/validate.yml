@@ -18,23 +18,15 @@
     fail_msg: Define on-prem peer addresses and ASNs in onprem; WireGuard requires exactly one appliance.
 
 - name: Validate the on-prem peers' BGP addresses and ASNs from inventory
-  ansible.builtin.validate_argument_spec:
-    argument_spec:
-      peers:
-        type: list
-        elements: dict
-        required: true
-        options:
-          evpn_bgp_asn: {type: int, required: true}
-          evpn_bgp_ip: {type: str, required: true}
-    provided_arguments:
-      peers: >-
-        {%- set peers = [] -%}
-        {%- for h in _evpn_cloud_infra_onprem_hosts -%}
-        {%- set _ = peers.append(hostvars[h] | dict2items
-              | selectattr('key', 'in', ['evpn_bgp_asn', 'evpn_bgp_ip']) | items2dict) -%}
-        {%- endfor -%}
-        {{ peers }}
+  ansible.builtin.include_role:
+    name: evpn_cloud_infra
+    tasks_from: validate_onprem
+  vars:
+    evpn_bgp_ip: "{{ hostvars[_evpn_cloud_infra_onprem_host].evpn_bgp_ip }}"  # noqa: var-naming[no-role-prefix]
+    evpn_bgp_asn: "{{ hostvars[_evpn_cloud_infra_onprem_host].evpn_bgp_asn }}"  # noqa: var-naming[no-role-prefix]
+  loop: "{{ _evpn_cloud_infra_onprem_hosts }}"
+  loop_control:
+    loop_var: _evpn_cloud_infra_onprem_host
 
 - name: Require canonical IPv4 stretch subnets for WireGuard
   when: evpn_transport_type == 'wireguard'
@@ -59,16 +51,6 @@
     fail_msg: >-
       evpn_bgp_ip must be a plain IPv4 address without a prefix
       (got {{ evpn_bgp_ip | to_json }}): it supplies the relay's BGP router ID.
-
-- name: Require a plain IPv4 BGP address for each appliance
-  ansible.builtin.assert:
-    that:
-      - hostvars[item].evpn_bgp_ip | ansible.utils.ipv4('address') is truthy
-      - (hostvars[item].evpn_bgp_ip | ansible.utils.ipv4('address')) == hostvars[item].evpn_bgp_ip
-    fail_msg: >-
-      The appliance evpn_bgp_ip must be a plain IPv4 address (got {{ hostvars[item].evpn_bgp_ip }}): it is the on-prem
-      peer of the relay's BGP session.
-  loop: "{{ _evpn_cloud_infra_onprem_hosts }}"
 
 - name: Require the WireGuard relay address
   when: evpn_transport_type == 'wireguard'
@@ -106,7 +88,7 @@
       - item | int >= 1
       - item | int <= 4294967295
     fail_msg: "evpn_bgp_asn values must be integers between 1 and 4294967295 (got {{ item | to_json }})."
-  loop: "{{ (_evpn_cloud_infra_onprem_hosts | map('extract', hostvars, 'evpn_bgp_asn') | list) + [evpn_bgp_asn, evpn_bgp_workload_asn] }}"
+  loop: "{{ [evpn_bgp_asn, evpn_bgp_workload_asn] }}"
   loop_control:
     label: "{{ item }}"
 

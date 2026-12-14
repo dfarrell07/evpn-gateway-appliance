@@ -1,6 +1,6 @@
 ---
 # Validate appliance and relay inputs without changing hosts.
-# Usage: ansible-playbook playbooks/validate_inputs.yml
+# Usage: ansible-playbook playbooks/validate-deploy-inputs.yml
 
 - name: Validate the infra relay inputs
   hosts: cloud_infra

@@ -15,28 +15,14 @@
     fail_msg: Define exactly one relay host in cloud_infra.
 
 - name: Validate the relay's transport IP and BGP ASN from inventory
-  ansible.builtin.validate_argument_spec:
-    argument_spec:
-      peer:
-        type: dict
-        required: true
-        options:
-          evpn_bgp_asn: {type: int, required: true}
-          evpn_bgp_ip: {type: str, required: true}
-    provided_arguments:
-      peer: >-
-        {{ _evpn_onprem_appliance_relay | dict2items
-           | selectattr('key', 'in', ['evpn_bgp_asn', 'evpn_bgp_ip']) | items2dict }}
-
-- name: Validate the relay's WireGuard addresses from inventory
-  when: evpn_transport_type == 'wireguard'
-  ansible.builtin.validate_argument_spec:
-    argument_spec:
-      evpn_wireguard_tunnel_ip: {type: str, required: true}
-      evpn_wireguard_endpoint_ip: {type: str, required: true}
-    provided_arguments: >-
-      {{ _evpn_onprem_appliance_relay | dict2items
-         | selectattr('key', 'in', ['evpn_wireguard_tunnel_ip', 'evpn_wireguard_endpoint_ip']) | items2dict }}
+  ansible.builtin.include_role:
+    name: evpn_onprem_appliance
+    tasks_from: validate_cloud_infra
+  vars:
+    evpn_bgp_ip: "{{ _evpn_onprem_appliance_relay.evpn_bgp_ip }}"  # noqa: var-naming[no-role-prefix]
+    evpn_bgp_asn: "{{ _evpn_onprem_appliance_relay.evpn_bgp_asn }}"  # noqa: var-naming[no-role-prefix]
+    evpn_wireguard_tunnel_ip: "{{ _evpn_onprem_appliance_relay.evpn_wireguard_tunnel_ip }}"  # noqa: var-naming[no-role-prefix]
+    evpn_wireguard_endpoint_ip: "{{ _evpn_onprem_appliance_relay.evpn_wireguard_endpoint_ip }}"  # noqa: var-naming[no-role-prefix]
 
 - name: Require the appliance WireGuard address and matching BGP address
   when: evpn_transport_type == 'wireguard'
@@ -47,16 +33,9 @@
       - evpn_wireguard_tunnel_ip | ansible.utils.ipv4('host/prefix') == evpn_wireguard_tunnel_ip
       - evpn_wireguard_tunnel_ip | ansible.utils.ipv4('address') == evpn_bgp_ip
       - evpn_wireguard_tunnel_ip | ansible.utils.ipv4('address') != _evpn_onprem_appliance_evpn_peer
-      - _evpn_onprem_appliance_relay.evpn_wireguard_tunnel_ip is search('/')
-      - >-
-        _evpn_onprem_appliance_relay.evpn_wireguard_tunnel_ip | ansible.utils.ipv4('host/prefix') ==
-        _evpn_onprem_appliance_relay.evpn_wireguard_tunnel_ip
       - >-
         _evpn_onprem_appliance_relay.evpn_wireguard_tunnel_ip | ansible.utils.ipv4('network/prefix') ==
         evpn_wireguard_tunnel_ip | ansible.utils.ipv4('network/prefix')
-      - >-
-        _evpn_onprem_appliance_relay.evpn_wireguard_endpoint_ip | ansible.utils.ipv4('address') ==
-        _evpn_onprem_appliance_relay.evpn_wireguard_endpoint_ip
     fail_msg: >-
       WireGuard requires IPv4 interface addresses with prefixes in the same subnet, an explicit relay endpoint IP,
       and an appliance address matching evpn_bgp_ip.
@@ -145,7 +124,7 @@
       - item | int >= 1
       - item | int <= 4294967295
     fail_msg: "evpn_bgp_asn values must be integers between 1 and 4294967295 (got {{ item | to_json }})."
-  loop: "{{ [evpn_bgp_asn, _evpn_onprem_appliance_relay.evpn_bgp_asn, evpn_bgp_workload_asn] }}"
+  loop: "{{ [evpn_bgp_asn, evpn_bgp_workload_asn] }}"
   loop_control:
     label: "{{ item }}"
 
@@ -174,8 +153,6 @@
     that:
       - evpn_bgp_ip | ansible.utils.ipv4('address') is truthy
       - (evpn_bgp_ip | ansible.utils.ipv4('address')) == evpn_bgp_ip
-      - _evpn_onprem_appliance_relay.evpn_bgp_ip | ansible.utils.ipv4('address') is truthy
-      - (_evpn_onprem_appliance_relay.evpn_bgp_ip | ansible.utils.ipv4('address')) == _evpn_onprem_appliance_relay.evpn_bgp_ip
     fail_msg: >-
       The appliance and relay evpn_bgp_ip values must be plain IPv4 addresses (got
       {{ evpn_bgp_ip }} and {{ _evpn_onprem_appliance_relay.evpn_bgp_ip }}): they become the VTEP address and the BGP

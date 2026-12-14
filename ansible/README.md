@@ -29,7 +29,7 @@ roles/
 └── evpn_monitoring/                frr-metrics + node_exporter
 playbooks/
 ├── deploy.yml                      Deploy the relay and the on-prem appliance
-├── validate_inputs.yml             Check appliance and relay inputs without deploying
+├── validate-deploy-inputs.yml      Check appliance and relay inputs without deploying
 ├── health_check.yml                Validation only
 ├── preflight.yml                   Read-only transport checks (deploy.yml runs them first)
 ├── provision-aws.yml               Provision AWS infra, update inventory
@@ -225,12 +225,12 @@ keep `evpn_aws_vpn_bgp_asn` under `onprem`. Notably:
 stops deployment. `--limit` also limits which hosts are checked. Each role can be used independently
 and checks its inputs before making changes; a complete fabric inventory is not required.
 
-To check inputs without deploying, run `ansible-playbook playbooks/validate_inputs.yml`.
+To check inputs without deploying, run `ansible-playbook playbooks/validate-deploy-inputs.yml`.
 See the [appliance](roles/evpn_onprem_appliance/README.md) and
 [relay](roles/evpn_cloud_infra/README.md) READMEs for input requirements and transport limitations.
 
 To check input correctness and readiness without deploying, run
-`ansible-playbook playbooks/preflight.yml`. It imports `validate_inputs.yml` first,
+`ansible-playbook playbooks/preflight.yml`. It imports `validate-deploy-inputs.yml` first,
 then runs shared transport checks followed by the appliance role's preflight.
 `deploy.yml` imports this playbook before configuring either side, without a separate
 upfront validation pass. The appliance preflight entry point shares `main`'s complete

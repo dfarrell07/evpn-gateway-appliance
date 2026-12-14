@@ -3,7 +3,7 @@
 # Usage: ansible-playbook playbooks/health_check.yml
 
 - name: Validate appliance and relay inputs
-  ansible.builtin.import_playbook: validate_inputs.yml
+  ansible.builtin.import_playbook: validate-deploy-inputs.yml
 
 # Keep both groups in one play so relay failures do not suppress appliance checks.
 - name: Check relay and appliance health
