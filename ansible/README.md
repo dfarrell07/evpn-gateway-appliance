@@ -102,6 +102,17 @@ system dependencies from `requirements.txt`, `bindep.txt` and
 cd ansible
 ANSIBLE_CONFIG=/path/to/private/ansible.cfg \
   ansible-galaxy collection install .
+# Provisioning stops until an appliance is listed under onprem. Also set
+# evpn_aws_admin_cidr and evpn_preflight_accept_internet_mode_limits: true
+# in inventory/group_vars/all.yml (see Required variables below).
+cat > inventory/hosts.yml <<'EOF'
+all:
+  children:
+    onprem:
+      hosts:
+        appliance-a:
+          ansible_host: 192.0.2.10 # the appliance's management address
+EOF
 # Provision AWS infra and generate the inventory (run at least once):
 ansible-playbook playbooks/provision-aws.yml
 # (or hand-edit inventory/hosts.yml from inventory/hosts.yml.j2)
@@ -122,9 +133,8 @@ change transport, tear down and provision again.
 Two appliances form one multihoming Ethernet Segment pair: distinct VTEP addresses and
 `evpn_bgp_asn` values, a shared ESI and anycast gateways, and one shared edge L2 through LACP.
 Each retains its own customer gateway and VPN connection (two tunnels); advertise each
-`evpn_bgp_ip/32`. The workload imports every appliance ASN. Without `inventory/hosts.yml`,
-the generated inventory makes the control node the appliance. For a remote appliance,
-write that inventory before the first provision, listing it under `onprem`.
+`evpn_bgp_ip/32`. The workload imports every appliance ASN. Before provisioning,
+list each appliance under `onprem` in `inventory/hosts.yml`.
 Keep per-host settings in `inventory/host_vars/<host>.yml`; provisioning preserves only
 `ansible_host`, `ansible_connection` and `evpn_trunk_interface`.
 `ansible_host` is management only; WireGuard uses an explicit relay `evpn_wireguard_endpoint_ip`.

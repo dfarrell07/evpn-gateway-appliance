@@ -59,6 +59,11 @@ def main():
         check("CIDR-only IPsec inventory validates without workload hosts",
               ["-i", str(inv), str(root / "ansible/playbooks/validate_inputs.yml")],
               "failed=0", success=True)
+        inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"] = 64599
+        inv.write_text(yaml.safe_dump(inventory))
+        check("deployment validation accepts a custom TGW ASN",
+              ["-i", str(inv), str(root / "ansible/playbooks/validate_inputs.yml")],
+              "failed=0", success=True)
         del inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"]
         inv.write_text(yaml.safe_dump(inventory))
         check("CIDR-only IPsec inventory leaves AWS ASN for discovery",
@@ -67,6 +72,67 @@ def main():
         check("AWS VPN appliance inputs do not require an AWS ASN",
               ["-i", str(inv), str(root / "test/ipsec/render.yml"), "--tags", "vpn_inputs"],
               "failed=0", success=True)
+        inventory["all"]["hosts"] = {"localhost": {"ansible_connection": "local"}}
+        inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"] = 64599
+        public_ips = ("8.8.8.8", "8.8.4.4")  # public-safe: ok — public Google DNS, never contacted.
+        for appliance, address in zip(inventory["all"]["children"]["onprem"]["hosts"].values(), public_ips):
+            appliance["evpn_aws_vpn_customer_gateway_ip"] = address
+        inv.write_text(yaml.safe_dump(inventory))
+        check("AWS provisioning rejects a custom TGW ASN before contacting AWS",
+              ["-i", str(inv), str(root / "ansible/playbooks/provision-aws.yml"),
+               "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
+              "item.aws_bgp_asn is undefined or item.aws_bgp_asn == 64512",
+              forbidden=("Look up project VPN connections", "Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
+        for field, want in (
+                ("evpn_aws_vpn_customer_gateway_ip", "missing required arguments: evpn_aws_vpn_customer_gateway_ip"),
+                ("evpn_bgp_asn", "missing required arguments: evpn_bgp_asn"),
+                ("evpn_aws_vpn_tunnels", "missing required arguments: evpn_aws_vpn_tunnels")):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["hosts"] = {"localhost": {
+                "ansible_connection": "local",
+                field: inventory["all"]["children"]["onprem"]["hosts"]["appliance-peer"][field]}}
+            del inventory["all"]["children"]["onprem"]["hosts"]["appliance-peer"][field]
+            inv.write_text(yaml.safe_dump(inventory))
+            check("AWS VPN inputs reject missing host input despite caller value: " + field,
+                  ["-i", str(inv), str(root / "test/ipsec/render.yml"), "--tags", "vpn_inputs"], want,
+                  forbidden=("TEST_ONLY_EGA_IPSEC",))
+            check("AWS role main rejects missing host input despite caller value: " + field,
+                  ["-i", str(inv), str(root / "ansible/playbooks/provision-aws.yml"),
+                   "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
+                  f"has no attribute '{field}'",
+                  forbidden=("Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
+        for missing in (True, False):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["hosts"] = {"localhost": {"ansible_connection": "local"}}
+            if missing:
+                del inventory["all"]["children"]["onprem"]
+            else:
+                inventory["all"]["children"]["onprem"]["hosts"] = {}
+            inv.write_text(yaml.safe_dump(inventory))
+            check(f"AWS VPN inputs reject {'missing' if missing else 'empty'} onprem inventory",
+                  ["-i", str(inv), str(root / "test/ipsec/render.yml"), "--tags", "vpn_inputs"],
+                  "Define the appliances and their VPN inputs in onprem inventory.",
+                  forbidden=("TEST_ONLY_EGA_IPSEC",))
+            check(f"AWS provisioning rejects {'missing' if missing else 'empty'} onprem inventory",
+                  ["-i", str(inv), str(root / "ansible/playbooks/provision-aws.yml"),
+                   "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
+                  "Define the appliances in onprem before provisioning AWS infrastructure.",
+                  forbidden=("Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
+        for address in (None, "not-an-address"):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["hosts"] = {"localhost": {"ansible_connection": "local"}}
+            peer = inventory["all"]["children"]["onprem"]["hosts"]["appliance-peer"]
+            if address is None:
+                del peer["evpn_bgp_ip"]
+            else:
+                peer["evpn_bgp_ip"] = address
+            inv.write_text(yaml.safe_dump(inventory))
+            check(f"AWS provisioning rejects appliance BGP address {address}",
+                  ["-i", str(inv), str(root / "ansible/playbooks/provision-aws.yml"),
+                   "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
+                  ("has no attribute 'evpn_bgp_ip'" if address is None else
+                   "set evpn_bgp_ip to the appliance's plain IPv4 address in inventory."),
+                  forbidden=("Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
         for group, count, want in (("cloud_infra", 0, "Define exactly one relay host in cloud_infra"),
                                    ("cloud_infra", 2, "Define exactly one relay host in cloud_infra"),
                                    ("onprem", 0, "Define on-prem peer addresses and ASNs in onprem")):

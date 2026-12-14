@@ -118,6 +118,19 @@
           - "'neighbor 169.254.10.2 remote-as 65044' in _tgw"
           - "'neighbor 169.254.12.2 remote-as 65045' in _tgw"
 
+- name: Validate appliance inputs for AWS provisioning
+  hosts: onprem
+  connection: local
+  become: false
+  gather_facts: false
+  any_errors_fatal: true
+  tags: [vpn_inputs]
+  tasks:
+    - name: Validate the appliance's AWS inputs
+      ansible.builtin.include_role:
+        name: "{{ playbook_dir }}/../../ansible/roles/evpn_aws_infra"
+        tasks_from: validate_onprem
+
 - name: Validate AWS VPN appliance inputs
   hosts: localhost
   gather_facts: false
@@ -127,6 +140,13 @@
       ansible.builtin.include_role:
         name: "{{ playbook_dir }}/../../ansible/roles/evpn_aws_infra"
         tasks_from: vpn_appliances
+      vars:
+        evpn_aws_vpn_customer_gateway_ip: 192.0.2.250
+        evpn_bgp_asn: 65099
+        evpn_aws_vpn_tunnels:
+          - {inside_cidr: 169.254.250.0/30}
+          - {inside_cidr: 169.254.251.0/30}
+        evpn_aws_vpn_bgp_asn: 64599
 
     - name: Require only explicitly configured AWS ASNs in the provisioning inputs
       ansible.builtin.assert:
@@ -136,3 +156,14 @@
             (_evpn_aws_infra_vpn_appliances | selectattr('aws_bgp_asn', 'defined') | map(attribute='aws_bgp_asn') | list) ==
             (groups.onprem | map('extract', hostvars) | selectattr('evpn_aws_vpn_bgp_asn', 'defined')
              | map(attribute='evpn_aws_vpn_bgp_asn') | map('int') | list)
+
+    - name: Require each VPN record to use its appliance's inventory
+      ansible.builtin.assert:
+        that:
+          - _appliance.customer_gateway_asn == hostvars[item].evpn_bgp_asn | int
+          - _appliance.tunnel_inside_cidrs == hostvars[item].evpn_aws_vpn_tunnels | map(attribute='inside_cidr') | list
+      vars:
+        _appliance: >-
+          {{ _evpn_aws_infra_vpn_appliances
+             | selectattr('customer_gateway_ip', 'equalto', hostvars[item].evpn_aws_vpn_customer_gateway_ip) | first }}
+      loop: "{{ groups['onprem'] }}"
