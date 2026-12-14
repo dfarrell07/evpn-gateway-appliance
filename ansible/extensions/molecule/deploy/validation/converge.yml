@@ -87,12 +87,29 @@
           - name: shared appliance-facing address
             args: {_relay_b_bgp_ip: 10.100.0.1}
             expected: Each relay must have a distinct peer address
+          - name: different relay ASNs
+            args: {_relay_b_bgp_asn: 65101}
+            expected: ""
+          - name: different IPsec relay ASNs
+            args: {_relay_test_transport: aws_vpn, _relay_b_bgp_asn: 65101}
+            expected: ""
+          - name: second relay ASN matches the appliance
+            args: {_relay_b_bgp_asn: 65044}
+            expected: must all differ
+          - name: second relay ASN matches the workload
+            args: {_relay_b_bgp_asn: 65200}
+            expected: must all differ
+          - name: nonnumeric second relay ASN
+            args: {_relay_b_bgp_asn: not-an-asn}
+            expected: cannot be converted to an int
       ansible.builtin.command:
         argv:
           - ansible-playbook
           - -i
           - "{{ playbook_dir }}/relay_inventory.yml"
-          - network.evpn_gateway.validate_inputs
+          - network.evpn_gateway.validate_inventory
+          - --limit
+          - onprem
           - --extra-vars
           - "{{ item.args | to_json }}"
       environment:

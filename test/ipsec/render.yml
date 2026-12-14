@@ -1,7 +1,7 @@
 ---
 # Controller-only regression of the actual IPsec pair inventory and shared templates.
 - name: Validate the IPsec pair inputs
-  ansible.builtin.import_playbook: ../../ansible/playbooks/validate_inputs.yml
+  ansible.builtin.import_playbook: ../../ansible/playbooks/validate_inventory.yml
 
 - name: Render both IPsec appliances
   hosts: onprem

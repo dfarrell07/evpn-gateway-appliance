@@ -18,8 +18,9 @@ _contract_cases:
     vars:
       _evpn_onprem_appliance_relays:
         - "{{ hostvars['relay-missing-ip'] | dict2items | selectattr('key', 'in', ['evpn_bgp_ip', 'evpn_bgp_asn']) | items2dict }}"
-    expect: 'missing required arguments: evpn_bgp_ip'
+    expect: "has no attribute 'evpn_bgp_ip'"
     peer: true
+    undefined: true
   - description: missing WireGuard port
     vars:
       evpn_transport_type: wireguard
@@ -32,8 +33,9 @@ _contract_cases:
     vars:
       _evpn_onprem_appliance_relays:
         - "{{ hostvars['relay-missing-asn'] | dict2items | selectattr('key', 'in', ['evpn_bgp_ip', 'evpn_bgp_asn']) | items2dict }}"
-    expect: 'missing required arguments: evpn_bgp_asn'
+    expect: "has no attribute 'evpn_bgp_asn'"
     peer: true
+    undefined: true
   - description: missing evpn_bgp_workload_asn
     omit: [evpn_bgp_workload_asn]
     expect: 'missing required arguments: evpn_bgp_workload_asn'

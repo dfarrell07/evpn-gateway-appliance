@@ -14,6 +14,10 @@ all:
           evpn_bgp_asn: 65044
           evpn_trunk_interface: eth1
           evpn_wireguard_tunnel_ip: 10.44.44.1/24
+          evpn_aws_vpn_customer_gateway_ip: 198.51.100.10
+          evpn_aws_vpn_tunnels:
+            - inside_cidr: 169.254.10.0/30  # public-safe: ok — synthetic VPN tunnel network
+            - inside_cidr: 169.254.11.0/30  # public-safe: ok — synthetic VPN tunnel network
     cloud_infra:
       hosts:
         relay-a:
@@ -23,6 +27,6 @@ all:
           evpn_wireguard_endpoint_ip: 198.51.100.20
         relay-b:
           evpn_bgp_ip: "{{ _relay_b_bgp_ip | default('10.100.1.1') }}"
-          evpn_bgp_asn: 65100
+          evpn_bgp_asn: "{{ _relay_b_bgp_asn | default(65100) }}"
           evpn_wireguard_tunnel_ip: 10.44.44.3/24
           evpn_wireguard_endpoint_ip: 198.51.100.21

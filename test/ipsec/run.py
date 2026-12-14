@@ -57,17 +57,17 @@ def main():
                                                for tunnel in appliance["evpn_aws_vpn_tunnels"]]
         inv.write_text(yaml.safe_dump(inventory))
         check("CIDR-only IPsec inventory validates without workload hosts",
-              ["-i", str(inv), str(root / "ansible/playbooks/validate_inputs.yml")],
+              ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml")],
               "failed=0", success=True)
         inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"] = 64599
         inv.write_text(yaml.safe_dump(inventory))
         check("deployment validation accepts a custom TGW ASN",
-              ["-i", str(inv), str(root / "ansible/playbooks/validate_inputs.yml")],
+              ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml")],
               "failed=0", success=True)
         del inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"]
         inv.write_text(yaml.safe_dump(inventory))
         check("CIDR-only IPsec inventory leaves AWS ASN for discovery",
-              ["-i", str(inv), str(root / "ansible/playbooks/validate_inputs.yml")],
+              ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml")],
               "failed=0", success=True)
         check("AWS VPN appliance inputs do not require an AWS ASN",
               ["-i", str(inv), str(root / "test/ipsec/render.yml"), "--tags", "vpn_inputs"],
@@ -133,8 +133,8 @@ def main():
                   ("has no attribute 'evpn_bgp_ip'" if address is None else
                    "set evpn_bgp_ip to the appliance's plain IPv4 address in inventory."),
                   forbidden=("Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
-        for group, count, want in (("cloud_infra", 0, "Define exactly one relay host in cloud_infra"),
-                                   ("cloud_infra", 2, "Define exactly one relay host in cloud_infra"),
+        for group, count, want in (("cloud_infra", 0, "Define one or two relay hosts in cloud_infra"),
+                                   ("cloud_infra", 3, "Define one or two relay hosts in cloud_infra"),
                                    ("onprem", 0, "Define on-prem peer addresses and ASNs in onprem")):
             inventory = yaml.safe_load(fixture.read_text())
             hosts = inventory["all"]["children"][group]["hosts"]
@@ -142,8 +142,9 @@ def main():
                 hosts.clear()
             else:
                 hosts["relay-second"] = dict(hosts["relay-valid"], evpn_bgp_ip="10.100.0.2")
+                hosts["relay-third"] = dict(hosts["relay-valid"], evpn_bgp_ip="10.100.0.3")
             inv.write_text(yaml.safe_dump(inventory))
-            for playbook in ("validate_inputs", "health_check"):
+            for playbook in ("validate_inventory", "health_check"):
                 check(f"{playbook} rejects {count} hosts in {group}",
                       ["-i", str(inv), str(root / f"ansible/playbooks/{playbook}.yml")], want,
                       forbidden=("PLAY [Check relay and appliance health]", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC"))

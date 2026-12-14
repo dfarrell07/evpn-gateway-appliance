@@ -127,3 +127,30 @@ argument_specs:
         type: bool
         default: false
         description: Run the workload-object-dependent checks (per-VNI remote VTEPs).
+  validate_cloud_infra:
+    short_description: Validate relay inventory inputs consumed by the on-prem appliance
+    description:
+      - Validate supplies the relay's existing input variables explicitly from inventory.
+      - Checks only the relay BGP inputs and, for WireGuard, its tunnel and endpoint addresses; no target connection is needed.
+    options:
+      evpn_bgp_ip:
+        type: str
+        required: true
+        description: Relay BGP IPv4 address without a prefix.
+      evpn_bgp_asn:
+        type: int
+        required: true
+        description: Relay BGP ASN.
+  validate_cloud_infra_wireguard:
+    short_description: Validate relay WireGuard inventory inputs consumed by the on-prem appliance
+    description:
+      - Invoked by validate_cloud_infra for WireGuard without requiring the relay's full configuration.
+    options:
+      evpn_wireguard_tunnel_ip:
+        type: str
+        required: true
+        description: Relay WireGuard interface IPv4 address including its prefix.
+      evpn_wireguard_endpoint_ip:
+        type: str
+        required: true
+        description: Relay outer WireGuard endpoint IPv4 address.
