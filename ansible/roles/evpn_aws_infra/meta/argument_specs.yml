@@ -5,7 +5,8 @@ argument_specs:
     description:
       - Provisions the infra and workload VPCs, the transit gateway, the EC2 routers and their security groups.
       - For IPsec, it also creates a Site-to-Site VPN per on-premises appliance; AWS generates the tunnel preshared keys, and tasks_from vpn_handoff reads them.
-    options:
+      - Appliance BGP addresses, customer gateway inputs and tunnel records are read from the onprem hosts' inventory variables.
+    options: &role_options
       evpn_aws_region:
         type: str
         default: eu-west-1
@@ -42,19 +43,6 @@ argument_specs:
         type: bool
         default: false
         description: Explicitly allow admin ingress from 0.0.0.0/0. For disposable labs only.
-      evpn_aws_vpn_customer_gateway_ip:
-        type: str
-        default: ""
-        description: >-
-          On-premises static public IPv4 address. Required and validated when evpn_transport_type is aws_vpn;
-          set it per appliance in host variables when there are several.
-      evpn_aws_vpn_tunnels:
-        type: raw
-        no_log: true
-        default: [{inside_cidr: 169.254.10.0/30}, {inside_cidr: 169.254.11.0/30}]
-        description: >-
-          Two complete per-host tunnel records. Provisioning reads inside_cidr, a distinct canonical /30
-          network in 169.254.0.0/16 excluding AWS reserved ranges. Endpoints and keys are fetched after provisioning.
       evpn_transport_type:
         type: str
         required: true
@@ -67,3 +55,47 @@ argument_specs:
         type: str
         choices: [safe, unsafe]
         description: Intended underlay MTU regime; implementation remains pending.
+  validate:
+    short_description: Validate AWS provisioning inputs without changing hosts or AWS
+    description:
+      - Checks the same input contract as main, followed by shared semantic checks and each appliance's inventory inputs.
+      - Runs on the controller without contacting appliances or AWS. AWS-dependent VPN preflight remains part of main.
+    options: *role_options
+  validate_onprem:
+    short_description: Validate appliance inventory inputs consumed by AWS provisioning
+    description:
+      - Validate invokes this entry point on the controller with each appliance's existing input variables explicitly selected from inventory.
+      - Checks each appliance's BGP address and, for aws_vpn, its customer gateway, ASN and tunnel inputs.
+      - Does not require trunk interfaces, stretches, workload discovery or a complete VPN handoff.
+    options:
+      evpn_bgp_ip:
+        type: str
+        required: true
+        description: Appliance's plain IPv4 address used to derive AWS route and security-group prefixes.
+  validate_onprem_vpn:
+    short_description: Validate one appliance's AWS VPN inventory inputs
+    description:
+      - Validates the appliance inputs supplied by validate_onprem before AWS provisioning.
+      - Checks presence, types and tunnel record structure without contacting the appliance or AWS.
+      - Provisioning separately checks address and ASN bounds, tunnel network rules and consistency across appliances.
+    options:
+      evpn_aws_vpn_customer_gateway_ip:
+        type: str
+        required: true
+        description: Appliance's static public IPv4 address used to identify its AWS customer gateway and VPN connection.
+      evpn_bgp_asn:
+        type: int
+        required: true
+        description: Appliance's BGP ASN used as its AWS customer gateway ASN.
+      evpn_aws_vpn_bgp_asn:
+        type: int
+        description: Shared TGW Amazon-side ASN inherited by the appliance. When omitted, the VPN handoff discovers it from AWS.
+      evpn_aws_vpn_tunnels:
+        # Automatic validation can print type errors without censoring no_log values.
+        # Keep this raw and check its shape with secret-safe assertions in tasks/validate_onprem_vpn.yml.
+        type: raw
+        required: true
+        no_log: true
+        description: >-
+          Exactly two tunnel records, each with an inside_cidr string. Provisioning needs no outside_ip or
+          secret_preshared_key; those may be supplied by an explicit handoff or discovered from AWS afterward.

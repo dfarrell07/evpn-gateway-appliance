@@ -18,12 +18,12 @@ tunnels on the role's Transit Gateway (TGW). AWS terminates IPsec; the EC2
 routers receive no UDP 500/4500 rules. WireGuard ingress and the routes through
 the infra EC2 instance apply only to WireGuard.
 
-| Input (host variables override per appliance) | Default | Contract for `aws_vpn` |
+| Input (from each `onprem` host's inventory variables) | Default | Contract for `aws_vpn` |
 | --- | --- | --- |
-| `evpn_aws_vpn_customer_gateway_ip` | Empty | Required on-premises static public IPv4 address; validated before any AWS resource is created. |
+| `evpn_aws_vpn_customer_gateway_ip` | Required | On-premises static public IPv4 address; validated before any AWS resource is created. |
 | `evpn_bgp_asn` | Required | Customer gateway BGP ASN. Keep it distinct from the TGW ASN and any VPC Route Server ASN reachable through the TGW, or BGP drops the routes as AS-path loops; preflight also rejects AWS's reserved 7224, 9059, 10124 and 17943. |
 | `evpn_aws_vpn_bgp_asn` (under `onprem`) | Read from AWS | Shared TGW Amazon-side ASN; the handoff supplies it when omitted. Provisioning retains AWS's default (`64512`). |
-| `evpn_aws_vpn_tunnels[].inside_cidr` | `[169.254.10.0/30, 169.254.11.0/30]` | Exactly two distinct canonical /30 networks in `169.254.0.0/16`, excluding AWS reserved ranges. Each host supplies its complete list. |
+| `evpn_aws_vpn_tunnels[].inside_cidr` | Required | Exactly two distinct canonical /30 networks in `169.254.0.0/16`, excluding AWS reserved ranges. Each host supplies its complete list. |
 
 AWS generates both PSKs (32 alphanumeric characters by default). Keys are handled with `no_log`, kept in memory, and never
 written to files by the role.
@@ -33,11 +33,11 @@ request/response bodies, including keys.
 Both tunnels pin the IKEv2 AES256-GCM-16/SHA2-256/DH14 profile and the lifetimes, rekey and DPD options in
 [`tasks/vpn.yml`](tasks/vpn.yml), and provisioning reads them back.
 
-Each host in `onprem` (or, without that group, the role values) gets its own customer gateway and
-VPN connection, tagged `Project: <project>` and `Name: <project>-cgw-<ip>` or `<project>-vpn-<ip>`, where
-`<ip>` is its customer gateway IP. Host variables override the
-`evpn_aws_vpn_customer_gateway_ip` and `evpn_aws_vpn_tunnels` role values; preflight requires distinct
-customer gateway IPs and inside networks across appliances (AWS requires inside networks unique per TGW). Each customer gateway uses a project-specific device name to prevent AWS deduplicating gateways across
+Each host in `onprem` gets its own customer gateway and VPN connection,
+tagged `Project: <project>` and `Name: <project>-cgw-<ip>` or `<project>-vpn-<ip>`, where
+`<ip>` is its customer gateway IP. The `onprem` group and each host's VPN inputs are required;
+preflight requires distinct customer gateway IPs and inside networks across appliances
+(AWS requires inside networks unique per TGW). Each customer gateway uses a project-specific device name to prevent AWS deduplicating gateways across
 projects with the same IP and ASN ([CLI behavior](https://docs.aws.amazon.com/cli/latest/reference/ec2/create-customer-gateway.html)).
 Rerunning IPsec provisioning with any project VPN present fails at preflight before anything is created.
 Provisioning creates new VPCs and a TGW on every run, so after any failed run, run teardown-aws.yml first. Adding or removing an appliance needs teardown-aws.yml and
