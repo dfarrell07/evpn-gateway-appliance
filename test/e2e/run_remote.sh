@@ -29,7 +29,7 @@
 #   ARTIFACTS    local dir the lane's artifacts are collected into (default /tmp/ega/artifact; Prow
 #                sets it), under ega-e2e or ega-molecule. A remote lane writes to a per-run directory
 #                on the target, and only that run's artifacts replace the local directory.
-#   EGA_SCENARIOS, EGA_STAGE, EGA_REPEAT
+#   EGA_SCENARIOS, EGA_STAGE, EGA_REPEAT, EGA_RELOAD_ROUNDS, EGA_RELOAD_LOAD
 #       comma-separated scenario names, lifecycle stage and repeat count (an integer from 1 to
 #       999, checked here before anything runs) passed through
 #       to the target. entrypoint_e2e.sh discovers all scenario definitions by default.
@@ -217,13 +217,21 @@ EOF
 # lane.sh: run the selected lane (repo-default image tags, so no EGA_* image overrides). Pin the
 # artifact dir so we know where to collect from; run.sh makes it world-readable on exit. Scenario
 # selection is handled by entrypoint_e2e.sh, not by this transport wrapper.
+for reload_setting in EGA_RELOAD_ROUNDS EGA_RELOAD_LOAD; do
+	# The values go into lane.sh as text, so accept only decimal digits (or nothing).
+	[[ "${!reload_setting:-}" =~ ^[0-9]*$ ]] || { echo "run_remote: ${reload_setting} must be a decimal number" >&2; exit 1; }
+done
 cat > "${WORK}/lane.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cd /tmp/ega/build
 EOF
-# The repeat count goes in as a quoted value, not as shell text.
-printf 'EGA_REPEAT=%q \\\n' "${repeat}" >> "${WORK}/lane.sh"
+# The repeat count and the reload settings go in as quoted values, not as shell text.
+{
+    printf 'EGA_REPEAT=%q \\\n' "${repeat}"
+    printf 'EGA_RELOAD_ROUNDS=%q \\\n' "${EGA_RELOAD_ROUNDS:-}"
+    printf 'EGA_RELOAD_LOAD=%q \\\n' "${EGA_RELOAD_LOAD:-}"
+} >> "${WORK}/lane.sh"
 cat >> "${WORK}/lane.sh" <<EOF
 EGA_ARTIFACT_DIR="${lane_artifacts}" \
 EGA_WORK_DIR="/tmp/ega/work" \
