@@ -20,6 +20,7 @@
         tasks_from: ping_sample_start
       vars:
         ping_sample_host: "{{ frr_restart_loss_workload }}"
+        ping_sample_grace: "{{ frr_restart_loss_grace }}"
         ping_sample_args: -I {{ frr_restart_loss_stretch.cloud_gateway }} {{ _frr_restart_loss_vm_ip }}
         ping_sample_bound: "{{ frr_restart_loss_bound }}"
 
@@ -33,6 +34,7 @@
         tasks_from: ping_sample_start
       vars:
         ping_sample_host: "{{ frr_restart_loss_edge }}"
+        ping_sample_grace: "{{ frr_restart_loss_grace }}"
         ping_sample_netns: vm-{{ frr_restart_loss_stretch.name }}
         ping_sample_args: -I {{ _frr_restart_loss_vm_ip }} {{ frr_restart_loss_stretch.cloud_gateway }}
         ping_sample_bound: "{{ frr_restart_loss_bound }}"
@@ -76,6 +78,17 @@
       register: _frr_restart_loss_after
       changed_when: false
       failed_when: _frr_restart_loss_after.stdout in ['', _frr_restart_loss_before.stdout]
+
+    - name: Mark the fault over for both samples
+      ansible.builtin.file:
+        path: "{{ item.dir }}/recovered"
+        state: touch
+        mode: "0600"
+      delegate_to: "{{ item.host }}"
+      loop: "{{ [frr_restart_loss_to_onprem, frr_restart_loss_to_workload] }}"
+      loop_control:
+        label: "{{ item.host }}"
+      changed_when: false
 
     # An observation window, not a wait for state: a loss that returns after the first recovery must show in the sample.
     - name: Keep sampling for {{ frr_restart_loss_window }} s
