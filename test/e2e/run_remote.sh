@@ -199,7 +199,7 @@ cat > "${WORK}/lane.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 cd /tmp/ega/build
-EGA_ARTIFACT_DIR="${lane_artifacts}" EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" bash test/e2e/run.sh
+EGA_STAGE=deploy EGA_SCENARIO=ipsec EGA_TOPOLOGY=evpn-ipsec.clab.yml EGA_ARTIFACT_DIR="${lane_artifacts}" EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" bash test/e2e/run.sh
 EOF
 
 chmod +x "${WORK}"/*.sh
