@@ -170,6 +170,13 @@ argument_specs:
         Checks the same input contract as main, followed by the role's semantic
         assertions. Requires this role's inputs, but not a complete fabric inventory.
     options: *role_options
+  preflight:
+    short_description: Check the multihoming uplink without changing the host.
+    description:
+      - Requires the same complete argument specification as main, but does not run the semantic input assertions in validate.
+      - For a multihoming pair, selects the reserved IPsec interfaces or discovers a distinct routed uplink on the appliance.
+      - Called before deployment by playbooks/preflight.yml and again by main before changing the appliance.
+    options: *role_options
   health_check:
     short_description: Check the running appliance without deploying or changing its configuration.
     description:

@@ -8,15 +8,16 @@ internet-mode acknowledgment and workload MTU. See
 ## When it runs
 
 - `playbooks/preflight.yml` calls this role for every selected host in
-  `onprem_appliances:cloud_infra`, using each host's inventory settings. `deploy.yml`
-  imports that playbook after input validation and before changing any host.
+  `onprem_appliances:cloud_infra`, using each host's inventory settings, after importing
+  `validate_inputs.yml`. `deploy.yml` imports the preflight playbook before changing any host.
 - `provision-aws.yml` calls it on localhost before creating AWS resources.
 - The preflight playbook can also be run independently.
 
-The checks do not contact the selected appliance or relay: assertions run on the
+This role's checks do not contact the selected appliance or relay: assertions run on the
 controller, and cluster queries are delegated to localhost without privilege
 escalation. No appliance addresses or interfaces are required. This role is
-separate from the appliance role's internal multihoming uplink preflight.
+separate from the appliance role's `preflight` entry point, which the same playbook
+calls afterward for selected appliances and which can query their uplink routes.
 
 ## Inputs and checks
 

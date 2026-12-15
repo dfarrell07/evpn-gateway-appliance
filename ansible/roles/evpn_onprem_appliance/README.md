@@ -23,6 +23,24 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 - WireGuard also requires `tunnel.cloud_ip`, a distinct IPv4 address without a prefix inside
   `tunnel.network_cidr`, and `tunnel.port` in 1-65535; other transports do not use them.
 
+## Preflight checks
+
+Use `tasks_from: preflight` to run the existing multihoming uplink checks without
+changing host configuration. It shares `main`'s complete argument specification
+(required fields, types and choices), but does not run the semantic assertions in
+`validate`. Run `tasks_from: validate` separately for those checks.
+For a pair of appliances, IPsec selects its reserved `ipsec1` and `ipsec2` interfaces;
+other transports query the appliance's route to the EVPN peer from `tunnel.onprem_ip`
+and require an uplink distinct from the physical access port. A single appliance
+has no uplink checks.
+
+`playbooks/preflight.yml` calls this entry point only for selected appliances,
+after importing `validate_inputs.yml` and running the shared transport checks,
+and before either relay or appliance configuration.
+`main` calls `validate` first, then `preflight`, so direct role users retain the same protection. A full deploy
+therefore checks the uplink twice; no cached result or skip flag bypasses the second check.
+Non-IPsec multihoming checks need access to the appliance; no facts are gathered.
+
 ## AWS Site-to-Site VPN (`tunnel.type: ipsec`)
 
 Two appliances form one multihoming pair with distinct VTEP addresses and `bgp.onprem_asn`

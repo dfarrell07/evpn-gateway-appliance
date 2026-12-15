@@ -523,7 +523,7 @@ ansible/
 │   ├── provision-aws.yml      ← create AWS infra from scratch
 │   ├── deploy.yml             ← configure EVPN (idempotent)
 │   ├── health_check.yml       ← relay + appliance health checks
-│   ├── preflight.yml          ← shared transport checks before deployment
+│   ├── preflight.yml          ← shared transport + appliance checks before deployment
 │   ├── teardown.yml           ← remove EVPN config
 │   └── teardown-aws.yml       ← destroy AWS infrastructure
 └── roles/

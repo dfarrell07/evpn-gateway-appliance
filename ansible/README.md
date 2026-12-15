@@ -216,6 +216,18 @@ To check inputs without deploying, run `ansible-playbook playbooks/validate_inpu
 See the [appliance](roles/evpn_onprem_appliance/README.md) and
 [relay](roles/evpn_cloud_infra/README.md) READMEs for input requirements and transport limitations.
 
+To check input correctness and readiness without deploying, run
+`ansible-playbook playbooks/preflight.yml`. It imports `validate_inputs.yml` first,
+then runs shared transport checks followed by the appliance role's preflight.
+`deploy.yml` imports this playbook before configuring either side, without a separate
+upfront validation pass. The appliance preflight entry point shares `main`'s complete
+argument specification but does not run semantic input validation itself. It runs
+uplink detection only for multihoming, targets only selected appliances, and can
+contact them for non-IPsec route queries.
+Appliance deployment still calls `validate`, then `preflight`, before configuration
+to protect direct role users. AWS provisioning continues to call only the shared
+`evpn_preflight` role on localhost.
+
 ## Known limitations (tracked, not all fixed here)
 
 This collection was restructured from the prototype with the fixes

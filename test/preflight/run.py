@@ -186,9 +186,11 @@ def main():
             called = os.path.exists(os.path.join(tmp, "aws.calls"))
             results.append((name, bad(rc, out, want) or called, want + ", with no AWS call", rc, out))
         # preflight.yml checks every transport, gathers no facts and changes nothing.
-        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"), vars_(tunnel={"type": "wireguard"}))
+        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"),
+                       vars_(tunnel={"type": "wireguard", "onprem_ip": "10.44.44.1", "cloud_ip": "10.44.44.2", "port": 51820}))
         results.append(("preflight.yml checks wireguard", bad(rc, out, "crosses the internet"), "crosses the internet", rc, out))
-        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"), vars_(tunnel={"type": "ipsec"}, **ACK))
+        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"),
+                       vars_(tunnel={"type": "ipsec", "onprem_ip": "10.44.44.1"}, **ACK))
         results.append(("preflight.yml is read-only", rc != 0 or "Gathering Facts" in out or bool(re.search(r"changed=[1-9]", out)),
                         "success, no facts, changed=0", rc, out))
         rc, out = play(tmp, "baseline.yml", vars_(ping_out=OK))
