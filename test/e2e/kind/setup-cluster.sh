@@ -226,8 +226,11 @@ rollout frr-k8s-system daemonset/frr-k8s-daemon 180s
 # shellcheck disable=SC2016
 EGA_KIND_RELAY_IPS="$relay_ips" yq '
   .spec.bgp.routers[0].neighbors[0] as $neighbor |
+  (strenv(EGA_KIND_RELAY_IPS) | split(" ")) as $relays |
   .spec.bgp.routers[0].neighbors =
-    (strenv(EGA_KIND_RELAY_IPS) | split(" ") | map($neighbor * {"address": .}))
+    ($relays | map($neighbor * {"address": .})) |
+  with(.spec.bgp | select(($relays | length) == 2);
+    .bfdProfiles = [{"name": "relay-ha"}] | .routers[0].neighbors[].bfdProfile = "relay-ha")
 ' "${self_dir}/manifests/frrconfiguration.yml" > "${work_dir}/frrconfiguration.yml"
 kubectl --kubeconfig "$kubeconfig" apply -f "${work_dir}/frrconfiguration.yml"
 kubectl --kubeconfig "$kubeconfig" -n frr-k8s-system wait --for=condition=Ready pod -l app=frr-k8s --timeout=180s

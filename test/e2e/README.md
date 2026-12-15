@@ -100,8 +100,8 @@ from Kubernetes and checks the sessions to both relays before the outage test.
 
 The transit gateway carries VXLAN directly between the appliances and kind VTEPs.
 The test disconnects each relay's fabric link in turn and checks that BFD detects
-the outage on both appliances. Each appliance must retain the other's Type-1 and
-Type-4 routes through the surviving relay, and the probe's kind speaker must
+the outage on both appliances and every kind speaker. Each appliance must retain
+the other's Type-1 and Type-4 routes through the surviving relay, and the probe's kind speaker must
 retain both appliance next hops. The test requires zero packet loss in each
 direction between the edge and the production pod after convergence. It restores
 the relay's link and waits for its EVPN prefixes to return before the next outage. The scenario also runs the appliance and access-link failure

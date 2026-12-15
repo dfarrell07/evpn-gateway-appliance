@@ -18,6 +18,10 @@ router bgp {{ bgp.infra_asn }}
  neighbor {{ hostvars[host].private_ip }} remote-as {{ bgp.workload_asn }}
  neighbor {{ hostvars[host].private_ip }} description {{ host }}
  neighbor {{ hostvars[host].private_ip }} ebgp-multihop 4
+{% if evpn_cloud_infra_workload_bfd | default(false) | bool %}
+ neighbor {{ hostvars[host].private_ip }} update-source {{ private_ip }}
+ neighbor {{ hostvars[host].private_ip }} bfd
+{% endif %}
 {% endfor %}
  !
 {% for peer in _evpn_cloud_infra_onprem_peers %}

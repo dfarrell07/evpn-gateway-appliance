@@ -1,6 +1,7 @@
 ---
 # Two multihomed appliances and two EVPN relays on a shared underlay.
 # The TGW routes VXLAN directly between the appliances and kind.
+# Relays must not reach kind through the management network when the fabric link is down.
 name: ega-multihoming
 
 mgmt:
@@ -47,6 +48,7 @@ topology:
         - ip addr replace 10.100.0.1/32 dev lo
         - ip link set eth1 up
         - ip route replace 10.89.0.0/24 via 10.44.44.254 src 10.100.0.1
+        - ip route replace unreachable 10.89.0.0/24 metric 32767
     relay-b:
       mgmt-ipv4: 172.20.20.14
       binds:
@@ -57,6 +59,7 @@ topology:
         - ip addr replace 10.100.1.1/32 dev lo
         - ip link set eth1 up
         - ip route replace 10.89.0.0/24 via 10.44.44.254 src 10.100.1.1
+        - ip route replace unreachable 10.89.0.0/24 metric 32767
     edge-host:
       mgmt-ipv4: 172.20.20.15
       binds:
