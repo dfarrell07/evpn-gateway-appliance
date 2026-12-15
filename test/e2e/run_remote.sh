@@ -28,6 +28,10 @@
 #   REGISTRY_AUTH_FILE   pull secret for the export (default: local docker config; used only if present)
 #   ARTIFACTS    local dir the lane's artifacts are collected into (default /tmp/ega/artifact; Prow
 #                sets it). For a remote target they are copied back here off the target.
+#   EGA_TOPOLOGY, EGA_SCENARIO, EGA_SCENARIOS, EGA_STAGE
+#       topology, scenario list and lifecycle stage passed through to the target lane.
+#       EGA_SCENARIOS may contain comma-separated scenario:topology pairs; when set, each
+#       pair is run sequentially with isolated work and artifact directories.
 set -euo pipefail
 
 # This script installs nothing -- provisioning handles tools. skopeo does the base-image export
@@ -87,7 +91,7 @@ cleanup() {
     # Leave the artifact dir (/tmp/ega/artifact): it is the collected output locally, and already
     # copied back from a remote target. The rest under /tmp/ega is scratch (the extracted source
     # and the work dir, which holds the throwaway key).
-    local teardown='podman rm -f mirror >/dev/null 2>&1 || true; rm -rf /tmp/ega/build /tmp/ega/work /tmp/ega/empty-auth.json /etc/containers/registries.conf.d/99-local.conf'
+    local teardown='podman rm -f mirror >/dev/null 2>&1 || true; rm -rf /tmp/ega/build /tmp/ega/work /tmp/ega/work-* /tmp/ega/empty-auth.json /etc/containers/registries.conf.d/99-local.conf'
     if [[ -n "${SSH_REMOTE:-}" ]]; then
         # shellcheck disable=SC2029 # client-side expansion is intended; the remote shell gets the final path
         ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "rm -rf '${WORK}'; sudo sh -c '${teardown}'" >/dev/null 2>&1 || true
@@ -199,7 +203,29 @@ cat > "${WORK}/lane.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 cd /tmp/ega/build
-EGA_ARTIFACT_DIR="${lane_artifacts}" EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" bash test/e2e/run.sh
+scenarios="${EGA_SCENARIOS:-}"
+if [ -z "\$scenarios" ]; then
+    scenarios="${EGA_SCENARIO:-base}:${EGA_TOPOLOGY:-evpn.clab.yml}"
+fi
+rc=0
+old_ifs="\$IFS"
+IFS=,
+read -ra entries <<< "\$scenarios"
+IFS="\$old_ifs"
+for entry in "\${entries[@]}"; do
+    scenario="\${entry%%:*}"
+    topology="\${entry#*:}"
+    if [ "\$scenario" = "\$topology" ]; then topology="evpn.clab.yml"; fi
+    echo "========== e2e scenario: \$scenario (\$topology) =========="
+    EGA_ARTIFACT_DIR="${lane_artifacts}/\$scenario" \
+    EGA_WORK_DIR="/tmp/ega/work-\$scenario" \
+    EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" \
+    EGA_TOPOLOGY="\$topology" \
+    EGA_SCENARIO="\$scenario" \
+    EGA_STAGE="${EGA_STAGE:-full}" \
+    bash test/e2e/run.sh || rc=1
+done
+exit "\$rc"
 EOF
 
 chmod +x "${WORK}"/*.sh
