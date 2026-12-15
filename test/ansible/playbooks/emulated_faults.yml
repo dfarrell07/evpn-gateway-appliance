@@ -81,6 +81,10 @@
           podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
           -c 'address-family l2vpn evpn'
 
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=prefix-limit
+
 - name: Withdraw and relearn one simulated on-prem host
   hosts: onprem_appliances
   gather_facts: false
@@ -96,3 +100,7 @@
       ansible.builtin.import_role:
         name: network.evpn_gateway_test.evpn_tests
         tasks_from: withdraw_host
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=host-withdrawal

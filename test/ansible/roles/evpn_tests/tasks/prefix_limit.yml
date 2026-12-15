@@ -52,6 +52,13 @@
         evpn_tests_session_state: down
 
   always:
+    # An interrupted lowering step can leave the neighbor shut down.
+    - name: Make sure this neighbor is not shut down
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: false
+
     - name: Restore the configured EVPN limit and clear only the affected session
       ansible.builtin.command: >-
         {{ evpn_tests_evpn_config }} -c 'neighbor {{ evpn_tests_reset.vtep }} maximum-prefix {{ evpn_tests_max_prefix }}'
