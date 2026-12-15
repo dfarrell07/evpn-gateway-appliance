@@ -1,6 +1,7 @@
 ---
-# Verify teardown reached the empty state: no ega-* profiles, no per-stretch VLAN interfaces, no trunk
-# bridge, and the trunk NIC survives without its role-owned profile or a bridge controller.
+# Verify teardown reached the empty state: no ega-* profiles, no IPsec VTEP or policy rules, no
+# per-stretch VLAN interfaces, no trunk bridge, and the trunk NIC survives without its role-owned
+# profile or a bridge controller.
 # Each check captures state (failed_when:false) then asserts with a
 # readable message.
 - name: Verify teardown
@@ -29,6 +30,17 @@
       ansible.builtin.assert:
         that: >-
           _rules.stdout | from_json | selectattr('priority', 'in', [3000, 3001, 3002, 3003]) | list | length == 0
+
+    - name: Query the IPsec VTEP interface
+      ansible.builtin.command: ip link show ega-vtep
+      register: _vtep
+      changed_when: false
+      failed_when: false
+
+    - name: IPsec VTEP interface removed
+      ansible.builtin.assert:
+        that: _vtep.rc != 0
+        fail_msg: "ega-vtep is still present: {{ _vtep.stdout }}"
 
     - name: Query each per-stretch VLAN interface
       ansible.builtin.command: ip link show trunk.{{ item.vlan }}
