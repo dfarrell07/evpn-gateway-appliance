@@ -6,6 +6,7 @@
 #   make ci-image              just build the CI image
 #   make appliance-image       build image/rhel10 on the host
 #   make nested-ci-appliance-image       build the :ci appliance, then the nested child, on the host
+#   make appliance-frr-check   opt-in: compare the FRR version an appliance image embeds with FRR_IMAGE's, on the host
 #
 # OFFLINE is forwarded into the container; TERMS (a file kept outside the repo) is
 # bind-mounted read-only and its in-container path passed through.
@@ -39,7 +40,7 @@ container-default: ci-image
 else
 # Forward the named goals into a single container run: the first builds the image and
 # runs them, the rest are no-ops. The appliance targets build on the host.
-FWD := $(filter-out ci-image ee-image appliance-image ci-appliance-image nested-ci-appliance-image,$(MAKECMDGOALS))
+FWD := $(filter-out ci-image ee-image appliance-image ci-appliance-image nested-ci-appliance-image appliance-frr-check,$(MAKECMDGOALS))
 ifneq ($(FWD),)
 .PHONY: $(FWD)
 $(firstword $(FWD)): ci-image
@@ -72,6 +73,7 @@ ee-image:
 # Appliance bootc image (image/rhel10/Containerfile). Host-side: the build needs the
 # host engine and a registry auth file that must stay outside the build context.
 # Unset BOOTC_BASE, FRR_IMAGE, and NODE_EXPORTER_IMAGE keep the Containerfile defaults.
+# NO_CACHE=1 rebuilds every layer.
 # ci-appliance-image is the parent of the nested child. It is the same Containerfile
 # with the CentOS CI base from image/streams.yaml bootcImageCi, tagged :ci.
 # appliance-image stays on :dev so a release build does not replace that parent.
@@ -82,6 +84,7 @@ CONTAINER_AUTH_FILE ?= $(HOME)/.docker/config.json
 BOOTC_BASE ?=
 FRR_IMAGE ?=
 NODE_EXPORTER_IMAGE ?=
+NO_CACHE ?=
 
 .PHONY: appliance-image ci-appliance-image
 ci-appliance-image: APPLIANCE_TAG = $(APPLIANCE_IMAGE)
@@ -96,6 +99,7 @@ appliance-image ci-appliance-image:
 		$(if $(BOOTC_BASE),--build-arg BOOTC_BASE=$(BOOTC_BASE)) \
 		$(if $(FRR_IMAGE),--build-arg FRR_IMAGE=$(FRR_IMAGE)) \
 		$(if $(NODE_EXPORTER_IMAGE),--build-arg NODE_EXPORTER_IMAGE=$(NODE_EXPORTER_IMAGE)) \
+		$(if $(filter 1,$(NO_CACHE)),--no-cache) \
 		image/rhel10
 
 # Nested CI child. Host-side. No registry auth. Layers storage.conf onto :ci.
@@ -109,3 +113,24 @@ nested-ci-appliance-image: ci-appliance-image
 		--build-arg APPLIANCE_IMAGE=$(APPLIANCE_IMAGE) \
 		-t "$(NESTED_CI_TAG)" \
 		image/rhel10
+
+# Opt-in version comparison, run by hand: fail unless the FRR version embedded in CHECK_IMAGE
+# equals the version that FRR_IMAGE (or the Containerfile default) runs, so a lab run can state
+# which FRR it tested. It compares version numbers only, not image identity or payload contents.
+# Host-side; may pull FRR_IMAGE.
+CHECK_IMAGE ?= $(NESTED_CI_TAG)
+CHECK_FRR_IMAGE = $(or $(FRR_IMAGE),$(shell sed -n 's/^ARG FRR_IMAGE=//p' image/rhel10/Containerfile | head -1))
+
+.PHONY: appliance-frr-check
+appliance-frr-check:
+	@test -n "$(CONTAINER_ENGINE)" || { echo "no podman/docker found" >&2; exit 1; }
+	@out=$$($(if $(wildcard $(CONTAINER_AUTH_FILE)),REGISTRY_AUTH_FILE="$(CONTAINER_AUTH_FILE)") $(CONTAINER_ENGINE) run --rm \
+		--entrypoint /usr/lib/frr/bgpd "$(CHECK_FRR_IMAGE)" --version) \
+		|| { echo "cannot run bgpd from $(CHECK_FRR_IMAGE)" >&2; exit 1; }; \
+	want=$$(printf '%s\n' "$$out" | sed -n 's/^bgpd version \([0-9.]*\).*/\1/p'); \
+	test -n "$$want" || { echo "cannot read the FRR version that $(CHECK_FRR_IMAGE) runs" >&2; exit 1; }; \
+	got=$$($(CONTAINER_ENGINE) run -i --rm --entrypoint python3 "$(CHECK_IMAGE)" \
+		- /usr/lib/containers-image-cache/frr < image/tools/payload-frr-version.py) \
+		|| { echo "cannot read the FRR version that $(CHECK_IMAGE) embeds" >&2; exit 1; }; \
+	echo "$(CHECK_IMAGE) embeds FRR $$got; $(CHECK_FRR_IMAGE) runs $$want"; \
+	test "$$want" = "$$got"
