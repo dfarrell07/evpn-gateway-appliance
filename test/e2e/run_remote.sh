@@ -91,7 +91,7 @@ cleanup() {
     # Leave the artifact dir (/tmp/ega/artifact): it is the collected output locally, and already
     # copied back from a remote target. The rest under /tmp/ega is scratch (the extracted source
     # and the work dir, which holds the throwaway key).
-    local teardown='podman rm -f mirror >/dev/null 2>&1 || true; rm -rf /tmp/ega/build /tmp/ega/empty-auth.json /etc/containers/registries.conf.d/99-local.conf'
+    local teardown=true  # LAB-ONLY W3: keep the mirror, build dir and registries.conf for fault52 (VM is destroyed by the job)
     if [[ -n "${SSH_REMOTE:-}" ]]; then
         # shellcheck disable=SC2029 # client-side expansion is intended; the remote shell gets the final path
         ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "rm -rf '${WORK}'; sudo sh -c '${teardown}'" >/dev/null 2>&1 || true
