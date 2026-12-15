@@ -3,7 +3,7 @@
 # BGP graceful restart, so their peers keep stale copies of the routes while
 # the new FRR comes up. After each crash both stretches must select fresh
 # (not stale) host and pod Type-2 routes again and pass traffic both ways
-# with no warm-up, without the simulated hosts sending anything new first.
+# with no warm-up, without a scripted ARP or ping from the simulated hosts first.
 # The pods are removed even when a check fails.
 - name: Crash FRR on the appliance and recheck both stretches
   hosts: onprem_appliances
@@ -159,3 +159,7 @@
             label: "{{ l2_stretch.name }}"
       always:
         - *remove_pods
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=kind-restarts

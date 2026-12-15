@@ -122,12 +122,14 @@ def main(args):
         text = sys.stdin.read()
         print(text, end="")
         fail(judge_batch(text))
+    # --no-warmup, first: count one batch from the first packet, for a check that must see recovery without help.
+    warmup_wanted = args[:1] != ["--no-warmup"]
+    args = args if warmup_wanted else args[1:]
     directory = None
     if args[:1] == ["--sample"] and args[2:3] == ["--bound"]:
+        if not warmup_wanted:
+            sys.exit("--no-warmup applies to a batch, not to --sample")
         directory, bound, args = args[1], float(args[3]), args[4:]
-    # --no-warmup: count from the first packet, for a check that must see recovery without help.
-    warmup_wanted = args[:1] != ["--no-warmup"]
-    args = args[1:] if not warmup_wanted else args
     prefix = ["ping"]
     if args[:1] == ["--netns"]:
         prefix, args = ["ip", "netns", "exec", args[1], "ping"], args[2:]
