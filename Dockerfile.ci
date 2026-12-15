@@ -87,7 +87,7 @@ RUN dnf install -y podman-remote skopeo openssh-clients iproute iputils tcpdump 
 # containerlab, pinned. 0.81.1 is the latest release as of 2026-10-19; hashes from its
 # checksums.txt.
 RUN case "$(uname -m)" in \
-        x86_64) arch=amd64; sha256=3a257dc329774dff598c7f1277bb7c2723f76ff620cdab33f83a9f381f4e64ae ;; \
+        x86_64) arch=amd64; sha256=0a257dc329774dff598c7f1277bb7c2723f76ff620cdab33f83a9f381f4e64ae ;; \
         aarch64) arch=arm64; sha256=3a4c0188583d9a72b96a4eb0903a49d4bfa9e23e7d5b3f37355da815364ad334 ;; \
         *) echo "unsupported containerlab architecture" >&2; exit 1 ;; \
     esac && \
