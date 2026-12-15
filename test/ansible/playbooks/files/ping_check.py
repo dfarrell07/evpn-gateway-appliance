@@ -6,10 +6,12 @@ ping_check.py [--netns NS] PING_ARGS...
     the first ones), then require every reply of one 5-echo batch, none duplicated.
 ping_check.py --judge
     Apply the same rule to the output of one `ping -c N` read from stdin, such as a pod's.
-ping_check.py --sample DIR --bound SECONDS [--netns NS] PING_ARGS...
+ping_check.py --sample DIR --bound SECONDS [--grace SECONDS] [--netns NS] PING_ARGS...
     Send numbered echoes every 0.2 s until DIR/run is removed, then until one more reply arrives.
     Every request from the first reply to that last one must be answered within 1 s, none
     duplicated, except for one run of losses spanning at most SECONDS (0: none may be lost).
+    With --grace, the caller creates DIR/recovered once the fault is over (BGP Established again):
+    the first reply after the last loss must then arrive within the grace SECONDS of that moment.
 """
 
 import os
@@ -47,8 +49,20 @@ def judge_batch(text):
     return "unexpected " + ", ".join(extra) if extra else None
 
 
-def judge_sample(lines, last, bound):
-    """Return why a numbered sample failed, or None; last is the reply that ended the sample."""
+def resumed_after(arrivals, marker):
+    """Seconds from marker to the first reply after the last unanswered echo (0: none lost); None without a marker."""
+    if marker is None or not arrivals:
+        return None
+    lost = [seq for seq in range(min(arrivals), max(arrivals) + 1) if seq not in arrivals]
+    if not lost:
+        return 0.0
+    return max(0.0, min(time for seq, time in arrivals.items() if seq > lost[-1]) - marker)
+
+
+def judge_sample(lines, last, bound, resumed=None, grace=None):
+    """Return why a numbered sample failed, or None; last is the reply that ended the sample.
+
+    With a grace, resumed is when forwarding came back, in seconds after the caller marked the fault over."""
     answered, seen, duplicated = set(), set(), set()
     for line in lines:
         reply = REPLY.search(line)
@@ -73,6 +87,11 @@ def judge_sample(lines, last, bound):
         if span > bound:
             return (f"{len(lost)} of {last - first + 1} echo requests unanswered within {TIMEOUT_MS} ms, "
                     f"icmp_seq {lost[0]} to {lost[-1]}: {span:.1f} s exceeds the {bound:g} s bound")
+    if grace is not None:
+        if resumed is None:
+            return "the fault was never marked over (no recovered file), so the loss after it was not judged"
+        if resumed > grace:
+            return f"forwarding came back {resumed:.1f} s after the fault was over, beyond the {grace:g} s grace"
     return None
 
 
@@ -84,6 +103,7 @@ def sample(directory, bound, probe):
     proc = subprocess.Popen(probe, stdin=subprocess.DEVNULL, stdout=slave, stderr=slave)
     os.close(slave)
     lines, pending, answered, stop_after, last, deadline = [], "", -1, None, None, None
+    arrivals, marker = {}, None
     with open(Path(directory, "log"), "w", buffering=1) as log:
         while True:
             if select.select([master], [], [], 0.1)[0]:
@@ -101,9 +121,12 @@ def sample(directory, bound, probe):
                     if not reply or "DUP!" in line or float(reply.group(2)) > TIMEOUT_MS:
                         continue
                     answered = max(answered, int(reply.group(1)))
+                    arrivals.setdefault(int(reply.group(1)), time.monotonic())
                     if stop_after is not None and last is None and answered > stop_after:
                         last = answered
                         proc.send_signal(signal.SIGINT)
+            if marker is None and Path(directory, "recovered").exists():
+                marker = time.monotonic()
             if stop_after is None and not run.exists():
                 stop_after, deadline = answered, time.monotonic() + bound + 2
             if last is None and deadline is not None and time.monotonic() > deadline:
@@ -114,7 +137,7 @@ def sample(directory, bound, probe):
     proc.wait()
     if stop_after is None:
         lines.append(f"ping exited with status {proc.returncode} before the sample was stopped")
-    return lines, last
+    return lines, last, resumed_after(arrivals, marker)
 
 
 def main(args):
@@ -122,16 +145,18 @@ def main(args):
         text = sys.stdin.read()
         print(text, end="")
         fail(judge_batch(text))
-    directory = None
+    directory = grace = None
     if args[:1] == ["--sample"] and args[2:3] == ["--bound"]:
         directory, bound, args = args[1], float(args[3]), args[4:]
+        if args[:1] == ["--grace"]:
+            grace, args = float(args[1]), args[2:]
     prefix = ["ping"]
     if args[:1] == ["--netns"]:
         prefix, args = ["ip", "netns", "exec", args[1], "ping"], args[2:]
     if directory:
-        lines, last = sample(directory, bound, [*prefix, "-n", "-i", str(INTERVAL), *args])
+        lines, last, resumed = sample(directory, bound, [*prefix, "-n", "-i", str(INTERVAL), *args])
         print("\n".join(lines))
-        fail(judge_sample(lines, last, bound))
+        fail(judge_sample(lines, last, bound, resumed, grace))
 
     replied = False
     for attempt in range(20):

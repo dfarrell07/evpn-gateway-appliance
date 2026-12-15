@@ -1,7 +1,8 @@
 ---
 # After the health checks: restart FRR on the appliance and then on the relay while numbered echoes cross the first
 # stretch between the workload VTEP and the simulated on-prem host, both ways. Each restart must cost at most
-# frr_restart_loss_bound seconds of traffic and nothing after. Full BGP graceful restart fails it on FRR 10.6 but not on
+# frr_restart_loss_bound seconds of traffic, and forwarding must be back within frr_restart_loss_grace seconds of BGP
+# being Established again, with nothing lost after. Full BGP graceful restart fails it on FRR 10.6 but not on
 # the pinned FRR 10.4.3 (test/e2e/README.md).
 - name: Check the traffic lost across an FRR restart
   hosts: onprem_appliances
@@ -11,6 +12,8 @@
   any_errors_fatal: true
   vars:
     frr_restart_loss_bound: 20
+    # Forwarding may trail the sessions this long; a loss that outlasts it fails even inside the bound.
+    frr_restart_loss_grace: 10
     # Sampling goes on this long after BGP is back, so a loss that returns later in it fails too.
     frr_restart_loss_window: 60
   tasks:
