@@ -67,3 +67,59 @@
 
 - name: Verify the recovered appliance's EVPN path and traffic
   ansible.builtin.include_tasks: multihoming_kind_recovery.yml
+
+- name: Exercise the startup hook with a MAC present before the ES attaches
+  vars:
+    test_mac: '02:00:5e:00:10:fe'
+    flush_line: '(?m)^ES_FDB_FLUSHED (?:\S+ )*{{ test_mac }}(?: |$)'
+  delegate_to: appliance-a
+  block:
+    - name: Reset the startup hook result
+      ansible.builtin.set_fact:
+        evpn_multihoming_test_flush_done: false
+
+    # Zebra can read the seeded MAC after the ES attaches. It then gives the MAC its ESI, the hook flushes
+    # nothing, and the attempt is repeated. A MAC left without an ESI fails at once.
+    - name: Restart FRR with the test MAC seeded until the startup hook flushes it
+      ansible.builtin.include_tasks: workload_flush_hook_attempt.yml
+      loop: "{{ range(8) | list }}"
+      loop_control:
+        label: attempt {{ item + 1 }}
+
+    # Once the test image includes https://github.com/FRRouting/frr/pull/24766,
+    # FRR can attach the seeded MAC to the ES without a flush. Revisit this assertion then.
+    - name: Verify the startup hook found the test MAC without an ESI and flushed it
+      ansible.builtin.assert:
+        that: evpn_multihoming_test_flush_done | bool
+        fail_msg: Zebra gave the test MAC its ESI before the startup hook ran in all 8 attempts.
+
+    # No host owns this MAC. Model a fresh learn after the flush, once the ES is local. About a second after the
+    # flush zebra installs the MAC again with the ESI, so a plain add can lose that race with "File exists".
+    - name: Relearn the test MAC on the restored access bond
+      ansible.builtin.command: bridge fdb replace {{ test_mac }} dev trunk-bond1 master vlan 100 dynamic
+      changed_when: true
+
+    - name: Verify the workload receives the restored appliance's Type-2 route for the relearned MAC
+      kubernetes.core.k8s_exec:
+        namespace: "{{ workload_speaker.metadata.namespace }}"
+        pod: "{{ workload_speaker.metadata.name }}"
+        container: frr
+        command: vtysh -c "show bgp l2vpn evpn route rd {{ failed_vtep }}:10100 mac {{ test_mac }} json"
+      delegate_to: "{{ inventory_hostname }}"
+      register: evpn_multihoming_test_relearned_mac_route
+      changed_when: false
+      # Allow for the 180-second access-port startup hold-down.
+      retries: 45
+      delay: 5
+      until: evpn_multihoming_test_relearned_mac_route.rc == 0 and esi in evpn_multihoming_test_relearned_mac_route.stdout
+
+  always:
+    - name: Remove the test MAC from the edge VLAN
+      ansible.builtin.command: bridge fdb del {{ test_mac }} dev trunk-bond1 master vlan 100
+      changed_when: false
+      failed_when: false
+
+    - name: Leave routing started on the restored appliance
+      ansible.builtin.systemd:
+        name: frr-container.service
+        state: started

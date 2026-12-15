@@ -1,0 +1,60 @@
+---
+# One attempt: restart FRR with the test MAC seeded before the ES attaches. Zebra can read the MAC after the
+# ES attaches and then gives it the ESI itself, so the hook flushes nothing; that case is retried by the caller.
+# Ansible evaluates a loop's include conditions before the included tasks run, so each attempt checks the
+# result flag itself and does nothing once an earlier attempt succeeded.
+- name: Restart FRR with the test MAC seeded and check the startup hook
+  when: not evpn_multihoming_test_flush_done | bool
+  block:
+    - name: Stop FRR before seeding the access bond
+      ansible.builtin.systemd:
+        name: frr-container.service
+        state: stopped
+
+    - name: Seed the edge VLAN with a non-permanent static MAC
+      ansible.builtin.command: bridge fdb replace {{ test_mac }} dev trunk-bond1 master vlan 100 static
+      changed_when: true
+
+    - name: Start FRR with its ES flush hook
+      ansible.builtin.systemd:
+        name: frr-container.service
+        state: started
+
+    - name: Identify this FRR startup in the journal
+      ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
+      register: evpn_multihoming_test_flush_start
+      changed_when: false
+
+    - name: Read the startup hook's flush line for the test MAC
+      ansible.builtin.command: journalctl -o cat _SYSTEMD_INVOCATION_ID={{ evpn_multihoming_test_flush_start.stdout }}
+      register: evpn_multihoming_test_flush_journal
+      changed_when: false
+      retries: 5
+      delay: 1
+      until: evpn_multihoming_test_flush_journal.stdout is search(flush_line)
+      failed_when: false
+
+    - name: Read the test MAC's state when the hook did not flush it
+      ansible.builtin.command: podman exec frr vtysh -c "show evpn mac vni 10100 mac {{ test_mac }} json"
+      register: evpn_multihoming_test_flush_mac
+      changed_when: false
+      when: evpn_multihoming_test_flush_journal.stdout is not search(flush_line)
+      retries: 5
+      delay: 2
+      # Zebra prints {} with rc 0 for a MAC it does not know yet.
+      until: evpn_multihoming_test_flush_mac.rc == 0 and test_mac in evpn_multihoming_test_flush_mac.stdout
+
+    - name: Fail when the hook left a test MAC without an ESI
+      vars:
+        mac: "{{ (evpn_multihoming_test_flush_mac.stdout | from_json).get(test_mac, {}) }}"
+      ansible.builtin.fail:
+        msg: >-
+          The startup hook did not flush {{ test_mac }} and zebra shows no ESI for it:
+          {{ evpn_multihoming_test_flush_mac.stdout }}
+      when:
+        - evpn_multihoming_test_flush_mac is not skipped
+        - not (mac.esi | default(''))
+
+    - name: Record whether the hook flushed the test MAC
+      ansible.builtin.set_fact:
+        evpn_multihoming_test_flush_done: "{{ evpn_multihoming_test_flush_mac is skipped }}"
