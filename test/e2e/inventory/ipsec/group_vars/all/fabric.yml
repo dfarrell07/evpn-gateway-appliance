@@ -1,6 +1,5 @@
 ---
-# Common values for the emulated multihoming fabric. Per-appliance underlay
-# addresses and ASNs remain in hosts.yml because they are intentionally unique.
+# Shared fabric settings for the IPsec scenario. Per-appliance addresses and ASNs are in hosts.yml.
 infra_relay_host: relay
 bgp:
   onprem_asn: 65044
