@@ -17,14 +17,18 @@ the appliance must reach.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
-`setup-cluster.sh setup <work_dir>` here; the scenario cleanup calls its
-`teardown`. The kubeconfig lands in the scenario's work dir and is passed to
-the execution environment so the peer discovery can read the API.
+`setup-cluster.sh setup <work_dir> <cluster-name>` here, deriving the cluster
+name `ega-<scenario>` from the scenario; the scenario cleanup calls its
+`teardown` with the same name. The kubeconfig lands in the scenario's work
+dir and is passed to the execution environment so the peer discovery can
+read the API.
 
 `kind.yaml` is the cluster: kube-proxy off, the default CNI off, and
-`service-lb-controller` disabled. `setup-cluster.sh` creates it as `ega-kind`
-with `kindest/node:v1.36.1` on `10.89.0.0/24`, with node addresses drawn from
-`10.89.0.128/25` so they stay clear of the transit gateway at `10.89.0.2`.
+`service-lb-controller` disabled. `setup-cluster.sh` names both the cluster
+and its podman network `ega-<scenario>` (via `KIND_EXPERIMENTAL_PODMAN_NETWORK`)
+and creates them with `kindest/node:v1.36.1` on `10.89.0.0/24`, with node
+addresses drawn from `10.89.0.128/25` so they stay clear of the transit
+gateway at `10.89.0.2`.
 The chart, CRDs, and frr-k8s manifest are baked in the CI image under
 `/opt/ega/e2e`. The chart pulls
 `ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu:master`. The host

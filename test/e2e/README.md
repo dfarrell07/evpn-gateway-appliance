@@ -216,6 +216,11 @@ sudo EGA_SCENARIOS=emulated EGA_STAGE=deploy test/e2e/run.sh
 sudo EGA_SCENARIOS=emulated EGA_STAGE=destroy test/e2e/run.sh
 ```
 
+Each kind-topology scenario's `ega-<scenario>` name is reserved to this lane on
+the shared runtime and names both the kind cluster and its podman network — do not
+use it for another cluster or network: `destroy` removes both by their exact names,
+running or stopped, whatever the work dir's kubeconfig and API state are.
+
 ## Transport scenarios
 
 `emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
