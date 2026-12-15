@@ -1,0 +1,73 @@
+---
+# Reload stress after network.evpn_gateway.deploy: alternate frr-reload between the
+# appliance's unconfigured baseline (what teardown applies) and its deployed
+# configuration, and fail if a reload fails or an FRR daemon restarts. Ends on the
+# deployed configuration, so later checks still apply.
+# EGA_RELOAD_ROUNDS sets the round count (two reloads each); EGA_RELOAD_LOAD starts that
+# many busy loops on each appliance during the rounds.
+- name: Stress frr-reload on each appliance
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  vars:
+    reload_rounds: "{{ lookup('ansible.builtin.env', 'EGA_RELOAD_ROUNDS') | default('20', true) | int }}"
+    reload_load: "{{ lookup('ansible.builtin.env', 'EGA_RELOAD_LOAD') | default('0', true) | int }}"
+  tasks:
+    - name: Require at least one round and no negative load
+      ansible.builtin.assert:
+        that:
+          - reload_rounds | int >= 1
+          - reload_load | int >= 0
+        fail_msg: "EGA_RELOAD_ROUNDS must be a positive integer and EGA_RELOAD_LOAD a non-negative one"
+
+    - name: Stress frr-reload, then remove the stress copies
+      block:
+        # /etc/frr is shared with the frr container, so these paths are the same inside it.
+        - name: Keep a copy of the deployed configuration
+          ansible.builtin.copy:
+            src: /etc/frr/desired/frr.conf
+            dest: /etc/frr/desired/stress-deploy.conf
+            remote_src: true
+            mode: "0644"
+
+        # The evpn_frr role's files/empty.conf, in the other collection; the unit test keeps them equal.
+        - name: Write the unconfigured baseline that teardown applies
+          ansible.builtin.copy:
+            dest: /etc/frr/desired/stress-teardown.conf
+            content: "frr defaults traditional\n!\nend\n"
+            mode: "0644"
+
+        - name: Alternate frr-reload between the two configurations
+          ansible.builtin.script: >-
+            reload_stress.py --rounds {{ reload_rounds }} --load {{ reload_load }}
+            --deploy /etc/frr/desired/stress-deploy.conf --teardown /etc/frr/desired/stress-teardown.conf
+          register: reload_stress
+          changed_when: true
+          failed_when: false
+
+        # Over SSH with a TTY, stderr joins stdout, so a traceback is not JSON: show it as text.
+        - name: Show the reload summary
+          ansible.builtin.debug:
+            msg: "{{ reload_stress.stdout | from_json if reload_stress.stdout is search('^\\s*\\{') else reload_stress.stdout }}"
+
+        - name: Require every reload to succeed with no FRR daemon restart
+          ansible.builtin.assert:
+            that:
+              - reload_stress.rc == 0
+            fail_msg: "frr-reload failed or an FRR daemon restarted (rc {{ reload_stress.rc }}); see the output above"
+      always:
+        - name: Remove the stress copies
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /etc/frr/desired/stress-deploy.conf
+            - /etc/frr/desired/stress-teardown.conf
+
+- name: Record the required result
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=reload-stress

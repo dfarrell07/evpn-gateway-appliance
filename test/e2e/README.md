@@ -45,6 +45,19 @@ run, and the lane fails if any scenario fails. Both runners forward `EGA_SCENARI
 `deploy` and `destroy` require exactly one explicitly selected scenario; discovery and
 multi-scenario runs must use the default `full` lifecycle.
 
+## FRR reload stress
+
+The `reload-stress` scenario deploys the emulated fabric, then on each appliance
+alternates `frr-reload.py --reload --overwrite` between the unconfigured baseline that
+teardown applies and the deployed configuration. It fails if a reload fails or an FRR
+daemon's PID changes, and reports the crash logs FRR wrote during the run. It ends on the
+deployed configuration, reruns the health checks, then tears down. Like every scenario it
+runs when `EGA_SCENARIOS` is unset, and a known FRR abort there fails the run.
+`EGA_RELOAD_ROUNDS` (default 20, two reloads each) sets the length. The mgmtd abort in FRR
+10.4.3 (`assert(txn->commit_cfg_req)` in `mgmt_txn.c`) shows up only under CPU load, so
+set `EGA_RELOAD_LOAD` to a number of busy loops per appliance (for example 4) when hunting
+it. `run.sh` passes both through; `run_remote.sh` does not.
+
 ## CORENET-7502 coverage boundary
 
 The `multihoming` scenario runs the collection's normal deploy playbook for

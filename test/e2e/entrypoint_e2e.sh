@@ -42,6 +42,7 @@ ee_playbook() {
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
 		-e ANSIBLE_HOST_PATTERN_MISMATCH=error \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
+		-e EGA_RELOAD_ROUNDS -e EGA_RELOAD_LOAD \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
 		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" \
