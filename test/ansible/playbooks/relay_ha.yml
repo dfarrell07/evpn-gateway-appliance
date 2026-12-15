@@ -10,9 +10,9 @@
     ha_speaker_pods: "{{ hostvars['localhost'].ha_speakers.resources }}"
     ha_probe_ip: "{{ hostvars['localhost'].ha_probe_ip }}"
     ha_appliances: "{{ groups['onprem_appliances'] }}"
+    ha_workload_ips: "{{ ha_speaker_pods | map(attribute='status.hostIP') | unique | list }}"
     ha_peer_ips: >-
-      {{ (ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list)
-         + (ha_speaker_pods | map(attribute='status.hostIP') | unique | list) }}
+      {{ (ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list) + ha_workload_ips }}
     ha_esi: '03:02:65:67:61:00:01:00:00:01'
     ha_probe_speaker: >-
       {{ ha_speaker_pods | selectattr('spec.nodeName', 'equalto', hostvars['localhost'].ha_probe.resources[0].spec.nodeName) | first }}
@@ -20,6 +20,15 @@
     ha_survivor: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
     ha_zero_loss: '(?:^|\s)0(?:[.]0+)?% packet loss(?:[,\s]|$)'
   tasks:
+    - name: Verify each workload BFD session is up before disconnecting the relay
+      ansible.builtin.command: podman exec frr vtysh -c "show bfd peer {{ item }} multihop json"
+      loop: "{{ ha_workload_ips }}"
+      register: workload_bfd_before
+      until: workload_bfd_before.rc == 0 and (workload_bfd_before.stdout | from_json).status | default('') == 'up'
+      retries: 15
+      delay: 2
+      changed_when: false
+
     - name: Exercise one abrupt relay link outage
       block:
         - name: Disconnect the relay from the fabric
@@ -109,9 +118,26 @@
             - workload_bgp.rc == 0
             - ha_peers.get(ha_stopped_relay.private_ip, {}).get('state') != 'Established'
             - ha_peers.get(hostvars[ha_survivor].private_ip, {}).get('pfxRcd', 0) | int > 0
-          # Workload sessions detect this fault with the BGP hold timer.
-          retries: 70
-          delay: 3
+          retries: 15
+          delay: 2
+          changed_when: false
+
+        - name: Verify BFD detected the outage at every workload speaker
+          kubernetes.core.k8s_exec:
+            kubeconfig: "{{ ha_kubeconfig }}"
+            namespace: "{{ item.metadata.namespace }}"
+            pod: "{{ item.metadata.name }}"
+            container: frr
+            command: vtysh -c "show bfd peer {{ ha_stopped_relay.private_ip }} multihop json"
+          delegate_to: localhost
+          become: false
+          register: lost_workload_bfd
+          loop: "{{ ha_speaker_pods }}"
+          loop_control:
+            label: "{{ item.metadata.name }}"
+          until: lost_workload_bfd.rc == 0 and (lost_workload_bfd.stdout | from_json).status | default('') == 'down'
+          retries: 15
+          delay: 2
           changed_when: false
 
         - name: Verify the probe speaker retains both appliance next hops for the segment

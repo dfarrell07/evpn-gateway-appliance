@@ -25,6 +25,10 @@ and let the role discover them: `frr_kubernetes_namespace` and
 `frr_kubernetes_label` must then be set, and the role reads running frr-k8s
 pods on the Ansible controller into `cloud_workload`.
 
+Set `evpn_cloud_infra_workload_bfd: true` to enable multihop BFD and use the
+relay's `private_ip` as the source for those sessions. Configure BFD on each
+workload peer too, and allow UDP port 4784 between the relay and workload peers.
+
 ## Health checks
 
 Use `tasks_from: health_check` to check an already configured relay without
