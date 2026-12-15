@@ -25,7 +25,6 @@ ExecStart=/usr/bin/podman run \
     --no-collector.accelerator
 ExecStop=/usr/bin/podman stop node_exporter
 # --init keeps node_exporter off PID 1, where it exits 2 on SIGTERM; podman run then exits 143.
-SuccessExitStatus=143
 
 [Install]
 WantedBy=multi-user.target
