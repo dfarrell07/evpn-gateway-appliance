@@ -53,8 +53,10 @@ multi-scenario runs must use the default `full` lifecycle.
 
 The `multihoming` scenario runs the collection's normal deploy playbook for
 both appliances, the relay, and the workload VTEP, then runs the multihoming
-assertions. It then tears down, checks the teardown, deploys again (the deploy's own
-health check must find the Type-4 routes and the expected DF role again) and tears down once more. Run both scenarios in the shared lane with:
+assertions. It then tears down, checks the teardown, deploys again, runs the multihoming
+assertions again (the Type-4 routes and the expected DF role must come back; bgpd keeps the
+local Ethernet segment across a teardown, so this fails until the product restarts FRR in the
+teardown) and tears down once more. Run both scenarios in the shared lane with:
 
 ```bash
 EGA_SCENARIOS=emulated,multihoming test/e2e/run_remote.sh
