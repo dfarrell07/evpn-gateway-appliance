@@ -26,8 +26,8 @@ Entry points, by how they are meant to be run:
 All are runner-agnostic — the same scripts work under a Prow test step or a GitHub Actions
 VM; the runner only provides env and collects artifacts.
 
-The e2e entrypoint discovers all `scenarios/*.env` definitions by default, in filename
-order. Set `EGA_SCENARIOS` to comma-separated names to select scenarios and their order
+The e2e entrypoint discovers all `scenarios/*.env` definitions by default (except those that set
+`EGA_OPT_IN=1`), in filename order. Set `EGA_SCENARIOS` to comma-separated names to select scenarios and their order
 (a single name selects just that scenario):
 
 ```bash
@@ -48,6 +48,20 @@ run, and the lane fails if any scenario fails. Both runners forward `EGA_SCENARI
 `EGA_STAGE`; scenario iteration and topology selection stay inside the entrypoint.
 `deploy` and `destroy` require exactly one explicitly selected scenario; discovery and
 multi-scenario runs must use the default `full` lifecycle.
+
+## FRR reload stress
+
+The `reload-stress` scenario deploys the emulated fabric, then on each appliance
+alternates `frr-reload.py --reload --overwrite` between the unconfigured baseline that
+teardown applies and the deployed configuration. It fails if a reload fails or an FRR
+daemon's PID changes, and reports the crash logs FRR wrote during the run. It ends on the
+deployed configuration, reruns the health checks, then tears down. It is opt-in
+(`EGA_OPT_IN=1` in its definition): a default run skips it and only `EGA_SCENARIOS=reload-stress`
+runs it, because a known FRR abort there fails the run. It is a periodic, not a PR check.
+`EGA_RELOAD_ROUNDS` (default 20, two reloads each) sets the length. The mgmtd abort in FRR
+10.4.3 (`assert(txn->commit_cfg_req)` in `mgmt_txn.c`) shows up only under CPU load, so
+set `EGA_RELOAD_LOAD` to a number of busy loops per appliance (for example 4) when hunting
+it. `run.sh` passes both through; `run_remote.sh` does not.
 
 ## CORENET-7502 coverage boundary
 

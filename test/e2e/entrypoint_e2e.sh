@@ -3,7 +3,7 @@
 # launched by run.sh with the host runtime socket mounted, so containerlab's node
 # containers are siblings on the host runtime with the host kernel.
 #
-# EGA_SCENARIOS selects comma-separated names under scenarios/ (default: all *.env files).
+# EGA_SCENARIOS selects comma-separated names under scenarios/ (default: all *.env files except opt-in ones).
 # Each scenario gets its own lab, work directory and artifact directory.
 # Stages (EGA_STAGE); deploy/destroy require one explicit EGA_SCENARIOS name:
 #   full     deploy the fabric (containerlab + the collection's deploy.yml), validate, tear down.
@@ -55,6 +55,7 @@ ee_playbook() {
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
 		-e ANSIBLE_HOST_PATTERN_MISMATCH=error \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
+		-e EGA_RELOAD_ROUNDS -e EGA_RELOAD_LOAD \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
 		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" \
@@ -244,6 +245,9 @@ else
 	shopt -s nullglob
 	scenarios=()
 	for scenario_file in "${self_dir}/scenarios/"*.env; do
+		# A stress scenario that is too long or too load-sensitive for every run sets EGA_OPT_IN=1
+		# and runs only when named in EGA_SCENARIOS.
+		! grep -q '^EGA_OPT_IN=1$' "$scenario_file" || continue
 		scenario="${scenario_file##*/}"
 		scenarios+=("${scenario%.env}")
 	done
