@@ -21,7 +21,7 @@ def learned(route, vtep):
                for path in route["paths"])
 
 
-def check_session(neighbors, rib, state, route_state, peer, local, remote, gateway_key, stretches):
+def check_session(neighbors, rib, fdb, state, route_state, peer, local, remote, gateway_key, stretches):
     neighbor = neighbors[peer]
     observed = neighbor["bgpState"]
     if state == "up":
@@ -44,6 +44,10 @@ def check_session(neighbors, rib, state, route_state, peer, local, remote, gatew
         if route_state == "down":
             if any(prefix.startswith("[") for prefix in routes):
                 raise ValueError(f"{rd}: routes still present after shutdown: {list(routes)}")
+            # The table can be empty while the kernel still forwards to the far VTEP.
+            left = [row for row in fdb if row["ifname"] == f"vxlan{vni}" and row.get("dst") == remote]
+            if left:
+                raise ValueError(f"vxlan{vni}: FDB rows to {remote} remain after shutdown: {left}")
             continue
         imet = f"[3]:[0]:[32]:[{remote}]"
         gateway = stretch[gateway_key]
@@ -96,7 +100,7 @@ if __name__ == "__main__":
         rib = vtysh("show bgp l2vpn evpn json")
         if mode == "session":
             route_state, peer, local, remote, gateway_key, stretches = args
-            check_session(vtysh(f"show bgp neighbors {peer} json"), rib,
+            check_session(vtysh(f"show bgp neighbors {peer} json"), rib, read_json("bridge", "-j", "fdb", "show"),
                           state, route_state, peer, local, remote, gateway_key, json.loads(stretches))
         elif mode == "host":
             vtep, vni, mac, ip = args
