@@ -191,6 +191,11 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
   `deploy` and `destroy` require `EGA_SCENARIOS` to name exactly one scenario explicitly,
   even if discovery would find only one definition. Other combinations fail before any lab changes.
+- `EGA_REPEAT` — run each scenario's playbook sequence this many times in the same lab
+  (default 1, `full` only). The `emulated` sequence ends in teardown and its checks, so
+  `EGA_REPEAT=5` deploys and tears down five times; each pass must report every required
+  result. A sequence that does not end in `teardown_check` (such as `kind`'s, or a
+  caller's `EGA_PLAYBOOKS`) rejects a repeat. `run.sh` passes it through; `run_remote.sh` does not.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
   unset → use the baked `/src`; the image is the artifact under test in CI).
 - `EGA_RUNTIME_SOCK` — host podman socket (default `/run/podman/podman.sock`).
