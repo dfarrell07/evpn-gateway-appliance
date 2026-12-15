@@ -145,8 +145,13 @@ def main(args):
         text = sys.stdin.read()
         print(text, end="")
         fail(judge_batch(text))
+    # --no-warmup, first: count one batch from the first packet, for a check that must see recovery without help.
+    warmup_wanted = args[:1] != ["--no-warmup"]
+    args = args if warmup_wanted else args[1:]
     directory = grace = None
     if args[:1] == ["--sample"] and args[2:3] == ["--bound"]:
+        if not warmup_wanted:
+            sys.exit("--no-warmup applies to a batch, not to --sample")
         directory, bound, args = args[1], float(args[3]), args[4:]
         if args[:1] == ["--grace"]:
             grace, args = float(args[1]), args[2:]
@@ -159,7 +164,7 @@ def main(args):
         fail(judge_sample(lines, last, bound, resumed, grace))
 
     replied = False
-    for attempt in range(20):
+    for attempt in range(20 if warmup_wanted else 0):
         warmup = subprocess.run([*prefix, "-c", "2", *args], capture_output=True, text=True)
         if warmup.returncode == 0:
             replied = True
@@ -168,7 +173,7 @@ def main(args):
         if attempt < 19:
             time.sleep(1)
     # Duplicates that never stop go on to the batch, which reports and fails them.
-    if not replied:
+    if warmup_wanted and not replied:
         fail("no reply to 20 probes")
     batch = subprocess.run([*prefix, "-c", "5", *args], stdout=subprocess.PIPE, text=True)
     print(batch.stdout, end="")

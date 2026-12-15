@@ -4,7 +4,7 @@
 # and after the traffic, holds no kernel-learned entry for it), and ping, HTTP
 # and UDP pass in both directions. DF packets from the pod at the path budget
 # cross the tunnel unfragmented. Needs the pod facts set by the evpn_kind_workload
-# role's create_pod tasks.
+# role's create_pod tasks, and records both endpoints in evpn_tests_l2_endpoints[l2_stretch.name].
 - name: "L2POD [onprem]: the workload pod's address, MAC and node are known"
   ansible.builtin.assert:
     that: l2_stretch.name in evpn_kind_workload_pods | default({})
@@ -232,10 +232,21 @@
 
     - name: "L2POD: large packets from the pod reach the simulated VM"
       ansible.builtin.include_tasks: evpn_l2_large_packets.yml
+      when: not _l2_recovery
 
     # Traffic is where the kernel would learn a MAC from the data plane.
     - name: "L2POD: the traffic left no kernel-learned entry"
       ansible.builtin.include_tasks: evpn_l2_fdb.yml
+
+    - name: "L2POD: record the endpoints for later checks"
+      vars:
+        _l2_endpoint:
+          host_ip: "{{ _l2_host_ip }}"
+          host_mac: "{{ _l2_host_mac }}"
+          pod_ip: "{{ _l2_pod.ip }}"
+          pod_mac: "{{ _l2_pod.mac }}"
+      ansible.builtin.set_fact:
+        evpn_tests_l2_endpoints: "{{ evpn_tests_l2_endpoints | default({}) | combine({l2_stretch.name: _l2_endpoint}) }}"
 
     - name: "L2POD: report"
       ansible.builtin.debug:

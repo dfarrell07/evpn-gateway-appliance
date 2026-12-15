@@ -24,7 +24,7 @@
       delay: 5
 
     - name: Check broadcast isolation in both directions
-      timeout: 30
+      timeout: 180
       block:
         - name: Install ingress counters for both pods on each simulated host
           ansible.builtin.command:

@@ -44,12 +44,18 @@ the SHA-256 of `/etc/wireguard/wg0.conf`, the SHA-256 of the private key in it a
 `kind_day2_verify` fails if any differs, which a key rotation, a rewritten config or a tunnel
 restart would cause.
 
+`network.evpn_gateway_test.kind_cudn_lifecycle` then deletes the production CUDN. The appliance
+must forget the workload VTEPs in its VNI and keep staging's. The CUDN is recreated from the
+definition the cluster held, and numbered pings from staging's simulated host to a staging
+pod run throughout and may lose none. `evpn_routes` then runs again, and the pre-crash check
+of `kind_restarts` below proves traffic on the recreated CUDN.
+
 `network.evpn_gateway_test.kind_restarts` finally kills FRR on the appliance and then on the
 relay. Both run BGP graceful restart, so their peers keep stale routes while the new FRR comes
 up. After each crash every new session must be Established with prefixes received and the
 health check must pass. The relay must again select each simulated host's route from the
 restarted appliance, and both stretches must pass the reachability checks on non-stale routes
-with no warm-up packet and no new ARP from the simulated hosts.
+with no scripted ARP and no warm-up packet from the simulated hosts.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
