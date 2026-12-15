@@ -36,6 +36,12 @@ From the repository root, `make nested-ci-appliance-image` builds `localhost/evp
 make nested-ci-appliance-image FRR_IMAGE=<frr image>@sha256:<digest>
 ```
 
+A build reuses cached layers; set `NO_CACHE=1` to rebuild every one. As an opt-in check that is not part of `make check`, `make appliance-frr-check` reads the FRR version from the payload's libfrr (`image/tools/payload-frr-version.py`) and fails unless it equals the version that `FRR_IMAGE` (or the Containerfile default) runs. It compares versions only; it does not prove the payload is that image. It checks `localhost/evpn-appliance-rhel10:nested-ci` unless `CHECK_IMAGE` names another image, and reads `FRR_IMAGE` with the same registry auth file as the build. It relies on libfrr carrying `FRRouting/X.Y.Z`, as the default 4.22 image (10.4.3) and later builds do.
+
+```bash
+make appliance-frr-check FRR_IMAGE=<frr image>@sha256:<digest>
+```
+
 The child image copies `storage.conf` to `/etc/containers/storage.conf.d/99-evpn-vfs.conf` so nested Podman uses vfs. The appliance image does not contain that file. The smoke does not mount it.
 
 These are two programs. They both ask whether the embedded FRR and node-exporter images run. They start those images in different places, so they do not share a runner.
