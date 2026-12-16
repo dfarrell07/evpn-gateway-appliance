@@ -1,0 +1,24 @@
+---
+all:
+  vars:
+    ansible_connection: ssh
+    ansible_ssh_executable: /bin/false
+    evpn_transport_type: "{{ _relay_test_transport | default('direct-connect') }}"
+    evpn_bgp_workload_asn: 65200
+    evpn_stretches:
+      - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
+  children:
+    onprem:
+      hosts:
+        appliance:
+          evpn_trunk_interface: eth1
+          evpn_bgp_ip: 10.44.44.1
+          evpn_bgp_asn: 65044
+    cloud_infra:
+      hosts:
+        relay-a:
+          evpn_bgp_ip: 10.100.0.1
+          evpn_bgp_asn: 65100
+        relay-b:
+          evpn_bgp_ip: 10.100.1.1
+          evpn_bgp_asn: 65100

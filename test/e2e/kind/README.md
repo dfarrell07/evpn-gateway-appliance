@@ -17,9 +17,10 @@ the appliance must reach.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
-`setup-cluster.sh setup <work_dir> <cluster-name>` here, deriving the cluster
-name `ega-<scenario>` from the scenario; the scenario cleanup calls its
-`teardown` with the same name. The kubeconfig lands in the scenario's work
+`setup-cluster.sh setup <work_dir> <cluster-name> <relay-peers-json>` here, deriving
+the cluster name `ega-<scenario>` from the scenario and reading the relays'
+`evpn_bgp_ip` and `evpn_bgp_asn` values from the scenario inventory; the scenario cleanup calls its `teardown`
+with the same name. The kubeconfig lands in the scenario's work
 dir and is passed to the execution environment so the peer discovery can
 read the API.
 
@@ -43,8 +44,12 @@ the production CUDN, and the route advertisement.
 Containerlab runs the appliance, the relay (`10.100.0.1`), and the transit
 gateway. The transit gateway's eth1 is attached to the `ega-kind-br` bridge.
 The relay routes `10.89.0.0/24` at the gateway. `group_vars` sets
-`evpn_aws_workload_vpc_cidr` to that prefix. The deploy skips the nodes' post-deploy
-stage (see the topology header). The scenario's playbooks run
+`evpn_aws_workload_vpc_cidr` to that prefix. The scenario's playbooks run
 `network.evpn_gateway_test.simulate` so the appliance gets `trunk0`, then
 `network.evpn_gateway.deploy`, which discovers the frr-k8s pods in
 `frr-k8s-system` (`evpn_bgp_workload_namespace` in the kind group_vars).
+
+The `multihoming` scenario uses the same cluster bootstrap with both relay
+addresses. Its Ansible test creates a pod on the production stretch (VLAN 100)
+and checks the Ethernet Segment and edge MAC routes in the FRR-K8s speaker
+on that pod's node. Each scenario gets its own cluster lifecycle.

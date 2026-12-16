@@ -13,3 +13,7 @@ _evpn_onprem_appliance_evpn_peer: >-
   {{ _evpn_onprem_appliance_relay.evpn_wireguard_tunnel_ip | ansible.utils.ipaddr('address')
      if evpn_transport_type == 'wireguard' else _evpn_onprem_appliance_relay.evpn_bgp_ip }}
 _evpn_onprem_appliance_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'evpn_bgp_ip') | list }}"
+# Routed relay peers use each relay's BGP address. WireGuard uses its tunnel address.
+_evpn_onprem_appliance_relay_peers: >-
+  {{ [_evpn_onprem_appliance_evpn_peer] if evpn_transport_type == 'wireguard'
+     else groups['cloud_infra'] | map('extract', hostvars, 'evpn_bgp_ip') | list }}

@@ -3,11 +3,12 @@
 # CI image with the host runtime socket, so kind's node containers, the podman
 # network, and the host kernel modules are all host-side.
 #
-# usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]
+# usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> <relay-peers-json|auto>
 #
 # setup creates the podman network (the containerlab bridge node ega-kind-br),
 # the kind cluster, and the ovn-kubernetes chart with frr-k8s and the EVPN
-# VTEP/CUDN/route advertisements. The kubeconfig lands in <work_dir>/kubeconfig.
+# VTEP/CUDN/route advertisements. The kubeconfig lands in <work_dir>/kubeconfig;
+# it renders one frr-k8s neighbor per relay address and ASN passed on setup.
 # teardown removes the cluster and the network; the trailing auto mode is the
 # entrypoint trap's, marker-gated so it only removes what this run created.
 set -euo pipefail
@@ -15,9 +16,9 @@ set -euo pipefail
 # kind's node containers are siblings on the host runtime; without this kind looks for docker.
 export KIND_EXPERIMENTAL_PROVIDER=podman
 
-cmd="${1:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]}"
-work_dir="${2:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]}"
-cluster="${3:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> [auto]}"
+cmd="${1:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> <relay-peers-json|auto>}"
+work_dir="${2:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> <relay-peers-json|auto>}"
+cluster="${3:?usage: setup-cluster.sh <setup|teardown> <work_dir> <cluster-name> <relay-peers-json|auto>}"
 mode="${4:-}"
 self_dir="$(cd "$(dirname "$0")" && pwd)"
 
@@ -31,8 +32,6 @@ kubeconfig="${work_dir}/kubeconfig"
 kind_prefix=10.89.0.0/24
 kind_tgw_ip=10.89.0.2
 kind_bridge=ega-kind-br
-# The relay's infra-VPC address, also in the kind inventory group_vars.
-relay_private_ip=10.100.0.1
 
 teardown() {
 	# Explicit destroy ignores markers (a wiped work dir must not strand the lab); the auto cleanup stays marker-gated.
@@ -71,7 +70,7 @@ case "$cmd" in
 		exit 0
 		;;
 	setup)
-		[ -z "$mode" ] || { echo "setup-cluster: setup takes no mode argument" >&2; exit 2; }
+		relay_peers="${mode:?setup-cluster: setup requires relay peers}"
 		# Markers are strictly per-run: never inherit an earlier run's, or the
 		# trap's auto cleanup would remove that run's lab on this run's failure.
 		rm -f "${work_dir}/kind-cluster" "${work_dir}/kind-network"
@@ -223,8 +222,16 @@ echo ">> frr-k8s ready"
 rollout frr-k8s-system deployment/frr-k8s-statuscleaner 180s
 rollout frr-k8s-system daemonset/frr-k8s-daemon 180s
 
-sed "s/RELAY_PRIVATE_IP/${relay_private_ip}/g" \
-	"${self_dir}/manifests/frrconfiguration.yml" > "${work_dir}/frrconfiguration.yml"
+# Keep the yq variable references literal.
+# shellcheck disable=SC2016
+EGA_KIND_RELAY_PEERS="$relay_peers" yq '
+  .spec.bgp.routers[0].neighbors[0] as $neighbor |
+  env(EGA_KIND_RELAY_PEERS) as $relays |
+  .spec.bgp.routers[0].neighbors =
+    ($relays | map($neighbor * .)) |
+  with(.spec.bgp | select(($relays | length) == 2);
+    .bfdProfiles = [{"name": "relay-ha"}] | .routers[0].neighbors[].bfdProfile = "relay-ha")
+' "${self_dir}/manifests/frrconfiguration.yml" > "${work_dir}/frrconfiguration.yml"
 kubectl --kubeconfig "$kubeconfig" apply -f "${work_dir}/frrconfiguration.yml"
 kubectl --kubeconfig "$kubeconfig" -n frr-k8s-system wait --for=condition=Ready pod -l app=frr-k8s --timeout=180s
 

@@ -67,13 +67,14 @@
       delegate_to: appliance-a
       when: appliance_outage
 
-    - name: Verify the expected BFD state on the relay
+    - name: Verify the expected BFD state on each relay
       vars:
         expected_bfd_status: "{{ ['down', 'absent'] if appliance_outage else ['up'] }}"
       ansible.builtin.command: >-
         podman exec frr vtysh -c
-        "show bfd peer {{ failed_vtep }} multihop local-address {{ hostvars[groups['cloud_infra'] | first].evpn_bgp_ip }} json"
-      delegate_to: relay
+        "show bfd peer {{ failed_vtep }} multihop local-address {{ hostvars[item].evpn_bgp_ip }} json"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['cloud_infra'] }}"
       register: evpn_multihoming_test_failed_bfd
       changed_when: false
       retries: 15
@@ -92,7 +93,11 @@
         surviving_routes: >-
           {{ routes | dict2items | selectattr('key', 'match', '^' ~ (surviving_vtep | regex_escape) ~ ':')
              | map(attribute='value') | list | to_json }}
-      ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn route type 1 json"
+      kubernetes.core.k8s_exec:
+        namespace: "{{ workload_speaker.metadata.namespace }}"
+        pod: "{{ workload_speaker.metadata.name }}"
+        container: frr
+        command: vtysh -c "show bgp l2vpn evpn route type 1 json"
       register: evpn_multihoming_test_es_ad_routes
       changed_when: false
       retries: 20
@@ -104,14 +109,97 @@
         - per_es_prefix in surviving_routes
       when: not appliance_outage
 
-    - name: Verify convergence and traffic through the surviving appliance
-      ansible.builtin.include_tasks: multihoming_failover.yml
+    - name: Wait for the surviving appliance to become DF
+      vars:
+        segment: "{{ evpn_multihoming_test_surviving_es.stdout | from_json }}"
+      ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ esi }} json"
+      delegate_to: appliance-b
+      register: evpn_multihoming_test_surviving_es
+      changed_when: false
+      retries: 25
+      delay: 2
+      until:
+        - "'operUp' in segment.flags | default([])"
+        - "'df' in segment.flags | default([])"
+
+    - name: Prime the overlay path so the surviving appliance learns the source
+      kubernetes.core.k8s_exec:
+        namespace: ega-evpn
+        pod: ha-probe
+        command: ping -c 1 -W 1 {{ edge_ip }}
+      register: evpn_multihoming_test_overlay_probe
+      changed_when: false
+      retries: 25
+      delay: 1
+      until: evpn_multihoming_test_overlay_probe.rc == 0
+
+    - name: Require the surviving appliance's EVPN MAC advertisement
+      kubernetes.core.k8s_exec:
+        namespace: "{{ workload_speaker.metadata.namespace }}"
+        pod: "{{ workload_speaker.metadata.name }}"
+        container: frr
+        command: vtysh -c "show bgp l2vpn evpn route rd {{ surviving_vtep }}:10100 mac {{ edge_mac }} json"
+      register: evpn_multihoming_test_surviving_mac_route
+      changed_when: false
+      retries: 20
+      delay: 2
+      until: evpn_multihoming_test_surviving_mac_route.rc == 0 and surviving_vtep in evpn_multihoming_test_surviving_mac_route.stdout and esi in evpn_multihoming_test_surviving_mac_route.stdout
+
+    - name: Wait for the exact edge MAC to resolve to the segment or the surviving appliance
+      vars:
+        mac: "{{ (evpn_multihoming_test_edge_mac_state.stdout | from_json).get(edge_mac, {}) }}"
+      kubernetes.core.k8s_exec:
+        namespace: "{{ workload_speaker.metadata.namespace }}"
+        pod: "{{ workload_speaker.metadata.name }}"
+        container: frr
+        command: vtysh -c "show evpn mac vni 10100 mac {{ edge_mac }} json"
+      register: evpn_multihoming_test_edge_mac_state
+      changed_when: false
+      # The ES read below checks the active VTEPs separately from the MAC lookup.
+      retries: 20
+      delay: 2
+      until:
+        - mac.type | default('') == 'remote'
+        - mac.remoteVtep | default('') == surviving_vtep or mac.esi | default('') == esi
+
+    - name: Verify the Ethernet Segment has only the surviving active next hop
+      vars:
+        next_hops: >-
+          {{ (evpn_multihoming_test_overlay_es.stdout | from_json).vteps | default([])
+             | selectattr('nexthopId', 'defined') | map(attribute='vtep') | list }}
+      kubernetes.core.k8s_exec:
+        namespace: "{{ workload_speaker.metadata.namespace }}"
+        pod: "{{ workload_speaker.metadata.name }}"
+        container: frr
+        command: vtysh -c "show evpn es {{ esi }} json"
+      register: evpn_multihoming_test_overlay_es
+      changed_when: false
+      retries: 20
+      delay: 2
+      until: next_hops == [surviving_vtep]
+
+    - name: Verify zero-loss VXLAN traffic after convergence
+      kubernetes.core.k8s_exec:
+        namespace: ega-evpn
+        pod: ha-probe
+        command: ping -c 5 -W 1 {{ edge_ip }}
+      register: evpn_multihoming_test_failover_ping
+      changed_when: false
+      failed_when: evpn_multihoming_test_failover_ping.rc != 0 or evpn_multihoming_test_failover_ping.stdout is not search(ping_ok)
+
+    - name: Verify zero-loss VXLAN traffic initiated by the edge after convergence
+      ansible.builtin.command: ping -c 5 -W 1 -I edge-br.100 {{ workload_ip }}
+      delegate_to: edge-host
+      register: evpn_multihoming_test_edge_failover_ping
+      changed_when: false
+      failed_when: evpn_multihoming_test_edge_failover_ping.rc != 0 or evpn_multihoming_test_edge_failover_ping.stdout is not search(ping_ok)
 
     - name: Verify appliance A's BGP session stays established during access failure
       vars:
         peer: "{{ (evpn_multihoming_test_access_bgp.stdout | from_json).get('ipv4Unicast', {}).get('peers', {}).get(failed_vtep, {}) }}"
       ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
-      delegate_to: relay
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['cloud_infra'] }}"
       register: evpn_multihoming_test_access_bgp
       changed_when: false
       failed_when: peer.state | default('') != 'Established'
@@ -142,13 +230,12 @@
 
     - name: Restore the test topology's static routes after bringing the uplink back
       ansible.builtin.command: >-
-        ip route replace {{ item }} via 10.44.44.2 dev {{ uplink_link }}
+        ip route replace {{ item }} via 10.44.44.254 dev {{ uplink_link }}
       delegate_to: appliance-a
       changed_when: true
       loop:
-        - 10.44.44.4/30
-        - 10.100.0.0/24
-        - 10.200.0.0/24
+        - "{{ hostvars['appliance-a'].evpn_aws_infra_vpc_cidr }}"
+        - "{{ hostvars['appliance-a'].evpn_aws_workload_vpc_cidr }}"
       when: appliance_outage
 
     - name: Restart routing on the restored appliance
@@ -159,4 +246,4 @@
       when: appliance_outage
 
 - name: Verify control and data plane recovery after link restoration
-  ansible.builtin.include_tasks: multihoming_recovery.yml
+  ansible.builtin.include_tasks: multihoming_kind_recovery.yml

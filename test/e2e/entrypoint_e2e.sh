@@ -201,7 +201,11 @@ run_scenario() (
 
 	if [ "$needs_kind" = "true" ]; then
 		# Fully configured kind cluster; its kubeconfig feeds the peer discovery.
-		"${self_dir}/kind/setup-cluster.sh" setup "${EGA_WORK_DIR}" "$kind_cluster"
+		# FIXME: To be removed: do not overload e2e orchestration with test fixtures.
+		relay_peers="$(yq -e -o=json -I=0 '
+			[.all.children.cloud_infra.hosts[] | {"address": .evpn_bgp_ip, "asn": .evpn_bgp_asn}]
+		' "${inventory_src}/hosts.yml")"
+		"${self_dir}/kind/setup-cluster.sh" setup "${EGA_WORK_DIR}" "$kind_cluster" "$relay_peers"
 	fi
 
 	echo ">> containerlab deploy: $topo"

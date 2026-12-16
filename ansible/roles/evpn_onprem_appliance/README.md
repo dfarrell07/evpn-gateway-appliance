@@ -235,3 +235,7 @@ yielding ESI `03:02:65:67:61:00:01:00:00:01`. The anycast SVI MAC is
 Use direct-connect with a unique `evpn_bgp_ip` and `evpn_bgp_asn` on
 each host. The role discovers the uplink from the route to `_evpn_onprem_appliance_evpn_peer`.
 The relay derives the appliance neighbors from inventory and enables BFD.
+
+The appliance validator currently requires one relay in `cloud_infra`. Relay
+pair configuration uses each host's `evpn_bgp_ip` and `evpn_bgp_asn` and enables
+BFD. AWS VPN peers must be reachable within `evpn_aws_infra_vpc_cidr`.

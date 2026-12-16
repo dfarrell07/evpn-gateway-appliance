@@ -26,7 +26,6 @@ exit
 !
 {% endfor %}
 {% endif %}
-{% set evpn_peer = _evpn_onprem_appliance_evpn_peer %}
 {% if evpn_transport_type == 'aws_vpn' %}
 ip prefix-list EGA-AWS-OUT seq 5 permit {{ evpn_bgp_ip }}/32
 ip prefix-list EGA-AWS-IN seq 5 permit {{ evpn_aws_infra_vpc_cidr | default('10.100.0.0/16') }}
@@ -52,15 +51,18 @@ router bgp {{ evpn_bgp_asn }}
  neighbor {{ t.aws_inside_ip }} graceful-restart-disable
 {% endfor %}
 {% endif %}
- neighbor {{ evpn_peer }} remote-as {{ _evpn_onprem_appliance_relay.evpn_bgp_asn }}
+{% for relay in groups['cloud_infra'] %}
+{% set evpn_peer = _evpn_onprem_appliance_relay_peers[loop.index0] %}
+ neighbor {{ evpn_peer }} remote-as {{ hostvars[relay].evpn_bgp_asn }}
  neighbor {{ evpn_peer }} description infra-relay
-{% if _evpn_onprem_appliance_multihoming %}
+{% if _evpn_onprem_appliance_multihoming or _evpn_onprem_appliance_relay_peers | length == 2 %}
  neighbor {{ evpn_peer }} bfd
 {% endif %}
 {% if evpn_transport_type in ['aws_vpn', 'direct-connect'] %}
  neighbor {{ evpn_peer }} ebgp-multihop 4
  neighbor {{ evpn_peer }} update-source {{ evpn_bgp_ip }}
 {% endif %}
+{% endfor %}
  !
  address-family ipv4 unicast
   network {{ evpn_bgp_ip }}/32
@@ -72,14 +74,18 @@ router bgp {{ evpn_bgp_asn }}
   neighbor {{ t.aws_inside_ip }} soft-reconfiguration inbound
 {% endfor %}
 {% else %}
+{% for evpn_peer in _evpn_onprem_appliance_relay_peers %}
   neighbor {{ evpn_peer }} activate
   neighbor {{ evpn_peer }} soft-reconfiguration inbound
+{% endfor %}
 {% endif %}
  exit-address-family
  !
  address-family l2vpn evpn
+{% for evpn_peer in _evpn_onprem_appliance_relay_peers %}
   neighbor {{ evpn_peer }} activate
   neighbor {{ evpn_peer }} maximum-prefix {{ evpn_bgp_max_prefix | default(1000) }}
+{% endfor %}
   advertise-all-vni
 {% for s in evpn_stretches %}
 {% set vni = 10000 + s.vlan %}

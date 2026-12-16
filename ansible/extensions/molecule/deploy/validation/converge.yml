@@ -72,3 +72,22 @@
         fail_msg: >-
           The shared IPsec selector did not pass preflight and reach the SSH safety barrier:
           {{ _shared_transport_deploy.stdout }} {{ _shared_transport_deploy.stderr }}
+
+    - name: Verify the product preflight requires exactly one relay
+      ansible.builtin.command:
+        argv:
+          - ansible-playbook
+          - -i
+          - "{{ playbook_dir }}/relay_inventory.yml"
+          - network.evpn_gateway.preflight
+          - --extra-vars
+          - "{{ {'_relay_test_transport': item} | to_json }}"
+      environment:
+        ANSIBLE_NOCOLOR: "1"
+        ANSIBLE_STDOUT_CALLBACK: default
+      loop: [direct-connect, aws_vpn]
+      register: _relay_preflight
+      changed_when: false
+      failed_when: >-
+        _relay_preflight.rc == 0 or
+        'Define exactly one relay host in cloud_infra.' not in (_relay_preflight.stdout ~ _relay_preflight.stderr)

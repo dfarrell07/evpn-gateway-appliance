@@ -1,1 +1,22 @@
-../../../multihoming/group_vars/all.yml
+---
+# Workload gateway addresses and VLAN settings for the IPsec fabric.
+evpn_stretches:
+  - vlan: 100
+    name: production
+    subnet: 10.42.1.0/24
+    onprem_gateway: 10.42.1.1
+  - vlan: 200
+    name: staging
+    subnet: 10.42.2.0/24
+    onprem_gateway: 10.42.2.1
+  - vlan: 300
+    name: management
+    subnet: 10.42.3.0/24
+    onprem_gateway: 10.42.3.1
+
+evpn_test_workload_gateway_ips:
+  production: 10.42.1.2
+  staging: 10.42.2.2
+  management: 10.42.3.2
+
+evpn_bgp_workload_asn: 65200

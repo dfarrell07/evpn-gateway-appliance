@@ -18,6 +18,10 @@ router bgp {{ evpn_bgp_asn }}
  neighbor {{ hostvars[host].evpn_bgp_ip }} remote-as {{ evpn_bgp_workload_asn }}
  neighbor {{ hostvars[host].evpn_bgp_ip }} description {{ host }}
  neighbor {{ hostvars[host].evpn_bgp_ip }} ebgp-multihop 4
+{% if evpn_cloud_infra_workload_bfd | default(false) | bool %}
+ neighbor {{ hostvars[host].evpn_bgp_ip }} update-source {{ evpn_bgp_ip }}
+ neighbor {{ hostvars[host].evpn_bgp_ip }} bfd
+{% endif %}
 {% endfor %}
  !
 {% for peer in _evpn_cloud_infra_onprem_peers %}
@@ -25,6 +29,9 @@ router bgp {{ evpn_bgp_asn }}
  neighbor {{ peer.ip }} description {{ peer.name }}
 {% if evpn_transport_type in ['aws_vpn', 'direct-connect'] %}
  neighbor {{ peer.ip }} ebgp-multihop 4
+{% if groups.get('cloud_infra', []) | length == 2 %}
+ neighbor {{ peer.ip }} update-source {{ evpn_bgp_ip }}
+{% endif %}
 {% endif %}
 {% if peer.bfd %}
  neighbor {{ peer.ip }} bfd

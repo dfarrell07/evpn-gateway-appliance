@@ -1,16 +1,14 @@
 ---
-# CORENET-7502 emulated all-active multihoming lane.
-# The edge host terminates one two-link LACP bundle spanning both appliance
-# VTEPs. Each appliance contributes one link to that ESI-LAG through its
-# single-member bond. A separate relay carries the EVPN control plane, which
-# is required to exercise Type-1/Type-4 Ethernet-Segment state.
-# The TGW routes between separate appliance uplinks, the relay's infra VPC,
-# and the workload VPC; there is no direct appliance-to-relay link.
+# Two multihomed appliances and two EVPN relays on a shared underlay.
+# The edge terminates a two-link LACP bundle across both appliance VTEPs.
+# The TGW routes VXLAN directly between the appliances and kind.
+# Relays must not reach kind through the management network when the fabric link is down.
 name: ega-multihoming
 
 mgmt:
   network: clab
   ipv4-subnet: 172.20.20.0/24
+
 topology:
   defaults:
     kind: linux
@@ -23,66 +21,84 @@ topology:
     binds:
       - ${EGA_SSH_PUBKEY}:/root/.ssh/authorized_keys:ro
   nodes:
+    ega-kind-br:
+      kind: bridge
     appliance-a:
-      mgmt-ipv4: 172.20.20.21
+      mgmt-ipv4: 172.20.20.11
+      binds:
+        - ./nm-unmanaged-underlay.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-underlay.conf:ro
       exec:
-        # Match the package-manager fact of a booted bootc appliance.
         - touch /run/ostree-booted
-        - timeout 20 bash -c 'until nmcli dev set eth2 managed no; do sleep 1; done'
-        - bash -ec 'ip addr replace 10.44.44.1/30 dev eth2; ip link set eth2 up; ip route replace 10.44.44.4/30 via 10.44.44.2; ip route replace 10.100.0.0/24 via 10.44.44.2; ip route replace 10.200.0.0/24 via 10.44.44.2'
+        - ip addr replace 10.44.44.1/24 dev eth2
+        - ip link set eth2 up
+        - ip route replace 10.89.0.0/24 via 10.44.44.254
+        - ip route replace 10.100.0.0/16 via 10.44.44.254
     appliance-b:
-      mgmt-ipv4: 172.20.20.22
+      mgmt-ipv4: 172.20.20.12
+      binds:
+        - ./nm-unmanaged-underlay.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-underlay.conf:ro
       exec:
-        # Match the package-manager fact of a booted bootc appliance.
         - touch /run/ostree-booted
-        - timeout 20 bash -c 'until nmcli dev set eth2 managed no; do sleep 1; done'
-        - bash -ec 'ip addr replace 10.44.44.5/30 dev eth2; ip link set eth2 up; ip route replace 10.44.44.0/30 via 10.44.44.6; ip route replace 10.100.0.0/24 via 10.44.44.6; ip route replace 10.200.0.0/24 via 10.44.44.6'
-    relay:
-      mgmt-ipv4: 172.20.20.23
+        - ip addr replace 10.44.44.5/24 dev eth2
+        - ip link set eth2 up
+        - ip route replace 10.89.0.0/24 via 10.44.44.254
+        - ip route replace 10.100.0.0/16 via 10.44.44.254
+    relay-a:
+      mgmt-ipv4: 172.20.20.13
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
-        # Match the package-manager fact of a booted bootc appliance.
         - touch /run/ostree-booted
-        - ip addr replace 10.100.0.1/24 dev eth1
+        - ip addr replace 10.44.44.2/24 dev eth1
+        - ip addr replace 10.100.0.1/32 dev lo
         - ip link set eth1 up
-        - ip route replace 10.44.44.0/24 via 10.100.0.2
-        - ip route replace 10.200.0.0/24 via 10.100.0.2
+        - ip route replace 10.89.0.0/24 via 10.44.44.254 src 10.100.0.1
+        - ip route replace unreachable 10.89.0.0/24 metric 32767
+    relay-b:
+      mgmt-ipv4: 172.20.20.14
+      binds:
+        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
+      exec:
+        - touch /run/ostree-booted
+        - ip addr replace 10.44.44.3/24 dev eth1
+        - ip addr replace 10.100.1.1/32 dev lo
+        - ip link set eth1 up
+        - ip route replace 10.89.0.0/24 via 10.44.44.254 src 10.100.1.1
+        - ip route replace unreachable 10.89.0.0/24 metric 32767
+    edge-host:
+      mgmt-ipv4: 172.20.20.15
+      binds:
+        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
+        - ./multihoming-edge.sh:/etc/ega-multihoming-edge.sh:ro
+      exec:
+        - bash /etc/ega-multihoming-edge.sh
     tgw:
-      mgmt-ipv4: 172.20.20.26
+      mgmt-ipv4: 172.20.20.16
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
         - sysctl -w net.ipv4.ip_forward=1
-        - ip addr replace 10.44.44.2/30 dev eth1
+        - sysctl -w net.ipv4.conf.all.forwarding=1
+        - ip addr replace 10.89.0.2/24 dev eth1
+        - ip addr replace 10.44.44.254/24 dev eth2
         - ip link set eth1 up
-        - ip addr replace 10.44.44.6/30 dev eth2
         - ip link set eth2 up
-        - ip addr replace 10.100.0.2/24 dev eth3
-        - ip link set eth3 up
-        - ip addr replace 10.200.0.2/24 dev eth4
-        - ip link set eth4 up
-    edge-host:
-      mgmt-ipv4: 172.20.20.24
+        - ip route replace 10.100.0.1/32 via 10.44.44.2
+        - ip route replace 10.100.1.1/32 via 10.44.44.3
+    underlay-switch:
+      mgmt-ipv4: 172.20.20.17
       binds:
-        - ./multihoming-edge.sh:/etc/ega-multihoming-edge.sh:ro
+        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
-        - timeout 20 bash -c 'until systemctl mask --runtime --now NetworkManager.service; do sleep 1; done'
-        # The CE/edge bridge terminates one LACP bundle with one member toward
-        # each appliance. This is the same topology used by FRR's EVPN-MH
-        # topotest and models the shared NSX/DVS edge actor in CI.
-        - bash /etc/ega-multihoming-edge.sh
-    workload:
-      mgmt-ipv4: 172.20.20.25
-      exec:
-        # Match the package-manager fact of a booted bootc appliance.
-        - touch /run/ostree-booted
-        - timeout 20 bash -c 'until nmcli dev set eth1 managed no; do sleep 1; done'
-        - bash -ec 'ip addr replace 10.200.0.1/24 dev eth1; ip link set eth1 up; ip route replace 10.44.44.0/24 via 10.200.0.2; ip route replace 10.100.0.0/24 via 10.200.0.2'
+        - ip link add br-underlay type bridge
+        - bash -ec 'for i in eth1 eth2 eth3 eth4 eth5; do ip link set "$i" master br-underlay; ip link set "$i" up; done'
+        - ip link set br-underlay up
   links:
+    - endpoints: ["tgw:eth1", "ega-kind-br:tgw-eth1"]
     - endpoints: ["appliance-a:eth1", "edge-host:eth1"]
     - endpoints: ["appliance-b:eth1", "edge-host:eth2"]
-    - endpoints: ["appliance-a:eth2", "tgw:eth1"]
-    - endpoints: ["appliance-b:eth2", "tgw:eth2"]
-    - endpoints: ["tgw:eth3", "relay:eth1"]
-    - endpoints: ["tgw:eth4", "workload:eth1"]
+    - endpoints: ["appliance-a:eth2", "underlay-switch:eth1"]
+    - endpoints: ["appliance-b:eth2", "underlay-switch:eth2"]
+    - endpoints: ["relay-a:eth1", "underlay-switch:eth3"]
+    - endpoints: ["relay-b:eth1", "underlay-switch:eth4"]
+    - endpoints: ["tgw:eth2", "underlay-switch:eth5"]
