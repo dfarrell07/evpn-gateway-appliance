@@ -14,7 +14,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ANSIBLE = os.path.join(HERE, "..", "..", "ansible")
-ACK = {"evpn_health_check_accept_internet_mode_limits": True}
+ACK = {"evpn_preflight_accept_internet_mode_limits": True}
 OK = "20 packets transmitted, 20 received, 0% packet loss, time 3805ms\nrtt min/avg/max/mdev = 0.512/1.234/2.001/0.300 ms"
 PART = ("20 packets transmitted, 15 received, +2 duplicates, +3 errors, 25% packet loss, time 3805ms\n"
         "rtt min/avg/max/mdev = 0.512/12.500/30.001/3.300 ms, pipe 2")
@@ -27,7 +27,7 @@ if not os.environ.get("FAKE_K8S"):
     m.fail_json(msg="fake k8s_info: no cluster")
 m.exit_json(changed=False, resources=json.loads(os.environ["FAKE_K8S"]).get(m.params["kind"], []))
 """
-STRETCH = {"stretches": [{"vlan": 100}], "evpn_health_check_workload_mtu": 0}
+STRETCH = {"stretches": [{"vlan": 100}], "evpn_preflight_workload_mtu": 0}
 
 
 def cluster(mtu, *cudns):
@@ -45,19 +45,19 @@ def vars_(**kw):
 CASES = [
     ("ipsec without the acknowledgment", "play.yml", vars_(ttype="ipsec"), "crosses the internet"),
     # -e key=value passes strings.
-    ("acknowledgment false (string)", "play.yml", "ttype=wireguard evpn_health_check_accept_internet_mode_limits=false", "crosses the internet"),
-    ("acknowledgment y (string)", "play.yml", "ttype=ipsec evpn_health_check_accept_internet_mode_limits=y", None),
-    ("ipsec at its budget (strings)", "play.yml", "ttype=ipsec evpn_health_check_accept_internet_mode_limits=true evpn_health_check_workload_mtu=1388",
+    ("acknowledgment false (string)", "play.yml", "ttype=wireguard evpn_preflight_accept_internet_mode_limits=false", "crosses the internet"),
+    ("acknowledgment y (string)", "play.yml", "ttype=ipsec evpn_preflight_accept_internet_mode_limits=y", None),
+    ("ipsec at its budget (strings)", "play.yml", "ttype=ipsec evpn_preflight_accept_internet_mode_limits=true evpn_preflight_workload_mtu=1388",
      None),
-    ("wireguard at its budget", "play.yml", vars_(ttype="wireguard", evpn_health_check_workload_mtu=1370, **ACK), None),
-    ("wireguard over its budget", "play.yml", vars_(ttype="wireguard", evpn_health_check_workload_mtu=1371, **ACK), "budget of"),
-    ("ipsec over its budget", "play.yml", vars_(ttype="ipsec", evpn_health_check_workload_mtu=1389, **ACK), "budget of"),
-    ("negative MTU", "play.yml", vars_(ttype="ipsec", evpn_health_check_workload_mtu=-1, **ACK), "budget of"),
-    ("below the CUDN minimum MTU", "play.yml", vars_(ttype="ipsec", evpn_health_check_workload_mtu=575, **ACK), "budget of"),
+    ("wireguard at its budget", "play.yml", vars_(ttype="wireguard", evpn_preflight_workload_mtu=1370, **ACK), None),
+    ("wireguard over its budget", "play.yml", vars_(ttype="wireguard", evpn_preflight_workload_mtu=1371, **ACK), "budget of"),
+    ("ipsec over its budget", "play.yml", vars_(ttype="ipsec", evpn_preflight_workload_mtu=1389, **ACK), "budget of"),
+    ("negative MTU", "play.yml", vars_(ttype="ipsec", evpn_preflight_workload_mtu=-1, **ACK), "budget of"),
+    ("below the CUDN minimum MTU", "play.yml", vars_(ttype="ipsec", evpn_preflight_workload_mtu=575, **ACK), "budget of"),
     # 0, the role default, means the operator did not declare it.
-    ("undeclared MTU (0)", "play.yml", vars_(ttype="wireguard", evpn_health_check_workload_mtu=0, **ACK), "Set evpn_health_check_workload_mtu"),
+    ("undeclared MTU (0)", "play.yml", vars_(ttype="wireguard", evpn_preflight_workload_mtu=0, **ACK), "Set evpn_preflight_workload_mtu"),
     ("second host over the budget", "play.yml", vars_(ttype="ipsec", second_workload_mtu=1389, **ACK), "budget of"),
-    ("direct-connect defers transport checks", "play.yml", vars_(ttype="direct-connect", evpn_health_check_workload_mtu=0), None),
+    ("direct-connect defers transport checks", "play.yml", vars_(ttype="direct-connect", evpn_preflight_workload_mtu=0), None),
     # Provisioning runs the preflight on localhost, which may not see per-appliance addresses.
     ("provisioning on localhost", "play.yml", vars_(tunnel={"type": "wireguard"}, **ACK), None),
     # Unset, the MTU comes from the stretches' CUDNs, else the cluster's clusterNetworkMTU.
@@ -73,10 +73,10 @@ CASES = [
     ("no stretch CUDN uses clusterNetworkMTU", "play.yml", vars_(ttype="ipsec", **STRETCH, **ACK), None, cluster(1300)),
     ("declared MTU skips the cluster", "play.yml", vars_(ttype="ipsec", **ACK), None, cluster(8901, (10100, 8901))),
     ("largest of two stretch CUDNs", "play.yml", vars_(ttype="ipsec", stretches=[{"vlan": 100}, {"vlan": 200}],
-                                                      evpn_health_check_workload_mtu=0, **ACK), "is 1400 (from the cluster)",
+                                                      evpn_preflight_workload_mtu=0, **ACK), "is 1400 (from the cluster)",
      cluster(8901, (10100, 1300), (10200, 1400))),
     ("stretch without a CUDN uses clusterNetworkMTU", "play.yml", vars_(ttype="ipsec", stretches=[{"vlan": 100}, {"vlan": 200}],
-                                                                       evpn_health_check_workload_mtu=0, **ACK),
+                                                                       evpn_preflight_workload_mtu=0, **ACK),
      "is 1500 (from the cluster)", cluster(1500, (10100, 1300))),
     # The first host declares 1300; the second, unset, still reads the cluster.
     ("one host declared, one discovered", "play.yml", vars_(ttype="ipsec", stretches=[{"vlan": 100}], second_workload_mtu=0, **ACK),
@@ -165,8 +165,8 @@ def main():
         os.symlink(os.path.abspath(__file__), os.path.join(tmp, "aws"))
         for name, extra, want in (
                 ("provisioning without the acknowledgment", vars_(tunnel={"type": "wireguard"}), "crosses the internet"),
-                ("provisioning with an undeclared MTU", vars_(tunnel={"type": "wireguard"}, evpn_health_check_workload_mtu=0,
-                                                          **ACK), "Set evpn_health_check_workload_mtu")):
+                ("provisioning with an undeclared MTU", vars_(tunnel={"type": "wireguard"}, evpn_preflight_workload_mtu=0,
+                                                          **ACK), "Set evpn_preflight_workload_mtu")):
             rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "provision-aws.yml"), extra)
             called = os.path.exists(os.path.join(tmp, "aws.calls"))
             results.append((name, bad(rc, out, want) or called, want + ", with no AWS call", rc, out))
@@ -178,17 +178,19 @@ def main():
                 f.write("all: {}\n")
         os.symlink(os.path.join(ANSIBLE, "inventory", "group_vars"), os.path.join(tmp, "shipped", "group_vars"))
         for name, inv, extra, want in (
-                ("role default MTU is undeclared", "empty", vars_(tunnel={"type": "wireguard"}, **ACK), "Set evpn_health_check_workload_mtu"),
+                ("role default MTU is undeclared", "empty", vars_(tunnel={"type": "wireguard"}, **ACK), "Set evpn_preflight_workload_mtu"),
                 ("shipped inventory lacks the acknowledgment", "shipped", "{}", "crosses the internet"),
-                ("shipped inventory MTU is undeclared", "shipped", vars_(**ACK), "Set evpn_health_check_workload_mtu")):
+                ("shipped inventory MTU is undeclared", "shipped", vars_(**ACK), "Set evpn_preflight_workload_mtu")):
             rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "provision-aws.yml"), extra,
                            inventory=os.path.join(tmp, inv, "hosts.yml"))
             called = os.path.exists(os.path.join(tmp, "aws.calls"))
             results.append((name, bad(rc, out, want) or called, want + ", with no AWS call", rc, out))
         # preflight.yml checks every transport, gathers no facts and changes nothing.
-        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"), vars_(tunnel={"type": "wireguard"}))
+        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"),
+                       vars_(tunnel={"type": "wireguard", "onprem_ip": "10.44.44.1", "cloud_ip": "10.44.44.2", "port": 51820}))
         results.append(("preflight.yml checks wireguard", bad(rc, out, "crosses the internet"), "crosses the internet", rc, out))
-        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"), vars_(tunnel={"type": "ipsec"}, **ACK))
+        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"),
+                       vars_(tunnel={"type": "ipsec", "onprem_ip": "10.44.44.1"}, **ACK))
         results.append(("preflight.yml is read-only", rc != 0 or "Gathering Facts" in out or bool(re.search(r"changed=[1-9]", out)),
                         "success, no facts, changed=0", rc, out))
         rc, out = play(tmp, "baseline.yml", vars_(ping_out=OK))
@@ -196,10 +198,14 @@ def main():
                         "success, changed=0 on the appliance", rc, out))
         # deploy.yml's health checks include the baseline (7501's "capture latency and loss baselines").
         rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "deploy.yml"), "{}", "--list-tasks")
-        health = out.split(": Health checks", 1)[1] if ": Health checks" in out else ""
+        health = out.split(": Check relay and appliance health", 1)[1] if ": Check relay and appliance health" in out else ""
+        # --list-tasks stops at the public playbook's dynamic include_role; follow the relocated task in its role.
+        with open(os.path.join(ANSIBLE, "roles", "evpn_onprem_appliance", "tasks", "health_check.yml")) as f:
+            appliance_health = f.read()
         results.append(("deploy.yml's health checks record the baseline",
-                        rc != 0 or "evpn_health_check : Record the loss and RTT baseline" not in health,
-                        "the baseline task in deploy.yml's Health checks play", rc, out))
+                         rc != 0 or "Run on-prem appliance health checks" not in health
+                         or "ansible.builtin.include_tasks: health_check_baseline.yml" not in appliance_health,
+                         "the appliance health include in deploy.yml and the baseline task in its role", rc, out))
         # Under --check, ping does not run and the baseline is not judged.
         rc, out = play(tmp, "baseline.yml", vars_(ping_out=FULL + ", sentinel-ping-ran"), "--check")
         results.append(("baseline under --check", rc != 0 or "sentinel-ping-ran" in out, "success, no ping", rc, out))

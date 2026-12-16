@@ -42,9 +42,9 @@ bgp:
 
 # ── Transport preflight (playbooks/preflight.yml, run first by deploy.yml) ──
 # WireGuard and IPsec cross the internet; provisioning and deploy fail until you accept their limits
-# (see roles/evpn_health_check/README.md).
-evpn_health_check_accept_internet_mode_limits: false
-evpn_health_check_workload_mtu: 0   # your CUDN/VLAN IP MTU, checked against the transport; 0 reads it from the cluster
+# (see roles/evpn_preflight/README.md).
+evpn_preflight_accept_internet_mode_limits: false
+evpn_preflight_workload_mtu: 0   # your CUDN/VLAN IP MTU, checked against the transport; 0 reads it from the cluster
 
 # ── VLAN Stretches ────────────────────────────────────────────
 stretches:

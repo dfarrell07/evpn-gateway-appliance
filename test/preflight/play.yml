@@ -11,5 +11,4 @@
   tasks:
     - name: Run the transport preflight
       ansible.builtin.include_role:
-        name: "{{ playbook_dir }}/../../ansible/roles/evpn_health_check"
-        tasks_from: preflight
+        name: "{{ playbook_dir }}/../../ansible/roles/evpn_preflight"

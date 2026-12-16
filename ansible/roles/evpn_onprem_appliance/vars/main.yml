@@ -9,3 +9,4 @@ _evpn_onprem_appliance_trunk_profile_pattern: 'ega-trunk-'
 _evpn_onprem_appliance_bond_profile: "ega-bond-trunk{{ _evpn_onprem_appliance_es_id }}"
 # IPsec peers through AWS with the relay's private address; the other lab transports use cloud_ip.
 _evpn_onprem_appliance_evpn_peer: "{{ hostvars[infra_relay_host].private_ip if tunnel.type == 'ipsec' else tunnel.cloud_ip }}"
+_evpn_onprem_appliance_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list }}"

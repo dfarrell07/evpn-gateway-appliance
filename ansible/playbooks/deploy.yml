@@ -5,10 +5,7 @@
 # Each role's input checks run before any play changes a host, so an invalid VLAN, ASN or transport
 # setting fails while every host is still untouched.
 
-- name: Validate appliance and relay inputs
-  ansible.builtin.import_playbook: validate_inputs.yml
-
-- name: Run the read-only transport preflight
+- name: Run input validation and the read-only shared and appliance preflight
   ansible.builtin.import_playbook: preflight.yml
 
 # The relay renders every IPsec appliance's onprem_ip, so check the whole group from the relay's run too,
@@ -121,7 +118,4 @@
         seconds: 30
 
 - name: Health checks
-  hosts: cloud_infra:onprem_appliances
-  become: true
-  roles:
-    - evpn_health_check
+  ansible.builtin.import_playbook: health_check.yml

@@ -1,0 +1,3 @@
+---
+evpn_preflight_accept_internet_mode_limits: false
+evpn_preflight_workload_mtu: 0

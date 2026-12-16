@@ -21,15 +21,16 @@ requirements.txt, bindep.txt        Control-node Python / system dependencies
 LICENSE                             Apache-2.0
 meta/execution-environment.yml      Execution-environment dependency pointers
 roles/
-├── evpn_onprem_appliance/          On-prem: VLAN trunk, VXLAN, FRR VTEP
-├── evpn_cloud_infra/               Infra VPC: WireGuard server, FRR relay
+├── evpn_onprem_appliance/          On-prem: VLAN trunk, VXLAN, FRR VTEP + health checks
+├── evpn_cloud_infra/               Infra VPC: WireGuard server, FRR relay + health checks
 ├── evpn_aws_infra/                 AWS provisioning (VPCs, TGW, EC2, security groups)
-├── evpn_monitoring/                frr-metrics + node_exporter
-└── evpn_health_check/              Read-only validation suite
+├── evpn_preflight/                 Shared read-only transport checks
+├── evpn_frr/                       Shared FRR configuration reconciliation
+└── evpn_monitoring/                frr-metrics + node_exporter
 playbooks/
 ├── deploy.yml                      Deploy the relay and the on-prem appliance
 ├── validate_inputs.yml             Check appliance and relay inputs without deploying
-├── health-check.yml                Validation only
+├── health_check.yml                Validation only
 ├── preflight.yml                   Read-only transport checks (deploy.yml runs them first)
 ├── provision-aws.yml               Provision AWS infra, update inventory
 ├── teardown.yml                    Remove appliance/relay/VTEP configuration
@@ -109,7 +110,7 @@ ansible-playbook playbooks/provision-aws.yml
 # reaches the OCP cluster over the connectivity your environment provides.
 # The cloud infra role discovers OCP frr-k8s peers, then deploys the relay and appliance:
 ansible-playbook playbooks/deploy.yml
-ansible-playbook playbooks/health-check.yml
+ansible-playbook playbooks/health_check.yml
 ```
 
 For the AWS Site-to-Site VPN, set `tunnel.type: ipsec` and
@@ -147,6 +148,46 @@ settings and the controller's `.wg-keys/keys.yml` cache are retained. Delete cac
 keys separately if retiring the deployment; `teardown-aws.yml` destroys the AWS
 resources.
 
+## Health checks
+
+Deployment ends by running `health_check.yml`, which calls the relay and
+appliance roles' `health_check` task entry points. To check an existing fabric
+without deploying or changing managed-host configuration, run it separately:
+
+```bash
+# Source checkout (from ansible/):
+ansible-playbook -i /path/to/inventory playbooks/health_check.yml
+# Installed collection:
+ansible-playbook -i /path/to/inventory network.evpn_gateway.health_check
+# Check only one side:
+ansible-playbook -i /path/to/inventory network.evpn_gateway.health_check --limit cloud_infra
+```
+
+The playbook targets only `cloud_infra` and `onprem_appliances`. Checks use
+peers' `private_ip` values from `cloud_workload`, or discover frr-k8s pods
+using the controller's kubeconfig when that group is empty, including in
+appliance-only runs. Workload hosts are not contacted over SSH.
+
+Each role's `health_check` entry point shares its complete `main` argument
+spec. Reuse the deployment inventory and variables, including inputs the
+health checks do not themselves consume; there is no reduced health-only
+input contract.
+
+See the [relay](roles/evpn_cloud_infra/README.md#health-checks) and
+[appliance](roles/evpn_onprem_appliance/README.md#health-checks) requirements.
+Production checks cover FRR, BGP/EVPN and conditional WireGuard or IPsec state.
+For WireGuard and IPsec, appliances also record loss and average RTT over 20 pings
+to each workload VTEP; total loss to any peer, or no peers, fails. These probes
+do not test workload reachability or VLAN isolation. Those checks belong to
+the test collection. Direct callers of the removed `evpn_health_check` role
+must switch to this playbook or the owning role's `tasks_from: health_check`.
+The IPsec telemetry switch moves to `evpn_onprem_appliance_vpn_telemetry`.
+The transport preflight moves to the `evpn_preflight` role's `main` entry point.
+Rename its settings from `evpn_health_check_accept_internet_mode_limits` and
+`evpn_health_check_workload_mtu` to `evpn_preflight_accept_internet_mode_limits` and
+`evpn_preflight_workload_mtu`, respectively. The `evpn_health_check_baseline`
+statistics key keeps its existing name.
+
 ## Required variables
 
 See each role's `meta/argument_specs.yml` for its full schema. The shared
@@ -159,11 +200,11 @@ ones (`tunnel`, `bgp`, `stretches`) are normally set once in
   (disposable labs only). See that role's README.
 - **`evpn_aws_infra_aws_region`** — cross-check it matches the region you intend to
   provision in.
-- **`evpn_health_check_workload_mtu`** (WireGuard and IPsec): your CUDN/VLAN IP MTU. Unset (0), the
+- **`evpn_preflight_workload_mtu`** (WireGuard and IPsec): your CUDN/VLAN IP MTU. Unset (0), the
   preflight reads it from the cluster on the control node, as peer discovery does, and fails if it cannot.
-- **`evpn_health_check_accept_internet_mode_limits`** must be `true` for WireGuard or
+- **`evpn_preflight_accept_internet_mode_limits`** must be `true` for WireGuard or
   IPsec. Set both in `group_vars/all.yml`, which provisioning reads on the control node. See the
-  [`evpn_health_check` README](roles/evpn_health_check/README.md#transport-preflight-tasks_from-preflight).
+  [preflight README](roles/evpn_preflight/README.md).
 
 ## Input validation
 
@@ -174,6 +215,18 @@ and checks its inputs before making changes; a complete fabric inventory is not 
 To check inputs without deploying, run `ansible-playbook playbooks/validate_inputs.yml`.
 See the [appliance](roles/evpn_onprem_appliance/README.md) and
 [relay](roles/evpn_cloud_infra/README.md) READMEs for input requirements and transport limitations.
+
+To check input correctness and readiness without deploying, run
+`ansible-playbook playbooks/preflight.yml`. It imports `validate_inputs.yml` first,
+then runs shared transport checks followed by the appliance role's preflight.
+`deploy.yml` imports this playbook before configuring either side, without a separate
+upfront validation pass. The appliance preflight entry point shares `main`'s complete
+argument specification but does not run semantic input validation itself. It runs
+uplink detection only for multihoming, targets only selected appliances, and can
+contact them for non-IPsec route queries.
+Appliance deployment still calls `validate`, then `preflight`, before configuration
+to protect direct role users. AWS provisioning continues to call only the shared
+`evpn_preflight` role on localhost.
 
 ## Known limitations (tracked, not all fixed here)
 

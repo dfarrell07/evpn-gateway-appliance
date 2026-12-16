@@ -33,8 +33,8 @@ monitoring:
 
 # The kind lane runs WireGuard on purpose. kind has no OpenShift Network to read the MTU from, so this
 # declares the CUDN's (manifests/ega-evpn-cudn.yml).
-evpn_health_check_accept_internet_mode_limits: true
-evpn_health_check_workload_mtu: 1300
+evpn_preflight_accept_internet_mode_limits: true
+evpn_preflight_workload_mtu: 1300
 
 
 # frr-k8s pod discovery inputs for the cloud infra role.

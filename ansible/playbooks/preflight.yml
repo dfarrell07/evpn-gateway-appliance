@@ -1,6 +1,9 @@
 ---
-# Read-only transport preflight: no changes made. deploy.yml imports it after input validation.
+# Read-only input validation, shared transport checks and appliance preflight.
 # Usage: ansible-playbook playbooks/preflight.yml
+
+- name: Validate appliance and relay inputs
+  ansible.builtin.import_playbook: validate_inputs.yml
 
 - name: Check the transport before deployment
   hosts: onprem_appliances:cloud_infra
@@ -9,5 +12,15 @@
   tasks:
     - name: Run the transport preflight
       ansible.builtin.include_role:
-        name: evpn_health_check
+        name: evpn_preflight
+
+- name: Check the on-prem appliances before deployment
+  hosts: onprem_appliances
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Run the on-prem appliance preflight
+      ansible.builtin.include_role:
+        name: evpn_onprem_appliance
         tasks_from: preflight

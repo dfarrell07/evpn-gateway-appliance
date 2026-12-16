@@ -23,6 +23,24 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 - WireGuard also requires `tunnel.cloud_ip`, a distinct IPv4 address without a prefix inside
   `tunnel.network_cidr`, and `tunnel.port` in 1-65535; other transports do not use them.
 
+## Preflight checks
+
+Use `tasks_from: preflight` to run the existing multihoming uplink checks without
+changing host configuration. It shares `main`'s complete argument specification
+(required fields, types and choices), but does not run the semantic assertions in
+`validate`. Run `tasks_from: validate` separately for those checks.
+For a pair of appliances, IPsec selects its reserved `ipsec1` and `ipsec2` interfaces;
+other transports query the appliance's route to the EVPN peer from `tunnel.onprem_ip`
+and require an uplink distinct from the physical access port. A single appliance
+has no uplink checks.
+
+`playbooks/preflight.yml` calls this entry point only for selected appliances,
+after importing `validate_inputs.yml` and running the shared transport checks,
+and before either relay or appliance configuration.
+`main` calls `validate` first, then `preflight`, so direct role users retain the same protection. A full deploy
+therefore checks the uplink twice; no cached result or skip flag bypasses the second check.
+Non-IPsec multihoming checks need access to the appliance; no facts are gathered.
+
 ## AWS Site-to-Site VPN (`tunnel.type: ipsec`)
 
 Two appliances form one multihoming pair with distinct VTEP addresses and `bgp.onprem_asn`
@@ -95,6 +113,39 @@ NAT-T and AES-GCM, and VXLAN adds 50, leaving a 1388-byte workload MTU behind NA
 without; inner TCP MSS 1348 for IPv4, 1328 for IPv6, at 1388); AWS VPN does not support path MTU discovery
 ([VPN quotas](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)). There is no
 MTU/MSS/DF control yet.
+
+## Health checks
+
+Use `tasks_from: health_check` to check an already configured appliance
+without running deployment tasks. It checks the FRR container, a remote
+VTEP for each stretch's VNI (`10000 + vlan`), and transport health: the relay
+BGP session for non-IPsec transports, plus
+WireGuard handshake presence when selected. With two appliances, it also
+requires the local Ethernet Segment to be operationally up. It does not ping workloads.
+
+For WireGuard and IPsec, it reports loss and average RTT over 20 pings from
+`tunnel.onprem_ip` to each `cloud_workload` peer's `private_ip`, and keeps the results
+under `evpn_health_check_baseline` in the run's statistics (`set_stats`, AAP job
+artifacts), keyed by appliance and VTEP. Total loss to any peer, or no peer to measure,
+fails; partial loss and RTT are reported only. These are VTEP probes, not workload
+or full-size MTU tests. In appliance-only runs, an empty `cloud_workload` group is
+populated through the relay role's controller-side frr-k8s discovery, using the
+controller's kubeconfig. Supply peers in inventory to avoid discovery.
+
+For `tunnel.type: ipsec`, it requires both Libreswan Child SAs and both AWS
+underlay BGP peers. `evpn_onprem_appliance_vpn_telemetry` (default true for
+`ipsec`) also runs the AWS role's read-only `vpn_status` check on the controller,
+using its AWS credentials. Set it false only in emulation; no AWS credentials
+are copied to the appliance.
+
+Health checks share the complete `main` argument spec: supply the normal
+appliance deployment inputs, including `infra_relay_host`, `trunk_interface`,
+`bgp`, and the complete `tunnel` and `stretches` dictionaries, even where the
+checks consume only a subset. See the `health_check` entry in
+[`meta/argument_specs.yml`](meta/argument_specs.yml).
+
+The public `network.evpn_gateway.health_check` playbook runs these checks
+against `onprem_appliances` and the relay checks against `cloud_infra`.
 
 ## Known limitations (tracked, not fixed by this role)
 
