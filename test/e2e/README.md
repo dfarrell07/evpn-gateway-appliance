@@ -357,6 +357,11 @@ test/e2e/run_remote.sh
   copied into `ARTIFACTS` as for CI.
 - Run one lane per VM at a time: scenarios use fixed containerlab names.
 
+## IPsec lifecycle checks
+
+After its health checks the `ipsec` scenario reruns the deploy under running pings. The check and its bounds are
+in the header of `test/ansible/playbooks/ipsec_rerun.yml`. It adds a second deploy to the scenario.
+
 ## Molecule lane
 
 The Molecule lane tests role behavior in isolation. The on-prem networking scenarios cover
