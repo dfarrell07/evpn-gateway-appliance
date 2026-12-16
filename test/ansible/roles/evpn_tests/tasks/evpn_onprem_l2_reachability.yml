@@ -2,7 +2,8 @@
 # primary stretch: each side selects the other's type-2 (MAC/IP) route via the
 # other's VTEP, each VXLAN FDB points the remote MAC at that VTEP (and, before
 # and after the traffic, holds no kernel-learned entry for it), and ping, HTTP
-# and UDP pass in both directions. Needs the facts set by the evpn_kind_workload
+# and UDP pass in both directions. DF packets from the pod at the path budget
+# cross the tunnel unfragmented. Needs the facts set by the evpn_kind_workload
 # role's create_pod tasks.
 - name: "L2POD [onprem]: the workload pod's address, MAC and node are known"
   ansible.builtin.assert:
@@ -248,6 +249,9 @@
             path: /run/ega-l2-responder.py
             state: absent
           become: true
+
+    - name: "L2POD: large packets from the pod reach the simulated VM"
+      ansible.builtin.include_tasks: evpn_l2_large_packets.yml
 
     # Traffic is where the kernel would learn a MAC from the data plane.
     - name: "L2POD: the traffic left no kernel-learned entry"
