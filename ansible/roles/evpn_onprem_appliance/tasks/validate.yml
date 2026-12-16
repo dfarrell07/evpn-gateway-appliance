@@ -9,20 +9,25 @@
 # play changes a host; that entry point declares the same types and required values as main. Keep
 # this file to controller-side assertions, without depending on target-host changes.
 
-- name: Require one cloud infra relay in inventory
+- name: Require one cloud infra relay, or one or two on a routed transport
   ansible.builtin.assert:
-    that: groups.get('cloud_infra', []) | length == 1
-    fail_msg: Define exactly one relay host in cloud_infra.
+    that: groups.get('cloud_infra', []) | length == 1 or
+      (evpn_transport_type != 'wireguard' and groups.get('cloud_infra', []) | length == 2)
+    fail_msg: >-
+      Define exactly one relay host in cloud_infra. A routed transport also accepts two; WireGuard supports one.
 
-- name: Validate the relay's transport IP and BGP ASN from inventory
+- name: Validate each relay's transport IP and BGP ASN from inventory
   ansible.builtin.include_role:
     name: evpn_onprem_appliance
     tasks_from: validate_cloud_infra
+  loop: "{{ groups['cloud_infra'] }}"
+  loop_control:
+    loop_var: _evpn_onprem_appliance_relay_name
   vars:
-    evpn_bgp_ip: "{{ _evpn_onprem_appliance_relay.evpn_bgp_ip }}"  # noqa: var-naming[no-role-prefix]
-    evpn_bgp_asn: "{{ _evpn_onprem_appliance_relay.evpn_bgp_asn }}"  # noqa: var-naming[no-role-prefix]
-    evpn_wireguard_tunnel_ip: "{{ _evpn_onprem_appliance_relay.evpn_wireguard_tunnel_ip }}"  # noqa: var-naming[no-role-prefix]
-    evpn_wireguard_endpoint_ip: "{{ _evpn_onprem_appliance_relay.evpn_wireguard_endpoint_ip }}"  # noqa: var-naming[no-role-prefix]
+    evpn_bgp_ip: "{{ hostvars[_evpn_onprem_appliance_relay_name].evpn_bgp_ip }}"  # noqa: var-naming[no-role-prefix]
+    evpn_bgp_asn: "{{ hostvars[_evpn_onprem_appliance_relay_name].evpn_bgp_asn }}"  # noqa: var-naming[no-role-prefix]
+    evpn_wireguard_tunnel_ip: "{{ hostvars[_evpn_onprem_appliance_relay_name].evpn_wireguard_tunnel_ip }}"  # noqa: var-naming[no-role-prefix]
+    evpn_wireguard_endpoint_ip: "{{ hostvars[_evpn_onprem_appliance_relay_name].evpn_wireguard_endpoint_ip }}"  # noqa: var-naming[no-role-prefix]
 
 - name: Require the appliance WireGuard address and matching BGP address
   when: evpn_transport_type == 'wireguard'

@@ -102,7 +102,7 @@ removes only the role's connections, keys and rules, plus any XFRM policies, sta
 `ipsec2`) left with the reserved if_id 1 or 2, even when pluto is stopped; it removes `ega-aws.conf` last, so a
 rerun retries a failed removal, and leaves if_ids 1 and 2 alone on a host without that file. It leaves other Libreswan connections
 running and the Libreswan service enabled; with no appliance connections it carries no traffic, so disable it if nothing else uses it. IPsec
-assumes one relay.
+accepts one or two relays.
 
 The host needs reachability to both AWS endpoints on UDP 500 and 4500 (or ESP without NAT); the role
 configures no host firewall. While AWS maintenance has one endpoint down, deploy's health checks fail until it
@@ -236,6 +236,6 @@ Use direct-connect with a unique `evpn_bgp_ip` and `evpn_bgp_asn` on
 each host. The role discovers the uplink from the route to `_evpn_onprem_appliance_evpn_peer`.
 The relay derives the appliance neighbors from inventory and enables BFD.
 
-The appliance validator currently requires one relay in `cloud_infra`. Relay
-pair configuration uses each host's `evpn_bgp_ip` and `evpn_bgp_asn` and enables
+The appliance validator requires one relay in `cloud_infra`, or one or two with a routed transport
+(WireGuard supports one). Relay pair configuration uses each host's `evpn_bgp_ip` and `evpn_bgp_asn` and enables
 BFD. AWS VPN peers must be reachable within `evpn_aws_infra_vpc_cidr`.

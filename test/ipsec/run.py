@@ -134,19 +134,26 @@ def main():
                    "set evpn_bgp_ip to the appliance's plain IPv4 address in inventory."),
                   forbidden=("Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
         for group, count, want in (("cloud_infra", 0, "Define exactly one relay host in cloud_infra"),
-                                   ("cloud_infra", 2, "Define exactly one relay host in cloud_infra"),
+                                   ("cloud_infra", 3, "Define exactly one relay host in cloud_infra"),
                                    ("onprem", 0, "Define on-prem peer addresses and ASNs in onprem")):
             inventory = yaml.safe_load(fixture.read_text())
             hosts = inventory["all"]["children"][group]["hosts"]
             if count == 0:
                 hosts.clear()
             else:
-                hosts["relay-second"] = dict(hosts["relay-valid"], evpn_bgp_ip="10.100.0.2")
+                for extra in range(count - 1):
+                    hosts[f"relay-extra-{extra}"] = dict(hosts["relay-valid"], evpn_bgp_ip=f"10.100.0.{extra + 2}")
             inv.write_text(yaml.safe_dump(inventory))
             for playbook in ("validate-deploy-inputs", "health_check"):
                 check(f"{playbook} rejects {count} hosts in {group}",
                       ["-i", str(inv), str(root / f"ansible/playbooks/{playbook}.yml")], want,
                       forbidden=("PLAY [Check relay and appliance health]", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC"))
+        inventory = yaml.safe_load(fixture.read_text())
+        relays = inventory["all"]["children"]["cloud_infra"]["hosts"]
+        relays["relay-second"] = dict(relays["relay-valid"], evpn_bgp_ip="10.100.0.2", evpn_bgp_asn=64599)
+        inv.write_text(yaml.safe_dump(inventory))
+        check("validate-deploy-inputs accepts two relays on a routed transport",
+              ["-i", str(inv), str(root / "ansible/playbooks/validate-deploy-inputs.yml")], "failed=0", success=True)
         complete = yaml.safe_load(fixture.read_text())["all"]["children"]["onprem"]["hosts"]["appliance-valid"]["evpn_aws_vpn_tunnels"]
         for field, value, want in (
                 ("evpn_aws_vpn_bgp_asn", 0, "distinct canonical link-local /30 inside networks"),
