@@ -10,3 +10,8 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
         tasks_from: arp_suppression
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=arp-suppression
