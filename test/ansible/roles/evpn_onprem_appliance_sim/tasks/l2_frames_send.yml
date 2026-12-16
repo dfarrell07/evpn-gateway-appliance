@@ -1,0 +1,21 @@
+---
+# Send the unicast and the broadcast from one simulated host. Every earlier sender's copies are already counted on its
+# own VNI, so a copy that reached this sender's VNI from another stretch, or another VNI from this one, shows up as a
+# count above the expected 3 or as a non-zero count on a stretch that has not sent yet.
+- name: "Send the control frames from vm-{{ _evpn_onprem_appliance_sim_sender.name }}"
+  ansible.builtin.command:
+    cmd: ip netns exec vm-{{ _evpn_onprem_appliance_sim_sender.name }} {{ _evpn_onprem_appliance_sim_frame_args }}
+    stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
+  changed_when: false
+
+- name: "Require the copies on the VNI of every stretch up to {{ _evpn_onprem_appliance_sim_sender.name }} and none beyond"
+  ansible.builtin.script:
+    cmd: >-
+      check_counters.py netdev ega_l2_frames
+      {% for stretch in evpn_stretches %}
+      unicast{{ loop.index }}={{ 3 if loop.index0 <= _evpn_onprem_appliance_sim_sender_index else 0 }}
+      broadcast{{ loop.index }}={{ 3 if loop.index0 <= _evpn_onprem_appliance_sim_sender_index else 0 }}
+      {% endfor %}
+    executable: python3
+  delegate_to: "{{ groups.cloud_workload | first }}"
+  changed_when: false
