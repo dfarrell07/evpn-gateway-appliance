@@ -17,7 +17,7 @@
         release: ip link set veth-{{ evpn_tests_stretch.name }} down
         activate: ip link set veth-{{ evpn_tests_stretch.name }} up
         svi: trunk.{{ evpn_tests_stretch.vlan }}
-        vtep: "{{ hostvars[inventory_hostname].evpn_bgp_ip }}"
+        vtep: "{{ evpn_bgp_ip }}"
         gateway: "{{ evpn_tests_stretch.onprem_gateway }}"
       - host: "{{ groups['cloud_workload'] | first }}"
         ns: ega-move-{{ evpn_tests_vni }}

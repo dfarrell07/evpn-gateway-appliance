@@ -47,7 +47,7 @@
         probe_name: underlay
         probe_host: "{{ inventory_hostname }}"
         probe_exec: ping
-        probe_args: "-I {{ hostvars[inventory_hostname].evpn_bgp_ip }} {{ hostvars[groups['cloud_workload'][0]].evpn_bgp_ip }}"
+        probe_args: "-I {{ evpn_bgp_ip }} {{ hostvars[groups['cloud_workload'][0]].evpn_bgp_ip }}"
 
     - name: Start the overlay probe
       when: inventory_hostname == groups['onprem'][0]
