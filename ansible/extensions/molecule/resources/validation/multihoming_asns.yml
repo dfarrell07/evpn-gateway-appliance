@@ -5,7 +5,7 @@
   ansible.builtin.add_host:
     name: "{{ item.name }}"
     groups: onprem_appliances
-    tunnel: {type: direct-connect, onprem_ip: "{{ item.ip }}", cloud_ip: 10.44.44.2}
+    tunnel: {type: direct-connect, onprem_ip: "{{ item.ip }}", cloud_ip: 10.44.44.2, next_hop: 10.99.0.1}
     bgp: "{{ _valid.bgp | combine({'onprem_asn': item.asn}) }}"
   loop:
     - {name: onprem-inputs, ip: 10.44.44.1, asn: "{{ _valid.bgp.onprem_asn }}"}
