@@ -9,6 +9,11 @@
 #   full     deploy the fabric (containerlab + the collection's deploy.yml), validate, tear down.
 #   deploy   same as full but leave the lab up for inspection.
 #   destroy  tear down the lab left up by `deploy`.
+# EGA_REPEAT (full stage only, default 1, at most 999) runs each scenario's playbook sequence
+# that many times in the same lab, so a sequence that ends in teardown redeploys after it each
+# time. Only a sequence that ends in teardown_check (the scenario's or the caller's EGA_PLAYBOOKS)
+# accepts a repeat; every selected scenario is checked first, so an unsupported one exits 2
+# before any scenario runs.
 set -euo pipefail
 
 self_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -26,6 +31,15 @@ case "$stage" in
 		exit 2
 		;;
 esac
+repeat="${EGA_REPEAT:-1}"
+if [[ ! "$repeat" =~ ^[1-9][0-9]{0,2}$ ]]; then
+	echo "error: EGA_REPEAT must be an integer from 1 to 999" >&2
+	exit 2
+fi
+if [ "$repeat" != 1 ] && [ "$stage" != full ]; then
+	echo "error: EGA_REPEAT needs EGA_STAGE=full" >&2
+	exit 2
+fi
 
 # containerlab talks to the mounted host socket; podman is its runtime.
 export DOCKER_HOST="unix://${EGA_RUNTIME_SOCK}"
@@ -97,6 +111,9 @@ run_scenario() (
 	done
 	# A scenario that sets EGA_PLAYBOOKS itself ignores the caller's, so its results stay required.
 	[ "$caller_playbooks" = "$EGA_PLAYBOOKS" ] || caller_playbooks=""
+	# Each scenario owns its ordered setup, deploy and validation playbooks.
+	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
+	: "${playbooks[0]:?scenario lists no playbooks}"
 	export EGA_WORK_DIR="${EGA_WORK_DIR}/${scenario}"
 	export EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR}/${scenario}"
 
@@ -210,37 +227,34 @@ run_scenario() (
 	rm -rf "${lab_dir}/inventory"
 	cp -rL "$inventory_src" "${lab_dir}/inventory"
 
-	# Each scenario owns its ordered setup, deploy and validation playbooks.
-	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
-	: "${playbooks[0]:?scenario lists no playbooks}"
-	next_result=0
-	for playbook in "${playbooks[@]}"; do
-		# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
-		if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
-			echo ">> stage=deploy; skipping ${playbook}"
-			continue
-		fi
-		log_start=$(wc -l < "${lab_dir}/ansible.log")
-		ee_playbook "$playbook"
-		# A dropped playbook or a skipped check still exits successfully, so require each playbook that
-		# defines a result to report it, in the order the scenario lists them. A result listed N times
-		# (a sequence that runs the check N times) must be reported by each of its N playbook runs.
-		expected="${required_results[next_result]:-}"
-		if [ "$stage" = full ] && [ -z "$caller_playbooks" ] && [ "${expected%%=*}" = "$playbook" ]; then
-			IFS=, read -r -a markers <<< "${expected#*=}"
-			for result in "${markers[@]}"; do
-				if ! tail -n "+$((log_start + 1))" "${lab_dir}/ansible.log" | grep -E "EGA_RESULT=${result}\"?\$" >/dev/null; then
-					echo "error: scenario $scenario: $playbook did not report $result" >&2
-					exit 1
-				fi
-			done
-			next_result=$((next_result + 1))
+	for ((pass = 1; pass <= repeat; pass++)); do
+		[ "$repeat" = 1 ] || echo ">> scenario ${scenario}: pass ${pass} of ${repeat}"
+		next_result=0
+		for playbook in "${playbooks[@]}"; do
+			# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
+			if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
+				echo ">> stage=deploy; skipping ${playbook}"
+				continue
+			fi
+			log_start=$(wc -l < "${lab_dir}/ansible.log")
+			ee_playbook "$playbook"
+			expected="${required_results[next_result]:-}"
+			if [ "$stage" = full ] && [ -z "$caller_playbooks" ] && [ "${expected%%=*}" = "$playbook" ]; then
+				IFS=, read -r -a markers <<< "${expected#*=}"
+				for result in "${markers[@]}"; do
+					if ! tail -n "+$((log_start + 1))" "${lab_dir}/ansible.log" | grep -E "EGA_RESULT=${result}\"?\$" >/dev/null; then
+						echo "error: scenario $scenario: $playbook did not report $result in pass $pass of $repeat" >&2
+						exit 1
+					fi
+				done
+				next_result=$((next_result + 1))
+			fi
+		done
+		if [ "$stage" = full ] && [ -z "$caller_playbooks" ] && (( next_result < ${#required_results[@]} )); then
+			echo "error: scenario $scenario: missing required invocation ${required_results[next_result]} in pass $pass of $repeat" >&2
+			exit 1
 		fi
 	done
-	if [ "$stage" = full ] && [ -z "$caller_playbooks" ] && (( next_result < ${#required_results[@]} )); then
-		echo "error: scenario $scenario: missing required invocation ${required_results[next_result]}" >&2
-		exit 1
-	fi
 	echo ">> scenario ${scenario} complete"
 )
 
@@ -266,6 +280,29 @@ fi
 if [[ "$stage" != full && ( -z "${EGA_SCENARIOS:-}" || "${#scenarios[@]}" -ne 1 ) ]]; then
 	echo "error: EGA_STAGE=$stage requires exactly one explicit scenario in EGA_SCENARIOS" >&2
 	exit 2
+fi
+
+# The last playbook a scenario would run: its own list, or the caller's when it sets none.
+scenario_last_playbook() (
+	# shellcheck disable=SC1090
+	source "${self_dir}/scenarios/${1}.env"
+	read -r -a listed <<< "${EGA_PLAYBOOKS:-}"
+	[ "${#listed[@]}" -eq 0 ] || echo "${listed[-1]}"
+)
+# A repeat redeploys from scratch, so each pass must end with the lab torn down. Check every
+# selected scenario before any runs, so a later one cannot fail after an earlier one used the lab.
+if [ "$repeat" != 1 ]; then
+	for scenario in "${scenarios[@]}"; do
+		if [ ! -f "${self_dir}/scenarios/${scenario}.env" ]; then
+			echo "error: unknown e2e scenario: $scenario (no ${self_dir}/scenarios/${scenario}.env)" >&2
+			exit 2
+		fi
+		last_playbook="$(scenario_last_playbook "$scenario")"
+		if [[ "$last_playbook" != *.teardown_check ]]; then
+			echo "error: EGA_REPEAT needs playbooks that end in teardown_check; $scenario's do not" >&2
+			exit 2
+		fi
+	done
 fi
 
 rc=0
