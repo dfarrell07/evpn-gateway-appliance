@@ -15,6 +15,16 @@ def read_json(*command):
         raise ValueError(f"{' '.join(command)} returned invalid JSON: {output[:160]!r}") from exc
 
 
+def vxlan_without_learning(links, vni):
+    info = links.get(f"vxlan{vni}", {}).get("linkinfo", {})
+    vxlan = info.get("info_data", {})
+    port = info.get("info_slave_data", {})
+    if (info.get("info_kind") != "vxlan" or info.get("info_slave_kind") != "bridge"
+            or vxlan.get("learning") is not False or port.get("learning") is not False):
+        raise ValueError(f"vxlan{vni}: expected learning off on VXLAN and bridge port, got {info}")
+    return vxlan
+
+
 def local_origins(stretches, side, vtep, asn):
     if not stretches:
         raise ValueError("no stretches to check")
@@ -23,7 +33,7 @@ def local_origins(stretches, side, vtep, asn):
     for stretch in stretches:
         vlan = stretch["vlan"]
         vni = 10000 + vlan
-        vxlan = links[f"vxlan{vni}"]["linkinfo"]["info_data"]
+        vxlan = vxlan_without_learning(links, vni)
         svi = links[f"trunk.{vlan}" if side == "onprem" else f"br-vni{vni}"]
         gateway = stretch[f"{side}_gateway"]
         if vxlan["id"] != vni or vxlan["local"] != vtep:
@@ -38,6 +48,35 @@ def vtysh(command):
     return read_json("podman", "exec", "frr", "vtysh", "-c", command)
 
 
+def check_anycast(vlans):
+    mac = "02:00:5e:00:00:01"
+    if not vlans:
+        raise ValueError("no stretches to check for the anycast gateway MAC")
+    links = {link["ifname"]: link for link in read_json("ip", "-d", "-j", "link", "show")}
+    for vlan in vlans:
+        vni = 10000 + int(vlan)
+        # A link event can reapply the bridge port, so look again after every fault.
+        vxlan_without_learning(links, vni)
+        svi = f"trunk.{vlan}"
+        detail = vtysh(f"show evpn mac vni {vni} mac {mac} json")
+        entry = detail.get(mac) if isinstance(detail, dict) else None
+        if (not isinstance(entry, dict) or entry.get("type") != "local" or entry.get("intf") != svi
+                or entry.get("isDuplicate") is not False):
+            raise ValueError(f"VNI {vni}: expected a local, non-duplicate gateway {mac} on {svi}, got {detail}")
+        # Zebra initializes both sequences to zero on these freshly deployed SVIs.
+        for key in ("localSequence", "remoteSequence"):
+            seq = entry.get(key)
+            if type(seq) is not int or seq != 0:
+                raise ValueError(f"VNI {vni}: expected {mac} {key} 0 (no MAC move), got {seq!r}")
+
+        fdb = read_json("bridge", "-j", "fdb", "show", "brport", f"vxlan{vni}")
+        if (not isinstance(fdb, list)
+                or any(not isinstance(row, dict) or not row.get("mac") or row["mac"] == mac for row in fdb)
+                # The all-zero flood entries are there before anything is learned.
+                or all(row["mac"] == "00:00:00:00:00:00" for row in fdb)):
+            raise ValueError(f"vxlan{vni}: expected a remote MAC in the kernel FDB and none for {mac}, got {fdb}")
+
+
 def route_paths(route):
     return [path for group in route.get("paths", []) for path in group]
 
@@ -50,7 +89,20 @@ def route_targets(path):
     return {rt for rt in path.get("extendedCommunity", {}).get("string", "").split() if rt.startswith("RT:")}
 
 
-def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn):
+def check_edge(vtep, mac, esi, asn, route_json=None):
+    """Check one Type-2 route, read from the local FRR unless another speaker's JSON is passed."""
+    rd = f"{vtep}:10100"
+    route = json.loads(route_json) if route_json else vtysh(f"show bgp l2vpn evpn route rd {rd} mac {mac} json")
+    if route.get("rd") == rd and route.get("routeType") == 2 and route.get("mac") == mac:
+        for path in route_paths(route):
+            if (valid(path) and path.get("esi") == esi and str(path.get("vni")) == "10100"
+                    and route_targets(path) == {f"RT:{asn}:10100"}
+                    and {nh.get("ip") for nh in path.get("nexthops", [])} == {vtep}):
+                return
+    raise ValueError(f"{rd}: expected Type-2 for {mac} on ES {esi} VNI 10100 via {vtep} with RT:{asn}:10100, got {route}")
+
+
+def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn, relays):
     targets = {}
     origin_asns = {o["vtep"]: o["asn"] for o in origins}
     managed_vteps = set(origin_asns)
@@ -97,16 +149,19 @@ def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn):
             if origin not in origin_asns:
                 raise ValueError(f"{rd} {prefix}: unexpected origin {origin}")
             paths = route_paths(route)
-            # Each managed VTEP peers only with the relay. The relay itself learns routes directly.
+            # Each managed VTEP peers only with the relays and has one path through each. A relay itself
+            # learns routes directly.
             if origin != local_vtep:
-                path = paths[0] if len(paths) == 1 else {}
                 expected = f"{relay_asn} {origin_asns[origin]}" if local_vtep else str(origin_asns[origin])
-                if (not valid(path)
-                        or [nh.get("ip") for nh in path.get("nexthops", [])] != [origin]
-                        or path.get("aspath", {}).get("string") != expected
-                        or (not local_vtep and path.get("peer", {}).get("peerId") != origin)):
-                    peer = "the relay" if local_vtep else origin
-                    raise ValueError(f"{rd} {prefix}: expected one valid, non-stale path from {peer} "
+                count = int(relays) if local_vtep else 1
+                if len(paths) != count or not all(
+                        valid(path)
+                        and [nh.get("ip") for nh in path.get("nexthops", [])] == [origin]
+                        and path.get("aspath", {}).get("string") == expected
+                        and (local_vtep or path.get("peer", {}).get("peerId") == origin)
+                        for path in paths):
+                    peer = "each relay" if local_vtep else origin
+                    raise ValueError(f"{rd} {prefix}: expected {count} valid, non-stale paths, from {peer}, "
                                      f"with next hop {origin} and AS path {expected!r}, got {paths}")
             if not prefix.startswith(("[2]:", "[3]:")):
                 continue
@@ -146,9 +201,14 @@ if __name__ == "__main__":
     try:
         if sys.argv[1] == "local":
             print(json.dumps(local_origins(json.loads(sys.argv[2]), *sys.argv[3:])))
+        elif sys.argv[1] == "edge":
+            check_edge(*sys.argv[2:])
+        elif sys.argv[1] == "anycast":
+            check_anycast(sys.argv[2:])
+            print("Anycast gateways verified")
         elif sys.argv[1] == "check":
             check_routes(json.loads(sys.argv[2]), json.loads(sys.argv[3]), *sys.argv[4:])
         else:
-            sys.exit("expected local or check")
+            sys.exit("expected local, check, edge or anycast")
     except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         sys.exit(f"EVPN route check failed: {exc}")
