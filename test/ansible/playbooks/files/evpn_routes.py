@@ -2,6 +2,7 @@
 """Compare the lab's EVPN routes with the VXLAN devices and gateway SVIs that originate them."""
 
 import json
+import re
 import subprocess
 import sys
 from ipaddress import IPv4Address
@@ -100,6 +101,37 @@ def check_edge(vtep, mac, esi, asn, route_json=None):
                     and {nh.get("ip") for nh in path.get("nexthops", [])} == {vtep}):
                 return
     raise ValueError(f"{rd}: expected Type-2 for {mac} on ES {esi} VNI 10100 via {vtep} with RT:{asn}:10100, got {route}")
+
+
+def check_es_routes(vtep, esi, relay, vlans, route_json=None):
+    """Require a peer appliance's Ethernet Segment routes as one relay delivers them: one per-VNI Ethernet A-D
+    route for each stretch and no other, one per-segment Ethernet A-D route and one Type-4, each with a valid,
+    non-stale path. Read from the local FRR unless the neighbor routes JSON is passed."""
+    table = json.loads(route_json) if route_json else vtysh(f"show bgp l2vpn evpn neighbors {relay} routes json")
+    per_vni, per_segment, segment = set(), [], []
+    for rd, routes in table.items():
+        if not isinstance(routes, dict) or not rd.startswith(f"{vtep}:"):
+            continue
+        for prefix, route in routes.items():
+            paths = route.get("paths", []) if isinstance(route, dict) else []
+            # The neighbor view lists paths flat; the detail views nest them in groups.
+            paths = [p for group in paths for p in (group if isinstance(group, list) else [group])]
+            if not any(valid(path) and not path.get("removed") for path in paths):
+                continue
+            # [1]:[EthTag]:[ESI]:... and [4]:[ESI]:...
+            ead = re.match(r"\[1\]:\[(\d+)\]:\[([^]]*)\]:", prefix)
+            if ead and ead[2] == esi:
+                if int(ead[1]) == 4294967295:
+                    per_segment.append(rd)
+                else:
+                    per_vni.add((rd, int(ead[1])))
+            elif re.match(rf"\[4\]:\[{re.escape(esi)}\]:", prefix):
+                segment.append(rd)
+    expected = {(f"{vtep}:{10000 + int(vlan)}", 0) for vlan in vlans}
+    if not expected or per_vni != expected or len(per_segment) != 1 or len(segment) != 1:
+        raise ValueError(f"ES {esi} of {vtep} via {relay}: expected per-VNI Ethernet A-D {sorted(expected)}, got "
+                         f"{sorted(per_vni)}; per-segment Ethernet A-D in {per_segment} and Type-4 in {segment}, "
+                         "expected one each")
 
 
 def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn, relay_peers):
@@ -201,12 +233,15 @@ if __name__ == "__main__":
             print(json.dumps(local_origins(json.loads(sys.argv[2]), *sys.argv[3:])))
         elif sys.argv[1] == "edge":
             check_edge(*sys.argv[2:])
+        elif sys.argv[1] == "es":
+            check_es_routes(*sys.argv[2:5], sys.argv[5:])
+            print("Ethernet Segment routes verified")
         elif sys.argv[1] == "anycast":
             check_anycast(sys.argv[2:])
             print("Anycast gateways verified")
         elif sys.argv[1] == "check":
             check_routes(json.loads(sys.argv[2]), json.loads(sys.argv[3]), *sys.argv[4:7], json.loads(sys.argv[7]))
         else:
-            sys.exit("expected local, check, edge or anycast")
+            sys.exit("expected local, check, edge, es or anycast")
     except (AttributeError, KeyError, TypeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         sys.exit(f"EVPN route check failed: {exc}")

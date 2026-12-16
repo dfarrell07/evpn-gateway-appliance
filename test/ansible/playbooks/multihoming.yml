@@ -74,11 +74,12 @@
       ansible.builtin.assert:
         that: ha_probe.resources | length == 1
 
-    - name: Record the probe's EVPN network address
+    - name: Record the probe's EVPN network address and the sampled MACs
       vars:
         ha_pod_networks: "{{ ha_probe.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | from_json }}"
       ansible.builtin.set_fact:
         ha_probe_ip: "{{ ha_pod_networks['ega-evpn/ega-evpn-production'].ip_address | ansible.utils.ipaddr('address') }}"
+        ha_probe_mac: "{{ ha_pod_networks['ega-evpn/ega-evpn-production'].mac_address }}"
 
     - name: Check the probe address belongs to the stretch
       ansible.builtin.assert:

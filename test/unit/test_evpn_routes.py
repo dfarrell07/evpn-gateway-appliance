@@ -305,6 +305,110 @@ class CheckEdge(unittest.TestCase):
         self.run_check(route)
 
 
+ES_ROUTES = json.loads((FIXTURES / "es_neighbor_routes.json").read_text())
+PEER_VTEP, ESI, SURVIVOR = "10.44.44.5", "03:02:65:67:61:00:01:00:00:01", "10.44.44.14"
+PER_VNI = f"[1]:[0]:[{ESI}]:[32]:[0.0.0.0]:[0]"
+PER_SEGMENT = f"[1]:[4294967295]:[{ESI}]:[32]:[0.0.0.0]:[0]"
+SEGMENT = f"[4]:[{ESI}]:[32]:[10.44.44.5]"
+
+
+class CheckEsRoutes(unittest.TestCase):
+    def run_check(self, routes=ES_ROUTES, vlans=("100", "200", "300"), *, from_json=True):
+        if from_json:
+            return evpn_routes.check_es_routes(PEER_VTEP, ESI, SURVIVOR, list(vlans), json.dumps(routes))
+        commands = []
+
+        def vtysh(command):
+            commands.append(command)
+            return routes
+
+        with patch.object(evpn_routes, "vtysh", vtysh):
+            evpn_routes.check_es_routes(PEER_VTEP, ESI, SURVIVOR, list(vlans))
+        return commands
+
+    def routes(self, change):
+        routes = copy.deepcopy(ES_ROUTES)
+        change(routes)
+        return routes
+
+    def test_expected_routes_pass(self):
+        self.run_check()
+
+    def test_routes_are_read_from_the_relay_neighbor(self):
+        self.assertEqual(self.run_check(from_json=False), [f"show bgp l2vpn evpn neighbors {SURVIVOR} routes json"])
+
+    def test_nested_path_groups_pass(self):
+        def change(routes):
+            for rd in ("10.44.44.5:1", "10.44.44.5:10100", "10.44.44.5:10200", "10.44.44.5:10300"):
+                for route in routes[rd].values():
+                    if isinstance(route, dict):
+                        route["paths"] = [route["paths"]]
+        self.run_check(self.routes(change))
+
+    def test_missing_stretch_covered_by_extra_paths_fails(self):
+        # The old count-based check accepted this: the lost stretch's route was made up by a second path
+        # for a surviving one.
+        def change(routes):
+            del routes["10.44.44.5:10300"]
+            route = routes["10.44.44.5:10100"][PER_VNI]
+            route["paths"].append(dict(route["paths"][0], bestpath=False))
+        with self.assertRaisesRegex(ValueError, r"per-VNI Ethernet A-D .*10\.44\.44\.5:10300"):
+            self.run_check(self.routes(change))
+
+    def test_stale_per_vni_route_fails(self):
+        def change(routes):
+            routes["10.44.44.5:10200"][PER_VNI]["paths"][0]["stale"] = True
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(self.routes(change))
+
+    def test_invalid_per_vni_route_fails(self):
+        def change(routes):
+            routes["10.44.44.5:10200"][PER_VNI]["paths"][0]["valid"] = False
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(self.routes(change))
+
+    def test_removed_per_vni_route_fails(self):
+        def change(routes):
+            routes["10.44.44.5:10200"][PER_VNI]["paths"][0]["removed"] = True
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(self.routes(change))
+
+    def test_per_vni_route_of_another_segment_fails(self):
+        def change(routes):
+            other = PER_VNI.replace(ESI, "03:02:65:67:61:00:01:00:00:02")
+            routes["10.44.44.5:10200"][other] = routes["10.44.44.5:10200"].pop(PER_VNI)
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(self.routes(change))
+
+    def test_route_for_an_unconfigured_stretch_fails(self):
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(vlans=("100", "200"))
+
+    def test_no_stretches_fails(self):
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(vlans=())
+
+    def test_missing_per_segment_route_fails(self):
+        with self.assertRaisesRegex(ValueError, r"per-segment Ethernet A-D in \[\]"):
+            self.run_check(self.routes(lambda routes: routes["10.44.44.5:1"].pop(PER_SEGMENT)))
+
+    def test_stale_per_segment_route_fails(self):
+        def change(routes):
+            routes["10.44.44.5:1"][PER_SEGMENT]["paths"][0]["stale"] = True
+        with self.assertRaisesRegex(ValueError, r"per-segment Ethernet A-D in \[\]"):
+            self.run_check(self.routes(change))
+
+    def test_missing_segment_route_fails(self):
+        with self.assertRaisesRegex(ValueError, r"Type-4 in \[\]"):
+            self.run_check(self.routes(lambda routes: routes["10.44.44.5:1"].pop(SEGMENT)))
+
+    def test_routes_of_another_appliance_do_not_count(self):
+        def change(routes):
+            routes["10.44.44.1:10300"] = routes.pop("10.44.44.5:10300")
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(self.routes(change))
+
+
 class CheckAnycast(unittest.TestCase):
     def run_check(self, vlans=("100",), *, links=LINKS, gateway=GATEWAY, fdb=FDB):
         def read_json(*command):
