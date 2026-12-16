@@ -12,12 +12,29 @@ bgp:
   infra_asn: 65100
   workload_asn: 65200
 
+# After a relay outage the speakers reconnect on FRR's 120-second connect-retry timer, so the route
+# check polls for up to 120 s instead of its default 40 s.
+evpn_routes_retries: 60
+
 stretches:
   - vlan: 100
     name: production
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
     cloud_gateway: 10.42.1.2
+
+# What the scenario's tests expect on each stretch: the edge host's address and MAC, set by
+# multihoming.clab.yml, and the pod the multihoming playbook runs there. Faults and pings use the first.
+multihoming_probes:
+  - vlan: 100
+    edge_ip: 10.42.1.10
+    edge_mac: '02:00:5e:00:10:10'
+    namespace: ega-evpn
+    pod: ha-probe
+    network: ega-evpn-production
+
+# The Ethernet Segment the two appliances derive from their shared bond.
+multihoming_esi: '03:02:65:67:61:00:01:00:00:01'
 
 monitoring:
   node_exporter: false
@@ -26,6 +43,8 @@ monitoring:
 # frr-k8s pod discovery inputs for the cloud infra role.
 frr_kubernetes_namespace: frr-k8s-system
 frr_kubernetes_label: app=frr-k8s
+# The nodes of the ega-multihoming containerlab cluster; the EVPN route check waits for exactly these and their VTEPs.
+kind_nodes: [ega-multihoming-control-plane, ega-multihoming-worker, ega-multihoming-worker2]
 
-# The kind workload's CUDN and route advertisements exist before the deploy, so the strict health check asserts its routes.
+# The kind workload's CUDN and route advertisements exist before the strict health check, which asserts its routes.
 evpn_health_check_workload: true
