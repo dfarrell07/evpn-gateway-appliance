@@ -1,0 +1,29 @@
+---
+# Start a ping that keeps running while the play changes the appliance; probe_stop.yml judges it. Set probe_name,
+# probe_host, probe_exec (the ping command, with any `ip netns exec` before it) and probe_args (source and target).
+# The unit's runtime limit stops a probe left by a failed play. Not `ping -w`: with it, ping ends on the first ICMP
+# error, which an outage can produce.
+- name: "PROBE: The target answers before the probe starts ({{ probe_name }})"
+  delegate_to: "{{ probe_host }}"
+  ansible.builtin.command: "{{ probe_exec }} -c 3 -W 2 {{ probe_args }}"
+  changed_when: false
+
+- name: "PROBE: Start the probe ({{ probe_name }})"
+  delegate_to: "{{ probe_host }}"
+  ansible.builtin.shell: |
+    set -e
+    # A probe left running by an earlier failed play would keep the unit name.
+    systemctl stop ega-probe-{{ probe_name }}.service 2>/dev/null || true
+    systemd-run --unit=ega-probe-{{ probe_name }} --collect --property=RuntimeMaxSec=1800 \
+      --property=StandardOutput=truncate:/run/ega-probe-{{ probe_name }}.log \
+      {{ probe_exec }} -i 0.2 {{ probe_args }}
+  changed_when: true
+
+- name: "PROBE: The probe is receiving replies ({{ probe_name }})"
+  delegate_to: "{{ probe_host }}"
+  ansible.builtin.command: grep -c ' bytes from ' /run/ega-probe-{{ probe_name }}.log
+  register: _probe_started
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: _probe_started.stdout | default('0') | int >= 5
