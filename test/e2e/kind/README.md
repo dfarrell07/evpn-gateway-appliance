@@ -21,7 +21,7 @@ fixtures produce —, and
 with an agnhost pod on the primary CUDN. The appliance must select the pod's Type-2 route
 via the pod node's VTEP, and that node the simulated host's route via the appliance VTEP.
 Each side's VXLAN FDB entry must point the remote MAC at the remote VTEP, and no entry
-for it may be kernel-learned, before or after the traffic. Ping at TTL 1 and HTTP must
+for it may be kernel-learned, before or after the traffic. Ping at TTL 1, HTTP and UDP must
 then pass between the host and the pod in both directions. Each ping first waits for a
 reply, then every echo of one five-echo batch must be answered once.
 
