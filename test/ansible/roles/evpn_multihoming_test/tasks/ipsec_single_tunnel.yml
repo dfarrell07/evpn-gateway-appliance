@@ -35,6 +35,7 @@
       {{ ('"ega-aws-sim-' ~ active_id ~ '"') not in evpn_multihoming_test_loaded_responders.stdout }}
   block:
     # The relay path decides the active tunnel. The loss span is not yet measured over repeated runs.
+    # ipsec_path_fault.yml covers a silent loss, which takes much longer to detect.
     - name: Send numbered echoes to the relay through the cut
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
