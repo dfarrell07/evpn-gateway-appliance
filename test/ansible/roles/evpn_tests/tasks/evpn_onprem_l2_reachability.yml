@@ -50,22 +50,9 @@
 # route poll above proves the control plane, the data plane may still be
 # converging.
 - name: "L2POD [onprem]: ping the pod from the simulated VM"
-  ansible.builtin.command:
-    argv:
-      - ip
-      - netns
-      - exec
-      - "vm-{{ evpn_stretches[0].name }}"
-      - ping
-      - -c
-      - "3"
-      - -W
-      - "5"
-      - "{{ evpn_kind_workload_pod_ip }}"
-  register: _l2_pod_vm_ping
-  until: _l2_pod_vm_ping.rc == 0
-  retries: 12
-  delay: 5
+  ansible.builtin.script: >-
+    {{ role_path }}/../../playbooks/files/ping_check.py --netns vm-{{ evpn_stretches[0].name }}
+    -W 5 {{ evpn_kind_workload_pod_ip }}
   changed_when: false
   become: true
 
@@ -92,12 +79,10 @@
   # An ignored unreachable ping/HTTP result must fail the check explicitly.
   ansible.builtin.assert:
     that:
-      - _l2_pod_vm_ping is reachable
       - _l2_pod_vm_http is reachable
     fail_msg: >-
       The appliance {{ appliance }} was unreachable for the VM reachability
-      probes; ping unreachable: {{ _l2_pod_vm_ping.unreachable | default(false) }},
-      HTTP unreachable: {{ _l2_pod_vm_http.unreachable | default(false) }}:
+      probes; HTTP unreachable: {{ _l2_pod_vm_http.unreachable | default(false) }}:
       {{ _l2_pod_vm_http.msg | default('<no error captured>') }}
 
 - name: "L2POD [onprem]: assert the simulated VM reached the workload"
