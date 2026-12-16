@@ -60,3 +60,15 @@
 
 - name: Create the simulated hosts behind the CPE bridge
   ansible.builtin.import_tasks: hosts.yml
+
+# The Direct Connect deploy sets arp_announce and the product teardown must put it back: record the value the host has
+# before the deploy, once per deploy (the teardown check removes it), for the teardown check. /run is cleared by a reboot, which the lab never does between them.
+- name: Record the host's arp_announce before the Direct Connect deploy
+  ansible.builtin.shell: >-
+    set -e;
+    v=$(sysctl -n net.ipv4.conf.all.arp_announce);
+    [ "$v" != 2 ] || { echo "arp_announce is already 2 before the deploy" >&2; exit 1; };
+    echo "$v" > /run/ega-test-arp-announce-before
+  args:
+    creates: /run/ega-test-arp-announce-before
+  when: tunnel.type | default('wireguard') == 'direct-connect'

@@ -2,17 +2,16 @@
 # After network.evpn_gateway.teardown: the appliance keeps no IPsec kernel objects of the role's (XFRM states and
 # policies with if_id 1 or 2, and the ipsec1 and ipsec2 interfaces). Then, with Libreswan stopped, the role's IPsec
 # removal retries an if_id 1 leftover while its configuration remains, and leaves one alone once it is gone. No FRR
-# static routes (protocol 196) outlive the teardown, and undoing the Direct Connect ARP setting restores only that
-# key, from the host's own sysctl files.
-- name: Check the appliance teardown
+# static routes (protocol 196) outlive the teardown, and with Direct Connect the teardown has removed the ARP sysctl
+# file and, in dx, put arp_announce back to the value recorded before the deploy.
+- name: Check IPsec removal
+  when: tunnel.type == 'ipsec'
   vars:
     # `ip xfrm state` prints keys, so only the count leaves the host.
     count_owned: >-
       set -o pipefail; for kind in state policy; do
       ip xfrm $kind | awk '/^[[:space:]]*if_id 0x[12]([[:space:]]|$)/ {n++} END {print n+0}'; done
     leftover: src 192.0.2.10/32 dst 198.51.100.0/24 dir out if_id 1
-    arp_test_files: [/etc/sysctl.d/97-ega-test-arp.conf, /etc/sysctl.d/98-ega-test-arp.conf,
-                     /etc/sysctl.d/98-ega-test-unrelated.conf]
   block:
     - name: Require each VPC's policy rules to be gone after teardown
       ansible.builtin.include_tasks: vpc_rules.yml
@@ -111,6 +110,8 @@
       ansible.builtin.command: "ip xfrm policy delete {{ leftover }}"
       changed_when: true
 
+- name: Check routes and Direct Connect teardown
+  block:
     # FRR installs its static routes, such as the tunnel.network_cidr blackhole, with protocol 196 (the role's
     # teardown.yml deletes them by that protocol); any left, in any table or family, fails the check.
     - name: "TEARDOWN [onprem]: No route with protocol 196 remains"
@@ -120,7 +121,65 @@
       changed_when: false
       failed_when: _evpn_onprem_appliance_sim_frr_routes.rc != 0 or (_evpn_onprem_appliance_sim_frr_routes.stdout | trim or '[]') | from_json | length > 0
 
+    - name: "TEARDOWN [onprem]: No DX policy rules remain for either VPC"
+      ansible.builtin.command: ip -4 rule show to {{ item }}
+      loop: "{{ [infra_vpc_cidr | default('10.100.0.0/16'), workload_vpc_cidr | default('10.200.0.0/16')] }}"
+      register: _evpn_onprem_appliance_sim_dx_rules
+      changed_when: false
+      failed_when: _evpn_onprem_appliance_sim_dx_rules.rc != 0 or _evpn_onprem_appliance_sim_dx_rules.stdout != ''
+      when: tunnel.type == 'direct-connect'
+
+    # The deploy wrote the file and set arp_announce 2 (checked by health_check.yml); the product teardown must have
+    # removed the file, on every Direct Connect lane.
+    - name: "TEARDOWN [onprem]: Look for the Direct Connect ARP file, also one left renamed"
+      ansible.builtin.find:
+        paths: /etc/sysctl.d
+        patterns: 99-ega-direct-connect.conf*
+      register: _evpn_onprem_appliance_sim_dx_arp_files
+      when: tunnel.type == 'direct-connect'
+
+    - name: "TEARDOWN [onprem]: No Direct Connect ARP file remains"
+      ansible.builtin.assert:
+        that: _evpn_onprem_appliance_sim_dx_arp_files.matched == 0
+        fail_msg: >-
+          The appliance teardown left the Direct Connect ARP file:
+          {{ _evpn_onprem_appliance_sim_dx_arp_files.files | map(attribute='path') | list }}.
+      when: tunnel.type == 'direct-connect'
+
+    # It must also have put the running value back to what simulate recorded before this deploy. Simulate records it
+    # only where it runs on the appliance (no edge_hosts), and this check removes the record, so each deploy and
+    # teardown is compared with its own.
+    - name: "TEARDOWN [onprem]: arp_announce is back to its pre-deploy value"
+      when: tunnel.type == 'direct-connect' and groups.get('edge_hosts', []) | length == 0
+      block:
+        - name: "TEARDOWN [onprem]: Read the arp_announce recorded before the deploy and the running one"
+          ansible.builtin.command: "{{ item }}"
+          loop:
+            - cat /run/ega-test-arp-announce-before
+            - sysctl -n net.ipv4.conf.all.arp_announce
+          register: _evpn_onprem_appliance_sim_dx_arp
+          changed_when: false
+          failed_when: >-
+            _evpn_onprem_appliance_sim_dx_arp.rc != 0 or
+            _evpn_onprem_appliance_sim_dx_arp.stdout | trim == ''
+
+        - name: "TEARDOWN [onprem]: The running arp_announce matches the recorded one"
+          ansible.builtin.assert:
+            that: _evpn_onprem_appliance_sim_dx_arp.results[1].stdout == _evpn_onprem_appliance_sim_dx_arp.results[0].stdout
+            fail_msg: >-
+              The appliance teardown left arp_announce {{ _evpn_onprem_appliance_sim_dx_arp.results[1].stdout }}
+              instead of {{ _evpn_onprem_appliance_sim_dx_arp.results[0].stdout }}.
+
+        - name: "TEARDOWN [onprem]: Remove the record so the next deploy records its own"
+          ansible.builtin.file:
+            path: /run/ega-test-arp-announce-before
+            state: absent
+
     - name: "TEARDOWN [onprem]: Undoing the Direct Connect ARP setting touches no other key"
+      when: tunnel.type == 'ipsec'
+      vars:
+        arp_test_files: [/etc/sysctl.d/97-ega-test-arp.conf, /etc/sysctl.d/98-ega-test-arp.conf,
+                         /etc/sysctl.d/98-ega-test-unrelated.conf]
       block:
         # A Direct Connect host whose own files set arp_announce (last in the "-" and "/" form sysctl also takes),
         # and a configured key whose running value differs.
