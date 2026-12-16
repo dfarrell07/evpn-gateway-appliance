@@ -14,7 +14,7 @@
       create table inet ega_trunk_probe
       add counter netdev ega_trunk_probe arrivals
       add counter inet ega_trunk_probe encapsulated
-      add chain netdev ega_trunk_probe trunk_in { type filter hook ingress device "{{ trunk_interface }}" priority 0; }
+      add chain netdev ega_trunk_probe trunk_in { type filter hook ingress device "{{ evpn_trunk_interface }}" priority 0; }
       add rule netdev ega_trunk_probe trunk_in ether saddr 02:00:5e:74:98:01 counter name arrivals
       add chain inet ega_trunk_probe vxlan_out { type filter hook postrouting priority 100; }
       # UDP (8 bytes) + VXLAN (8) + inner Ethernet destination (6) precede the source MAC.

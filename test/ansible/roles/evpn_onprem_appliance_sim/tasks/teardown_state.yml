@@ -21,7 +21,7 @@
     else
       grep -E '^ *evpn mh |es-id|es-sys-mac' /etc/frr/frr.conf | sed 's/^/saved frr.conf /' || true
     fi
-    {% if inventory_hostname in groups['onprem_appliances'] %}
+    {% if inventory_hostname in groups['onprem'] %}
     profiles=$(nmcli -g NAME connection show)
     grep '^ega-' <<<"$profiles" | sed 's/^/profile /' || true
     for dev in /sys/class/net/*; do
@@ -31,9 +31,9 @@
     done
     rules=$(ip -4 rule show)
     grep -E '^30[0-9][0-9]:' <<<"$rules" | sed 's/^/rule /' || true
-    trunk=/sys/class/net/{{ trunk_interface }}
-    if [ ! -e "$trunk" ]; then echo "trunk interface {{ trunk_interface }} is gone"; fi
-    if [ -e "$trunk/master" ]; then echo "{{ trunk_interface }} still enslaved"; fi
+    trunk=/sys/class/net/{{ evpn_trunk_interface }}
+    if [ ! -e "$trunk" ]; then echo "trunk interface {{ evpn_trunk_interface }} is gone"; fi
+    if [ -e "$trunk/master" ]; then echo "{{ evpn_trunk_interface }} still enslaved"; fi
     for path in /var/lib/ega /etc/ega/es-fdb-flush.sh /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf \
         /etc/NetworkManager/dispatcher.d/90-ega-neigh-suppress /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans \
         /etc/ipsec.d/ega-aws.conf /etc/ipsec.d/ega-aws.secrets /etc/ipsec.d/ega-aws.applied /etc/ipsec.d/ega-aws-link \

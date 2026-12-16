@@ -4,15 +4,15 @@
 - name: Exercise admission of tagged and untagged traffic through this appliance's bond member
   vars:
     # multihoming.clab.yml links appliance-a to edge-host eth1 and appliance-b to eth2.
-    _evpn_onprem_appliance_sim_member: "eth{{ groups.onprem_appliances.index(inventory_hostname) + 1 }}"
-    _evpn_onprem_appliance_sim_stray_vlan: "{{ range(2, 4095) | difference(stretches | map(attribute='vlan')) | min }}"
+    _evpn_onprem_appliance_sim_member: "eth{{ groups.onprem.index(inventory_hostname) + 1 }}"
+    _evpn_onprem_appliance_sim_stray_vlan: "{{ range(2, 4095) | difference(evpn_stretches | map(attribute='vlan')) | min }}"
   block:
     - name: Count marked trunk arrivals and VXLAN transmissions on the appliance
       ansible.builtin.include_tasks: trunk_probe_counters.yml
 
     - name: Transmit the marked broadcast with a configured VLAN tag
       ansible.builtin.command:
-        cmd: python3 - {{ _evpn_onprem_appliance_sim_member }} {{ stretches[0].vlan }} 02005e749801 ff:ff:ff:ff:ff:ff
+        cmd: python3 - {{ _evpn_onprem_appliance_sim_member }} {{ evpn_stretches[0].vlan }} 02005e749801 ff:ff:ff:ff:ff:ff
         stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
       delegate_to: "{{ groups.edge_hosts | first }}"
       changed_when: false

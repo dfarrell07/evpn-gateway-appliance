@@ -8,7 +8,7 @@
   block:
     - name: Transmit the marked broadcast with a configured VLAN tag
       ansible.builtin.command:
-        cmd: python3 - cpe-uplink {{ stretches[0].vlan }} 02005e749801 ff:ff:ff:ff:ff:ff
+        cmd: python3 - cpe-uplink {{ evpn_stretches[0].vlan }} 02005e749801 ff:ff:ff:ff:ff:ff
         stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
       changed_when: false
 
@@ -23,7 +23,7 @@
         cmd: python3 - cpe-uplink {{ item }} 02005e749801 ff:ff:ff:ff:ff:ff
         stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
       loop:
-        - "{{ range(2, 4095) | difference(stretches | map(attribute='vlan')) | min }}"
+        - "{{ range(2, 4095) | difference(evpn_stretches | map(attribute='vlan')) | min }}"
         - untagged
       changed_when: false
 
@@ -41,7 +41,7 @@
           delete table netdev ega_control
           table netdev ega_control {
             counter lldp {}
-          {% for s in stretches %}
+          {% for s in evpn_stretches %}
             counter pvst{{ s.vlan }} {}
             counter stp{{ s.vlan }} {}
             chain vni{{ s.vlan }} {
@@ -62,7 +62,7 @@
         cmd: python3 - cpe-uplink {{ item.vlan }} 02005e749801 {{ item.frames }}
         stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
       loop:
-        - {vlan: "{{ stretches[0].vlan }}", frames: "pvst stp lldp"}
+        - {vlan: "{{ evpn_stretches[0].vlan }}", frames: "pvst stp lldp"}
         - {vlan: untagged, frames: stp}
       changed_when: false
 
@@ -71,7 +71,7 @@
       ansible.builtin.script:
         cmd: >-
           check_counters.py netdev ega_control lldp=0
-          {% for s in stretches %} pvst{{ s.vlan }}={{ 3 if loop.first else 0 }}
+          {% for s in evpn_stretches %} pvst{{ s.vlan }}={{ 3 if loop.first else 0 }}
           stp{{ s.vlan }}={{ 3 if loop.first else 0 }} {% endfor %}
         executable: python3
       delegate_to: "{{ groups.cloud_workload | first }}"

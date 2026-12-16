@@ -7,15 +7,15 @@
 # nothing about larger frames.
 - name: "HEALTH [onprem-sim]: frames at the MTU budget cross without fragmenting"
   run_once: true
-  when: tunnel.type | default('wireguard') != 'direct-connect'
+  when: evpn_transport_type | default('wireguard') != 'direct-connect'
   vars:
     # Inner IP packet bytes. WireGuard: wg0's 1420 less VXLAN's 50 (the networking spec). IPsec: AWS's 1446 less 50,
     # because this lab has no NAT-T; behind NAT-T the budget is 1388 (evpn_onprem_appliance's README).
     # This is the most the transport carries, not the MTU workloads are given: the ipsec inventory declares that one,
-    # lower, as evpn_health_check_workload_mtu (1300).
-    _budget: "{{ 1396 if tunnel.type | default('wireguard') == 'ipsec' else 1370 }}"
+    # lower, as evpn_preflight_workload_mtu (1300).
+    _budget: "{{ 1396 if evpn_transport_type | default('wireguard') == 'aws_vpn' else 1370 }}"
     _fabric: >-
-      {{ groups['onprem_appliances'] + groups.get('cloud_infra', []) + groups.get('cloud_workload', []) }}
+      {{ groups['onprem'] + groups.get('cloud_infra', []) + groups.get('cloud_workload', []) }}
     _count_fragments:
       - python3
       - -c
@@ -36,23 +36,23 @@
     - name: Warm up the path from the simulated VM to the cloud gateway
       delegate_to: "{{ groups.get('edge_hosts', []) | first | default(inventory_hostname) }}"
       ansible.builtin.command: >
-        ip netns exec vm-{{ item.name }} ping -M do -s {{ _budget | int - 28 }} -c 1 -W 3 {{ item.cloud_gateway }}
+        ip netns exec vm-{{ item.name }} ping -M do -s {{ _budget | int - 28 }} -c 1 -W 3 {{ evpn_test_workload_gateway_ips[item.name] }}
       changed_when: false
       failed_when: false
-      loop: "{{ stretches }}"
+      loop: "{{ evpn_stretches }}"
       loop_control:
-        label: "vm-{{ item.name }} → {{ item.cloud_gateway }}"
+        label: "vm-{{ item.name }} → {{ evpn_test_workload_gateway_ips[item.name] }}"
 
     - name: Ping from the simulated VM to the cloud gateway at the MTU budget
       delegate_to: "{{ groups.get('edge_hosts', []) | first | default(inventory_hostname) }}"
       ansible.builtin.command: >
-        ip netns exec vm-{{ item.name }} ping -M do -s {{ _budget | int - 28 }} -c 3 -W 3 {{ item.cloud_gateway }}
+        ip netns exec vm-{{ item.name }} ping -M do -s {{ _budget | int - 28 }} -c 3 -W 3 {{ evpn_test_workload_gateway_ips[item.name] }}
       changed_when: false
       register: _budget_ping
       failed_when: _budget_ping.rc != 0 or ' 0% packet loss' not in _budget_ping.stdout or 'DUP!' in _budget_ping.stdout
-      loop: "{{ stretches }}"
+      loop: "{{ evpn_stretches }}"
       loop_control:
-        label: "vm-{{ item.name }} → {{ item.cloud_gateway }}, {{ _budget }} bytes"
+        label: "vm-{{ item.name }} → {{ evpn_test_workload_gateway_ips[item.name] }}, {{ _budget }} bytes"
 
     - name: Count IPv4 fragments after
       delegate_to: "{{ item }}"

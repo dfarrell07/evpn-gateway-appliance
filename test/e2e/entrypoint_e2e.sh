@@ -170,7 +170,7 @@ run_scenario() (
 
 	# Ansible skips a play with no matching hosts and still exits successfully.
 	# Every scenario drives an appliance, including one that declares no groups of its own.
-	: "${required_groups[0]:=onprem_appliances}"
+	: "${required_groups[0]:=onprem}"
 	for group in "${required_groups[@]}"; do
 		ansible -i "${inventory_src}/hosts.yml" localhost -m ansible.builtin.assert \
 			-a "that=\"groups.get('$group', []) | length > 0\" fail_msg=\"inventory group $group has no hosts\""

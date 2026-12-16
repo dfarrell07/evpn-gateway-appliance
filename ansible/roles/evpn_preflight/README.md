@@ -8,8 +8,8 @@ internet-mode acknowledgment and workload MTU. See
 ## When it runs
 
 - `playbooks/preflight.yml` calls this role for every selected host in
-  `onprem_appliances:cloud_infra`, using each host's inventory settings, after importing
-  `validate_inputs.yml`. `deploy.yml` imports the preflight playbook before changing any host.
+  `onprem:cloud_infra`, using each host's inventory settings, after importing
+  `validate-deploy-inputs.yml`. `deploy.yml` imports the preflight playbook before changing any host.
 - `provision-aws.yml` calls it on localhost before creating AWS resources.
 - The preflight playbook can also be run independently.
 
@@ -21,14 +21,13 @@ calls afterward for selected appliances and which can query their uplink routes.
 
 ## Inputs and checks
 
-- `tunnel.type` selects `wireguard`, `ipsec` or `direct-connect`. The remaining
-  shared `tunnel` fields are accepted but not used by these checks.
+- `evpn_transport_type` selects `wireguard`, `aws_vpn` or `direct-connect`.
 - WireGuard and IPsec require `evpn_preflight_accept_internet_mode_limits: true`;
   the failure lists their limits. Its default is false.
 - The workload IP MTU must fit the transport's budget: 1370 bytes for WireGuard,
   1388 for IPsec. `evpn_preflight_workload_mtu` declares the workload
   (CUDN and on-premises VLAN) IP MTU. With its default of 0, the controller reads
-  the largest of the stretches' CUDN `mtu` values, matching `stretches[].vlan` to
+  the largest of the stretches' CUDN `mtu` values, matching `evpn_stretches[].vlan` to
   VNI `10000 + vlan` and falling back to the cluster's `clusterNetworkMTU`.
   Discovery failure blocks the run.
 

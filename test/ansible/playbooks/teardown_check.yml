@@ -11,7 +11,7 @@
         tasks_from: teardown_state
 
 - name: Check the appliance teardown
-  hosts: onprem_appliances
+  hosts: onprem
   become: true
   gather_facts: false
   tasks:
@@ -24,7 +24,7 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: teardown_check
-      when: tunnel.type == 'ipsec'
+      when: evpn_transport_type == 'aws_vpn'
 
     - name: Record the required result
       ansible.builtin.debug:

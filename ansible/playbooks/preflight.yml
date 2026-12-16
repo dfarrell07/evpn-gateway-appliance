@@ -3,10 +3,10 @@
 # Usage: ansible-playbook playbooks/preflight.yml
 
 - name: Validate appliance and relay inputs
-  ansible.builtin.import_playbook: validate_inputs.yml
+  ansible.builtin.import_playbook: validate-deploy-inputs.yml
 
 - name: Check the transport before deployment
-  hosts: onprem_appliances:cloud_infra
+  hosts: onprem:cloud_infra
   gather_facts: false
   any_errors_fatal: true
   tasks:
@@ -15,7 +15,7 @@
         name: evpn_preflight
 
 - name: Check the on-prem appliances before deployment
-  hosts: onprem_appliances
+  hosts: onprem
   gather_facts: false
   become: true
   any_errors_fatal: true
