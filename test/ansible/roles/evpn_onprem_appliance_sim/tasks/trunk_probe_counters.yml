@@ -1,0 +1,23 @@
+---
+# Count the marked frames that reach the appliance's trunk NIC and the ones it sends out as VXLAN. Each call starts
+# both counters from zero.
+- name: Count marked trunk arrivals and VXLAN transmissions on the appliance
+  ansible.builtin.command:
+    cmd: nft -f -
+    stdin: |
+      # Replace anything an interrupted run left behind.
+      table netdev ega_trunk_probe
+      delete table netdev ega_trunk_probe
+      table inet ega_trunk_probe
+      delete table inet ega_trunk_probe
+      create table netdev ega_trunk_probe
+      create table inet ega_trunk_probe
+      add counter netdev ega_trunk_probe arrivals
+      add counter inet ega_trunk_probe encapsulated
+      add chain netdev ega_trunk_probe trunk_in { type filter hook ingress device "{{ evpn_trunk_interface }}" priority 0; }
+      add rule netdev ega_trunk_probe trunk_in ether saddr 02:00:5e:74:98:01 counter name arrivals
+      add chain inet ega_trunk_probe vxlan_out { type filter hook postrouting priority 100; }
+      # UDP (8 bytes) + VXLAN (8) + inner Ethernet destination (6) precede the source MAC.
+      # Match any VNI, even if a bad mapping left an unexpected inner tag in place.
+      add rule inet ega_trunk_probe vxlan_out udp dport 4789 @th,176,48 0x02005e749801 counter name encapsulated
+  changed_when: true
