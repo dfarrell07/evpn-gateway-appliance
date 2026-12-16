@@ -1,0 +1,49 @@
+---
+- name: Exercise IPsec multihoming tunnel loss and recovery
+  hosts: cloud_workload
+  become: true
+  gather_facts: false
+  vars:
+    edge_ip: 10.42.1.10
+    workload_ip: "{{ evpn_test_workload_gateway_ips[(evpn_stretches | selectattr('vlan', 'equalto', 100) | first).name] }}"
+    edge_mac: '02:00:5e:00:10:10'
+    esi: '03:02:65:67:61:00:01:00:00:01'
+    failed_vtep: "{{ hostvars['appliance-a'].evpn_bgp_ip }}"
+    surviving_vtep: "{{ hostvars['appliance-b'].evpn_bgp_ip }}"
+    access_link: "{{ hostvars['appliance-a'].evpn_trunk_interface }}"
+  tasks:
+    - name: Run the IPsec tunnel fault check
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_multihoming_test
+        tasks_from: ipsec
+      when: evpn_transport_type == 'aws_vpn'
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=ipsec-failover
+      when: evpn_transport_type == 'aws_vpn'
+
+# The fault tasks end on lossless traffic; also require the product's checks and the exact routes.
+- name: Require the product health check to pass after the IPsec faults
+  hosts: cloud_infra:onprem
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run infra relay health checks
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_cloud_infra
+        tasks_from: health_check
+      when: "'cloud_infra' in group_names"
+    - name: Run on-prem appliance health checks
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: health_check
+      when: "'onprem' in group_names"
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=ipsec-product-health
+      run_once: true
+
+- name: Check per-VNI EVPN routes after the IPsec faults
+  ansible.builtin.import_playbook: evpn_routes.yml
