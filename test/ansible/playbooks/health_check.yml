@@ -8,6 +8,9 @@
 # cloud_gateway SVI on the stretch subnets — so only that fixture can exercise
 # them.
 
+- name: Check per-VNI EVPN routes
+  ansible.builtin.import_playbook: evpn_routes.yml
+
 - name: Shared multihoming edge checks
   hosts: edge_hosts
   become: true
