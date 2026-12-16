@@ -13,6 +13,31 @@
   loop_control:
     label: "vm-{{ item.name }} → {{ item.cloud_gateway }}"
 
+- name: "HEALTH [onprem-sim]: DX overlay carries 1500-byte IPv4 packets in both directions"
+  when: tunnel.type | default('wireguard') == 'direct-connect'
+  block:
+    - name: Send a full-size DF ping from the simulated VM to the workload SVI
+      ansible.builtin.command: ip netns exec vm-{{ item.name }} ping -4 -c 1 -W 3 -M do -s 1472 {{ item.cloud_gateway }}
+      changed_when: false
+      loop: "{{ stretches }}"
+
+    - name: Send a full-size DF ping from the workload SVI to the simulated VM
+      delegate_to: "{{ groups['cloud_workload'] | default(['localhost']) | first }}"
+      ansible.builtin.command: >-
+        ping -4 -c 1 -W 3 -M do -s 1472 -I {{ item.cloud_gateway }}
+        {{ item.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(evpn_onprem_appliance_sim_vm_host | int) }}
+      changed_when: false
+      loop: "{{ stretches }}"
+
+# The teardown check requires both undone, so the deploy must have set them.
+- name: "HEALTH [onprem-sim]: The Direct Connect deploy set arp_announce 2 and wrote its sysctl file"
+  ansible.builtin.shell: >-
+    set -e;
+    [ "$(sysctl -n net.ipv4.conf.all.arp_announce)" = 2 ];
+    grep -qx 'net.ipv4.conf.all.arp_announce *= *2' /etc/sysctl.d/99-ega-direct-connect.conf
+  changed_when: false
+  when: tunnel.type | default('wireguard') == 'direct-connect'
+
 - name: Require each VPC's policy rules after deploy
   ansible.builtin.include_tasks: vpc_rules.yml
   vars:
