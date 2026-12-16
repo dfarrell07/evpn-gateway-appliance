@@ -15,7 +15,8 @@
     # for about 120 s while every session returned, so the sessions alone do not show recovery. The path is down from
     # the shutdown until the session returns, and the test's own wait to see the session down is part of that, so the
     # loss span gets a wide bound (120 s). The recovery bound is the grace: forwarding must be back within 20 s of the
-    # sessions being Established again. The sampler's final echo, sent after recovery, must be answered. It is read once.
+    # neighbor being re-enabled, which includes the session coming back and its routes. The sampler's final echo, sent
+    # after recovery, must be answered. It is read once.
     - name: Send numbered echoes across the primary stretch through the reset
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
@@ -45,6 +46,17 @@
         -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
       changed_when: true
 
+    # The fault ends here. Marking it only after the sessions and routes are back would leave nothing for the grace to
+    # judge: forwarding has returned by then and the check could not fail.
+    - name: Mark the fault over
+      ansible.builtin.file:
+        path: "{{ ping_sample.dir }}/recovered"
+        state: touch
+        mode: "0600"
+      delegate_to: "{{ ping_sample.host }}"
+      changed_when: false
+      when: ping_sample is defined
+
     - name: Wait for the sessions, then judge the numbered echoes sent through the reset
       block:
         - name: Wait for both families to negotiate again and remote routes to return
@@ -52,16 +64,7 @@
           vars:
             evpn_tests_session_state: up
 
-        - name: Mark the fault over
-          ansible.builtin.file:
-            path: "{{ ping_sample.dir }}/recovered"
-            state: touch
-            mode: "0600"
-          delegate_to: "{{ ping_sample.host }}"
-          changed_when: false
-          when: ping_sample is defined
-
-        - name: Require every numbered echo answered once, forwarding back within 20 s of the sessions returning
+        - name: Require every numbered echo answered once, forwarding back within 20 s of the neighbor being re-enabled
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_tests
             tasks_from: ping_sample_check
