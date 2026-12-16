@@ -2,18 +2,22 @@
 - name: Check RT import for the workload IMET route on the second stretch
   vars:
     _evpn_cloud_workload_probe_host: "{{ groups.cloud_workload | first }}"
-    _evpn_cloud_workload_probe_vni: "{{ 10000 + stretches[1].vlan }}"
+    _evpn_cloud_workload_probe_asn: "{{ hostvars[_evpn_cloud_workload_probe_host].evpn_bgp_asn }}"
+    _evpn_cloud_workload_relay_asn: "{{ hostvars[groups['cloud_infra'] | first].evpn_bgp_asn }}"
+    _evpn_cloud_workload_probe_vni: "{{ 10000 + evpn_stretches[1].vlan }}"
     _evpn_cloud_workload_probe_args: >-
-      {{ hostvars[_evpn_cloud_workload_probe_host].private_ip }} {{ tunnel.onprem_ip }} {{ _evpn_cloud_workload_probe_vni }}
-    _evpn_cloud_workload_valid_rt: "{{ bgp.workload_asn }}:{{ _evpn_cloud_workload_probe_vni }}"
+      {{ hostvars[_evpn_cloud_workload_probe_host].evpn_bgp_ip }}
+      {{ evpn_bgp_ip }} {{ _evpn_cloud_workload_probe_vni }}
+    _evpn_cloud_workload_valid_rt: "{{ _evpn_cloud_workload_probe_asn }}:{{ _evpn_cloud_workload_probe_vni }}"
     # Use a different ASN with the SAME VNI. A receiver matching just the VNI would import this route.
-    _evpn_cloud_workload_foreign_rt: "{{ bgp.infra_asn }}:{{ _evpn_cloud_workload_probe_vni }}"
+    _evpn_cloud_workload_foreign_rt: "{{ _evpn_cloud_workload_relay_asn }}:{{ _evpn_cloud_workload_probe_vni }}"
   block:
     - name: Require a foreign RT that no appliance imports
       ansible.builtin.assert:
         that: >-
-          bgp.infra_asn | int not in (groups.onprem_appliances | map('extract', hostvars, ['bgp', 'onprem_asn']) | map('int') | list
-          + [bgp.workload_asn | int])
+          _evpn_cloud_workload_relay_asn | int not in
+          (groups.onprem | map('extract', hostvars, 'evpn_bgp_asn') | map('int') | list
+          + [_evpn_cloud_workload_probe_asn | int])
         quiet: true
 
     - name: Undo any export RT that an interrupted run left behind
@@ -37,7 +41,7 @@
       block:
         - name: Set the temporary export target on the standalone workload VTEP
           ansible.builtin.command: >-
-            podman exec frr vtysh -c "configure terminal" -c "router bgp {{ bgp.workload_asn }}"
+            podman exec frr vtysh -c "configure terminal" -c "router bgp {{ _evpn_cloud_workload_probe_asn }}"
             -c "address-family l2vpn evpn" -c "vni {{ _evpn_cloud_workload_probe_vni }}"
             -c "no route-target export" -c "route-target export {{ _evpn_cloud_workload_foreign_rt }}"
           delegate_to: "{{ _evpn_cloud_workload_probe_host }}"

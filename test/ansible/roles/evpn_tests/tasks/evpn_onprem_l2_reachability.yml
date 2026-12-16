@@ -28,8 +28,8 @@
     - name: "L2POD [k8s]: find the FRR speaker on the workload pod's node"
       kubernetes.core.k8s_info:
         kind: Pod
-        namespace: "{{ frr_kubernetes_namespace }}"
-        label_selectors: ["{{ frr_kubernetes_label }}"]
+        namespace: "{{ evpn_bgp_workload_namespace }}"
+        label_selectors: ["{{ evpn_bgp_workload_label }}"]
         field_selectors: ["spec.nodeName={{ _l2_pod.node }}", status.phase=Running]
       delegate_to: localhost
       register: _l2_speaker_lookup
@@ -94,7 +94,7 @@
 
     - name: "L2POD [k8s]: the pod's node selects the VM's type-2 route via the appliance"
       kubernetes.core.k8s_exec:
-        namespace: "{{ frr_kubernetes_namespace }}"
+        namespace: "{{ evpn_bgp_workload_namespace }}"
         pod: "{{ _l2_speaker.metadata.name }}"
         container: frr
         command: >-
@@ -104,7 +104,7 @@
       until: >-
         (_l2_host_macip.rc | default(1)) == 0
         and _l2_host_macip.stdout is match('^\s*\{')
-        and tunnel.onprem_ip in (_l2_host_macip.stdout | from_json).get('paths', []) | flatten
+        and evpn_bgp_ip in (_l2_host_macip.stdout | from_json).get('paths', []) | flatten
         | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall') | selectattr('stale', 'undefined')
         | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
       retries: 36

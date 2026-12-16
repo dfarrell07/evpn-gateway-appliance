@@ -53,7 +53,7 @@
         ip link set ega-arp master br-vni{{ _arp_vni }} up
         ip -n ega-arp addr add {{ _arp_ip }}/{{ _arp_prefix }} dev eth0
         ip -n ega-arp link set eth0 up
-        ip netns exec ega-arp ping -c 3 -W 2 {{ _arp_stretch.cloud_gateway }}
+        ip netns exec ega-arp ping -c 3 -W 2 {{ evpn_test_workload_gateway_ips[_arp_stretch.name] }}
       delegate_to: "{{ _arp_workload }}"
       changed_when: true
 

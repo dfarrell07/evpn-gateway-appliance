@@ -4,7 +4,7 @@
 # traffic, and that broadcasts stay on their own stretch. The pods are removed
 # even when a check fails.
 - name: Verify both stretches after the day-2 deploy
-  hosts: onprem_appliances
+  hosts: onprem
   gather_facts: false
   tasks:
     # The rerun has finished, so nothing to poll: a rerun that changed the tunnel has already done so.
@@ -37,14 +37,14 @@
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_kind_workload
             tasks_from: create_pod
-          loop: "{{ stretches }}"
+          loop: "{{ evpn_stretches }}"
           loop_control:
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"
 
         - name: Check the new stretch's routes and traffic
           vars:
-            l2_stretch: "{{ stretches | selectattr('name', 'equalto', 'staging') | first }}"
+            l2_stretch: "{{ evpn_stretches | selectattr('name', 'equalto', 'staging') | first }}"
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_tests
             tasks_from: evpn_onprem_l2_reachability
@@ -58,7 +58,7 @@
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_kind_workload
             tasks_from: delete_pod
-          loop: "{{ stretches }}"
+          loop: "{{ evpn_stretches }}"
           loop_control:
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"

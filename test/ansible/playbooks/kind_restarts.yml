@@ -6,7 +6,7 @@
 # with no warm-up, without a scripted ARP or ping from the simulated hosts first.
 # The pods are removed even when a check fails.
 - name: Crash FRR on the appliance and recheck both stretches
-  hosts: onprem_appliances
+  hosts: onprem
   any_errors_fatal: true
   gather_facts: false
   tasks:
@@ -16,7 +16,7 @@
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_kind_workload
             tasks_from: create_pod
-          loop: "{{ stretches }}"
+          loop: "{{ evpn_stretches }}"
           loop_control:
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"
@@ -26,7 +26,7 @@
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_tests
             tasks_from: evpn_onprem_l2_reachability
-          loop: "{{ stretches }}"
+          loop: "{{ evpn_stretches }}"
           loop_control:
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"
@@ -40,7 +40,7 @@
         # keep passing the pre-crash host routes on to the kind speakers.
         - name: Wait for the relay to replace each host's stale route with the appliance's new advertisement
           vars:
-            # One query per stretch, in `stretches` order, separated by @@; a stretch whose route is
+            # One query per stretch, in `evpn_stretches` order, separated by @@; a stretch whose route is
             # missing or still stale is named in _relay_unmet.
             _relay_routes: >-
               {{ (_relay_host_routes.stdout | default('')).split('@@') | map('trim') | select('match', '^[{]')
@@ -48,20 +48,20 @@
             _relay_unmet: >-
               {% for r in _relay_routes -%}
               {% if r.get('paths', []) | flatten | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
-                    | selectattr('stale', 'undefined') | list | length == 0 %}{{ stretches[loop.index0].name }} {% endif %}
+                    | selectattr('stale', 'undefined') | list | length == 0 %}{{ evpn_stretches[loop.index0].name }} {% endif %}
               {%- endfor %}
           ansible.builtin.shell:
             cmd: |
-              {% for item in stretches %}
+              {% for item in evpn_stretches %}
               {% set _host = evpn_tests_l2_endpoints[item.name] %}
-              podman exec frr vtysh -c 'show bgp l2vpn evpn route rd {{ tunnel.onprem_ip }}:{{ 10000 + item.vlan }} mac {{ _host.host_mac }} ip {{ _host.host_ip }} json'
+              podman exec frr vtysh -c 'show bgp l2vpn evpn route rd {{ evpn_bgp_ip }}:{{ 10000 + item.vlan }} mac {{ _host.host_mac }} ip {{ _host.host_ip }} json'
               echo @@
               {% endfor %}
           delegate_to: "{{ groups['cloud_infra'] | first }}"
           become: true
           register: _relay_host_routes
           until: >-
-            _relay_host_routes.rc == 0 and _relay_routes | length == stretches | length
+            _relay_host_routes.rc == 0 and _relay_routes | length == evpn_stretches | length
             and _relay_unmet | default('', true) | trim == ''
           retries: 36
           delay: 5
@@ -78,7 +78,7 @@
             that: _relay_host_routes is succeeded
             fail_msg: >-
               The relay still had no fresh path after {{ _relay_host_routes.attempts | default('?') }} attempts
-              (rc {{ _relay_host_routes.rc | default('none') }}, {{ _relay_routes | length }} of {{ stretches | length }}
+              (rc {{ _relay_host_routes.rc | default('none') }}, {{ _relay_routes | length }} of {{ evpn_stretches | length }}
               stretches answered). Last answer: {{ _relay_host_routes.stdout | default('') | truncate(1500) }}
 
         - name: Run the appliance health check
@@ -94,7 +94,7 @@
             tasks_from: evpn_onprem_l2_reachability
           vars:
             l2_recovery: true
-          loop: "{{ stretches }}"
+          loop: "{{ evpn_stretches }}"
           loop_control:
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"
@@ -104,7 +104,7 @@
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_kind_workload
             tasks_from: delete_pod
-          loop: "{{ stretches }}"
+          loop: "{{ evpn_stretches }}"
           loop_control:
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"
@@ -156,7 +156,7 @@
         - *reraise
 
 - name: Recheck both stretches after the relay's crash
-  hosts: onprem_appliances
+  hosts: onprem
   any_errors_fatal: true
   gather_facts: false
   tasks:
@@ -170,7 +170,7 @@
             tasks_from: evpn_onprem_l2_reachability
           vars:
             l2_recovery: true
-          loop: "{{ stretches }}"
+          loop: "{{ evpn_stretches }}"
           loop_control:
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"

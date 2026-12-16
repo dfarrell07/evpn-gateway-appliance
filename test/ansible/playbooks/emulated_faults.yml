@@ -6,15 +6,21 @@
   gather_facts: false
   become: true
   vars:
+    evpn_tests_onprem: "{{ groups['onprem'] | first }}"
+    evpn_tests_workload: "{{ groups['cloud_workload'] | first }}"
+    evpn_tests_relay_host: "{{ hostvars[inventory_hostname] }}"
     evpn_tests_endpoints:
-      - host: "{{ groups['onprem_appliances'] | first }}"
-        vtep: "{{ tunnel.onprem_ip }}"
-        relay: "{{ tunnel.cloud_ip }}"
-        gateway: onprem_gateway
-      - host: "{{ groups['cloud_workload'] | first }}"
-        vtep: "{{ hostvars[groups['cloud_workload'] | first].private_ip }}"
-        relay: "{{ hostvars[infra_relay_host].private_ip }}"
-        gateway: cloud_gateway
+      - host: "{{ evpn_tests_onprem }}"
+        vtep: "{{ hostvars[evpn_tests_onprem].evpn_bgp_ip }}"
+        # The appliance uses the relay's tunnel address on WireGuard (see the appliance role's EVPN peer).
+        relay: >-
+          {{ evpn_tests_relay_host.evpn_wireguard_tunnel_ip | ansible.utils.ipaddr('address')
+             if evpn_transport_type == 'wireguard' else evpn_tests_relay_host.evpn_bgp_ip }}
+        side: onprem
+      - host: "{{ evpn_tests_workload }}"
+        vtep: "{{ hostvars[evpn_tests_workload].evpn_bgp_ip }}"
+        relay: "{{ evpn_tests_relay_host.evpn_bgp_ip }}"
+        side: cloud
   tasks:
     - name: Read the relay's neighbors as the earlier plays left them
       ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
@@ -25,9 +31,9 @@
     # so that the assert below still judges the limit the deploy configured.
     - name: Undo a neighbor shutdown, lowered limit or overflow that an interrupted run left behind
       ansible.builtin.command: >-
-        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
         -c 'no neighbor {{ item.vtep }} shutdown' -c 'address-family l2vpn evpn'
-        -c 'neighbor {{ item.vtep }} maximum-prefix {{ bgp.max_prefix | default(1000) }}'
+        -c 'neighbor {{ item.vtep }} maximum-prefix {{ evpn_bgp_max_prefix | default(1000) }}'
         -c 'end' -c 'clear bgp {{ item.vtep }}'
       vars:
         evpn_tests_peer: "{{ (evpn_tests_relay.stdout | from_json)[item.vtep] }}"
@@ -48,10 +54,10 @@
       vars:
         evpn_tests_family: "{{ (evpn_tests_relay.stdout | from_json)[item.vtep].addressFamilyInfo.l2VpnEvpn }}"
       ansible.builtin.assert:
-        that: evpn_tests_family.prefixAllowedMax | default(0) == bgp.max_prefix | default(1000) | int
+        that: evpn_tests_family.prefixAllowedMax | default(0) == evpn_bgp_max_prefix | default(1000) | int
         fail_msg: >-
           The relay's maximum-prefix for {{ item.vtep }} is {{ evpn_tests_family.prefixAllowedMax | default('unset') }},
-          not {{ bgp.max_prefix | default(1000) }}.
+          not {{ evpn_bgp_max_prefix | default(1000) }}.
       loop: "{{ evpn_tests_endpoints }}"
       loop_control:
         label: "{{ item.host }}"
@@ -76,9 +82,9 @@
       vars:
         evpn_tests_reset: "{{ evpn_tests_endpoints | first }}"
         evpn_tests_other_vtep: "{{ (evpn_tests_endpoints | last).vtep }}"
-        evpn_tests_max_prefix: "{{ bgp.max_prefix | default(1000) }}"
+        evpn_tests_max_prefix: "{{ evpn_bgp_max_prefix | default(1000) }}"
         evpn_tests_evpn_config: >-
-          podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+          podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
           -c 'address-family l2vpn evpn'
 
     - name: Record the required result
@@ -86,11 +92,11 @@
         msg: EGA_RESULT=prefix-limit
 
 - name: Withdraw, relearn and move one simulated on-prem host
-  hosts: onprem_appliances
+  hosts: onprem
   gather_facts: false
   become: true
   vars:
-    evpn_tests_stretch: "{{ stretches | first }}"
+    evpn_tests_stretch: "{{ evpn_stretches | first }}"
     evpn_tests_vni: "{{ 10000 + evpn_tests_stretch.vlan }}"
     evpn_tests_vm_link: "{{ (evpn_tests_vm_address.stdout | from_json) | first }}"
     evpn_tests_mac: "{{ evpn_tests_vm_link.address }}"

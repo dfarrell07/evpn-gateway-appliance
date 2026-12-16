@@ -5,11 +5,11 @@
 # staging stretch's simulated host to a staging pod throughout and none may be lost.
 # evpn_routes runs next.
 - name: Verify that removing and recreating a CUDN withdraws and restores its VTEPs
-  hosts: onprem_appliances
+  hosts: onprem
   gather_facts: false
   vars:
-    _removed: "{{ stretches | selectattr('name', 'equalto', 'production') | first }}"
-    _kept: "{{ stretches | selectattr('name', 'equalto', 'staging') | first }}"
+    _removed: "{{ evpn_stretches | selectattr('name', 'equalto', 'production') | first }}"
+    _kept: "{{ evpn_stretches | selectattr('name', 'equalto', 'staging') | first }}"
     _removed_cudns: >-
       {{ _cudns.resources | default([]) | selectattr('spec.network.evpn.macVRF.vni', 'defined')
          | selectattr('spec.network.evpn.macVRF.vni', 'equalto', 10000 + _removed.vlan) | list }}

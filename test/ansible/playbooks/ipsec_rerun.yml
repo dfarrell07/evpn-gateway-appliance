@@ -3,7 +3,7 @@
 # tunnels in place and lose none of the pings running across it, from each appliance's VTEP to the workload VTEP and
 # from a simulated on-prem host to the cloud gateway.
 - name: Record the IPsec tunnels and start the probes
-  hosts: onprem_appliances
+  hosts: onprem
   become: true
   gather_facts: false
   any_errors_fatal: true
@@ -47,24 +47,24 @@
         probe_name: underlay
         probe_host: "{{ inventory_hostname }}"
         probe_exec: ping
-        probe_args: "-I {{ tunnel.onprem_ip }} {{ hostvars[groups['cloud_workload'][0]].private_ip }}"
+        probe_args: "-I {{ evpn_bgp_ip }} {{ hostvars[groups['cloud_workload'][0]].evpn_bgp_ip }}"
 
     - name: Start the overlay probe
-      when: inventory_hostname == groups['onprem_appliances'][0]
+      when: inventory_hostname == groups['onprem'][0]
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: probe_start
       vars:
         probe_name: overlay
         probe_host: "{{ groups['edge_hosts'][0] }}"
-        probe_exec: "ip netns exec vm-{{ stretches[0].name }} ping"
-        probe_args: "{{ stretches[0].cloud_gateway }}"
+        probe_exec: "ip netns exec vm-{{ evpn_stretches[0].name }} ping"
+        probe_args: "{{ evpn_test_workload_gateway_ips[evpn_stretches[0].name] }}"
 
 - name: Rerun the unchanged deploy
   ansible.builtin.import_playbook: network.evpn_gateway.deploy
 
 - name: Check that the rerun left the tunnels and traffic alone
-  hosts: onprem_appliances
+  hosts: onprem
   become: true
   gather_facts: false
   any_errors_fatal: true
@@ -78,7 +78,7 @@
         probe_host: "{{ inventory_hostname }}"
 
     - name: Stop and judge the overlay probe
-      when: inventory_hostname == groups['onprem_appliances'][0]
+      when: inventory_hostname == groups['onprem'][0]
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: probe_stop

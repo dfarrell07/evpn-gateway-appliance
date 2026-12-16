@@ -6,13 +6,13 @@
     - name: Require both stretches, both VTEPs and their relay
       ansible.builtin.assert:
         that:
-          - groups.get('onprem_appliances', []) | length == 1
-          - groups.get('cloud_infra', []) == [infra_relay_host]
+          - groups.get('onprem', []) | length == 1
+          - groups.get('cloud_infra', []) | length == 1
           - groups.get('cloud_workload', []) | length == 1
-          - stretches | length >= 2
+          - evpn_stretches | length >= 2
 
 - name: Check forwarding between the simulated trunk and the standalone workload VTEP
-  hosts: onprem_appliances
+  hosts: onprem
   become: true
   gather_facts: false
   tasks:

@@ -15,7 +15,7 @@ def read_json(*command):
         raise ValueError(f"{' '.join(command)} returned invalid JSON: {output[:160]!r}") from exc
 
 
-def local_origins(stretches, side, vtep, asn):
+def local_origins(stretches, workload_gateway_ips, side, vtep, asn):
     if not stretches:
         raise ValueError("no stretches to check")
     links = {link["ifname"]: link for link in read_json("ip", "-d", "-j", "address", "show")}
@@ -25,7 +25,7 @@ def local_origins(stretches, side, vtep, asn):
         vni = 10000 + vlan
         vxlan = links[f"vxlan{vni}"]["linkinfo"]["info_data"]
         svi = links[f"trunk.{vlan}" if side == "onprem" else f"br-vni{vni}"]
-        gateway = stretch[f"{side}_gateway"]
+        gateway = stretch["onprem_gateway"] if side == "onprem" else workload_gateway_ips[stretch["name"]]
         if vxlan["id"] != vni or vxlan["local"] != vtep:
             raise ValueError(f"VNI {vni}: expected VXLAN source {vtep}, got {vxlan}")
         if gateway not in {addr["local"] for addr in svi["addr_info"] if addr["family"] == "inet"}:
@@ -145,7 +145,7 @@ def check_routes(origins, kind_vteps, workload_asn, local_vtep, relay_asn):
 if __name__ == "__main__":
     try:
         if sys.argv[1] == "local":
-            print(json.dumps(local_origins(json.loads(sys.argv[2]), *sys.argv[3:])))
+            print(json.dumps(local_origins(json.loads(sys.argv[2]), json.loads(sys.argv[3]), *sys.argv[4:])))
         elif sys.argv[1] == "check":
             check_routes(json.loads(sys.argv[2]), json.loads(sys.argv[3]), *sys.argv[4:])
         else:

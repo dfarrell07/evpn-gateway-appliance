@@ -13,11 +13,11 @@
     evpn_tests_sites:
       - host: "{{ inventory_hostname }}"
         ns: vm-{{ evpn_tests_stretch.name }}
-        port: "{{ trunk_interface }}"
+        port: "{{ evpn_trunk_interface }}"
         release: ip link set veth-{{ evpn_tests_stretch.name }} down
         activate: ip link set veth-{{ evpn_tests_stretch.name }} up
         svi: trunk.{{ evpn_tests_stretch.vlan }}
-        vtep: "{{ tunnel.onprem_ip }}"
+        vtep: "{{ evpn_bgp_ip }}"
         gateway: "{{ evpn_tests_stretch.onprem_gateway }}"
       - host: "{{ groups['cloud_workload'] | first }}"
         ns: ega-move-{{ evpn_tests_vni }}
@@ -25,8 +25,8 @@
         release: ip -n ega-move-{{ evpn_tests_vni }} -4 addr flush to {{ evpn_tests_ip }}/32
         activate: ip -n ega-move-{{ evpn_tests_vni }} addr replace {{ evpn_tests_cidr }} dev eth0
         svi: br-vni{{ evpn_tests_vni }}
-        vtep: "{{ hostvars[groups['cloud_workload'] | first].private_ip }}"
-        gateway: "{{ evpn_tests_stretch.cloud_gateway }}"
+        vtep: "{{ hostvars[groups['cloud_workload'] | first].evpn_bgp_ip }}"
+        gateway: "{{ evpn_test_workload_gateway_ips[evpn_tests_stretch.name] }}"
     evpn_tests_cloud: "{{ evpn_tests_sites[1] }}"
   block:
     - name: Attach a temporary host to the workload bridge with the simulated host's MAC

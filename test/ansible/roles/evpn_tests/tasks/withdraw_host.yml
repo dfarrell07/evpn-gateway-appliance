@@ -34,7 +34,7 @@
       changed_when: true
 
     - name: Remove the host's local MAC on the appliance trunk
-      ansible.builtin.command: bridge fdb del {{ evpn_tests_mac }} dev {{ trunk_interface }} master vlan {{ evpn_tests_stretch.vlan }}
+      ansible.builtin.command: bridge fdb del {{ evpn_tests_mac }} dev {{ evpn_trunk_interface }} master vlan {{ evpn_tests_stretch.vlan }}
       changed_when: true
 
     - name: Wait for withdrawal on the workload while its flood entry remains

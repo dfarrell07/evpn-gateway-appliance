@@ -3,7 +3,7 @@
 # Segment (FRR's startup hold-down is at most 180 s), its pings to the workload VTEP and a simulated on-prem host's pings
 # to the cloud gateway must have been delivering for the last 10 s, over new Child SAs with both AWS BGP sessions up.
 - name: Restart IPsec on one appliance at a time
-  hosts: onprem_appliances
+  hosts: onprem
   become: true
   gather_facts: false
   serial: 1
@@ -28,7 +28,7 @@
         probe_name: underlay
         probe_host: "{{ inventory_hostname }}"
         probe_exec: ping
-        probe_args: "-I {{ tunnel.onprem_ip }} {{ hostvars[groups['cloud_workload'][0]].private_ip }}"
+        probe_args: "-I {{ evpn_bgp_ip }} {{ hostvars[groups['cloud_workload'][0]].evpn_bgp_ip }}"
 
     - name: Start the overlay probe
       ansible.builtin.include_role:
@@ -37,8 +37,8 @@
       vars:
         probe_name: overlay
         probe_host: "{{ groups['edge_hosts'][0] }}"
-        probe_exec: "ip netns exec vm-{{ stretches[0].name }} ping"
-        probe_args: "{{ stretches[0].cloud_gateway }}"
+        probe_exec: "ip netns exec vm-{{ evpn_stretches[0].name }} ping"
+        probe_args: "{{ evpn_test_workload_gateway_ips[evpn_stretches[0].name] }}"
 
     - name: Restart IPsec and give it time to recover
       block:
@@ -63,7 +63,7 @@
         segment: "{{ _ipsec_es.stdout | from_json }}"
       ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ esi }} json"
       delegate_to: "{{ item }}"
-      loop: "{{ groups['onprem_appliances'] }}"
+      loop: "{{ groups['onprem'] }}"
       register: _ipsec_es
       changed_when: false
       retries: 45

@@ -1,14 +1,24 @@
 ---
 # One customer gateway and VPN connection per on-premises appliance, named by its customer gateway IP.
-# Host variables override the role values; without an onprem_appliances group, the role values describe one appliance.
+# Each appliance's effective inventory variables are the only source for its VPN inputs.
+- name: Require on-prem appliance inventory for AWS VPNs
+  ansible.builtin.assert:
+    that: groups.get('onprem', []) | length > 0
+    fail_msg: Define the appliances and their VPN inputs in onprem inventory.
+
 - name: List the appliances that each get a VPN connection
   ansible.builtin.set_fact:
     _evpn_aws_infra_vpn_appliances: >-
       {%- set out = [] -%}
-      {%- for hv in groups['onprem_appliances'] | default([]) | map('extract', hostvars) | list or [{}] -%}
-      {%- set _ = out.append({
-            'customer_gateway_ip': hv.evpn_aws_infra_vpn_customer_gateway_ip | default(evpn_aws_infra_vpn_customer_gateway_ip, true) | default('', true),
-            'customer_gateway_asn': (hv.bgp | default(bgp)).onprem_asn | int,
-            'tunnel_inside_cidrs': hv.evpn_aws_infra_vpn_tunnel_inside_cidrs | default(evpn_aws_infra_vpn_tunnel_inside_cidrs, true)}) -%}
+      {%- for hv in groups['onprem'] | map('extract', hostvars) -%}
+      {%- set appliance = {
+            'customer_gateway_ip': hv.evpn_aws_vpn_customer_gateway_ip,
+            'customer_gateway_asn': hv.evpn_bgp_asn | int,
+            'tunnel_inside_cidrs': hv.evpn_aws_vpn_tunnels | map(attribute='inside_cidr') | list} -%}
+      {%- if hv.evpn_aws_vpn_bgp_asn is defined -%}
+      {%- set _ = appliance.update({'aws_bgp_asn': hv.evpn_aws_vpn_bgp_asn | int}) -%}
+      {%- endif -%}
+      {%- set _ = out.append(appliance) -%}
       {%- endfor -%}
       {{ out }}
+  no_log: true

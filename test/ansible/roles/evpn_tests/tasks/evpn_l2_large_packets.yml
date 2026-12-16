@@ -55,7 +55,7 @@
               iifname "wg0" ip frag-off & 0x3fff != 0 counter
             }
           }
-      loop: ["{{ inventory_hostname }}", "{{ infra_relay_host }}"]
+      loop: ["{{ inventory_hostname }}", "{{ groups['cloud_infra'] | first }}"]
       delegate_to: "{{ item }}"
       changed_when: true
       become: true
@@ -78,7 +78,7 @@
 
     - name: "L2POD [onprem]: read the tunnel fragment counts"
       ansible.builtin.command: nft list table ip ega_l2_frag
-      loop: ["{{ inventory_hostname }}", "{{ infra_relay_host }}"]
+      loop: ["{{ inventory_hostname }}", "{{ groups['cloud_infra'] | first }}"]
       delegate_to: "{{ item }}"
       register: _l2_frag
       changed_when: false
@@ -142,7 +142,7 @@
 
     - name: "L2POD [onprem]: remove the tunnel fragment counters"
       ansible.builtin.command: nft destroy table ip ega_l2_frag
-      loop: ["{{ inventory_hostname }}", "{{ infra_relay_host }}"]
+      loop: ["{{ inventory_hostname }}", "{{ groups['cloud_infra'] | first }}"]
       delegate_to: "{{ item }}"
       changed_when: false
       become: true

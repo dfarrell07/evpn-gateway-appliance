@@ -24,7 +24,7 @@
 
 - name: "L2POD [k8s]: the pod's node forwards the VM's MAC to the appliance, learning nothing"
   kubernetes.core.k8s_exec:
-    namespace: "{{ frr_kubernetes_namespace }}"
+    namespace: "{{ evpn_bgp_workload_namespace }}"
     pod: "{{ _l2_speaker.metadata.name }}"
     container: frr
     command: |
@@ -51,7 +51,7 @@
   register: _l2_node_fdb
   until: >-
     (_l2_node_fdb.rc | default(1)) == 0
-    and _l2_node_fdb.stdout_lines | unique == [tunnel.onprem_ip]
+    and _l2_node_fdb.stdout_lines | unique == [evpn_bgp_ip]
   retries: 20
   delay: 2
   changed_when: false

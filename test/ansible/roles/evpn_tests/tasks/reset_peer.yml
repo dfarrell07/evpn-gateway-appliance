@@ -21,15 +21,15 @@
         name: network.evpn_gateway_test.evpn_tests
         tasks_from: ping_sample_start
       vars:
-        ping_sample_host: "{{ groups['onprem_appliances'] | first }}"
-        ping_sample_netns: "vm-{{ stretches[0].name }}"
-        ping_sample_args: -I eth0 {{ stretches[0].cloud_gateway }}
+        ping_sample_host: "{{ groups['onprem'] | first }}"
+        ping_sample_netns: "vm-{{ evpn_stretches[0].name }}"
+        ping_sample_args: -I eth0 {{ evpn_test_workload_gateway_ips[evpn_stretches[0].name] }}
         ping_sample_bound: 120
         ping_sample_grace: 20
 
     - name: Shut down this VTEP's neighbor on the relay
       ansible.builtin.command: >-
-        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
         -c 'neighbor {{ evpn_tests_reset.vtep }} shutdown'
       changed_when: true
 
@@ -41,7 +41,7 @@
   always:
     - name: Re-enable this VTEP's neighbor on the relay
       ansible.builtin.command: >-
-        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
         -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
       changed_when: true
 

@@ -3,7 +3,7 @@
 # inventory, the simulated on-prem side and the cluster. The harness then reruns
 # network.evpn_gateway.deploy, and network.evpn_gateway_test.kind_day2_verify checks both stretches.
 - name: Add the staging stretch to the lab and its inventory
-  hosts: onprem_appliances
+  hosts: onprem
   gather_facts: false
   vars:
     _staging:
@@ -11,17 +11,16 @@
       name: staging
       subnet: 10.42.2.0/24
       onprem_gateway: 10.42.2.1
-      cloud_gateway: 10.42.2.2
     _group_vars: "{{ inventory_dir }}/group_vars/all.yml"
   tasks:
     - name: Add the new stretch to the staged inventory for the next deploy and teardown
       ansible.builtin.copy:
-        content: "{{ (lookup('file', _group_vars) | from_yaml | combine({'stretches': stretches + [_staging]})) | to_nice_yaml }}"
+        content: "{{ (lookup('file', _group_vars) | from_yaml | combine({'evpn_stretches': evpn_stretches + [_staging]})) | to_nice_yaml }}"
         dest: "{{ _group_vars }}"
         mode: "0600"
       delegate_to: localhost
       # A retried setup in a retained lab must not add it twice.
-      when: _staging.vlan not in stretches | map(attribute='vlan')
+      when: _staging.vlan not in evpn_stretches | map(attribute='vlan')
 
     - name: Allow the staging VLAN on the existing CPE trunk
       ansible.builtin.command: bridge vlan add vid {{ _staging.vlan }} dev cpe-uplink
@@ -32,7 +31,7 @@
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: hosts
       vars:
-        stretches: "{{ [_staging] }}"
+        evpn_stretches: "{{ [_staging] }}"
 
     - name: Create the staging namespace
       kubernetes.core.k8s:

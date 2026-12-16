@@ -3,9 +3,9 @@
 # network.evpn_gateway.deploy. The workload pod is removed even when the
 # reachability assertions fail.
 - name: L2 pod reachability on the primary CUDN
-  hosts: onprem_appliances
+  hosts: onprem
   vars:
-    l2_stretch: "{{ stretches[0] }}"
+    l2_stretch: "{{ evpn_stretches[0] }}"
   tasks:
     - name: Assert L2 reachability, always removing the workload
       block:

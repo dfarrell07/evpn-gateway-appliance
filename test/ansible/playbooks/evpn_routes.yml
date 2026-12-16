@@ -1,20 +1,21 @@
 ---
 - name: Read each managed VTEP's VXLAN source and gateway MAC/IPs
-  hosts: onprem_appliances:cloud_workload
+  hosts: onprem:cloud_workload
   gather_facts: false
   any_errors_fatal: true
   tasks:
     - name: Read the local VXLAN devices and gateway SVIs
       vars:
-        onprem: "{{ 'onprem_appliances' in group_names }}"
+        onprem: "{{ 'onprem' in group_names }}"
       ansible.builtin.script: >-
-        evpn_routes.py local {{ stretches | to_json | quote }} {{ 'onprem' if onprem else 'cloud' }}
-        {{ tunnel.onprem_ip if onprem else private_ip }} {{ bgp.onprem_asn if onprem else bgp.workload_asn }}
+        evpn_routes.py local {{ evpn_stretches | to_json | quote }}
+        {{ evpn_test_workload_gateway_ips | default({}) | to_json | quote }} {{ 'onprem' if onprem else 'cloud' }}
+        {{ evpn_bgp_ip }} {{ evpn_bgp_asn }}
       register: evpn_local_origins
       changed_when: false
 
 - name: Verify EVPN advertisements and installed remote VTEPs for every stretch
-  hosts: cloud_infra:onprem_appliances:cloud_workload
+  hosts: cloud_infra:onprem:cloud_workload
   gather_facts: false
   any_errors_fatal: true
   vars:
@@ -28,7 +29,7 @@
       delegate_to: localhost
       run_once: true
       # Only the kind inventory sets the frr-k8s namespace its workload discovery reads.
-      when: frr_kubernetes_namespace is defined
+      when: evpn_bgp_workload_namespace is defined
       block:
         - name: Wait for all three topology nodes and their VTEP annotations
           kubernetes.core.k8s_info:
@@ -51,12 +52,13 @@
 
     - name: Require the Type-3 VTEPs and Type-2 gateway bindings with their originating route targets
       vars:
-        managed: "{{ groups['onprem_appliances'] + groups.get('cloud_workload', []) }}"
+        managed: "{{ groups['onprem'] + groups.get('cloud_workload', []) }}"
         origins: "{{ managed | map('extract', hostvars, 'evpn_local_origins') | map(attribute='stdout') | map('from_json') | flatten }}"
-        local_vtep: "{{ tunnel.onprem_ip if 'onprem_appliances' in group_names else private_ip if 'cloud_workload' in group_names else '' }}"
+        local_vtep: "{{ evpn_bgp_ip if inventory_hostname in managed else '' }}"
+        relay_asn: "{{ hostvars[groups['cloud_infra'] | first].evpn_bgp_asn }}"
       ansible.builtin.script: >-
         evpn_routes.py check {{ origins | to_json | quote }} {{ kind_vteps | to_json | quote }}
-        {{ bgp.workload_asn }} {{ local_vtep | quote }} {{ bgp.infra_asn }}
+        {{ evpn_bgp_workload_asn }} {{ local_vtep | quote }} {{ relay_asn }}
       register: evpn_routes
       retries: 20
       delay: 2

@@ -41,7 +41,7 @@
       ansible.builtin.include_tasks: ipsec_host_objects.yml
       vars:
         ipsec_host_objects_present: false
-      when: tunnel.type | default('wireguard') == 'ipsec'
+      when: evpn_transport_type | default('wireguard') == 'aws_vpn'
 
     - name: "TEARDOWN [onprem]: Stop Libreswan"
       ansible.builtin.systemd:
