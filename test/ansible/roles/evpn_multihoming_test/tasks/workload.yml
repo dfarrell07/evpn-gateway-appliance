@@ -26,6 +26,8 @@
 - name: Verify baseline VXLAN traffic in both directions
   ansible.builtin.include_tasks: traffic.yml
 
+# The both-active BUM check waits for the non-DF flood fix under CORENET-7502.
+
 - name: Discover the appliance uplink used by the lab
   ansible.builtin.command:
     argv: [ip, -j, route, get, "{{ hostvars['appliance-a'].tunnel.cloud_ip }}"]
