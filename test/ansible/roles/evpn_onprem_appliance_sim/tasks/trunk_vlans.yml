@@ -1,0 +1,38 @@
+---
+# Write directly to the CPE end of the trunk veth. Sending from an access port
+# would let the simulated CPE filter a bad VLAN before the appliance ever saw it.
+- name: Count marked trunk arrivals and VXLAN transmissions on the appliance
+  ansible.builtin.include_tasks: trunk_probe_counters.yml
+
+- name: Exercise admission of tagged and untagged trunk traffic
+  block:
+    - name: Transmit the marked broadcast with a configured VLAN tag
+      ansible.builtin.command:
+        cmd: python3 - cpe-uplink {{ stretches[0].vlan }} 02005e749801 ff:ff:ff:ff:ff:ff
+        stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
+      changed_when: false
+
+    - name: Require every marked broadcast at the trunk and in outbound VXLAN
+      ansible.builtin.script:
+        cmd: check_counters.py netdev,inet ega_trunk_probe arrivals=3 encapsulated=3
+        executable: python3
+      changed_when: false
+
+    - name: Transmit the same broadcast with an unconfigured VLAN tag, with VLAN 1 and without a tag
+      ansible.builtin.command:
+        cmd: python3 - cpe-uplink {{ item }} 02005e749801 ff:ff:ff:ff:ff:ff
+        stdin: "{{ lookup('ansible.builtin.file', 'send_frames.py') }}"
+      loop:
+        - "{{ range(2, 4095) | difference(stretches | map(attribute='vlan')) | min }}"
+        - 1
+        - untagged
+      changed_when: false
+
+    - name: Require all nine strays at the trunk and zero additional VXLAN transmissions
+      ansible.builtin.script:
+        cmd: check_counters.py netdev,inet ega_trunk_probe arrivals=12 encapsulated=3
+        executable: python3
+      changed_when: false
+  always:
+    - name: Remove the trunk probe counters
+      ansible.builtin.include_tasks: trunk_probe_remove.yml
