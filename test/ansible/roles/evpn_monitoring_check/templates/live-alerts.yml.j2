@@ -1,0 +1,69 @@
+# The toolchain runs this test after the EE restores the appliance, against the rules the EE copied here.
+rule_files:
+  - frr-alerts.yaml
+evaluation_interval: 1m
+tests:
+{% set target = 'job="frr-metrics",instance="appliance"' %}
+{% set captures = [] %}
+{% set series_names = {} %}
+{% for scrape in [_evpn_monitoring_check_healthy, _evpn_monitoring_check_broken, _evpn_monitoring_check_restored] %}
+{% set samples = {} %}
+{% for line in scrape.content.splitlines() if line and not line.startswith('#') %}
+{% set name, value = line.rsplit(' ', 1) %}
+{% set _ = samples.update({name: value}) %}
+{% set _ = series_names.update({name: true}) %}
+{% endfor %}
+{% set _ = captures.append(samples) %}
+{% endfor %}
+  # Allow 15m of healthy evaluation and 10m of shutdown. A longer shutdown
+  # could legitimately fire a separate alert for loss of the last remote VTEP.
+  - name: Relay session healthy, shut down, and restored
+    interval: 1m
+    input_series:
+      - series: '{{ "up{" ~ target ~ "}" }}'
+        values: '1+0x26'
+{% for name in series_names %}
+{# Prometheus adds these on scrape; the rules join on them. #}
+{% set series = name.replace('{', '{' ~ target ~ ',', 1) if '{' in name else name ~ '{' ~ target ~ '}' %}
+      - series: {{ series | to_json }}
+        values: {{ ([captures[0].get(name, 'stale')] * 16 + [captures[1].get(name, 'stale')] * 10 + [captures[2].get(name, 'stale')]) | join(' ') | to_json }}
+{% endfor %}
+    promql_expr_test:
+      - expr: sum by (alertname, job, instance, peer, vrf, severity, netobserv) (ALERTS{alertstate="firing"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: sum by (alertname, job, instance, peer, vrf, severity, netobserv) (ALERTS{alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{alertname="EGABgpSessionDown",job="frr-metrics",instance="appliance",peer="{{ _evpn_monitoring_check_relay_ip }}",vrf="default",severity="critical",netobserv="true"}'
+            value: 1
+      - expr: ALERTS{alertname="EGABgpSessionDown",instance="appliance"}
+        eval_time: 26m
+        exp_samples: []
+
+  - name: Failed scrapes and rising gather errors
+    interval: 1m
+    input_series:
+      - series: 'up{ {{- target -}} }'
+        values: '1 0+0x2 1+0x22'
+      - series: 'frrk8s_scrape_success{ {{- target -}},collector="bgp"}'
+        values: '1 stale _ _ 1+0x22'
+      - series: 'promhttp_metric_handler_errors_total{ {{- target -}},cause="gathering"}'
+        values: '0 stale _ _ 0+1x11 11+0x10'
+    promql_expr_test:
+      - expr: sum by (alertname, job, instance, severity, netobserv) (ALERTS{alertstate="firing"})
+        eval_time: 3m
+        exp_samples:
+          - labels: '{alertname="EGAFrrMetricsDown",job="frr-metrics",instance="appliance",severity="critical",netobserv="true"}'
+            value: 1
+      - expr: ALERTS{alertname="EGAFrrMetricsDown",instance="appliance"}
+        eval_time: 4m
+        exp_samples: []
+      - expr: sum by (alertname, job, instance, cause, severity, netobserv) (ALERTS{alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{alertname="EGAFrrMetricsGatherErrors",job="frr-metrics",instance="appliance",cause="gathering",severity="warning",netobserv="true"}'
+            value: 1
+      - expr: ALERTS{instance="appliance"}
+        eval_time: 26m
+        exp_samples: []

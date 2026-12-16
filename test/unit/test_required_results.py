@@ -1,6 +1,7 @@
 """Check the default invocation order and the result messages reachable from each playbook."""
 
 from pathlib import Path
+import re
 import subprocess
 import unittest
 
@@ -58,6 +59,18 @@ def recorded_results(playbook):
                 yield item.removeprefix("EGA_RESULT=")
 
 
+def entrypoint_records(playbook, name):
+    """entrypoint_e2e.sh records a result itself where it replays what the playbook captured (live_alerts).
+    The replay is the assertion: promtool on a line of its own, so set -e applies, and the echo next,
+    with only comments between, so no branch can separate them."""
+    text = (TEST / "e2e/entrypoint_e2e.sh").read_text()
+    header = r'(\t+)if \[ "\$playbook" = ' + re.escape(playbook) + r' \]; then\n'
+    # \1\t is the body of that very `if`: neither another branch nor a nested block matches.
+    body = r'(?:\1\t[^\t\n][^\n]*\n)*?'
+    replay = r'\1\tpromtool test rules [^\n|&;#\\]*\n(?:\1\t#[^\n]*\n)*'
+    record = r'\1\techo "EGA_RESULT=' + re.escape(name) + r'(?![\w-])'
+    return bool(re.search(header + body + replay + record, text))
+
 class RequiredResults(unittest.TestCase):
     def test_every_required_result_is_recorded_by_its_playbook_in_order(self):
         for scenario in sorted(TEST.glob("e2e/scenarios/*.env")):
@@ -71,7 +84,7 @@ class RequiredResults(unittest.TestCase):
                     self.assertTrue(playbook.startswith(PREFIX), playbook)
                     recorded = set(recorded_results(playbook))
                     for name in names.split(","):
-                        self.assertIn(name, recorded, f"{playbook} never records {name}")
+                        self.assertTrue(name in recorded or entrypoint_records(playbook, name), f"{playbook} never records {name}")
 
     def test_multihoming_requires_a_live_redeploy_between_teardowns(self):
         _, required = scenario_plan(TEST / "e2e/scenarios/multihoming.env")
