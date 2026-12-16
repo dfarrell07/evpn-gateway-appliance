@@ -40,31 +40,46 @@
         # keep passing the pre-crash host routes on to the kind speakers.
         - name: Wait for the relay to replace each host's stale route with the appliance's new advertisement
           vars:
-            _host: "{{ evpn_tests_l2_endpoints[item.name] }}"
-            _paths: "{{ (_relay_host_route.stdout | from_json).get('paths', []) | flatten }}"
-          ansible.builtin.command:
-            argv:
-              - podman
-              - exec
-              - frr
-              - vtysh
-              - -c
-              - >-
-                show bgp l2vpn evpn route rd {{ tunnel.onprem_ip }}:{{ 10000 + item.vlan }}
-                mac {{ _host.host_mac }} ip {{ _host.host_ip }} json
+            # One query per stretch, in `stretches` order, separated by @@; a stretch whose route is
+            # missing or still stale is named in _relay_unmet.
+            _relay_routes: >-
+              {{ (_relay_host_routes.stdout | default('')).split('@@') | map('trim') | select('match', '^\\{')
+                 | map('from_json') | list }}
+            _relay_unmet: >-
+              {% for r in _relay_routes -%}
+              {% if r.get('paths', []) | flatten | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
+                    | selectattr('stale', 'undefined') | list | length == 0 %}{{ stretches[loop.index0].name }} {% endif %}
+              {%- endfor %}
+          ansible.builtin.shell:
+            cmd: |
+              {% for item in stretches %}
+              {% set _host = evpn_tests_l2_endpoints[item.name] %}
+              podman exec frr vtysh -c 'show bgp l2vpn evpn route rd {{ tunnel.onprem_ip }}:{{ 10000 + item.vlan }} mac {{ _host.host_mac }} ip {{ _host.host_ip }} json'
+              echo @@
+              {% endfor %}
           delegate_to: "{{ groups['cloud_infra'] | first }}"
           become: true
-          loop: "{{ stretches }}"
-          loop_control:
-            label: "{{ item.name }}"
-          register: _relay_host_route
+          register: _relay_host_routes
           until: >-
-            _relay_host_route.rc == 0 and _relay_host_route.stdout is match('^\s*\{')
-            and _paths | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
-            | selectattr('stale', 'undefined') | list | length > 0
+            _relay_host_routes.rc == 0 and _relay_routes | length == stretches | length
+            and _relay_unmet | trim == ''
           retries: 36
           delay: 5
           changed_when: false
+          # Fail below with the stretches and routes that never converged, not "retries exceeded".
+          ignore_errors: true
+
+        - name: Require the relay to have replaced every stretch's stale route
+          vars:
+            _relay_routes: >-
+              {{ (_relay_host_routes.stdout | default('')).split('@@') | map('trim') | select('match', '^\\{')
+                 | map('from_json') | list }}
+          ansible.builtin.assert:
+            that: _relay_host_routes is succeeded
+            fail_msg: >-
+              The relay still had no fresh path after {{ _relay_host_routes.attempts | default('?') }} attempts
+              (rc {{ _relay_host_routes.rc | default('none') }}, {{ _relay_routes | length }} of {{ stretches | length }}
+              stretches answered). Last answer: {{ _relay_host_routes.stdout | default('') | truncate(1500) }}
 
         - name: Run the appliance health check
           ansible.builtin.include_role:
@@ -159,3 +174,8 @@
             label: "{{ l2_stretch.name }}"
       always:
         - *remove_pods
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=kind-restarts
