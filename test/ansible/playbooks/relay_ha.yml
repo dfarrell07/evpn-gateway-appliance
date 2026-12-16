@@ -73,6 +73,7 @@
           loop: "{{ ha_appliances }}"
           until:
             - appliance_bgp.rc == 0
+            - ha_peers.get(ha_stopped_relay.evpn_bgp_ip, {}) | length > 0
             - ha_peers.get(ha_stopped_relay.evpn_bgp_ip, {}).get('state') != 'Established'
             - ha_peers.get(hostvars[ha_survivor].evpn_bgp_ip, {}).get('pfxRcd', 0) | int > 0
           retries: 15
@@ -121,6 +122,7 @@
             label: "{{ item.metadata.name }}"
           until:
             - workload_bgp.rc == 0
+            - ha_peers.get(ha_stopped_relay.evpn_bgp_ip, {}) | length > 0
             - ha_peers.get(ha_stopped_relay.evpn_bgp_ip, {}).get('state') != 'Established'
             - ha_peers.get(hostvars[ha_survivor].evpn_bgp_ip, {}).get('pfxRcd', 0) | int > 0
           retries: 15
