@@ -38,14 +38,17 @@
           ansible.builtin.command: ip link set dev eth1 down
           changed_when: true
 
+        # Direct Connect sessions are multihop from each relay's private_ip, so list them rather than look one up.
         - name: Verify BFD detects the lost relay at both appliances
-          ansible.builtin.command: >-
-            podman exec frr vtysh -c
-            "show bfd peer {{ ha_stopped_relay.tunnel.cloud_ip }} {{ 'multihop' if hostvars[item].tunnel.type != 'wireguard' else '' }} json"
+          vars:
+            ha_lost_relay_bfd: >-
+              {{ lost_relay_bfd.stdout | from_json
+                 | selectattr('peer', 'equalto', ha_stopped_relay.private_ip) | selectattr('multihop') | list }}
+          ansible.builtin.command: podman exec frr vtysh -c "show bfd peers json"
           delegate_to: "{{ item }}"
           loop: "{{ ha_appliances }}"
           register: lost_relay_bfd
-          until: lost_relay_bfd.rc == 0 and (lost_relay_bfd.stdout | from_json).status | default('') == 'down'
+          until: lost_relay_bfd.rc == 0 and ha_lost_relay_bfd | map(attribute='status') | list == ['down']
           retries: 15
           delay: 2
           changed_when: false
@@ -73,8 +76,8 @@
           loop: "{{ ha_appliances }}"
           until:
             - appliance_bgp.rc == 0
-            - ha_peers.get(ha_stopped_relay.tunnel.cloud_ip, {}).get('state') != 'Established'
-            - ha_peers.get(hostvars[ha_survivor].tunnel.cloud_ip, {}).get('pfxRcd', 0) | int > 0
+            - ha_peers.get(ha_stopped_relay.private_ip, {}).get('state') != 'Established'
+            - ha_peers.get(hostvars[ha_survivor].private_ip, {}).get('pfxRcd', 0) | int > 0
           retries: 15
           delay: 2
           changed_when: false
@@ -83,7 +86,7 @@
           vars:
             ha_other_appliance: "{{ ha_appliances | reject('equalto', item) | first }}"
             ha_other_vtep: "{{ hostvars[ha_other_appliance].tunnel.onprem_ip }}"
-            ha_relay_ip: "{{ hostvars[ha_survivor].tunnel.cloud_ip }}"
+            ha_relay_ip: "{{ hostvars[ha_survivor].private_ip }}"
             ha_peer_es_routes: >-
               {{ (retained_routes.stdout | from_json | dict2items)
                  | selectattr('key', 'match', '^' ~ (ha_other_vtep | regex_escape) ~ ':')

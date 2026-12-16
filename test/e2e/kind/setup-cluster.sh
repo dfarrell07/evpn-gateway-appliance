@@ -109,9 +109,10 @@ ip6tables -C FORWARD -j DOCKER-USER 2>/dev/null || ip6tables -I FORWARD -j DOCKE
 
 # Mark the network as this run's, so teardown removes only what it created.
 # The bridge must exist before the clab topology's host-side veth is enslaved
-# to it after the deploy.
+# to it after the deploy. The network carries jumbo frames like the TGW links, so the
+# Direct Connect health check's 1550-byte do-not-fragment probes reach the kind nodes.
 podman network create --driver bridge --interface-name "$kind_bridge" \
-	--subnet "$kind_prefix" --gateway 10.89.0.1 \
+	--opt mtu=8500 --subnet "$kind_prefix" --gateway 10.89.0.1 \
 	--ip-range 10.89.0.128/25 "$network"
 touch "${work_dir}/kind-network"
 
