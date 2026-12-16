@@ -237,7 +237,18 @@ run_scenario() (
 				continue
 			fi
 			log_start=$(wc -l < "${lab_dir}/ansible.log")
-			ee_playbook "$playbook"
+			if [ "$playbook" = network.evpn_gateway_test.live_alerts ]; then
+				# The EE writes the suite here. A skipped play must not reuse an older capture.
+				rm -f "${lab_dir}/live-alerts.yml" "${lab_dir}/frr-alerts.yaml"
+				ee_playbook "$playbook"
+				# Keep the capture, so a failure can be replayed without another lab.
+				cp "${lab_dir}/live-alerts.yml" "${lab_dir}/frr-alerts.yaml" "$EGA_ARTIFACT_DIR/"
+				promtool test rules "${lab_dir}/live-alerts.yml"
+				# The replay is the assertion, so the required result is recorded only after it passes.
+				echo "EGA_RESULT=live-alerts" | tee -a "${lab_dir}/ansible.log"
+			else
+				ee_playbook "$playbook"
+			fi
 			expected="${required_results[next_result]:-}"
 			if [ "$stage" = full ] && [ -z "$caller_playbooks" ] && [ "${expected%%=*}" = "$playbook" ]; then
 				IFS=, read -r -a markers <<< "${expected#*=}"
