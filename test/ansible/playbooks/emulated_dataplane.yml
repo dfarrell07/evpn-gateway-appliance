@@ -1,0 +1,26 @@
+---
+- name: Require the emulated inventory for the forwarding checks
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require both stretches, both VTEPs and their relay
+      ansible.builtin.assert:
+        that:
+          - groups.get('onprem', []) | length == 1
+          - groups.get('cloud_infra', []) | length == 1
+          - groups.get('cloud_workload', []) | length == 1
+          - evpn_stretches | length >= 2
+
+- name: Check forwarding between the simulated trunk and the standalone workload VTEP
+  hosts: onprem
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check unicast and broadcast isolation between stretches
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: l2_frames
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=emulated-dataplane
