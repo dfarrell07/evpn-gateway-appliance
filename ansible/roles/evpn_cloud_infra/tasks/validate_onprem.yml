@@ -1,0 +1,17 @@
+---
+# validate supplies one appliance's inventory inputs explicitly; cross-host comparisons stay there.
+- name: Require a plain IPv4 BGP address for the appliance
+  ansible.builtin.assert:
+    that:
+      - evpn_bgp_ip | ansible.utils.ipv4('address') is truthy
+      - evpn_bgp_ip | ansible.utils.ipv4('address') == evpn_bgp_ip
+    fail_msg: >-
+      The appliance evpn_bgp_ip must be a plain IPv4 address (got {{ evpn_bgp_ip }}): it is the on-prem
+      peer of the relay's BGP session.
+
+- name: Require the appliance BGP ASN in the 4-byte ASN range
+  ansible.builtin.assert:
+    that:
+      - evpn_bgp_asn | int >= 1
+      - evpn_bgp_asn | int <= 4294967295
+    fail_msg: "evpn_bgp_asn values must be integers between 1 and 4294967295 (got {{ evpn_bgp_asn | to_json }})."

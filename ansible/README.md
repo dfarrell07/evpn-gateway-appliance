@@ -3,7 +3,7 @@
 Deploys and configures the EVPN Gateway Appliance (EGA) fabric: the on-prem
 appliance, the AWS infra/workload relays, and the BGP EVPN sessions
 connecting them, using FRR over WireGuard (development/test only) or an AWS
-Site-to-Site IPsec VPN with on-prem Libreswan (`tunnel.type: ipsec`, not yet qualified).
+Site-to-Site IPsec VPN with on-prem Libreswan (`evpn_transport_type: aws_vpn`, not yet qualified).
 
 Collection FQCN: `network.evpn_gateway`.
 
@@ -29,7 +29,7 @@ roles/
 └── evpn_monitoring/                frr-metrics + node_exporter
 playbooks/
 ├── deploy.yml                      Deploy the relay and the on-prem appliance
-├── validate_inputs.yml             Check appliance and relay inputs without deploying
+├── validate-deploy-inputs.yml      Check appliance and relay inputs without deploying
 ├── health_check.yml                Validation only
 ├── preflight.yml                   Read-only transport checks (deploy.yml runs them first)
 ├── provision-aws.yml               Provision AWS infra, update inventory
@@ -85,10 +85,10 @@ The machine running these playbooks needs:
   controller account's credential provider chain.
   IPsec deploy/health checks also need AWS read access unless the handoff is supplied and telemetry disabled;
   see [VPN handoff and status](roles/evpn_aws_infra/README.md#read-only-vpn-handoff-tasks_from-vpn_handoff).
-- **SSH** — the EC2 key pair named by `evpn_aws_infra_ssh_key_name` must exist in AWS, with
+- **SSH** — the EC2 key pair named by `evpn_aws_ssh_key_name` must exist in AWS, with
   its private key available to your environment (e.g. loaded into ssh-agent).
 - **Kubernetes** — a kubeconfig on the controller, plus
-  `frr_kubernetes_namespace` and `frr_kubernetes_label`: when the
+  `evpn_bgp_workload_namespace` and `evpn_bgp_workload_label`: when the
   `cloud_workload` inventory group is empty, the cloud infra role reads
   running frr-k8s pods from the cluster to populate it.
 
@@ -102,6 +102,17 @@ system dependencies from `requirements.txt`, `bindep.txt` and
 cd ansible
 ANSIBLE_CONFIG=/path/to/private/ansible.cfg \
   ansible-galaxy collection install .
+# Provisioning stops until an appliance is listed under onprem. Also set
+# evpn_aws_admin_cidr and evpn_preflight_accept_internet_mode_limits: true
+# in inventory/group_vars/all.yml (see Required variables below).
+cat > inventory/hosts.yml <<'EOF'
+all:
+  children:
+    onprem:
+      hosts:
+        appliance-a:
+          ansible_host: 192.0.2.10 # the appliance's management address
+EOF
 # Provision AWS infra and generate the inventory (run at least once):
 ansible-playbook playbooks/provision-aws.yml
 # (or hand-edit inventory/hosts.yml from inventory/hosts.yml.j2)
@@ -113,19 +124,20 @@ ansible-playbook playbooks/deploy.yml
 ansible-playbook playbooks/health_check.yml
 ```
 
-For the AWS Site-to-Site VPN, set `tunnel.type: ipsec` and
-`evpn_aws_infra_vpn_customer_gateway_ip` (the appliance's static public IPv4
-address) before provisioning, then run the same playbooks. To tear down, run
+For the AWS Site-to-Site VPN, set `evpn_transport_type: aws_vpn` and
+each appliance's `evpn_aws_vpn_customer_gateway_ip` (its static public IPv4
+address), `evpn_bgp_asn`, and two `evpn_aws_vpn_tunnels[].inside_cidr` records
+before provisioning, then run the same playbooks. To tear down, run
 `teardown.yml` before `teardown-aws.yml`. Provisioning is not rerunnable, so to
 change transport, tear down and provision again.
 Two appliances form one multihoming Ethernet Segment pair: distinct VTEP addresses and
-`bgp.onprem_asn` values, a shared ESI and anycast gateways, and one shared edge L2 through LACP.
-Each retains its own customer gateway and VPN connection (two tunnels); advertise distinct
-VTEP networks inside the shared `tunnel.network_cidr`. The workload imports every appliance ASN. Without `inventory/hosts.yml`,
-the generated inventory makes the control node the appliance. For a remote appliance,
-write that inventory before the first provision, listing it under `onprem_appliances`.
+`evpn_bgp_asn` values, a shared ESI and anycast gateways, and one shared edge L2 through LACP.
+Each retains its own customer gateway and VPN connection (two tunnels); advertise each
+`evpn_bgp_ip/32`. The workload imports every appliance ASN. Before provisioning,
+list each appliance under `onprem` in `inventory/hosts.yml`.
 Keep per-host settings in `inventory/host_vars/<host>.yml`; provisioning preserves only
-`ansible_host`, `ansible_connection` and `trunk_interface`.
+`ansible_host`, `ansible_connection` and `evpn_trunk_interface`.
+`ansible_host` is management only; WireGuard uses an explicit relay `evpn_wireguard_endpoint_ip`.
 
 ## Teardown
 
@@ -163,8 +175,8 @@ ansible-playbook -i /path/to/inventory network.evpn_gateway.health_check
 ansible-playbook -i /path/to/inventory network.evpn_gateway.health_check --limit cloud_infra
 ```
 
-The playbook targets only `cloud_infra` and `onprem_appliances`. Checks use
-peers' `private_ip` values from `cloud_workload`, or discover frr-k8s pods
+The playbook targets only `cloud_infra` and `onprem`. Checks use
+peers' `evpn_bgp_ip` values from `cloud_workload`, or discover frr-k8s pods
 using the controller's kubeconfig when that group is empty, including in
 appliance-only runs. Workload hosts are not contacted over SSH.
 
@@ -181,7 +193,7 @@ to each workload VTEP; total loss to any peer, or no peers, fails. These probes
 do not test workload reachability or VLAN isolation. Those checks belong to
 the test collection. Direct callers of the removed `evpn_health_check` role
 must switch to this playbook or the owning role's `tasks_from: health_check`.
-The IPsec telemetry switch moves to `evpn_onprem_appliance_vpn_telemetry`.
+The IPsec telemetry switch is `evpn_aws_vpn_health_check`.
 The transport preflight moves to the `evpn_preflight` role's `main` entry point.
 Rename its settings from `evpn_health_check_accept_internet_mode_limits` and
 `evpn_health_check_workload_mtu` to `evpn_preflight_accept_internet_mode_limits` and
@@ -191,14 +203,15 @@ statistics key keeps its existing name.
 ## Required variables
 
 See each role's `meta/argument_specs.yml` for its full schema. The shared
-ones (`tunnel`, `bgp`, `stretches`) are normally set once in
-`inventory/group_vars/all.yml`. Notably:
+ones (`evpn_transport_type`, `evpn_bgp_workload_asn`, `evpn_stretches`) are normally set once in
+`inventory/group_vars/all.yml`. Set `evpn_bgp_ip`, `evpn_bgp_asn`, trunk and monitoring settings per host;
+keep `evpn_aws_vpn_bgp_asn` under `onprem`. Notably:
 
-- **`evpn_aws_infra_admin_cidr`** has no safe default — `evpn_aws_infra`
+- **`evpn_aws_admin_cidr`** has no safe default — `evpn_aws_infra`
   fails closed until you set it, unless you explicitly set
-  **`evpn_aws_infra_allow_open_admin_cidr: true`** to allow `0.0.0.0/0`
+  **`evpn_aws_allow_open_admin_cidr: true`** to allow `0.0.0.0/0`
   (disposable labs only). See that role's README.
-- **`evpn_aws_infra_aws_region`** — cross-check it matches the region you intend to
+- **`evpn_aws_region`** — cross-check it matches the region you intend to
   provision in.
 - **`evpn_preflight_workload_mtu`** (WireGuard and IPsec): your CUDN/VLAN IP MTU. Unset (0), the
   preflight reads it from the cluster on the control node, as peer discovery does, and fails if it cannot.
@@ -212,12 +225,12 @@ ones (`tunnel`, `bgp`, `stretches`) are normally set once in
 stops deployment. `--limit` also limits which hosts are checked. Each role can be used independently
 and checks its inputs before making changes; a complete fabric inventory is not required.
 
-To check inputs without deploying, run `ansible-playbook playbooks/validate_inputs.yml`.
+To check inputs without deploying, run `ansible-playbook playbooks/validate-deploy-inputs.yml`.
 See the [appliance](roles/evpn_onprem_appliance/README.md) and
 [relay](roles/evpn_cloud_infra/README.md) READMEs for input requirements and transport limitations.
 
 To check input correctness and readiness without deploying, run
-`ansible-playbook playbooks/preflight.yml`. It imports `validate_inputs.yml` first,
+`ansible-playbook playbooks/preflight.yml`. It imports `validate-deploy-inputs.yml` first,
 then runs shared transport checks followed by the appliance role's preflight.
 `deploy.yml` imports this playbook before configuring either side, without a separate
 upfront validation pass. The appliance preflight entry point shares `main`'s complete
@@ -243,22 +256,20 @@ specifically:
   unconditionally; it requires an explicit admin CIDR.
 - Added a defensive EVPN `maximum-prefix` to the FRR templates.
 - Replaced hardcoded `hostvars['infra-router']`/`hostvars['workload-router']`
-  lookups (and static `hostname` lines) with the explicit `infra_relay_host`
-  variable, the `cloud_workload` inventory group, and `inventory_hostname`,
-  so renaming those inventory hosts just needs the one matching variable
-  updated, not template edits.
+  lookups (and static `hostname` lines) with the `cloud_infra` and `cloud_workload`
+  inventory groups and `inventory_hostname`, so renaming those inventory hosts
+  does not require template edits.
 - Use the embedded payload's FRR version instead of deriving a version from an
   inventory image tag.
 - Replaced hardcoded WireGuard `AllowedIPs` CIDRs with values derived from
-  `stretches` (server side) and the
-  `infra_vpc_cidr`/`workload_vpc_cidr`/`ocp_pod_network_cidr` variables
-  (client side) — all three default to their previous hardcoded values if
+  `evpn_stretches` (server side) and the
+  `evpn_aws_infra_vpc_cidr`/`evpn_aws_workload_vpc_cidr` variables
+  (client side) — both default to their previous hardcoded values if
   left unset.
 - Replaced `/24`-assumption bridge-SVI and namespace-IP derivations
   (`ansible.utils.ipaddr`/`ipmath` now read the actual prefix length from each
   stretch's `subnet`) and the regex-derived on-prem tunnel `/24` (now the
-  explicit `tunnel.network_cidr` variable, defaulting to the previous
-  `10.44.44.0/24`) — so non-`/24` stretches and tunnel subnets are no longer
+  host's explicit `evpn_wireguard_tunnel_ip` prefix) — so non-`/24` stretches and tunnel subnets are no longer
   silently mishandled.
 - Added `ansible.utils` (used via `ipsubnet` but undeclared) to
   `galaxy.yml` dependencies.

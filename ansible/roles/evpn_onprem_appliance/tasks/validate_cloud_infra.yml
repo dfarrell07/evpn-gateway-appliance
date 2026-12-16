@@ -1,0 +1,21 @@
+---
+# validate supplies the relay's inventory inputs explicitly; cross-host comparisons stay there.
+- name: Require a plain IPv4 BGP address for the relay
+  ansible.builtin.assert:
+    that:
+      - evpn_bgp_ip | ansible.utils.ipv4('address') is truthy
+      - evpn_bgp_ip | ansible.utils.ipv4('address') == evpn_bgp_ip
+    fail_msg: The appliance and relay evpn_bgp_ip values must be plain IPv4 addresses.
+
+- name: Require the relay BGP ASN in the 4-byte ASN range
+  ansible.builtin.assert:
+    that:
+      - evpn_bgp_asn | int >= 1
+      - evpn_bgp_asn | int <= 4294967295
+    fail_msg: "evpn_bgp_asn values must be integers between 1 and 4294967295 (got {{ evpn_bgp_asn | to_json }})."
+
+- name: Validate the relay's WireGuard addresses
+  ansible.builtin.include_role:
+    name: evpn_onprem_appliance
+    tasks_from: validate_cloud_infra_wireguard
+  when: evpn_transport_type == 'wireguard'
