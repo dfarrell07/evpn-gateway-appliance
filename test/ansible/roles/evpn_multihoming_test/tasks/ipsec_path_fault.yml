@@ -1,0 +1,246 @@
+---
+# Lose one tunnel silently, as an AWS path fault does: appliance A drops IKE (UDP 500 and 4500) and ESP to and from
+# one simulated AWS endpoint, with no delete or notification. The other tunnel must carry numbered echoes in both
+# directions; they may be lost only until BGP and IKE liveness give up on the dead tunnel, and removing the drop must
+# bring the tunnel's Child SA and BGP session back. Run from ipsec.yml after ipsec_single_tunnel.yml, with both tunnels
+# up. ESP is dropped too: IKE liveness probes only an idle SA, so with ESP still flowing the tunnel would never fail.
+- name: Require both tunnels' Child SAs and BGP sessions on appliance A before the path fault
+  ansible.builtin.include_role:
+    name: network.evpn_gateway.evpn_onprem_appliance
+    tasks_from: health_check_ipsec
+    apply:
+      delegate_to: appliance-a
+
+- name: Read the interface carrying appliance A's relay traffic just before the path fault
+  ansible.builtin.command: ip -j route get {{ hostvars['relay'].private_ip }} from {{ failed_vtep }} ipproto icmp
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_path_route
+  changed_when: false
+  failed_when: >-
+    evpn_multihoming_test_path_route.rc != 0 or
+    (evpn_multihoming_test_path_route.stdout | from_json | first).dev not in ['ipsec1', 'ipsec2']
+
+- name: Read the IKE liveness settings appliance A deployed
+  ansible.builtin.slurp:
+    src: /etc/ipsec.d/ega-aws.conf
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_path_ike_config
+
+- name: Record the faulted interface and start the path fault check
+  ansible.builtin.set_fact:
+    evpn_multihoming_test_path_device: "{{ (evpn_multihoming_test_path_route.stdout | from_json | first).dev }}"
+    evpn_multihoming_test_path_fault_passed: false
+    evpn_multihoming_test_path_samples: []
+
+- name: Read the BGP hold time negotiated with the faulted tunnel's AWS peer
+  vars:
+    tunnels: "{{ hostvars['appliance-a'].evpn_onprem_appliance_ipsec.tunnels | sort(attribute='inside_cidr') }}"
+    aws_peer: "{{ tunnels[evpn_multihoming_test_path_device | last | int - 1].inside_cidr | ansible.utils.ipmath(1) }}"
+  ansible.builtin.command: timeout 10 podman exec frr vtysh -c "show bgp neighbors {{ aws_peer }} json"
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_path_bgp
+  changed_when: false
+  failed_when: >-
+    evpn_multihoming_test_path_bgp.rc != 0 or
+    (evpn_multihoming_test_path_bgp.stdout | from_json)[aws_peer].bgpTimerHoldTimeMsecs | default(0) | int < 1000
+
+# Losses can last until BGP's hold time expires and IKE liveness (a probe after dpddelay of idleness, then
+# retransmissions up to retransmit-timeout) fails. The AWS endpoint can start probing up to two dpddelays after the
+# appliance does (evpn_onprem_appliance_sim's health_check.yml), so the window is hold time + 2 * dpddelay +
+# retransmit-timeout: 90 s as deployed. The loss span has not been measured over repeated runs.
+- name: Size the loss window from the deployed hold time and IKE liveness settings
+  vars:
+    tunnels: "{{ hostvars['appliance-a'].evpn_onprem_appliance_ipsec.tunnels | sort(attribute='inside_cidr') }}"
+    aws_peer: "{{ tunnels[evpn_multihoming_test_path_device | last | int - 1].inside_cidr | ansible.utils.ipmath(1) }}"
+    ike_config: "{{ evpn_multihoming_test_path_ike_config.content | b64decode }}"
+    hold_time: "{{ (evpn_multihoming_test_path_bgp.stdout | from_json)[aws_peer].bgpTimerHoldTimeMsecs | int // 1000 }}"
+    dpd_delay: "{{ ike_config | regex_search('(?m)^\\s*dpddelay=(\\d+)s', '\\1') | first | int }}"
+    retransmit_timeout: "{{ ike_config | regex_search('(?m)^\\s*retransmit-timeout=(\\d+)s', '\\1') | first | int }}"
+  ansible.builtin.set_fact:
+    evpn_multihoming_test_path_window: "{{ hold_time | int + 2 * dpd_delay | int + retransmit_timeout | int }}"
+
+- name: Drop IKE and ESP to one AWS endpoint and require the other tunnel to carry traffic
+  vars:
+    active_id: "{{ evpn_multihoming_test_path_device | last }}"
+    surviving_device: "{{ 'ipsec2' if evpn_multihoming_test_path_device == 'ipsec1' else 'ipsec1' }}"
+    tunnels: "{{ hostvars['appliance-a'].evpn_onprem_appliance_ipsec.tunnels | sort(attribute='inside_cidr') }}"
+    endpoint: "{{ tunnels[active_id | int - 1].outside_ip }}"
+    window: "{{ evpn_multihoming_test_path_window | int }}"
+  block:
+    - name: Send numbered echoes from appliance A to the relay through the fault
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: appliance-a
+        ping_sample_args: -I {{ failed_vtep }} {{ hostvars['relay'].private_ip }}
+        ping_sample_bound: "{{ window }}"
+
+    - name: Keep the forward sample
+      ansible.builtin.set_fact:
+        evpn_multihoming_test_path_samples: "{{ evpn_multihoming_test_path_samples + [ping_sample] }}"
+
+    - name: Send numbered echoes from the relay to appliance A's VTEP through the fault
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: relay
+        ping_sample_args: "{{ failed_vtep }}"
+        ping_sample_bound: "{{ window }}"
+
+    - name: Keep the reverse sample
+      ansible.builtin.set_fact:
+        evpn_multihoming_test_path_samples: "{{ evpn_multihoming_test_path_samples + [ping_sample] }}"
+
+    - name: Silently drop IKE and ESP to and from the faulted tunnel's AWS endpoint
+      ansible.builtin.command: nft -f -
+      args:
+        stdin: |
+          table inet ega_e2e_path_fault {
+            chain in { type filter hook input priority -10; policy accept;
+              ip saddr {{ endpoint }} udp sport { 500, 4500 } counter drop
+              ip saddr {{ endpoint }} ip protocol esp counter drop
+            }
+            chain out { type filter hook postrouting priority -10; policy accept;
+              ip daddr {{ endpoint }} udp dport { 500, 4500 } counter drop
+              ip daddr {{ endpoint }} ip protocol esp counter drop
+            }
+          }
+      delegate_to: appliance-a
+      changed_when: true
+
+    - name: Wait for only the dead tunnel's Child SA to disappear from appliance A
+      ansible.builtin.command: timeout 10 ipsec trafficstatus
+      delegate_to: appliance-a
+      register: evpn_multihoming_test_path_sas
+      changed_when: false
+      # Detection takes up to the window; the rest is margin for the poll.
+      retries: "{{ ((window | int + 30) / 5) | round(0, 'ceil') | int }}"
+      delay: 5
+      until:
+        - evpn_multihoming_test_path_sas.rc == 0
+        - evpn_multihoming_test_path_sas.stdout is not search('"ega-aws-' ~ active_id ~ '"')
+        - evpn_multihoming_test_path_sas.stdout is search('"ega-aws-' ~ (surviving_device | last) ~ '"')
+
+    - name: Count the packets the drop rules discarded
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        nft list table inet ega_e2e_path_fault | grep -o 'packets [0-9]*' | awk '{n += $2} END {print n + 0}'
+      args:
+        executable: /bin/bash
+      delegate_to: appliance-a
+      register: evpn_multihoming_test_path_dropped
+      changed_when: false
+
+    - name: Require the fault to have discarded packets
+      ansible.builtin.assert:
+        that: evpn_multihoming_test_path_dropped.stdout | int > 0
+        fail_msg: The drop rules matched no packet, so the path fault was never exercised.
+
+    # The relay's EVPN session can reset: BFD to it can fail while the dead tunnel still carries its packets.
+    - name: Wait for the relay session and both appliances in the segment after the fault
+      ansible.builtin.include_tasks: multihoming_recovery.yml
+
+    - name: Require zero loss through the surviving tunnel
+      ansible.builtin.include_tasks: ipsec_relay_path.yml
+      vars:
+        relay_devices: ["{{ surviving_device }}"]
+        relay_session_may_drop: true
+
+    # A set_fact outranks include_role vars, so each sample takes its turn as ping_sample.
+    - name: Judge the forward sample
+      ansible.builtin.set_fact:
+        ping_sample: "{{ evpn_multihoming_test_path_samples[0] }}"
+
+    - name: Require every numbered echo from appliance A answered within the window
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
+
+    - name: Judge the reverse sample
+      ansible.builtin.set_fact:
+        ping_sample: "{{ evpn_multihoming_test_path_samples[1] }}"
+
+    - name: Require every numbered echo from the relay answered within the window
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
+
+    - name: Record that the path fault check passed
+      ansible.builtin.set_fact:
+        evpn_multihoming_test_path_fault_passed: true
+  always:
+    - name: End ping samples that a failed step left running
+      ansible.builtin.file:
+        path: "{{ item.dir }}"
+        state: absent
+      delegate_to: "{{ item.host }}"
+      loop: "{{ evpn_multihoming_test_path_samples }}"
+
+    - name: Remove the drop rules
+      ansible.builtin.command: nft delete table inet ega_e2e_path_fault
+      delegate_to: appliance-a
+      register: evpn_multihoming_test_path_unblock
+      changed_when: evpn_multihoming_test_path_unblock.rc == 0
+      # The error text below is glibc's, which a language pack would translate.
+      environment:
+        LC_ALL: C
+      failed_when: evpn_multihoming_test_path_unblock.rc != 0 and 'No such file or directory' not in evpn_multihoming_test_path_unblock.stderr
+
+    - name: Restore appliance A's tunnel
+      block:
+        - name: Wait for appliance A to reconnect the tunnel on its own
+          ansible.builtin.command: timeout 10 ipsec trafficstatus
+          delegate_to: appliance-a
+          register: evpn_multihoming_test_path_restored_sas
+          changed_when: false
+          # Covers the 40 s IKE retransmit timeout plus Pluto's maximum 300 s revival delay.
+          retries: 72
+          delay: 5
+          until:
+            - evpn_multihoming_test_path_restored_sas.rc == 0
+            - evpn_multihoming_test_path_restored_sas.stdout is search('"ega-aws-1"')
+            - evpn_multihoming_test_path_restored_sas.stdout is search('"ega-aws-2"')
+          when: evpn_multihoming_test_path_fault_passed
+
+        - name: Require both tunnels' Child SAs and BGP sessions on appliance A after the fault
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_onprem_appliance
+            tasks_from: health_check_ipsec
+            apply:
+              delegate_to: appliance-a
+          when: evpn_multihoming_test_path_fault_passed
+
+        - name: Require the relay session and both appliances in the segment again
+          ansible.builtin.include_tasks: multihoming_recovery.yml
+          when: evpn_multihoming_test_path_fault_passed
+
+        # The fault may have reset the session, so later checks count drops from here.
+        - name: Read appliance A's EVPN session with the relay after recovery
+          ansible.builtin.command: timeout 10 podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
+          delegate_to: relay
+          register: evpn_multihoming_test_relay_session
+          changed_when: false
+          failed_when: >-
+            evpn_multihoming_test_relay_session.rc != 0 or
+            (evpn_multihoming_test_relay_session.stdout | from_json).get('peers', {}).get(failed_vtep, {}).state | default('') != 'Established'
+          retries: 12
+          delay: 5
+          until: evpn_multihoming_test_relay_session is not failed
+          when: evpn_multihoming_test_path_fault_passed
+
+        - name: Record the relay session's drops as the new baseline
+          ansible.builtin.set_fact:
+            evpn_multihoming_test_relay_drops: "{{ (evpn_multihoming_test_relay_session.stdout | from_json).peers[failed_vtep].connectionsDropped }}"
+          when: evpn_multihoming_test_path_fault_passed
+      always:
+        - name: Bring the faulted connection back up after a failed check or reconnection
+          ansible.builtin.command: timeout 60 ipsec auto --up ega-aws-{{ active_id }}
+          delegate_to: appliance-a
+          changed_when: true
+          when: not evpn_multihoming_test_path_fault_passed or evpn_multihoming_test_path_restored_sas is failed
+
+- name: Record the required result
+  ansible.builtin.debug:
+    msg: EGA_RESULT=ipsec-path-fault
