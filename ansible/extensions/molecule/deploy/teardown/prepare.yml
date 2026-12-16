@@ -81,6 +81,43 @@
         - /etc/ipsec.d/ega-aws-link
         - /etc/systemd/system/ipsec.service.d/ega-aws.conf
 
+    - name: Create the ES FDB flush directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - /etc/ega
+        - /etc/systemd/system/frr-container.service.d
+
+    # An appliance whose pair shrank to one still has these. The converge deploys one and must remove them.
+    - name: Leave the ES FDB flush helper of an earlier multihoming deploy
+      ansible.builtin.copy:
+        dest: /etc/ega/es-fdb-flush.sh
+        content: "#!/bin/sh\nexit 0\n"
+        mode: "0755"
+
+    - name: Leave its FRR service drop-in
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf
+        content: |
+          [Service]
+          ExecStartPost=-/usr/bin/timeout -k 1s 30s /etc/ega/es-fdb-flush.sh trunk-bond1
+        mode: "0644"
+
+    - name: Load the leftover drop-in
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: Read the FRR service start hooks
+      ansible.builtin.command: systemctl show -p ExecStartPost --value frr-container.service
+      register: _start_post
+      changed_when: false
+
+    - name: The leftover hook is loaded before the deploy
+      ansible.builtin.assert:
+        that: "'es-fdb-flush.sh' in _start_post.stdout"
+
 - name: Prepare cached keys
   hosts: cloud_infra
   gather_facts: false
