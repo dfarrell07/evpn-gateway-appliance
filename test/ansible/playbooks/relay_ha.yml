@@ -6,7 +6,6 @@
   become: true
   gather_facts: false
   vars:
-    ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_speaker_pods: "{{ hostvars['localhost'].ha_speakers.resources }}"
     ha_probe_ip: "{{ hostvars['localhost'].ha_probe_ip }}"
     ha_appliances: "{{ groups['onprem'] }}"
@@ -109,7 +108,6 @@
           vars:
             ha_peers: "{{ (workload_bgp.stdout | from_json).get('peers', {}) }}"
           kubernetes.core.k8s_exec:
-            kubeconfig: "{{ ha_kubeconfig }}"
             namespace: "{{ item.metadata.namespace }}"
             pod: "{{ item.metadata.name }}"
             container: frr
@@ -131,7 +129,6 @@
 
         - name: Verify BFD detected the outage at every workload speaker
           kubernetes.core.k8s_exec:
-            kubeconfig: "{{ ha_kubeconfig }}"
             namespace: "{{ item.metadata.namespace }}"
             pod: "{{ item.metadata.name }}"
             container: frr
@@ -154,7 +151,6 @@
               {{ (workload_es.stdout | from_json).vteps | default([]) | selectattr('nexthopId', 'defined')
                  | map(attribute='vtep') | sort }}
           kubernetes.core.k8s_exec:
-            kubeconfig: "{{ ha_kubeconfig }}"
             namespace: "{{ ha_probe_speaker.metadata.namespace }}"
             pod: "{{ ha_probe_speaker.metadata.name }}"
             container: frr
@@ -177,7 +173,6 @@
 
         - name: Require zero packet loss from the pod to the edge after convergence
           kubernetes.core.k8s_exec:
-            kubeconfig: "{{ ha_kubeconfig }}"
             namespace: ega-evpn
             pod: ha-probe
             command: ping -c 5 -W 1 10.42.1.10
