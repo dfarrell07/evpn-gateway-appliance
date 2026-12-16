@@ -67,6 +67,7 @@
   hosts: onprem_appliances
   become: true
   gather_facts: false
+  any_errors_fatal: true
   tasks:
     - name: Stop and judge the underlay probe
       ansible.builtin.include_role:

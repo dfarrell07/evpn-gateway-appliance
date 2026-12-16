@@ -12,9 +12,10 @@
 - name: Exercise a single BGP hop
   block:
     # Echoes cross the primary stretch while the session is shut down and comes back. A reset once stalled forwarding
-    # for about 120 s while every session returned, so the sessions alone do not show recovery. The sample takes one
-    # run of lost echoes spanning at most 20 s (ping_sample_bound), counted from the first to the last unanswered
-    # echo, and the sampler's final echo, sent after recovery, must be answered. It is read once, not retried.
+    # for about 120 s while every session returned, so the sessions alone do not show recovery. The path is down from
+    # the shutdown until the session returns, and the test's own wait to see the session down is part of that, so the
+    # loss span gets a wide bound (120 s). The recovery bound is the grace: forwarding must be back within 20 s of the
+    # sessions being Established again. The sampler's final echo, sent after recovery, must be answered. It is read once.
     - name: Send numbered echoes across the primary stretch through the reset
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
@@ -23,7 +24,8 @@
         ping_sample_host: "{{ groups['onprem_appliances'] | first }}"
         ping_sample_netns: "vm-{{ stretches[0].name }}"
         ping_sample_args: -I eth0 {{ stretches[0].cloud_gateway }}
-        ping_sample_bound: 20
+        ping_sample_bound: 120
+        ping_sample_grace: 20
 
     - name: Shut down this VTEP's neighbor on the relay
       ansible.builtin.command: >-
@@ -50,7 +52,16 @@
           vars:
             evpn_tests_session_state: up
 
-        - name: Require every numbered echo answered once, losses within 20 s
+        - name: Mark the fault over
+          ansible.builtin.file:
+            path: "{{ ping_sample.dir }}/recovered"
+            state: touch
+            mode: "0600"
+          delegate_to: "{{ ping_sample.host }}"
+          changed_when: false
+          when: ping_sample is defined
+
+        - name: Require every numbered echo answered once, forwarding back within 20 s of the sessions returning
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_tests
             tasks_from: ping_sample_check
