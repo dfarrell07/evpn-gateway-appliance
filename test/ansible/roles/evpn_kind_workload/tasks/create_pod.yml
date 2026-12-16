@@ -21,6 +21,7 @@
             args:
               - netexec
               - --http-port=8080
+              - --udp-port=8081
             # Ready only once the HTTP server answers: the reachability checks fetch once.
             readinessProbe:
               exec:
