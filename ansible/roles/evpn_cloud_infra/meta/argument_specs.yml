@@ -9,10 +9,6 @@ argument_specs:
         attribute-unchanged next-hop so VTEP IPs are preserved end-to-end.
       - Workload peers are read from the cloud_workload inventory group.
     options: &role_options
-      evpn_cloud_infra_workload_bfd:
-        type: bool
-        default: false
-        description: Enable multihop BFD for workload peers configured for BFD.
       frr_kubernetes_namespace:
         type: str
         default: openshift-frr-k8s

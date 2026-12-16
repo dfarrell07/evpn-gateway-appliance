@@ -1,7 +1,6 @@
 ---
 trunk_interface: eth1
 infra_relay_host: relay-a
-evpn_cloud_infra_workload_bfd: true
 
 infra_vpc_cidr: 10.100.0.0/16
 # Kind bridge prefix. The topology routes this via the TGW, and the VTEP uses it.
