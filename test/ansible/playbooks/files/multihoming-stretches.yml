@@ -1,0 +1,78 @@
+---
+# The multihoming scenario's second and third stretches. The cluster setup creates the first
+# (ega-evpn, VNI 10100); only this scenario's appliances carry these two, so only it creates them.
+# The setup's RouteAdvertisements covers them through the evpn label.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ega-evpn-staging
+  labels:
+    ega-stretch: staging
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ega-evpn-management
+  labels:
+    ega-stretch: management
+    k8s.ovn.org/primary-user-defined-network: ""
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: ega-evpn-staging
+  labels:
+    evpn: enabled
+spec:
+  namespaceSelector:
+    matchLabels:
+      ega-stretch: staging
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      # .1 belongs to the appliances and .10 to the edge host; OVN keeps its gateway in .240/28.
+      subnets:
+        - 10.42.2.0/24
+      reservedSubnets:
+        - 10.42.2.1/32
+        - 10.42.2.10/32
+      infrastructureSubnets:
+        - 10.42.2.240/28
+      defaultGatewayIPs:
+        - 10.42.2.254
+    transport: EVPN
+    evpn:
+      vtep: ega-vtep
+      macVRF:
+        vni: 10200
+---
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: ega-evpn-management
+  labels:
+    evpn: enabled
+spec:
+  namespaceSelector:
+    matchLabels:
+      ega-stretch: management
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      subnets:
+        - 10.42.3.0/24
+      reservedSubnets:
+        - 10.42.3.1/32
+        - 10.42.3.10/32
+      infrastructureSubnets:
+        - 10.42.3.240/28
+      defaultGatewayIPs:
+        - 10.42.3.254
+    transport: EVPN
+    evpn:
+      vtep: ega-vtep
+      macVRF:
+        vni: 10300

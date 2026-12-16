@@ -75,6 +75,13 @@ topology:
         - ./multihoming-edge.sh:/etc/ega-multihoming-edge.sh:ro
       exec:
         - bash /etc/ega-multihoming-edge.sh
+        # This lab puts the edge on every stretch instead of routing to them through the gateway.
+        - ip route del 10.42.2.0/24 via 10.42.1.1 dev edge-br.100
+        - ip route del 10.42.3.0/24 via 10.42.1.1 dev edge-br.100
+        - ip link set edge-br.200 address 02:00:5e:00:10:20
+        - ip addr add 10.42.2.10/24 dev edge-br.200
+        - ip link set edge-br.300 address 02:00:5e:00:10:30
+        - ip addr add 10.42.3.10/24 dev edge-br.300
     tgw:
       mgmt-ipv4: 172.20.20.16
       binds:
