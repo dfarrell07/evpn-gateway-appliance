@@ -37,8 +37,7 @@
   when: evpn_transport_type | default('wireguard') == 'aws_vpn'
 
 - name: Confirm the VPC probes work from the VTEP before blocking both tunnels
-  ansible.builtin.script: >-
-    {{ role_path }}/../../playbooks/files/ping_check.py -W 2 -I {{ hostvars[inventory_hostname].evpn_bgp_ip }} {{ item }}
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 2 -I {{ evpn_bgp_ip }} {{ item }}"
   loop: "{{ (groups['cloud_infra'] + groups['cloud_workload']) | map('extract', hostvars, 'evpn_bgp_ip') | list }}"
   changed_when: false
   when: evpn_transport_type | default('wireguard') == 'aws_vpn'

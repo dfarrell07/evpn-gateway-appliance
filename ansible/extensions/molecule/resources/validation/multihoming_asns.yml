@@ -1,5 +1,6 @@
 ---
-# Run last so earlier cases keep their single-appliance inventory.
+# Run last so earlier cases keep their single-host inventory. onprem-inputs is the
+# appliance scenario's target and the first inventory peer in the relay scenario.
 - name: Add a multihoming pair with distinct VTEPs and on-prem ASNs
   ansible.builtin.add_host:
     name: "{{ item.name }}"
@@ -7,7 +8,7 @@
     evpn_bgp_ip: "{{ item.ip }}"
     evpn_bgp_asn: "{{ item.asn }}"
   loop:
-    - {name: "{{ _first_appliance }}", ip: 10.44.44.1, asn: 65044}
+    - {name: onprem-inputs, ip: 10.44.44.1, asn: 65044}
     - {name: onprem-peer, ip: 10.44.44.3, asn: 65045}
 
 - name: Accept the pair with distinct on-prem ASNs
@@ -16,20 +17,23 @@
     tasks_from: validate
   vars:
     evpn_transport_type: direct-connect
+    evpn_bgp_ip: "{{ _valid.evpn_bgp_ip }}"
+    evpn_bgp_asn: "{{ _valid.evpn_bgp_asn }}"
     evpn_bgp_workload_asn: "{{ _valid.evpn_bgp_workload_asn }}"
     evpn_stretches: "{{ _valid.evpn_stretches }}"
+    _evpn_cloud_infra_onprem_hosts: [onprem-inputs, onprem-peer]
 
 - name: Give the peer the first appliance's ASN
   ansible.builtin.add_host:
     name: onprem-peer
-    evpn_bgp_asn: "{{ hostvars[_first_appliance].evpn_bgp_asn }}"
+    evpn_bgp_asn: "{{ hostvars['onprem-inputs'].evpn_bgp_asn }}"
 
 - name: Require the role to reject the shared on-prem ASN
   ansible.builtin.include_tasks: "{{ playbook_dir }}/reject_case.yml"
   vars:
     _case:
       description: a multihoming pair with the same on-prem ASN
-      peer_hosts: "{{ groups['onprem'] }}"
+      peer_hosts: [onprem-inputs, onprem-peer]
       vars:
         evpn_transport_type: direct-connect
       expect: "{{ _expected_rejection }}"
