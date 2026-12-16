@@ -38,9 +38,9 @@ Each scenario defines its topology, inventory and ordered playbooks, and may lis
 `required_groups` (default `onprem`). Before deploying the lab, the runner
 requires at least one host in each of those groups. A play that names an unknown group or host fails the
 playbook. A play for a declared empty group still skips quietly, and so does a task skipped
-by `when:`. So each scenario also lists `required_results`: the last task of each defining
-check prints `EGA_RESULT=<name>`, and a `full` run fails without every listed one (a name
-listed twice must be reported twice, for a check the sequence runs twice). A scenario
+by `when:`. Each scenario lists its required invocations in order as
+`playbook=marker[,marker...]` entries in `required_results`. Each invocation must
+print its own `EGA_RESULT=<marker>` lines in a `full` run. A scenario
 that runs your own `EGA_PLAYBOOKS` in place of its default skips this (`run.sh` passes the variable
 through, checked to be space-separated playbook names; `run_remote.sh` does not); `multihoming` ignores the
 variable, so its results are still required.
@@ -218,6 +218,13 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
   `deploy` and `destroy` require `EGA_SCENARIOS` to name exactly one scenario explicitly,
   even if discovery would find only one definition. Other combinations fail before any lab changes.
+- `EGA_REPEAT` — run each scenario's playbook sequence this many times in the same lab
+  (an integer from 1 to 999, default 1, `full` only). The `emulated` sequence ends in teardown
+  and its checks, so `EGA_REPEAT=5` deploys and tears down five times; each pass must report
+  every required result from its listed invocation. A sequence that does not end in
+  `teardown_check` (such as `kind`'s) rejects a repeat, and so does any other invalid value:
+  every selected scenario is checked first, so the run exits 2 before any scenario starts.
+  `run.sh` and `run_remote.sh` pass it through; `run_remote.sh` validates it before it ships anything.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
   unset → use the baked `/src`; the image is the artifact under test in CI).
 - `EGA_RUNTIME_SOCK` — host podman socket (default `/run/podman/podman.sock`).
