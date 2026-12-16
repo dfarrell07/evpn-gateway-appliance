@@ -8,7 +8,14 @@
   changed_when: false
   retries: 10
   delay: 2
-  until: baseline_ping.rc == 0 and baseline_ping.stdout is search(ping_ok)
+  until: baseline_ping.rc == 0 and baseline_ping.stdout is search(ping_ok) and 'DUP!' not in baseline_ping.stdout
+
+- name: Require every echo to the edge host answered exactly once
+  ansible.builtin.command: python3 {{ role_path }}/../../playbooks/files/ping_check.py --judge 5
+  args:
+    stdin: "{{ baseline_ping.stdout }}"
+  delegate_to: localhost
+  changed_when: false
 
 - name: Verify both appliances know the same edge MAC on the Ethernet Segment
   vars:
