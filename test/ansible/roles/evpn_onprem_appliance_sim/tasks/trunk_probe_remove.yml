@@ -1,0 +1,10 @@
+---
+- name: Remove the trunk probe counters
+  ansible.builtin.command:
+    cmd: nft -f -
+    stdin: |
+      table netdev ega_trunk_probe
+      delete table netdev ega_trunk_probe
+      table inet ega_trunk_probe
+      delete table inet ega_trunk_probe
+  changed_when: true
