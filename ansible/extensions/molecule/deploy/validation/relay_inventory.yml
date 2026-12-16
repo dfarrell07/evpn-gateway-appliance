@@ -6,6 +6,7 @@ all:
       type: "{{ _relay_test_transport | default('direct-connect') }}"
       onprem_ip: 10.44.44.1
       cloud_ip: 10.44.44.2
+      next_hop: 10.99.0.1
       port: 51820
     bgp:
       onprem_asn: 65044

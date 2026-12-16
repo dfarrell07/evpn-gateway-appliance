@@ -3,7 +3,7 @@ trunk_interface: eth1
 infra_relay_host: relay-a
 
 infra_vpc_cidr: 10.100.0.0/16
-# Kind bridge prefix. The topology routes this via the TGW, and the VTEP uses it.
+# Kind bridge prefix. FRR routes this over each appliance's DX next hop to the TGW.
 workload_vpc_cidr: 10.89.0.0/24
 ocp_pod_network_cidr: 10.244.0.0/16
 
@@ -18,6 +18,18 @@ stretches:
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
     cloud_gateway: 10.42.1.2
+
+# Shared DX VTEP network; appliance-b overrides its address and transit next hop.
+tunnel:
+  type: direct-connect
+  mtu_mode: safe
+  onprem_ip: 10.44.44.1
+  network_cidr: 10.44.44.0/24
+  next_hop: 10.99.0.1
+
+# This lane emulates DX without AWS; real active-active DX remains unqualified (CORENET-7502).
+evpn_onprem_appliance_dx_telemetry: false
+evpn_preflight_workload_mtu: 1500
 
 # The workload side exists once the CUDN fixtures are applied, so the strict
 # standalone health check asserts its routes.
