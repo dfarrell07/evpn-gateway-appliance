@@ -295,10 +295,17 @@ playbooks so the lab stays deployed for inspection.
 
 `dx` runs the Direct Connect transport. Its inventory links the `emulated` inventory and
 adds `group_vars/all/tunnel.yml`, and its playbooks rerun the read-only preflight after
-the deploy, then run the appliance teardown and its check. A
+the deploy, then run the appliance teardown and its check, which also covers undoing the ARP setting. A
 plain routed 8500-byte link from the appliance to the TGW node stands in for the customer
 router, transit VIF and DX gateway, in `safe` MTU mode. It does not prove the AWS Direct
 Connect checks, VIF BGP, MD5, route limits or failover.
+With TGW eth3 at MTU 1549, small pings must pass and the relay's DF check must fail. At 1550 the relay's DF check must pass.
+With the workload-facing TGW eth2 at MTU 1549, the appliance's DF check to the workload VTEP must fail, and at 1550 it must pass.
+Numbered echoes from a VM to its cloud gateway run through the carrier loss; their losses must span
+at most 180 s (the test's own 60 s hold, which times its checks and not a product timer, plus the 120 s recovery
+limit), and the product health check must pass afterwards.
+During carrier loss, route lookups for both VPCs must hit the kernel blackhole. After recovery the appliance must have an
+Established EVPN session to the relay and ping both peers without loss. Teardown must remove both VPCs' FRR routes and policy rules.
 
 The multihoming lane uses the DX shape: two VTEPs on dummy devices, distinct
 transit /30 uplinks through the TGW router, and EVPN multihop peering to the
