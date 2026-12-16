@@ -15,7 +15,7 @@ router bgp {{ evpn_aws_vpn_sim_vpns[0].tunnels[0].aws_bgp_asn }}
  bgp log-neighbor-changes
  bgp ebgp-requires-policy
  no bgp default ipv4-unicast
- ! Emulated VPC attachments are /24s; originate their enclosing /16s.
+ ! Emulated VPC attachments are /24s; originate their enclosing VPC CIDRs.
  no bgp network import-check
 {% for vpn_tunnel in evpn_aws_vpn_sim_vpns | map(attribute='tunnels') | flatten | sort(attribute='inside_cidr') %}
 {% set cgw = vpn_tunnel.inside_cidr | ansible.utils.ipmath(2) %}

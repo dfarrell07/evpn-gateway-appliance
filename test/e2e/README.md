@@ -273,7 +273,8 @@ recovery checks; every wait is bounded. The lane does not prove IKE/ESP proposal
 the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
 limits, and its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
 after a tunnel is replaced or torn down. It ends with the product teardown and a check that the appliance's
-XFRM policies, states and interfaces are gone, that a rerun retries a failed removal with Libreswan stopped,
+four VPC policy rules (checked after deploy), XFRM policies, states and interfaces are gone,
+that a rerun retries a failed removal with Libreswan stopped,
 that the removal leaves if_id 1 alone without the role's configuration, and that no FRR static routes remain. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
 playbooks so the lab stays deployed for inspection.
 
