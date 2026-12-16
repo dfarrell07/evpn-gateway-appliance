@@ -57,7 +57,7 @@ router bgp {{ bgp.onprem_asn }}
 {% if _evpn_onprem_appliance_multihoming or _evpn_onprem_appliance_relay_peers | length == 2 %}
  neighbor {{ evpn_peer }} bfd
 {% endif %}
-{% if tunnel.type == 'ipsec' %}
+{% if tunnel.type == 'ipsec' or (tunnel.type == 'direct-connect' and _evpn_onprem_appliance_relay_peers | length == 2) %}
  neighbor {{ evpn_peer }} ebgp-multihop 4
  neighbor {{ evpn_peer }} update-source {{ tunnel.onprem_ip }}
 {% endif %}

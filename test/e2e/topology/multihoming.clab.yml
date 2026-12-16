@@ -1,12 +1,16 @@
 ---
-# Two multihomed appliances and two EVPN relays on a shared underlay.
-# The TGW routes VXLAN directly between the appliances and kind.
-# Relays must not reach kind through the management network when the fabric link is down.
+# Two multihomed appliances and two EVPN relays behind an emulated transit
+# gateway: every node gets its own point-to-point link to the TGW, which routes
+# VXLAN directly between the appliances and kind and carries the control plane
+# between the relays and their peers. There is no shared switch, and the
+# management network has no external access, so a relay cut from its fabric
+# link cannot reach the workload through it.
 name: ega-multihoming
 
 mgmt:
   network: clab
   ipv4-subnet: 172.20.20.0/24
+  external-access: false
 
 topology:
   defaults:
@@ -28,40 +32,42 @@ topology:
         - ./nm-unmanaged-underlay.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-underlay.conf:ro
       exec:
         - touch /run/ostree-booted
-        - ip addr replace 10.44.44.1/24 dev eth2
+        - ip addr replace 10.44.44.1/30 dev eth2
         - ip link set eth2 up
-        - ip route replace 10.89.0.0/24 via 10.44.44.254
+        - ip route replace 10.44.44.8/29 via 10.44.44.2
+        - ip route replace 10.89.0.0/24 via 10.44.44.2
     appliance-b:
       mgmt-ipv4: 172.20.20.12
       binds:
         - ./nm-unmanaged-underlay.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-underlay.conf:ro
       exec:
         - touch /run/ostree-booted
-        - ip addr replace 10.44.44.5/24 dev eth2
+        - ip addr replace 10.44.44.5/30 dev eth2
         - ip link set eth2 up
-        - ip route replace 10.89.0.0/24 via 10.44.44.254
+        - ip route replace 10.44.44.8/29 via 10.44.44.6
+        - ip route replace 10.89.0.0/24 via 10.44.44.6
     relay-a:
       mgmt-ipv4: 172.20.20.13
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
         - touch /run/ostree-booted
-        - ip addr replace 10.44.44.2/24 dev eth1
+        - ip addr replace 10.44.44.10/30 dev eth1
         - ip addr replace 10.100.0.1/32 dev lo
         - ip link set eth1 up
-        - ip route replace 10.89.0.0/24 via 10.44.44.254 src 10.100.0.1
-        - ip route replace unreachable 10.89.0.0/24 metric 32767
+        - ip route replace 10.44.44.0/29 via 10.44.44.9
+        - ip route replace 10.89.0.0/24 via 10.44.44.9 src 10.100.0.1
     relay-b:
       mgmt-ipv4: 172.20.20.14
       binds:
         - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
       exec:
         - touch /run/ostree-booted
-        - ip addr replace 10.44.44.3/24 dev eth1
+        - ip addr replace 10.44.44.14/30 dev eth1
         - ip addr replace 10.100.1.1/32 dev lo
         - ip link set eth1 up
-        - ip route replace 10.89.0.0/24 via 10.44.44.254 src 10.100.1.1
-        - ip route replace unreachable 10.89.0.0/24 metric 32767
+        - ip route replace 10.44.44.0/29 via 10.44.44.13
+        - ip route replace 10.89.0.0/24 via 10.44.44.13 src 10.100.1.1
     edge-host:
       mgmt-ipv4: 172.20.20.15
       binds:
@@ -76,26 +82,23 @@ topology:
       exec:
         - sysctl -w net.ipv4.ip_forward=1
         - sysctl -w net.ipv4.conf.all.forwarding=1
-        - ip addr replace 10.89.0.2/24 dev eth1
-        - ip addr replace 10.44.44.254/24 dev eth2
+        - ip addr replace 10.44.44.2/30 dev eth1
+        - ip addr replace 10.44.44.6/30 dev eth2
+        - ip addr replace 10.44.44.9/30 dev eth3
+        - ip addr replace 10.44.44.13/30 dev eth4
+        - ip addr replace 10.89.0.2/24 dev eth5
         - ip link set eth1 up
         - ip link set eth2 up
-        - ip route replace 10.100.0.1/32 via 10.44.44.2
-        - ip route replace 10.100.1.1/32 via 10.44.44.3
-    underlay-switch:
-      mgmt-ipv4: 172.20.20.17
-      binds:
-        - ./nm-unmanaged-data.conf:/etc/NetworkManager/conf.d/99-ega-unmanaged-data.conf:ro
-      exec:
-        - ip link add br-underlay type bridge
-        - bash -ec 'for i in eth1 eth2 eth3 eth4 eth5; do ip link set "$i" master br-underlay; ip link set "$i" up; done'
-        - ip link set br-underlay up
+        - ip link set eth3 up
+        - ip link set eth4 up
+        - ip link set eth5 up
+        - ip route replace 10.100.0.1/32 via 10.44.44.10
+        - ip route replace 10.100.1.1/32 via 10.44.44.14
   links:
-    - endpoints: ["tgw:eth1", "ega-kind-br:tgw-eth1"]
+    - endpoints: ["tgw:eth5", "ega-kind-br:tgw-eth5"]
     - endpoints: ["appliance-a:eth1", "edge-host:eth1"]
     - endpoints: ["appliance-b:eth1", "edge-host:eth2"]
-    - endpoints: ["appliance-a:eth2", "underlay-switch:eth1"]
-    - endpoints: ["appliance-b:eth2", "underlay-switch:eth2"]
-    - endpoints: ["relay-a:eth1", "underlay-switch:eth3"]
-    - endpoints: ["relay-b:eth1", "underlay-switch:eth4"]
-    - endpoints: ["tgw:eth2", "underlay-switch:eth5"]
+    - endpoints: ["appliance-a:eth2", "tgw:eth1"]
+    - endpoints: ["appliance-b:eth2", "tgw:eth2"]
+    - endpoints: ["relay-a:eth1", "tgw:eth3"]
+    - endpoints: ["relay-b:eth1", "tgw:eth4"]
