@@ -28,8 +28,8 @@
 #   REGISTRY_AUTH_FILE   pull secret for the export (default: local docker config; used only if present)
 #   ARTIFACTS    local dir the lane's artifacts are collected into (default /tmp/ega/artifact; Prow
 #                sets it). For a remote target they are copied back here off the target.
-#   EGA_SCENARIOS, EGA_STAGE
-#       comma-separated scenario names and lifecycle stage passed through
+#   EGA_SCENARIOS, EGA_STAGE, EGA_REPEAT
+#       comma-separated scenario names, lifecycle stage and repeat count passed through
 #       to the target. entrypoint_e2e.sh discovers all scenario definitions by default.
 #       e2e deploy/destroy require one explicitly selected scenario.
 set -euo pipefail
@@ -207,6 +207,7 @@ EGA_WORK_DIR="/tmp/ega/work" \
 EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" \
 EGA_SCENARIOS="${EGA_SCENARIOS:-}" \
 EGA_STAGE="${EGA_STAGE:-full}" \
+EGA_REPEAT="${EGA_REPEAT:-1}" \
 bash test/e2e/run.sh
 EOF
 

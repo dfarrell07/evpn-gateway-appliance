@@ -9,6 +9,10 @@
 #   full     deploy the fabric (containerlab + the collection's deploy.yml), validate, tear down.
 #   deploy   same as full but leave the lab up for inspection.
 #   destroy  tear down the lab left up by `deploy`.
+# EGA_REPEAT (full stage only, default 1) runs each scenario's playbook sequence that many
+# times in the same lab, so a sequence that ends in teardown redeploys after it each time.
+# Only a sequence that ends in teardown_check (the scenario's or the caller's EGA_PLAYBOOKS)
+# accepts a repeat.
 set -euo pipefail
 
 self_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -26,6 +30,15 @@ case "$stage" in
 		exit 2
 		;;
 esac
+repeat="${EGA_REPEAT:-1}"
+if [[ ! "$repeat" =~ ^[1-9][0-9]*$ ]]; then
+	echo "error: EGA_REPEAT must be a positive integer" >&2
+	exit 2
+fi
+if [ "$repeat" != 1 ] && [ "$stage" != full ]; then
+	echo "error: EGA_REPEAT needs EGA_STAGE=full" >&2
+	exit 2
+fi
 
 # containerlab talks to the mounted host socket; podman is its runtime.
 export DOCKER_HOST="unix://${EGA_RUNTIME_SOCK}"
@@ -87,6 +100,15 @@ run_scenario() (
 	: "${required_results[0]:?scenario did not define required_results}"
 	# A scenario that sets EGA_PLAYBOOKS itself ignores the caller's, so its results stay required.
 	[ "$caller_playbooks" = "$EGA_PLAYBOOKS" ] || caller_playbooks=""
+	# Each scenario owns its ordered setup, deploy and validation playbooks.
+	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
+	: "${playbooks[0]:?scenario lists no playbooks}"
+	# A repeat redeploys from scratch, so each pass must end with the lab torn down. Checked
+	# before any lab work, like the other configuration errors.
+	if [ "$repeat" != 1 ] && [[ "${playbooks[-1]}" != *.teardown_check ]]; then
+		echo "error: EGA_REPEAT needs playbooks that end in teardown_check; $scenario's do not" >&2
+		exit 2
+	fi
 	export EGA_WORK_DIR="${EGA_WORK_DIR}/${scenario}"
 	export EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR}/${scenario}"
 
@@ -198,27 +220,32 @@ run_scenario() (
 	rm -rf "${lab_dir}/inventory"
 	cp -rL "$inventory_src" "${lab_dir}/inventory"
 
-	# Each scenario owns its ordered setup, deploy and validation playbooks.
-	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
-	: "${playbooks[0]:?scenario lists no playbooks}"
-	for playbook in "${playbooks[@]}"; do
-		# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
-		if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
-			echo ">> stage=deploy; skipping ${playbook}"
-			continue
-		fi
-		ee_playbook "$playbook"
-	done
-	# A dropped playbook or a skipped check still exits successfully, so require each
-	# defining check to have reported. stage=deploy skips some of them.
-	if [ "$stage" = full ] && [ -z "$caller_playbooks" ]; then
-		for result in "${required_results[@]}"; do
-			if ! grep -qE "EGA_RESULT=${result}\"?\$" "${lab_dir}/ansible.log"; then
-				echo "error: scenario $scenario did not report the required result: $result" >&2
-				exit 1
+	for ((pass = 1; pass <= repeat; pass++)); do
+		[ "$repeat" = 1 ] || echo ">> scenario ${scenario}: pass ${pass} of ${repeat}"
+		# Lines this pass appends to ansible.log start after this one.
+		log_start=0
+		[ ! -f "${lab_dir}/ansible.log" ] || log_start=$(wc -l < "${lab_dir}/ansible.log")
+		for playbook in "${playbooks[@]}"; do
+			# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
+			if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
+				echo ">> stage=deploy; skipping ${playbook}"
+				continue
 			fi
+			ee_playbook "$playbook"
 		done
-	fi
+		# A dropped playbook or a skipped check still exits successfully, so require each
+		# defining check to have reported in this pass. stage=deploy skips some of them.
+		if [ "$stage" = full ] && [ -z "$caller_playbooks" ]; then
+			for result in "${required_results[@]}"; do
+				# grep -c reads to the end, so tail never takes a SIGPIPE under pipefail.
+				reported=$(tail -n "+$((log_start + 1))" "${lab_dir}/ansible.log" | grep -cE "EGA_RESULT=${result}\"?\$" || true)
+				if [ "$reported" = 0 ]; then
+					echo "error: scenario $scenario did not report $result in pass $pass of $repeat" >&2
+					exit 1
+				fi
+			done
+		fi
+	done
 	echo ">> scenario ${scenario} complete"
 )
 
