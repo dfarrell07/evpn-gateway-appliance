@@ -1,5 +1,5 @@
 ---
-# After network.evpn_gateway.teardown; the checks are evpn_onprem_appliance_sim's tasks/teardown_state.yml and, for IPsec, teardown_check.yml.
+# After network.evpn_gateway.teardown; the checks are evpn_onprem_appliance_sim's tasks/teardown_state.yml and, for IPsec and DX, teardown_check.yml.
 - name: Check the relay teardown
   hosts: cloud_infra
   become: true
@@ -20,11 +20,11 @@
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: teardown_state
 
-    - name: Check the IPsec removal
+    - name: Check transport teardown
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: teardown_check
-      when: tunnel.type == 'ipsec'
+      when: tunnel.type in ['ipsec', 'direct-connect']
 
     - name: Record the required result
       ansible.builtin.debug:
