@@ -68,3 +68,19 @@
     - name: Record the required result
       ansible.builtin.debug:
         msg: EGA_RESULT=session-resets
+
+    - name: Exceed the relay's EVPN prefix limit for the on-prem VTEP
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: prefix_limit
+      vars:
+        evpn_tests_reset: "{{ evpn_tests_endpoints | first }}"
+        evpn_tests_other_vtep: "{{ (evpn_tests_endpoints | last).vtep }}"
+        evpn_tests_max_prefix: "{{ bgp.max_prefix | default(1000) }}"
+        evpn_tests_evpn_config: >-
+          podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+          -c 'address-family l2vpn evpn'
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=prefix-limit
