@@ -36,7 +36,9 @@
           changed_when: true
 
         - name: Verify BFD detects the lost relay at both appliances
-          ansible.builtin.command: podman exec frr vtysh -c "show bfd peer {{ ha_stopped_relay.tunnel.cloud_ip }} json"
+          ansible.builtin.command: >-
+            podman exec frr vtysh -c
+            "show bfd peer {{ ha_stopped_relay.tunnel.cloud_ip }} {{ 'multihop' if groups.get('cloud_infra', []) | length == 2 else '' }} json"
           delegate_to: "{{ item }}"
           loop: "{{ ha_appliances }}"
           register: lost_relay_bfd
@@ -184,9 +186,12 @@
           ansible.builtin.command: ip link set dev eth1 up
           changed_when: true
 
-        - name: Restore the relay route to kind through the TGW
+        - name: Restore the relay routes through the TGW
           ansible.builtin.command: >-
-            ip route replace {{ workload_vpc_cidr }} via 10.44.44.254 src {{ private_ip }}
+            ip route replace {{ item.cidr }} via {{ kind_gateway }}{{ item.src }}
+          loop:
+            - {cidr: "{{ workload_vpc_cidr }}", src: " src {{ private_ip }}"}
+            - {cidr: 10.44.44.0/29, src: ""}
           changed_when: true
 
         - name: Wait for the restored relay to receive EVPN routes from all peers
