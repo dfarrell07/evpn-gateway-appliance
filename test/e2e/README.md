@@ -261,16 +261,19 @@ crosses IPsec. After checking LACP and segment recovery, the lab deletes the TGW
 appliance A's relay traffic. Once both directions use the surviving tunnel, every ping from A's VTEP to
 the relay and workload must succeed, FRR must report no protodown reason, and the relay's EVPN session
 with A must not have dropped since before the fault. Cleanup restores the TGW responder and brings up A's
-connection if the fault check failed. On success, A must reconnect on its own. Once both underlay BGP
-sessions recover, the checks delete the other responder and repeat the probe through the restored tunnel
+connection if the fault check failed. On success, A must reconnect on its own. A second case then drops
+IKE (UDP 500 and 4500) and ESP to and from one AWS endpoint on A, with no delete: the other tunnel must carry
+numbered echoes in both directions, lost only within the BGP hold time plus two IKE `dpddelay`s plus
+`retransmit-timeout`, read from the deployed configuration (90 s as deployed; these timers run concurrently, so the
+sum is a ceiling, not a measurement), and removing the drop must bring back both Child SAs and BGP sessions. Once both
+underlay BGP sessions recover, the checks delete the other responder and repeat the probe through the restored tunnel
 alone. The workload must still see both appliances as active next hops before the checks delete the last
 responder. They require FRR's tunnel-triggered access protodown request with Ethernet links still up,
 then disconnect A's access link because the lab veth does not enforce protodown. They reuse the
 multihoming checks for convergence to appliance B and zero-loss traffic initiated from each side after
 convergence. Cleanup restores the access link and connections in `always`, followed by appliance and tunnel
 recovery checks; every wait is bounded. The lane does not prove IKE/ESP proposal compatibility with AWS (the simulator copies
-the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP, route limits, or failover
-after silent loss of a single tunnel (the fault uses an orderly IKE delete).
+the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP, or route limits.
 Numbered echoes from A's VTEP to the relay run through each single-tunnel cut; their losses must
 span at most 10 s for the orderly delete. The product health check and the exact EVPN routes must pass after the faults.
 Its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
