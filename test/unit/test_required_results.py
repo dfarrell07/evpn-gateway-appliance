@@ -1,7 +1,6 @@
 """Check that a scenario's required results can be met. entrypoint_e2e.sh matches them in order against the playbooks the
 scenario runs and looks for each marker in that playbook's output, which its imported playbooks and the test role tasks it reaches write;
-a mistake there fails only at the end of a lab run. A marker that a `when:` can skip, and one that the entrypoint
-echoes itself rather than a playbook, are not followed: the first is no check, the second belongs to the change that adds it."""
+a mistake there fails only at the end of a lab run. A marker that a `when:` can skip is not followed: it is no check."""
 
 from pathlib import Path
 import re
@@ -65,6 +64,13 @@ def recorded_text(playbook):
     return "\n".join(texts)
 
 
+def entrypoint_records(playbook, name):
+    """entrypoint_e2e.sh records a result itself where it replays what the playbook captured (live_alerts)."""
+    text = (TEST / "e2e/entrypoint_e2e.sh").read_text()
+    guard = r'\[ "\$playbook" = ' + re.escape(playbook) + r" \][^\n]*\n"
+    return bool(re.search(guard + r"(?:(?!\t+else\b)[^\n]*\n)*?[^\n]*EGA_RESULT=" + re.escape(name) + r"(?![\w-])", text))
+
+
 class RequiredResults(unittest.TestCase):
     def test_every_required_result_is_recorded_by_its_playbook_in_order(self):
         for scenario in sorted(TEST.glob("e2e/scenarios/*.env")):
@@ -79,7 +85,10 @@ class RequiredResults(unittest.TestCase):
                     self.assertTrue(playbook.startswith(PREFIX), playbook)
                     recorded = recorded_text(playbook)
                     for name in names.split(","):
-                        self.assertRegex(recorded, rf"EGA_RESULT={re.escape(name)}(?![\w-])", f"{playbook} never records {name}")
+                        self.assertTrue(
+                            re.search(rf"EGA_RESULT={re.escape(name)}(?![\w-])", recorded) or entrypoint_records(playbook, name),
+                            f"{playbook} never records {name}",
+                        )
 
 
 if __name__ == "__main__":
