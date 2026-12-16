@@ -278,7 +278,4 @@
       vars:
         _validation_role: network.evpn_gateway.evpn_onprem_appliance
         _expected_rejection: Multihoming requires two appliances with distinct VTEP addresses and ASNs
-        _first_appliance: "{{ inventory_hostname }}"
         evpn_trunk_interface: "{{ _valid.evpn_trunk_interface }}"
-        evpn_bgp_ip: "{{ hostvars[_first_appliance].evpn_bgp_ip }}"
-        evpn_bgp_asn: "{{ hostvars[_first_appliance].evpn_bgp_asn }}"
