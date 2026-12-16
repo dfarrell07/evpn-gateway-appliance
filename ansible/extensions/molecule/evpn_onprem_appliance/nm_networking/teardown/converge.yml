@@ -1,0 +1,29 @@
+---
+- name: Converge networking with an IPsec VTEP
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../resources/deploy_vars.yml
+  tasks:
+    - name: Apply the on-prem networking reconcile
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: nm_networking
+      vars:
+        tunnel: {type: ipsec, onprem_ip: 10.44.44.1}
+
+    - name: Verify the IPsec VTEP was deployed before teardown
+      ansible.builtin.command: nmcli connection show id ega-dummy-vtep
+      changed_when: false
+
+    - name: Read IPsec VTEP policy routing rules before teardown
+      ansible.builtin.command: ip -json rule show
+      register: _rules
+      changed_when: false
+
+    - name: All IPsec VTEP policy routing rules are installed before teardown
+      ansible.builtin.assert:
+        that: >-
+          _rules.stdout | from_json | selectattr('priority', 'in', [3000, 3001, 3002, 3003])
+          | map(attribute='priority') | sort == [3000, 3001, 3002, 3003]
+        fail_msg: "Expected IPsec VTEP policy routing rules 3000–3003 before teardown: {{ _rules.stdout }}"
