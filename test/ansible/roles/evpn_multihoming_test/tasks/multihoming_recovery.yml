@@ -24,12 +24,8 @@
   until: restored_ead.rc == 0 and esi in restored_ead.stdout
 
 - name: Verify the recovered overlay delivers every ping
-  ansible.builtin.command: ping -c 5 -W 1 -I br-vni10100 {{ edge_ip }}
-  register: recovered_ping
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I br-vni10100 {{ edge_ip }}"
   changed_when: false
-  retries: 10
-  delay: 2
-  until: recovered_ping.rc == 0 and recovered_ping.stdout is search(ping_ok)
 
 - name: Verify the edge LACP bundle has regained both appliances
   ansible.builtin.command: cat /proc/net/bonding/edge-bond
@@ -41,13 +37,9 @@
   until: "'Number of ports: 2' in restored_edge_bond.stdout"
 
 - name: Verify the recovered overlay accepts traffic initiated by the edge
-  ansible.builtin.command: ping -c 5 -W 1 -I edge-br.100 {{ workload_ip }}
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I edge-br.100 {{ workload_ip }}"
   delegate_to: edge-host
-  register: edge_recovered_ping
   changed_when: false
-  retries: 10
-  delay: 2
-  until: edge_recovered_ping.rc == 0 and edge_recovered_ping.stdout is search(ping_ok)
 
 - name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
   ansible.builtin.command: >-
