@@ -1,0 +1,143 @@
+---
+# ipsec scenario, on the deployed lab: restart ipsec.service on one appliance at a time. Once it is back in its Ethernet
+# Segment (FRR's startup hold-down is at most 180 s), its pings to the workload VTEP and a simulated on-prem host's pings
+# to the cloud gateway must have recovered, with no loss beyond 200 s and no duplicate reply, over new Child SAs with
+# both AWS BGP sessions up.
+- name: Restart IPsec on one appliance at a time
+  hosts: onprem
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    esi: '03:02:65:67:61:00:01:00:00:01'
+  tasks:
+    - name: Read the Child SAs
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Keep the Child SAs from before the restart
+      ansible.builtin.set_fact:
+        ipsec_before: "{{ ipsec_child_sas }}"
+
+    # Losing both tunnels takes the appliance out of its Ethernet Segment for FRR's startup hold-down, 180 s at most,
+    # so the loss may span 200 s. Past the restart no echo may be lost and none may be answered twice.
+    - name: Start the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ inventory_hostname }}"
+        ping_sample_args: "-I {{ evpn_bgp_ip }} {{ hostvars[groups['cloud_workload'][0]].evpn_bgp_ip }}"
+        ping_sample_bound: 200
+
+    - name: Keep the underlay sample
+      ansible.builtin.set_fact:
+        ipsec_underlay_sample: "{{ ping_sample }}"
+
+    - name: Start the overlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ groups['edge_hosts'][0] }}"
+        ping_sample_netns: "vm-{{ evpn_stretches[0].name }}"
+        ping_sample_args: "{{ evpn_test_workload_gateway_ips[evpn_stretches[0].name] }}"
+        ping_sample_bound: 200
+
+    - name: Keep the overlay sample
+      ansible.builtin.set_fact:
+        ipsec_overlay_sample: "{{ ping_sample }}"
+
+    # A sampler left by a failed play is stopped by removing its directory (a passing judge removes it too).
+    - name: Restart IPsec under the probes
+      block:
+        - name: Restart IPsec and wait for its tunnels
+          block:
+            - name: Restart ipsec.service
+              ansible.builtin.systemd:
+                name: ipsec
+                state: restarted
+
+            - name: Wait for a Child SA on both AWS connections
+              ansible.builtin.include_role:
+                name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+                tasks_from: ipsec_child_sas
+              vars:
+                evpn_onprem_appliance_sim_child_sas_retries: 36
+                evpn_onprem_appliance_sim_child_sas_delay: 5
+          always:
+            - name: Ensure IPsec is started
+              ansible.builtin.systemd:
+                name: ipsec
+                state: started
+
+        # Losing both tunnels takes the appliance out of its Ethernet Segment, for FRR's startup hold-down at most
+        # (180 s). Restart the next appliance only once this one is back.
+        - name: Require both appliances in the Ethernet Segment
+          vars:
+            segment: "{{ _ipsec_es.stdout | from_json }}"
+          ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ esi }} json"
+          delegate_to: "{{ item }}"
+          loop: "{{ groups['onprem'] }}"
+          register: _ipsec_es
+          changed_when: false
+          retries: 45
+          delay: 5
+          until:
+            - _ipsec_es.rc == 0
+            - "'operUp' in segment.flags | default([])"
+            - segment.vteps | default([]) | length == 1
+
+        # One attempt each: recovery was already waited for above.
+        - name: Read the Child SAs after the restart
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+            tasks_from: ipsec_child_sas
+
+        - name: Require new Child SAs, so the restart reached the tunnels
+          ansible.builtin.assert:
+            that: ipsec_child_sas | intersect(ipsec_before) | length == 0
+            fail_msg: "Child SAs before {{ ipsec_before }}, after {{ ipsec_child_sas }}."
+
+        - name: Read the AWS BGP sessions
+          ansible.builtin.command: podman exec frr vtysh -c "show bgp ipv4 unicast summary json"
+          register: _ipsec_bgp
+          changed_when: false
+
+        - name: Require both AWS BGP sessions established
+          ansible.builtin.assert:
+            that: >-
+              (_ipsec_bgp.stdout | from_json).peers.values() | map(attribute='state')
+              | select('equalto', 'Established') | list | length == 2
+            fail_msg: "{{ _ipsec_bgp.stdout }}"
+
+        # Judged last: the Child SAs and both BGP sessions are verified first, so a restart that never brought them
+        # back fails on that and not on the traffic its tail measured.
+        - name: Stop and judge the underlay probe
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_check
+          vars:
+            ping_sample: "{{ ipsec_underlay_sample }}"
+
+        - name: Stop and judge the overlay probe
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_check
+          vars:
+            ping_sample: "{{ ipsec_overlay_sample }}"
+
+      always:
+        - name: Remove the ping sample directories
+          ansible.builtin.file:
+            path: "{{ item.dir }}"
+            state: absent
+          delegate_to: "{{ item.host }}"
+          loop: "{{ [ipsec_underlay_sample | default(none), ipsec_overlay_sample | default(none)] | select | list }}"
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=ipsec-restart
