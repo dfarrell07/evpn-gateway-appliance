@@ -58,7 +58,6 @@
     failed_vtep: "{{ hostvars['appliance-a'].evpn_bgp_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].evpn_bgp_ip }}"
     access_link: "{{ hostvars['appliance-a'].evpn_trunk_interface }}"
-    ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
   tasks:
     - name: Run the IPsec tunnel fault check
       ansible.builtin.include_role:
