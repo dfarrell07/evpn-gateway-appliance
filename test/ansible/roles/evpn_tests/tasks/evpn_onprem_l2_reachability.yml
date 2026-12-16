@@ -1,8 +1,8 @@
 # Asserts L2 reachability between the workload pod and the simulated VM on the
 # primary stretch: each side selects the other's type-2 (MAC/IP) route via the
 # other's VTEP, each VXLAN FDB points the remote MAC at that VTEP (and, before
-# and after the traffic, holds no kernel-learned entry for it), and ping and
-# HTTP pass in both directions. Needs the facts set by the evpn_kind_workload
+# and after the traffic, holds no kernel-learned entry for it), and ping, HTTP
+# and UDP pass in both directions. Needs the facts set by the evpn_kind_workload
 # role's create_pod tasks.
 - name: "L2POD [onprem]: the workload pod's address, MAC and node are known"
   ansible.builtin.assert:
@@ -138,16 +138,36 @@
       changed_when: false
       become: true
 
+    - name: "L2POD [onprem]: the pod echoes the simulated VM's UDP request"
+      ansible.builtin.command:
+        argv:
+          - ip
+          - netns
+          - exec
+          - "{{ _l2_host_ns }}"
+          - python3
+          - -c
+          - >-
+            import socket, sys; s = socket.socket(type=socket.SOCK_DGRAM); s.settimeout(5); s.connect((sys.argv[1], 8081));
+            s.send(b"echo ega-udp-from-vm"); print(s.recv(1024).decode())
+          - "{{ evpn_kind_workload_pod_ip }}"
+      register: _l2_to_pod_udp
+      failed_when: _l2_to_pod_udp.rc != 0 or _l2_to_pod_udp.stdout != 'ega-udp-from-vm'
+      changed_when: false
+      become: true
+
     # An ignored unreachable ping/HTTP result must fail the check explicitly.
     - name: "L2POD [onprem]: the appliance was reachable for the reachability probes"
       ansible.builtin.assert:
         that:
           - _l2_vm_to_pod_ping is reachable
           - _l2_to_pod_http is reachable
+          - _l2_to_pod_udp is reachable
         fail_msg: >-
           The appliance {{ appliance | default(inventory_hostname) }} was unreachable for the VM reachability
           probes; ping unreachable: {{ _l2_vm_to_pod_ping.unreachable | default(false) }},
-          HTTP unreachable: {{ _l2_to_pod_http.unreachable | default(false) }}:
+          HTTP unreachable: {{ _l2_to_pod_http.unreachable | default(false) }},
+          UDP unreachable: {{ _l2_to_pod_udp.unreachable | default(false) }}:
           {{ _l2_to_pod_http.msg | default('<no error captured>') }}
 
     - name: "L2POD [k8s]: ping the simulated VM from the pod's stretched address"
@@ -159,22 +179,27 @@
         ping_pod_name: ega-test-workload
         ping_pod_target: -t 1 -W 5 -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
 
-    - name: "L2POD [k8s]: fetch the simulated VM's identity from the pod"
+    - name: "L2POD [k8s]: reach the simulated VM's HTTP and UDP responders from the pod"
       block:
-        # Not `-m http.server`: it resolves its own address before listening, and the namespace has no DNS.
+        # The responder is a script, not `-m http.server`, which resolves its own address before listening
+        # while the namespace has no DNS.
         - name: "L2POD [onprem]: stop a responder an earlier run left, which would keep the unit name"
           ansible.builtin.command: systemctl stop ega-l2-http.service
           changed_when: false
           failed_when: false
           become: true
 
-        - name: "L2POD [onprem]: start an HTTP responder in the simulated VM"
+        - name: "L2POD [onprem]: copy the responder script to the appliance host"
+          ansible.builtin.copy:
+            src: "{{ role_path }}/../../playbooks/files/l2_responder.py"
+            dest: /run/ega-l2-responder.py
+            mode: "0644"
+          become: true
+
+        - name: "L2POD [onprem]: start an HTTP and UDP responder in the simulated VM"
           ansible.builtin.command: >-
             systemd-run --unit=ega-l2-http --collect --service-type=exec -p NetworkNamespacePath=/run/netns/{{ _l2_host_ns }}
-            -p RuntimeMaxSec=60s -p RuntimeDirectory=ega-l2-http -p WorkingDirectory=/run/ega-l2-http
-            sh -ec 'printf %s "$1" > hostname; exec python3 -c "$3" "$2"'
-            sh {{ _l2_host_ns | quote }} {{ _l2_host_ip | quote }}
-            'import http.server as h, socketserver, sys; socketserver.TCPServer.allow_reuse_address = True; socketserver.TCPServer((sys.argv[1], 8080), h.SimpleHTTPRequestHandler).serve_forever()'
+            -p RuntimeMaxSec=60s python3 /run/ega-l2-responder.py {{ _l2_host_ip | quote }} {{ _l2_host_ns | quote }}
           register: _l2_responder
           changed_when: (_l2_responder.rc | default(1)) == 0
           become: true
@@ -194,6 +219,21 @@
           register: _l2_from_pod_http
           failed_when: (_l2_from_pod_http.rc | default(1)) != 0 or _l2_from_pod_http.stdout != _l2_host_ns
           changed_when: false
+
+        # One datagram, not retried: the pings above resolved the neighbors and the kernel holds a datagram
+        # while it resolves one, so a lost datagram or reply is a failure to report, not warm-up.
+        - name: "L2POD [k8s]: the VM answers the pod's UDP request"
+          kubernetes.core.k8s_exec:
+            namespace: ega-evpn
+            pod: ega-test-workload
+            command: >-
+              sh -c 'printf ega-udp-from-pod | nc -u -w 2 -s {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }} 8081'
+          delegate_to: localhost
+          register: _l2_from_pod_udp
+          failed_when: >-
+            (_l2_from_pod_udp.rc | default(1)) != 0
+            or _l2_from_pod_udp.stdout != _l2_host_ns ~ ' got ega-udp-from-pod'
+          changed_when: false
       always:
         - name: "L2POD [onprem]: stop the responder"
           # The unit is collected once it exits; a missing unit must not hide the block's failure.
@@ -202,6 +242,12 @@
           failed_when: false
           become: true
           when: _l2_responder is changed
+
+        - name: "L2POD [onprem]: remove the responder script"
+          ansible.builtin.file:
+            path: /run/ega-l2-responder.py
+            state: absent
+          become: true
 
     # Traffic is where the kernel would learn a MAC from the data plane.
     - name: "L2POD: the traffic left no kernel-learned entry"
