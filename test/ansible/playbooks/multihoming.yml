@@ -4,23 +4,16 @@
   any_errors_fatal: true
   gather_facts: false
   vars:
-    ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
+    l2_stretch: "{{ ha_relay.evpn_stretches[0] }}"
   tasks:
     - name: Create the probe pod on the production stretch
-      kubernetes.core.k8s:
-        kubeconfig: "{{ ha_kubeconfig }}"
-        src: "{{ playbook_dir }}/files/ha-probe.yml"
-        state: present
-        wait: true
-        wait_condition:
-          type: Ready
-          status: "True"
-        wait_timeout: 180
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_kind_workload
+        tasks_from: create_pod
 
     - name: Read the running frr-k8s pods
       kubernetes.core.k8s_info:
-        kubeconfig: "{{ ha_kubeconfig }}"
         api_version: v1
         kind: Pod
         namespace: "{{ ha_relay.evpn_bgp_workload_namespace }}"
@@ -28,34 +21,13 @@
         field_selectors: [status.phase=Running]
       register: ha_speakers
 
-    - name: Read the probe pod on the EVPN network
-      kubernetes.core.k8s_info:
-        kubeconfig: "{{ ha_kubeconfig }}"
-        api_version: v1
-        kind: Pod
-        namespace: ega-evpn
-        name: ha-probe
-      register: ha_probe
-
-    - name: Check that the cluster has workload speakers and a probe on the stretch
+    - name: Check that the cluster has workload speakers
       ansible.builtin.assert:
-        that:
-          - ha_speakers.resources | length > 0
-          - ha_probe.resources | length == 1
-
-    - name: Read the probe's EVPN network address
-      vars:
-        ha_pod_networks: "{{ ha_probe.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | from_json }}"
-      ansible.builtin.set_fact:
-        ha_probe_ip: "{{ ha_pod_networks['ega-evpn/ega-evpn-production'].ip_address | ansible.utils.ipaddr('address') }}"
-
-    - name: Check the probe address belongs to the stretch
-      ansible.builtin.assert:
-        that: ha_probe_ip | ansible.utils.ipaddr(ha_relay.evpn_stretches[0].subnet) is truthy
+        that: ha_speakers.resources | length > 0
 
     - name: Wait for baseline traffic across VXLAN
       ansible.builtin.command:
-        argv: [ping, -I, edge-br.100, -c, "5", -W, "1", "{{ ha_probe_ip }}"]
+        argv: [ping, -I, edge-br.100, -c, "5", -W, "1", "{{ evpn_kind_workload_pods.production.ip }}"]
       delegate_to: "{{ groups['edge_hosts'] | first }}"
       register: baseline_traffic
       until: baseline_traffic.rc == 0 and baseline_traffic.stdout is search(' 0% packet loss')
@@ -85,24 +57,38 @@
         name: network.evpn_gateway_test.evpn_multihoming_test
         tasks_from: appliances
 
+- name: Check which frames enter VXLAN through each appliance's bond
+  hosts: onprem
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Check admission of tagged and untagged frames at the bond member
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: trunk_vlans_member
+      vars:
+        # An include_role parameter outranks the task's own variable of this name, which an import_role one would not.
+        # cloud_workload is empty in this inventory: the workloads are the kind speakers, one VTEP per node. Each marked
+        # broadcast is flooded once to each of them and once to the peer appliance's VTEP.
+        _evpn_onprem_appliance_sim_flood_copies: >-
+          {{ 3 * (hostvars['localhost'].ha_speakers.resources | map(attribute='status.hostIP') | unique | list | length
+                  + groups.onprem | length - 1) }}
+
 - name: Exercise the overlay during multihoming failures
   hosts: localhost
   any_errors_fatal: true
   gather_facts: false
   vars:
     edge_ip: 10.42.1.10
-    workload_ip: "{{ ha_probe_ip }}"
+    workload_ip: "{{ evpn_kind_workload_pods.production.ip }}"
     workload_speaker: >-
-      {{ ha_speakers.resources | selectattr('spec.nodeName', 'equalto', ha_probe.resources[0].spec.nodeName) | first }}
+      {{ ha_speakers.resources | selectattr('spec.nodeName', 'equalto', evpn_kind_workload_pods.production.node) | first }}
     edge_mac: '02:00:5e:00:10:10'
     esi: '03:02:65:67:61:00:01:00:00:01'
     failed_vtep: "{{ hostvars['appliance-a'].evpn_bgp_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].evpn_bgp_ip }}"
     access_link: "{{ hostvars['appliance-a'].evpn_trunk_interface }}"
-    ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
-  module_defaults:
-    kubernetes.core.k8s_exec:
-      kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
   tasks:
     - name: Run the multihoming workload checks
       ansible.builtin.include_role:
