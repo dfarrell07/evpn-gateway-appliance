@@ -27,7 +27,7 @@
 
 # Use the normal reconcile to release trunks and remove owned profiles, including
 # saved profiles for missing NICs. Teardown also removes the IPsec VTEP and its rules.
-- name: Reconcile the on-prem networking without stretches
+- name: Reconcile the on-prem networking without evpn_stretches
   ansible.builtin.include_tasks: nm_networking.yml
   vars:
     _evpn_onprem_appliance_nm_teardown: true

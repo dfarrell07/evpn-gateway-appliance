@@ -1,0 +1,16 @@
+---
+# validate supplies each appliance's inventory inputs explicitly. Presence and types are defined in the argument specs.
+- name: Validate the appliance's BGP address for AWS routes
+  ansible.builtin.assert:
+    that:
+      - evpn_bgp_ip is string
+      - evpn_bgp_ip | ansible.utils.ipv4('address') == evpn_bgp_ip
+    fail_msg: >-
+      {{ _evpn_aws_infra_onprem_host | default(inventory_hostname) }}:
+      set evpn_bgp_ip to the appliance's plain IPv4 address in inventory.
+
+- name: Validate the appliance's VPN inputs
+  ansible.builtin.include_role:
+    name: evpn_aws_infra
+    tasks_from: validate_onprem_vpn
+  when: evpn_transport_type == 'aws_vpn'

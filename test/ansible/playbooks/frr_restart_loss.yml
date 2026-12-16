@@ -5,7 +5,7 @@
 # being Established again, with nothing lost after. Full BGP graceful restart fails it on FRR 10.6 but not on
 # the pinned FRR 10.4.3 (test/e2e/README.md).
 - name: Check the traffic lost across an FRR restart
-  hosts: onprem_appliances
+  hosts: onprem
   run_once: true
   become: true
   gather_facts: false
@@ -25,9 +25,9 @@
         frr_restart_loss_node: "{{ item }}"
         frr_restart_loss_workload: "{{ groups['cloud_workload'] | first }}"
         frr_restart_loss_edge: "{{ groups.get('edge_hosts', []) | first | default(inventory_hostname) }}"
-        frr_restart_loss_stretch: "{{ stretches | first }}"
+        frr_restart_loss_stretch: "{{ evpn_stretches | first }}"
       loop:
-        - "{{ groups['onprem_appliances'] | first }}"
+        - "{{ groups['onprem'] | first }}"
         - "{{ groups['cloud_infra'] | first }}"
 
     - name: Record the required result

@@ -21,7 +21,7 @@
       vars:
         ping_sample_host: "{{ frr_restart_loss_workload }}"
         ping_sample_grace: "{{ frr_restart_loss_grace }}"
-        ping_sample_args: -I {{ frr_restart_loss_stretch.cloud_gateway }} {{ _frr_restart_loss_vm_ip }}
+        ping_sample_args: -I {{ evpn_test_workload_gateway_ips[frr_restart_loss_stretch.name] }} {{ _frr_restart_loss_vm_ip }}
         ping_sample_bound: "{{ frr_restart_loss_bound }}"
 
     - name: Keep the workload-to-on-prem sample
@@ -36,7 +36,7 @@
         ping_sample_host: "{{ frr_restart_loss_edge }}"
         ping_sample_grace: "{{ frr_restart_loss_grace }}"
         ping_sample_netns: vm-{{ frr_restart_loss_stretch.name }}
-        ping_sample_args: -I {{ _frr_restart_loss_vm_ip }} {{ frr_restart_loss_stretch.cloud_gateway }}
+        ping_sample_args: -I {{ _frr_restart_loss_vm_ip }} {{ evpn_test_workload_gateway_ips[frr_restart_loss_stretch.name] }}
         ping_sample_bound: "{{ frr_restart_loss_bound }}"
 
     - name: Keep the on-prem-to-workload sample

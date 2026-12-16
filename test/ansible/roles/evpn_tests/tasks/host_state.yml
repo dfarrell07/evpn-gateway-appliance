@@ -1,7 +1,7 @@
 ---
 - name: "Check flood membership and whether the remote host is {{ evpn_tests_host_state }}"
   ansible.builtin.script: >-
-    emulated_state.py host {{ evpn_tests_host_state }} {{ tunnel.onprem_ip }}
+    emulated_state.py host {{ evpn_tests_host_state }} {{ hostvars[inventory_hostname].evpn_bgp_ip }}
     {{ evpn_tests_vni }} {{ evpn_tests_mac }} {{ evpn_tests_ip }}
   delegate_to: "{{ groups['cloud_workload'] | first }}"
   register: evpn_tests_host

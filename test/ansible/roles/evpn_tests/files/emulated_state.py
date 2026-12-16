@@ -22,7 +22,7 @@ def learned(route, vtep):
                for path in route["paths"])
 
 
-def check_session(neighbors, rib, fdb, state, route_state, peer, local, remote, gateway_key, stretches):
+def check_session(neighbors, rib, fdb, state, route_state, peer, local, remote, side, evpn_stretches, workload_gateway_ips):
     neighbor = neighbors[peer]
     observed = neighbor["bgpState"]
     if state == "up":
@@ -35,7 +35,7 @@ def check_session(neighbors, rib, fdb, state, route_state, peer, local, remote, 
     elif state != "down" or observed not in ("Idle", "Connect", "Active", "Clearing"):
         raise ValueError(f"{peer}: expected {state}, observed {observed}")
 
-    for stretch in stretches:
+    for stretch in evpn_stretches:
         vni = 10000 + stretch["vlan"]
         # Even during the fault, the local IMET must be visible in the same query.
         if f"[3]:[0]:[32]:[{local}]" not in rib.get(f"{local}:{vni}", {}):
@@ -51,7 +51,7 @@ def check_session(neighbors, rib, fdb, state, route_state, peer, local, remote, 
                 raise ValueError(f"vxlan{vni}: FDB rows to {remote} remain after shutdown: {left}")
             continue
         imet = f"[3]:[0]:[32]:[{remote}]"
-        gateway = stretch[gateway_key]
+        gateway = stretch["onprem_gateway"] if side == "onprem" else workload_gateway_ips[stretch["name"]]
         if imet not in routes or not learned(routes[imet], remote):
             raise ValueError(f"{rd}: missing IMET via {remote}")
         if not any(prefix.startswith("[2]:[0]:[48]:") and prefix.endswith(f":[32]:[{gateway}]")
@@ -185,10 +185,11 @@ if __name__ == "__main__":
     try:
         mode, *args = sys.argv[1:]
         if mode == "session":
-            state, route_state, peer, local, remote, gateway_key, stretches = args
+            state, route_state, peer, local, remote, side, evpn_stretches, workload_gateway_ips = args
             check_session(vtysh(f"show bgp neighbors {peer} json"), vtysh("show bgp l2vpn evpn json"),
                           read_json("bridge", "-j", "fdb", "show"),
-                          state, route_state, peer, local, remote, gateway_key, json.loads(stretches))
+                          state, route_state, peer, local, remote, side,
+                          json.loads(evpn_stretches), json.loads(workload_gateway_ips))
         elif mode == "host":
             state, vtep, vni, mac, ip = args
             check_host(vtysh("show bgp l2vpn evpn json"), read_json("bridge", "-j", "fdb", "show"),
