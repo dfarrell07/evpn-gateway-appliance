@@ -50,3 +50,4 @@ emulated scenario lists a standalone VTEP in `cloud_workload`, runs
 | `network.evpn_gateway_test.ipsec_restart` | after `ipsec_rerun` (ipsec scenario) | restart IPsec on one appliance at a time: new Child SAs, both AWS BGP sessions and pings delivering again once the appliance is back in its Ethernet Segment (waited for up to 180 s for a Child SA on both AWS connections, then up to 225 s for the segment), with the last 10 s of echoes all answered; it bounds recovery, not the loss |
 | `network.evpn_gateway_test.teardown` | on cleanup (non-clab runs) | remove the simulated on-prem environment and the standalone VTEP |
 | `network.evpn_gateway_test.multihoming` | after `network.evpn_gateway.deploy` | verify LACP, BFD, peer Ethernet Segment routes, DF election, overlay failover and FRR restart |
+| `network.evpn_gateway_test.teardown_check` | after `network.evpn_gateway.teardown` (dx and ipsec scenarios) | no FRR static routes remain on the appliance |
