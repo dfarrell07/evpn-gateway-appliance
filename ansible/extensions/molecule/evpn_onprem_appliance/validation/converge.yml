@@ -24,7 +24,7 @@
       evpn_bgp_asn: 65044
       evpn_bgp_workload_asn: 65200
     _invalid_cases:
-      - description: a stretch on VLAN 1 (the trunk port's untagged/native VLAN)
+      - description: a stretch on VLAN 1 (the conventional native VLAN)
         expect: must be 2-4094
         vars:
           evpn_stretches:
