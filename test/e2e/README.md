@@ -177,7 +177,7 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_WORK_DIR` — host dir for the lab working files (the clab lab dir, the ephemeral SSH
   keypair, the staged inventory), mounted at the same path on host and in-container so the
   sibling node/EE containers can bind from it (default `/tmp/ega/work`).
-- `EGA_ARTIFACT_DIR` — a scenario that fails in deployment or validation writes `<scenario>/<node>.log`
+- `EGA_ARTIFACT_DIR` — a failed scenario writes `<scenario>/<node>.log`
   before teardown, best-effort, with
   FRR version, state and crash logs, kernel networking state, WireGuard status, IPsec
   policy and counters, and up to
@@ -191,6 +191,11 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
   `deploy` and `destroy` require `EGA_SCENARIOS` to name exactly one scenario explicitly,
   even if discovery would find only one definition. Other combinations fail before any lab changes.
+- `EGA_REPEAT` — run each scenario's playbook sequence this many times in the same lab
+  (default 1, `full` only). The `emulated` sequence ends in teardown and its checks, so
+  `EGA_REPEAT=5` deploys and tears down five times; each pass must report every required
+  result. A sequence that does not end in `teardown_check` (such as `kind`'s) rejects a repeat.
+  `run.sh` and `run_remote.sh` pass it through.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
   unset → use the baked `/src`; the image is the artifact under test in CI).
 - `EGA_RUNTIME_SOCK` — host podman socket (default `/run/podman/podman.sock`).
