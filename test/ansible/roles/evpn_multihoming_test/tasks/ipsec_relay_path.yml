@@ -108,4 +108,5 @@
   failed_when: >-
     evpn_multihoming_test_relay_session.rc != 0 or session.state | default('') != 'Established' or
     session.connectionsDropped | default(-1) | int != evpn_multihoming_test_relay_drops | int
-  when: relay_devices | length == 1
+  # A silent path fault (ipsec_path_fault.yml) can reset the session through BFD.
+  when: relay_devices | length == 1 and not (relay_session_may_drop | default(false))
