@@ -32,3 +32,15 @@
           - _bond['link-aggregation'].port == [trunk_interface]
           - "'ad_actor_system=02:65:67:61:00:01' in (_bond_options.stdout | lower).split(',')"
           - _svi['mac-address'] | lower == '02:00:5e:00:00:01'
+
+    - name: Query every bridge VLAN membership
+      ansible.builtin.command: bridge -j vlan show
+      register: _vlans
+      changed_when: false
+
+    - name: No port, the bond included, carries the default VLAN
+      ansible.builtin.assert:
+        that:
+          - _vlans.stdout | from_json | length > 0
+          - 1 not in (_vlans.stdout | from_json | map(attribute='vlans') | flatten | map(attribute='vlan'))
+        fail_msg: "VLAN 1 is still configured: {{ _vlans.stdout }}"
