@@ -1,0 +1,130 @@
+---
+# ipsec scenario, after the health checks: an unchanged rerun of network.evpn_gateway.deploy must leave the AWS IPsec
+# tunnels in place and lose none of the pings running across it, from each appliance's VTEP to the workload VTEP and
+# from a simulated on-prem host to the cloud gateway.
+- name: Record the IPsec tunnels and start the probes
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Read the Child SAs
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    # Child SAs live an hour and rekey 51 to 55 minutes in. A rekey during the rerun would read as the rerun replacing
+    # a tunnel, so refuse to compare unless the oldest SA is young enough that none is due before the rerun ends.
+    - name: Read the clock
+      ansible.builtin.command: date +%s
+      register: _ipsec_now
+      changed_when: false
+
+    - name: Require Child SAs too young to rekey during the rerun
+      vars:
+        _oldest_age: "{{ (_ipsec_now.stdout | int) - (ipsec_child_sas | map('regex_replace', '^.*add_time=', '') | map('int') | min) }}"
+      ansible.builtin.assert:
+        that: _oldest_age | int < 2400
+        fail_msg: >-
+          Child SA too old to compare: the oldest on {{ inventory_hostname }} is {{ _oldest_age }} s old and could
+          rekey (after 51 to 55 min) during the rerun, which would look like the rerun replacing a tunnel. Redeploy
+          the scenario and rerun this check within 40 minutes of the tunnels coming up. Child SAs: {{ ipsec_child_sas }}.
+
+    - name: Read the applied record of the IPsec files and the IPsec daemon's PID
+      ansible.builtin.shell: stat -c '%i %y' /etc/ipsec.d/ega-aws.applied && systemctl show -p MainPID ipsec.service
+      register: _ipsec_state
+      changed_when: false
+
+    - name: Keep the state from before the rerun
+      ansible.builtin.set_fact:
+        ipsec_before: "{{ {'sas': ipsec_child_sas, 'state': _ipsec_state.stdout} }}"
+
+    - name: Start the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ inventory_hostname }}"
+        ping_sample_args: "-I {{ tunnel.onprem_ip }} {{ hostvars[groups['cloud_workload'][0]].private_ip }}"
+        ping_sample_bound: 0
+        ping_sample_strict_start: true
+
+    - name: Keep the underlay sample
+      ansible.builtin.set_fact:
+        ipsec_underlay_sample: "{{ ping_sample }}"
+
+    - name: Start the overlay probe
+      when: inventory_hostname == groups['onprem_appliances'][0]
+      block:
+        - name: Sample overlay echoes
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_start
+          vars:
+            ping_sample_host: "{{ groups['edge_hosts'][0] }}"
+            ping_sample_netns: "vm-{{ stretches[0].name }}"
+            ping_sample_args: "{{ stretches[0].cloud_gateway }}"
+            ping_sample_bound: 0
+            ping_sample_strict_start: true
+
+        - name: Keep the overlay sample
+          ansible.builtin.set_fact:
+            ipsec_overlay_sample: "{{ ping_sample }}"
+
+- name: Rerun the unchanged deploy
+  ansible.builtin.import_playbook: network.evpn_gateway.deploy
+
+- name: Check that the rerun left the tunnels and traffic alone
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Stop and judge the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
+      vars:
+        ping_sample: "{{ ipsec_underlay_sample }}"
+
+    - name: Stop and judge the overlay probe
+      when: inventory_hostname == groups['onprem_appliances'][0]
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_check
+      vars:
+        ping_sample: "{{ ipsec_overlay_sample }}"
+
+    - name: Read the Child SAs again
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Read the applied record and the PID again
+      ansible.builtin.shell: stat -c '%i %y' /etc/ipsec.d/ega-aws.applied && systemctl show -p MainPID ipsec.service
+      register: _ipsec_state
+      changed_when: false
+
+    # A replacement rewrites the record and brings a Child SA with a new serial. A restarted daemon counts serials
+    # again, so its PID must not change either. add_time is not compared: it can read 0 just after negotiation.
+    # Every Child SA from before must still be there and none may be added: a tunnel lost without a replacement
+    # leaves no new identity, so only the count and the reverse difference show it.
+    - name: Require the rerun to have replaced no tunnel
+      vars:
+        _ipsec_ids_before: "{{ ipsec_before.sas | map('regex_replace', ' add_time=.*', '') | list }}"
+        _ipsec_ids_after: "{{ ipsec_child_sas | map('regex_replace', ' add_time=.*', '') | list }}"
+      ansible.builtin.assert:
+        that:
+          - _ipsec_ids_before | length > 0
+          - _ipsec_ids_after | difference(_ipsec_ids_before) | length == 0
+          - _ipsec_ids_before | difference(_ipsec_ids_after) | length == 0
+          - _ipsec_ids_after | length == _ipsec_ids_before | length
+          - _ipsec_state.stdout == ipsec_before.state
+        fail_msg: >-
+          Child SAs before {{ ipsec_before.sas }}, after {{ ipsec_child_sas }}; applied record and PID before
+          {{ ipsec_before.state }}, after {{ _ipsec_state.stdout }}.
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=ipsec-rerun
