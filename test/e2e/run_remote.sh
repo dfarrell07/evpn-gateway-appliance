@@ -29,11 +29,20 @@
 #   ARTIFACTS    local dir the lane's artifacts are collected into (default /tmp/ega/artifact; Prow
 #                sets it), under ega-e2e or ega-molecule. A remote lane writes to a per-run directory
 #                on the target, and only that run's artifacts replace the local directory.
-#   EGA_SCENARIOS, EGA_STAGE
-#       comma-separated scenario names and lifecycle stage passed through
+#   EGA_SCENARIOS, EGA_STAGE, EGA_REPEAT
+#       comma-separated scenario names, lifecycle stage and repeat count (an integer from 1 to
+#       999, checked here before anything runs) passed through
 #       to the target. entrypoint_e2e.sh discovers all scenario definitions by default.
 #       e2e deploy/destroy require one explicitly selected scenario.
 set -euo pipefail
+
+# Check the repeat count here, before any image export or ship: it is written into the lane script
+# that runs as root on the target, so only a short run of digits may reach it.
+repeat="${EGA_REPEAT:-1}"
+if [[ ! "${repeat}" =~ ^[1-9][0-9]{0,2}$ ]]; then
+    echo "run_remote: EGA_REPEAT must be an integer from 1 to 999" >&2
+    exit 2
+fi
 
 # This script installs nothing -- provisioning handles tools. skopeo does the base-image export
 # here, so require it; the target's tools are checked in each step script below.
@@ -208,10 +217,14 @@ EOF
 # lane.sh: run the selected lane (repo-default image tags, so no EGA_* image overrides). Pin the
 # artifact dir so we know where to collect from; run.sh makes it world-readable on exit. Scenario
 # selection is handled by entrypoint_e2e.sh, not by this transport wrapper.
-cat > "${WORK}/lane.sh" <<EOF
+cat > "${WORK}/lane.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cd /tmp/ega/build
+EOF
+# The repeat count goes in as a quoted value, not as shell text.
+printf 'EGA_REPEAT=%q \\\n' "${repeat}" >> "${WORK}/lane.sh"
+cat >> "${WORK}/lane.sh" <<EOF
 EGA_ARTIFACT_DIR="${lane_artifacts}" \
 EGA_WORK_DIR="/tmp/ega/work" \
 EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" \
