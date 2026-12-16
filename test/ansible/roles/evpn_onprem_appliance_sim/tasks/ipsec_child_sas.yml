@@ -1,8 +1,9 @@
 ---
 # Sets ipsec_child_sas to this appliance's Child SAs, one "connection serial add_time" line each, so a replaced or
-# renegotiated tunnel shows as a line that was not there before. Byte counters are left out. Callers wait for the
-# tunnels first; the read repeats only while add_time is 0, as it can be just after negotiation. Child SAs live an
-# hour, so no rekey is due within the first minutes after a deploy.
+# renegotiated tunnel shows as a line that was not there before. Byte counters are left out. The read repeats until
+# both AWS connections have a Child SA and none shows add_time 0, as it can just after negotiation: 10 times a second
+# by default, which suits callers that waited for the tunnels. Set evpn_onprem_appliance_sim_child_sas_retries and
+# _delay to wait for them here. Child SAs live an hour, so no rekey is due within the first minutes after a deploy.
 - name: "IPSEC [onprem]: Read the AWS Child SAs"
   ansible.builtin.shell: |
     set -o pipefail
@@ -11,16 +12,13 @@
   args:
     executable: /bin/bash
   register: _ipsec_trafficstatus
-  until: _ipsec_trafficstatus.rc == 0 and _ipsec_trafficstatus.stdout is not search('add_time=0$', multiline=True)
-  retries: 10
-  delay: 1
+  until:
+    - _ipsec_trafficstatus.rc == 0
+    - _ipsec_trafficstatus.stdout is not search('add_time=0$', multiline=True)
+    - _ipsec_trafficstatus.stdout_lines | map('split') | map('first') | unique | sort == ['ega-aws-1', 'ega-aws-2']
+  retries: "{{ evpn_onprem_appliance_sim_child_sas_retries }}"
+  delay: "{{ evpn_onprem_appliance_sim_child_sas_delay }}"
   changed_when: false
-
-- name: "IPSEC [onprem]: Both AWS connections have a Child SA"
-  ansible.builtin.assert:
-    that: >-
-      _ipsec_trafficstatus.stdout_lines | map('split') | map('first') | unique | sort == ['ega-aws-1', 'ega-aws-2']
-    fail_msg: "Child SAs: {{ _ipsec_trafficstatus.stdout_lines }}"
 
 - name: "IPSEC [onprem]: Keep the Child SA identities"
   ansible.builtin.set_fact:
