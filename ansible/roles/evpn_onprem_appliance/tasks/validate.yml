@@ -127,7 +127,13 @@
       - _evpn_onprem_appliance_relay.bgp.infra_asn | default(0) | int == bgp.infra_asn | int
       - _evpn_onprem_appliance_relay_ip | ansible.utils.ipv4('address') == _evpn_onprem_appliance_relay_ip
       - _evpn_onprem_appliance_relay_ip != tunnel.onprem_ip
-    fail_msg: Two relays require a shared routed transport, matching infra ASNs, and valid appliance-facing peer addresses.
+      - >-
+        tunnel.type != 'ipsec' or
+        _evpn_onprem_appliance_relay_ip | ansible.utils.ipv4(infra_vpc_cidr | default('10.100.0.0/16')) ==
+        _evpn_onprem_appliance_relay_ip
+    fail_msg: >-
+      Two relays require a shared routed transport, matching infra ASNs, and valid
+      appliance-facing peer addresses inside infra_vpc_cidr for IPsec.
   loop: "{{ groups.get('cloud_infra', []) }}"
   when: groups.get('cloud_infra', []) | length == 2
 
