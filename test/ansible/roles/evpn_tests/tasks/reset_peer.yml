@@ -1,0 +1,100 @@
+---
+- name: Wait for both families and the far VTEP's gateway and flood routes
+  ansible.builtin.import_tasks: session_state.yml
+  vars:
+    evpn_tests_session_state: up
+
+- name: Read the relay's neighbor state before shutdown
+  ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+  register: evpn_tests_before
+  changed_when: false
+
+- name: Exercise a single BGP hop
+  block:
+    # Echoes cross the primary stretch while the session is shut down and comes back. A reset once stalled forwarding
+    # for about 120 s while every session returned, so the sessions alone do not show recovery. The path is down from
+    # the shutdown until the session returns, and the test's own wait to see the session down is part of that, so the
+    # loss span gets a wide bound (120 s). The recovery bound is the grace: forwarding must be back within 20 s of the
+    # neighbor being re-enabled, which includes the session coming back and its routes. The sampler's final echo, sent
+    # after recovery, must be answered. It is read once.
+    - name: Send numbered echoes across the primary stretch through the reset
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ groups['onprem_appliances'] | first }}"
+        ping_sample_netns: "vm-{{ stretches[0].name }}"
+        ping_sample_args: -I eth0 {{ stretches[0].cloud_gateway }}
+        ping_sample_bound: 120
+        ping_sample_grace: 20
+
+    - name: Shut down this VTEP's neighbor on the relay
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'neighbor {{ evpn_tests_reset.vtep }} shutdown'
+      changed_when: true
+
+    - name: Observe the session down and its remote routes withdrawn
+      ansible.builtin.import_tasks: session_state.yml
+      vars:
+        evpn_tests_session_state: down
+
+  always:
+    # The command prints the relay's clock the moment the neighbor is re-enabled, so the grace runs from that event.
+    - name: Re-enable this VTEP's neighbor on the relay
+      ansible.builtin.shell: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.infra_asn }}'
+        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown' && date +%s.%N
+      register: evpn_tests_reenabled
+      changed_when: true
+
+    # The fault ends here. Marking it only after the sessions and routes are back would leave nothing for the grace to
+    # judge: forwarding has returned by then and the check could not fail. The marker records how long after the
+    # re-enable it is written, so a slow task does not start the grace late.
+    - name: Mark the fault over
+      ansible.builtin.command: >-
+        python3 {{ ping_sample.dir }}/ping_check.py --mark {{ ping_sample.dir }}
+        {{ evpn_tests_reenabled.stdout_lines | last }}
+      delegate_to: "{{ ping_sample.host }}"
+      changed_when: false
+      when: ping_sample is defined and evpn_tests_reenabled.stdout_lines | default([]) | length > 0
+
+    - name: Wait for the sessions, then judge the numbered echoes sent through the reset
+      block:
+        - name: Wait for both families to negotiate again and remote routes to return
+          ansible.builtin.import_tasks: session_state.yml
+          vars:
+            evpn_tests_session_state: up
+
+        - name: Require every numbered echo answered once, forwarding back within 20 s of the neighbor being re-enabled
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: ping_sample_check
+      always:
+        - name: End a ping sample that a failed step left running
+          ansible.builtin.file:
+            path: "{{ ping_sample.dir }}"
+            state: absent
+          delegate_to: "{{ ping_sample.host }}"
+          when: ping_sample is defined
+
+    - name: Check traffic from the simulated host after recovery
+      ansible.builtin.import_tasks: ping_stretch.yml
+
+    - name: Read the relay's neighbor state after recovery
+      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
+      register: evpn_tests_after
+      changed_when: false
+
+    - name: Require the other relay session to have stayed up
+      vars:
+        evpn_tests_other_vtep: "{{ (evpn_tests_endpoints | rejectattr('host', 'equalto', evpn_tests_reset.host) | first).vtep }}"
+        evpn_tests_before_drops: "{{ ((evpn_tests_before.stdout or '{}') | from_json)[evpn_tests_other_vtep].connectionsDropped | default(none) }}"
+        evpn_tests_after_drops: "{{ ((evpn_tests_after.stdout or '{}') | from_json)[evpn_tests_other_vtep].connectionsDropped | default(none) }}"
+      ansible.builtin.assert:
+        that:
+          - evpn_tests_before_drops is integer and evpn_tests_after_drops is integer
+          - evpn_tests_before_drops == evpn_tests_after_drops
+        fail_msg: >-
+          Expected an unchanged connectionsDropped counter for {{ evpn_tests_other_vtep }},
+          got {{ evpn_tests_before_drops | to_json }} before shutdown and {{ evpn_tests_after_drops | to_json }} after recovery.
