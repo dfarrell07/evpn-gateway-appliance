@@ -23,6 +23,9 @@ evpn_preflight_workload_mtu: 1300
 # The workload objects exist as post-deploy test fixtures, so the strict standalone health check runs after them.
 evpn_health_check_workload: true
 
+# The nodes of the cluster in test/e2e/kind/kind.yaml, which host the unmanaged VTEPs.
+kind_nodes: [ega-kind-control-plane, ega-kind-worker, ega-kind-worker2]
+
 # frr-k8s pod discovery inputs for the cloud infra role.
 evpn_bgp_workload_namespace: frr-k8s-system
 evpn_bgp_workload_label: app=frr-k8s
