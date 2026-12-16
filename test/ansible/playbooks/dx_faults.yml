@@ -189,3 +189,8 @@
       register: dx_recovered_ping
       failed_when: "dx_recovered_ping.rc != 0 or ' 0% packet loss' not in dx_recovered_ping.stdout"
       changed_when: false
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=dx-faults
