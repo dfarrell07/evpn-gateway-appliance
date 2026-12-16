@@ -7,6 +7,17 @@
     ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
   tasks:
+    # The gateway, traffic and broadcast checks iterate the probes, so an empty or partial list would pass them.
+    - name: Require one probe for each configured stretch, in order, the first on the production pod
+      ansible.builtin.assert:
+        that:
+          - multihoming_probes | length > 0
+          - multihoming_probes | map(attribute='vlan') | list == ha_relay.evpn_stretches | map(attribute='vlan') | list
+          - multihoming_probes[0].namespace == 'ega-evpn' and multihoming_probes[0].pod == 'ha-probe'
+        fail_msg: >-
+          multihoming_probes covers VLANs {{ multihoming_probes | map(attribute='vlan') | list }},
+          the stretches {{ ha_relay.evpn_stretches | map(attribute='vlan') | list }}
+
     - name: Remove any probe pod left by a previous run
       kubernetes.core.k8s:
         kubeconfig: "{{ ha_kubeconfig }}"
@@ -18,6 +29,36 @@
       kubernetes.core.k8s:
         kubeconfig: "{{ ha_kubeconfig }}"
         src: "{{ playbook_dir }}/files/ha-probe.yml"
+        state: present
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: 180
+
+    - name: Create the networks of the other stretches
+      kubernetes.core.k8s:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        src: "{{ playbook_dir }}/files/multihoming-stretches.yml"
+        state: present
+
+    - name: Wait for OVN-Kubernetes to create those networks
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        api_version: k8s.ovn.org/v1
+        kind: ClusterUserDefinedNetwork
+        name: "{{ item.network }}"
+        wait: true
+        wait_condition:
+          type: NetworkCreated
+          status: "True"
+        wait_timeout: 180
+      loop: "{{ multihoming_probes[1:] }}"
+
+    - name: Create a probe pod on each of those stretches
+      kubernetes.core.k8s:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        src: "{{ playbook_dir }}/files/multihoming-probes.yml"
         state: present
         wait: true
         wait_condition:
@@ -89,6 +130,45 @@
       ansible.builtin.command: arping -f -w 225 -I edge-br.100 {{ ha_probe_ip }}
       delegate_to: edge-host
       changed_when: false
+
+    - name: Read the probe pods on the other stretches
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        api_version: v1
+        kind: Pod
+        namespace: "{{ item.namespace }}"
+        name: "{{ item.pod }}"
+      loop: "{{ multihoming_probes[1:] }}"
+      register: ha_stretch_probes
+
+    - name: Resolve each of those pods from the edge on its own stretch
+      vars:
+        ha_networks: "{{ probe.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | from_json }}"
+        ha_network: "{{ ha_networks[probe.item.namespace ~ '/' ~ probe.item.network] }}"
+      ansible.builtin.command: >-
+        arping -f -w 225 -I edge-br.{{ probe.item.vlan }} {{ ha_network.ip_address | ansible.utils.ipaddr('address') }}
+      delegate_to: edge-host
+      changed_when: false
+      loop: "{{ ha_stretch_probes.results }}"
+      loop_control:
+        loop_var: probe
+        label: "{{ probe.item.vlan }}"
+
+    # The gateway and traffic checks ping between each stretch's pod and edge address.
+    - name: Record the production probe with its pod address
+      ansible.builtin.set_fact:
+        ha_probe_targets: "{{ [multihoming_probes[0] | combine({'workload_ip': ha_probe_ip})] }}"
+
+    - name: Record each other stretch's probe with its pod address
+      vars:
+        ha_networks: "{{ probe.resources[0].metadata.annotations['k8s.ovn.org/pod-networks'] | from_json }}"
+        ha_address: "{{ ha_networks[probe.item.namespace ~ '/' ~ probe.item.network].ip_address | ansible.utils.ipaddr('address') }}"
+      ansible.builtin.set_fact:
+        ha_probe_targets: "{{ ha_probe_targets + [probe.item | combine({'workload_ip': ha_address})] }}"
+      loop: "{{ ha_stretch_probes.results }}"
+      loop_control:
+        loop_var: probe
+        label: "{{ probe.item.vlan }}"
 
 # The speakers are ready by now, so their routes should be too.
 - name: Check per-VNI EVPN routes
