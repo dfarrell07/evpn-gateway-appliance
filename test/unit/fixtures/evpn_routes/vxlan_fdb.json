@@ -1,0 +1,28 @@
+[
+  {
+    "mac": "00:00:00:00:00:00",
+    "dst": "10.100.0.2",
+    "flags": [
+      "self",
+      "permanent"
+    ],
+    "state": "permanent"
+  },
+  {
+    "mac": "02:00:00:00:00:02",
+    "dst": "10.100.0.2",
+    "flags": [
+      "extern_learn",
+      "self"
+    ],
+    "state": ""
+  },
+  {
+    "mac": "02:00:00:00:00:02",
+    "master": "br-vni10100",
+    "flags": [
+      "extern_learn"
+    ],
+    "state": ""
+  }
+]

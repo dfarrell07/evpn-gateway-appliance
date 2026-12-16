@@ -54,11 +54,21 @@
         managed: "{{ groups['onprem'] + groups.get('cloud_workload', []) }}"
         origins: "{{ managed | map('extract', hostvars, 'evpn_local_origins') | map(attribute='stdout') | map('from_json') | flatten }}"
         local_vtep: "{{ evpn_bgp_ip if 'onprem' in group_names or 'cloud_workload' in group_names else '' }}"
+        # The relay addresses this host peers with, as the appliance role and the workload choose them.
+        # Its routes must arrive once from each.
+        relays: "{{ groups['cloud_infra'] }}"
+        relay_peers: >-
+          {{ [] if not local_vtep
+             else [hostvars[relays | first].evpn_bgp_ip] if 'cloud_workload' in group_names
+             else relays | map('extract', hostvars, 'evpn_wireguard_tunnel_ip') | map('ansible.utils.ipaddr', 'address') | list
+             if evpn_transport_type == 'wireguard'
+             else relays | map('extract', hostvars, 'evpn_bgp_ip') | list }}
       ansible.builtin.script: >-
         evpn_routes.py check {{ origins | to_json | quote }} {{ kind_vteps | to_json | quote }}
-        {{ evpn_bgp_workload_asn }} {{ local_vtep | quote }} {{ hostvars[groups['cloud_infra'] | first].evpn_bgp_asn }}
+        {{ evpn_bgp_workload_asn }} {{ local_vtep | quote }} {{ hostvars[groups['cloud_infra'] | first].evpn_bgp_asn }} {{ relay_peers | to_json | quote }}
       register: evpn_routes
-      retries: 20
+      # Speaker sessions can still be coming up. A scenario with a relay outage raises the bound.
+      retries: "{{ evpn_routes_retries | default(20) }}"
       delay: 2
       until: evpn_routes.rc == 0
       changed_when: false
