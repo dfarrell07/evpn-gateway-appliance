@@ -85,6 +85,24 @@
         name: network.evpn_gateway_test.evpn_multihoming_test
         tasks_from: appliances
 
+- name: Check which frames enter VXLAN through each appliance's bond
+  hosts: onprem
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Check admission of tagged and untagged frames at the bond member
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: trunk_vlans_member
+      vars:
+        # An include_role parameter outranks the task's own variable of this name, which an import_role one would not.
+        # cloud_workload is empty in this inventory: the workloads are the kind speakers, one VTEP per node. Each marked
+        # broadcast is flooded once to each of them and once to the peer appliance's VTEP.
+        _evpn_onprem_appliance_sim_flood_copies: >-
+          {{ 3 * (hostvars['localhost'].ha_speakers.resources | map(attribute='status.hostIP') | unique | list | length
+                  + groups.onprem | length - 1) }}
+
 - name: Exercise the overlay during multihoming failures
   hosts: localhost
   any_errors_fatal: true
