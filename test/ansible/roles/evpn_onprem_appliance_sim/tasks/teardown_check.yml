@@ -105,11 +105,14 @@
       ansible.builtin.command: "ip xfrm policy delete {{ leftover }}"
       changed_when: true
 
-    - name: "TEARDOWN [onprem]: No FRR static routes remain"
-      ansible.builtin.command: ip -N -j route show proto 196
+    # FRR installs its static routes, such as the tunnel.network_cidr blackhole, with protocol 196 (the role's
+    # teardown.yml deletes them by that protocol); any left, in any table or family, fails the check.
+    - name: "TEARDOWN [onprem]: No route with protocol 196 remains"
+      ansible.builtin.command: ip -N -j {{ item }} route show table all proto 196
+      loop: ["-4", "-6"]
       register: _evpn_onprem_appliance_sim_frr_routes
       changed_when: false
-      failed_when: _evpn_onprem_appliance_sim_frr_routes.rc != 0 or _evpn_onprem_appliance_sim_frr_routes.stdout | from_json | length > 0
+      failed_when: _evpn_onprem_appliance_sim_frr_routes.rc != 0 or (_evpn_onprem_appliance_sim_frr_routes.stdout | trim or '[]') | from_json | length > 0
 
     - name: "TEARDOWN [onprem]: Undoing the Direct Connect ARP setting touches no other key"
       block:
