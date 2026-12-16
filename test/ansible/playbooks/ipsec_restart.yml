@@ -1,0 +1,132 @@
+---
+# ipsec scenario, on the deployed lab: restart ipsec.service on one appliance at a time. Once it is back in its Ethernet
+# Segment (FRR's startup hold-down is at most 180 s), its pings to the workload VTEP and a simulated on-prem host's pings
+# to the cloud gateway must have been delivering for the last 10 s, over new Child SAs with both AWS BGP sessions up.
+- name: Restart IPsec on one appliance at a time
+  hosts: onprem_appliances
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    esi: '03:02:65:67:61:00:01:00:00:01'
+  tasks:
+    - name: Read the Child SAs
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Keep the Child SAs from before the restart
+      ansible.builtin.set_fact:
+        ipsec_before: "{{ ipsec_child_sas }}"
+
+    - name: Start the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_start
+      vars:
+        probe_name: underlay
+        probe_host: "{{ inventory_hostname }}"
+        probe_exec: ping
+        probe_args: "-I {{ tunnel.onprem_ip }} {{ hostvars[groups['cloud_workload'][0]].private_ip }}"
+
+    - name: Start the overlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_start
+      vars:
+        probe_name: overlay
+        probe_host: "{{ groups['edge_hosts'][0] }}"
+        probe_exec: "ip netns exec vm-{{ stretches[0].name }} ping"
+        probe_args: "{{ stretches[0].cloud_gateway }}"
+
+    - name: Restart IPsec and wait for its tunnels
+      block:
+        - name: Restart ipsec.service
+          ansible.builtin.systemd:
+            name: ipsec
+            state: restarted
+
+        # The same Child SA lines as ipsec_child_sas reads, by connection name only: both AWS connections must have one.
+        - name: Wait for a Child SA on both AWS connections
+          ansible.builtin.shell: |
+            set -o pipefail
+            timeout 10 ipsec trafficstatus |
+              sed -nE 's/^[^#]*#[0-9]+: "(ega-aws-[12])".*/\1/p' | sort -u
+          args:
+            executable: /bin/bash
+          register: _ipsec_tunnels
+          until: _ipsec_tunnels.rc == 0 and _ipsec_tunnels.stdout_lines == ['ega-aws-1', 'ega-aws-2']
+          retries: 36
+          delay: 5
+          changed_when: false
+      always:
+        - name: Ensure IPsec is started
+          ansible.builtin.systemd:
+            name: ipsec
+            state: started
+
+    # Losing both tunnels takes the appliance out of its Ethernet Segment, for FRR's startup hold-down at most
+    # (180 s). Restart the next appliance only once this one is back.
+    - name: Require both appliances in the Ethernet Segment
+      vars:
+        segment: "{{ _ipsec_es.stdout | from_json }}"
+      ansible.builtin.command: podman exec frr vtysh -c "show evpn es {{ esi }} json"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['onprem_appliances'] }}"
+      register: _ipsec_es
+      changed_when: false
+      retries: 45
+      delay: 5
+      until:
+        - _ipsec_es.rc == 0
+        - "'operUp' in segment.flags | default([])"
+        - segment.vteps | default([]) | length == 1
+
+    # One attempt each: recovery was already waited for above.
+    - name: Read the Child SAs after the restart
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: ipsec_child_sas
+
+    - name: Require new Child SAs, so the restart reached the tunnels
+      ansible.builtin.assert:
+        that: ipsec_child_sas | intersect(ipsec_before) | length == 0
+        fail_msg: "Child SAs before {{ ipsec_before }}, after {{ ipsec_child_sas }}."
+
+    - name: Read the AWS BGP sessions
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp ipv4 unicast summary json"
+      register: _ipsec_bgp
+      changed_when: false
+
+    - name: Require both AWS BGP sessions established
+      ansible.builtin.assert:
+        that: >-
+          (_ipsec_bgp.stdout | from_json).peers.values() | map(attribute='state')
+          | select('equalto', 'Established') | list | length == 2
+        fail_msg: "{{ _ipsec_bgp.stdout }}"
+
+    # Judged last: the Child SAs and both BGP sessions are verified first, so a restart that never brought them
+    # back fails on that and not on the traffic its tail measured.
+    - name: Stop and judge the underlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_stop
+      vars:
+        probe_name: underlay
+        probe_host: "{{ inventory_hostname }}"
+        probe_expect: recovered
+
+    - name: Stop and judge the overlay probe
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: probe_stop
+      vars:
+        probe_name: overlay
+        probe_host: "{{ groups['edge_hosts'][0] }}"
+        probe_expect: recovered
+
+    # The last task of the check, so a run that skipped it has no result line.
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=ipsec-restart

@@ -366,8 +366,10 @@ test/e2e/run_remote.sh
 
 ## IPsec lifecycle checks
 
-After its health checks the `ipsec` scenario reruns the deploy under running pings. The check and its bounds are
-in the header of `test/ansible/playbooks/ipsec_rerun.yml`. It adds a second deploy to the scenario.
+After its health checks the `ipsec` scenario reruns the deploy and restarts IPsec on each appliance in turn. The
+checks and their bounds are in the headers of `test/ansible/playbooks/ipsec_rerun.yml` and `ipsec_restart.yml`.
+They add a second deploy and two restarts. Each restart waits up to 180 s for a Child SA on both AWS connections and
+then up to 225 s for the appliance's Ethernet Segment.
 
 ## Molecule lane
 
