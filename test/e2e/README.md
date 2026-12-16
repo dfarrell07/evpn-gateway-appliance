@@ -77,7 +77,8 @@ this avoids requiring the SVD-only NetworkManager/nmstate attributes.
 
 The pair carries three stretches (VLANs 100, 200 and 300, VNIs 10100, 10200 and 10300), each
 with a CUDN and a probe pod in the kind cluster and an address on the edge host. Faults are
-judged by traffic on VLAN 100; the other two are judged by routes, forwarding entries and gateway state.
+judged by traffic on VLAN 100; the other two are judged by routes, forwarding entries, gateway
+state and one broadcast per stretch after each takeover.
 
 The lane checks the following behavior.
 
@@ -99,6 +100,7 @@ The lane checks the following behavior.
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
   appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops;
+- after each takeover, one broadcast from each stretch's probe pod reaches the edge host exactly once;
 - kernel forwarding for the edge MAC of every stretch. Each active appliance's bond has a
   non-permanent bridge FDB entry for it on the stretch's VLAN, learned locally or synchronized from its peer.
   On the probe pod's kind node, its kernel FDB next-hop group resolves to both VTEPs,
@@ -116,6 +118,12 @@ the access link down explicitly. Access-link withdrawal on production NICs,
 physical power loss, cable pulls, and NSX/DVS behavior need separate validation.
 Flood suppression on a supported FRR payload is also a separate qualification
 step. [Upstream FRR split-horizon work](https://github.com/FRRouting/frr/pull/23741)
+
+The lane does not check broadcast delivery while both appliances are active. A broadcast from a
+probe pod reaches the edge host twice per stretch, because the non-designated-forwarder appliance
+still floods it (measured earlier at fa2c8ae8, in 3 of 3 runs on EL10). CORENET-7502 owns that fix;
+until it lands, the lane checks one broadcast per stretch only after a takeover, when one forwarder
+is left.
 
 The scenario uses distinct appliance ASNs and two relays. The earlier appliance plan proposed a shared ASN with direct iBGP or
 `allowas-in`. With unique ASNs, the relays preserve the original VTEP next hops and
