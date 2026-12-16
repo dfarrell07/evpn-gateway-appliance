@@ -35,7 +35,7 @@ sudo EGA_SCENARIOS=emulated test/e2e/run.sh
 ```
 
 Each scenario defines its topology, inventory and ordered playbooks, and may list
-`required_groups` (default `onprem_appliances`). Before deploying the lab, the runner
+`required_groups` (default `onprem`). Before deploying the lab, the runner
 requires at least one host in each of those groups. A play that names an unknown group or host fails the
 playbook. A play for a declared empty group still skips quietly, and so does a task skipped
 by `when:`. So each scenario also lists `required_results`: the last task of each defining
@@ -262,9 +262,9 @@ running or stopped, whatever the work dir's kubeconfig and API state are.
 ## Transport scenarios
 
 `emulated` runs the WireGuard transport and `ipsec` the IPsec one. The `ipsec` inventory
-reuses the `multihoming` stretches and physical trunk settings, adding `group_vars/all/ipsec.yml`.
-Its two appliances have ASNs 65044/65045 and VTEPs 10.44.44.1/10.44.44.5, advertising independent /32s
-inside the shared 10.44.44.0/24. They share ESI `03:02:65:67:61:00:01:00:00:01`, anycast gateways and
+reuses the `multihoming` evpn_stretches and physical trunk settings, adding `group_vars/all/ipsec.yml`.
+Its two appliances have ASNs 65044/65045 and VTEPs 10.44.44.1/10.44.44.5, advertising independent /32s.
+They share ESI `03:02:65:67:61:00:01:00:00:01`, anycast gateways and
 a bonded edge host with one LACP member per appliance. The shared simulator creates one set of VM
 namespaces on that edge, .11 in each stretch; the topology's edge SVI keeps .10. The relay (65100)
 peers with both ASNs and preserves next hops; the workload (65200) imports both appliance ASNs.

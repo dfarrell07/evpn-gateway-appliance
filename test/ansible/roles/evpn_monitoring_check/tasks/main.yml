@@ -5,8 +5,7 @@
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_monitoring
       vars:
-        monitoring:
-          frr_exporter: false
+        evpn_monitoring_frr_exporter: false
 
     - name: Read the frr-metrics unit
       ansible.builtin.systemd:
@@ -27,8 +26,6 @@
     - name: Turn frr-metrics back on with the switch unset
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_monitoring
-      vars:
-        monitoring: {}
 
 # Boot and later FRR starts bring frr-metrics back only through its WantedBy link.
 - name: Check unmasking left frr-metrics enabled
@@ -60,7 +57,7 @@
        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_l2_remote_vteps\\{[^}]*\\} [1-9]'))
     # FRR serves a peer's announced count only once it has built the update group.
     - >-
-      'onprem_appliances' not in group_names or
+      'onprem' not in group_names or
       _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_family_announced_prefixes\{afi="l2vpn",[^}]*safi="evpn"')
   retries: 36
   delay: 5
@@ -107,7 +104,7 @@
   ansible.builtin.include_tasks: rule_inputs.yml
   vars:
     _evpn_monitoring_check_content: "{{ _evpn_monitoring_check_metrics.content }}"
-  when: "'onprem_appliances' in group_names"
+  when: "'onprem' in group_names"
 
 - name: Check frr-metrics listens on loopback only
   ansible.builtin.command: ss -Hltn 'sport = :7573'
@@ -123,6 +120,6 @@
   register: _evpn_monitoring_check_node
   changed_when: false
   failed_when: >-
-    ((monitoring | default({})).node_exporter | default(true) | bool and
+    (evpn_monitoring_node_exporter | default(true) | bool and
      _evpn_monitoring_check_node.stdout_lines | length == 0) or
     _evpn_monitoring_check_node.stdout_lines | reject('search', ' 127[.]0[.]0[.]1:9100 ') | list | length > 0

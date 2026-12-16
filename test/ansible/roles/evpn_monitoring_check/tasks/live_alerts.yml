@@ -2,20 +2,20 @@
 # The promtool test lands in the scenario's shared work directory, one file for the whole scenario.
 - name: Require a single appliance, so two hosts do not overwrite one capture
   ansible.builtin.assert:
-    that: groups['onprem_appliances'] | length == 1
-    fail_msg: "live_alerts captures one appliance but the inventory has {{ groups['onprem_appliances'] | length }}."
+    that: groups['onprem'] | length == 1
+    fail_msg: "live_alerts captures one appliance but the inventory has {{ groups['onprem'] | length }}."
   run_once: true
 
 - name: Capture both sides of an emulated relay session failure
   vars:
     _evpn_monitoring_check_vtysh: >-
-      podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ bgp.onprem_asn }}'
+      podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
     _evpn_monitoring_check_resume: >-
-      {{ _evpn_monitoring_check_vtysh }} -c 'no neighbor {{ tunnel.cloud_ip }} shutdown'
+      {{ _evpn_monitoring_check_vtysh }} -c 'no neighbor {{ _evpn_monitoring_check_peer }} shutdown'
     _evpn_monitoring_check_session: >-
-      (?m)^frrk8s_bgp_session_up\{peer="{{ tunnel.cloud_ip | regex_escape }}",vrf="default"\}
+      (?m)^frrk8s_bgp_session_up\{peer="{{ _evpn_monitoring_check_peer | regex_escape }}",vrf="default"\}
     _evpn_monitoring_check_prefixes: >-
-      \{afi="l2vpn",peer="{{ tunnel.cloud_ip | regex_escape }}",safi="evpn",vrf="default"\} [1-9]
+      \{afi="l2vpn",peer="{{ _evpn_monitoring_check_peer | regex_escape }}",safi="evpn",vrf="default"\} [1-9]
   block:
     - name: Undo a runtime shutdown left by an interrupted check
       ansible.builtin.command: "{{ _evpn_monitoring_check_resume }}"
@@ -44,7 +44,7 @@
         _evpn_monitoring_check_content: "{{ _evpn_monitoring_check_healthy.content }}"
 
     - name: Shut the relay neighbor in the running config only
-      ansible.builtin.command: "{{ _evpn_monitoring_check_vtysh }} -c 'neighbor {{ tunnel.cloud_ip }} shutdown'"
+      ansible.builtin.command: "{{ _evpn_monitoring_check_vtysh }} -c 'neighbor {{ _evpn_monitoring_check_peer }} shutdown'"
       changed_when: true
 
     - name: Wait for the exporter to report the same neighbor down

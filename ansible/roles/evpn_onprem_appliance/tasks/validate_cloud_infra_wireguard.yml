@@ -1,0 +1,8 @@
+---
+- name: Require the relay's WireGuard interface and endpoint IPv4 addresses
+  ansible.builtin.assert:
+    that:
+      - evpn_wireguard_tunnel_ip is search('/')
+      - evpn_wireguard_tunnel_ip | ansible.utils.ipv4('host/prefix') == evpn_wireguard_tunnel_ip
+      - evpn_wireguard_endpoint_ip | ansible.utils.ipv4('address') == evpn_wireguard_endpoint_ip
+    fail_msg: WireGuard requires IPv4 interface addresses with prefixes and an explicit relay endpoint IP.

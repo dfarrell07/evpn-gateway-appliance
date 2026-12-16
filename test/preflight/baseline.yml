@@ -8,7 +8,7 @@
     - name: Add the appliances
       ansible.builtin.add_host:
         name: "{{ item }}"
-        groups: onprem_appliances
+        groups: onprem
         ansible_connection: local
       loop: "{{ appliances | default(['appliance']) }}"
 
@@ -16,16 +16,16 @@
       ansible.builtin.add_host:
         name: workload
         groups: cloud_workload
-        private_ip: 10.200.1.10
+        evpn_bgp_ip: 10.200.1.10
       when: not (no_workload | default(false))
 
 - name: Health check baseline
-  hosts: onprem_appliances
+  hosts: onprem
   gather_facts: false
   environment:
     PING_OUT: "{{ ping_out }}"
   vars:
-    tunnel: {onprem_ip: 10.44.44.1}
+    evpn_bgp_ip: 10.44.44.1
   tasks:
     - name: Run the baseline tasks
       ansible.builtin.include_role:

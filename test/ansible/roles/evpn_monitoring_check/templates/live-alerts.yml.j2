@@ -27,7 +27,7 @@ tests:
         exp_samples: []
 {% else %}
         exp_samples:
-          - labels: '{alertname="EGABgpSessionDown",job="frr-metrics",instance="appliance",peer="{{ tunnel.cloud_ip }}",vrf="default",severity="critical",netobserv="true"}'
+          - labels: '{alertname="EGABgpSessionDown",job="frr-metrics",instance="appliance",peer="{{ _evpn_monitoring_check_peer }}",vrf="default",severity="critical",netobserv="true"}'
             value: 1
 {% endif %}
 {% endfor %}

@@ -6,7 +6,7 @@
 # EGA_RELOAD_ROUNDS sets the round count (two reloads each); EGA_RELOAD_LOAD starts that
 # many busy loops on each appliance during the rounds.
 - name: Stress frr-reload on each appliance
-  hosts: onprem_appliances
+  hosts: onprem
   become: true
   gather_facts: false
   vars:

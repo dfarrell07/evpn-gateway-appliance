@@ -1,0 +1,13 @@
+---
+# Tunnel values may contain keys. Keep their type raw in the argument spec and check their shape here.
+- name: Validate the appliance's VPN tunnel records
+  ansible.builtin.assert:
+    that:
+      - evpn_aws_vpn_tunnels is sequence
+      - evpn_aws_vpn_tunnels is not string
+      - evpn_aws_vpn_tunnels is not mapping
+      - evpn_aws_vpn_tunnels | length == 2
+      - evpn_aws_vpn_tunnels | reject('mapping') | list | length == 0
+      - evpn_aws_vpn_tunnels | map(attribute='inside_cidr', default=none) | reject('string') | list | length == 0
+    fail_msg: Supply evpn_aws_vpn_tunnels as two tunnel records, each with an inside_cidr string.
+  no_log: true

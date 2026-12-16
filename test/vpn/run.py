@@ -24,7 +24,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PROJECT = "ega-test"
 REGION = "us-west-2"
-NETWORK_CIDR = "192.0.2.128/25"
 PAIR = {
     "8.8.8.8": ("appliance-a", ["169.254.10.0/30", "169.254.11.0/30"]),  # public-safe: ok — synthetic, never contacted
     "8.8.4.4": ("appliance-b", ["169.254.12.0/30", "169.254.13.0/30"]),  # public-safe: ok — synthetic, never contacted
@@ -97,24 +96,30 @@ class Lab:
     def __init__(self, tmp):
         self.tmp = tmp
         self.fixtures = {}
+        self.return_prefixes = []
+        source = ROOT / "test/e2e/inventory/ipsec"
+        onprem = yaml.safe_load((source / "hosts.yml").read_text())["all"]["children"]["onprem"]
+        aws_bgp_asn = onprem["vars"]["evpn_aws_vpn_bgp_asn"]
         hosts = {}
         for ip, (host, cidrs) in PAIR.items():
-            source = ROOT / f"test/e2e/inventory/ipsec/host_vars/{host}.yml"
-            handoff = yaml.safe_load(source.read_text())["evpn_onprem_appliance_ipsec"]
-            handoff["customer_gateway_ip"] = ip
-            self.fixtures[ip] = handoff
-            hosts[host] = dict(evpn_aws_infra_vpn_customer_gateway_ip=ip, expected_handoff=handoff,
-                               bgp={"onprem_asn": handoff["tunnels"][0]["cgw_bgp_asn"]},
-                               evpn_aws_infra_vpn_tunnel_inside_cidrs=cidrs)
+            fixture = yaml.safe_load((source / f"host_vars/{host}.yml").read_text())
+            tunnels = fixture["evpn_aws_vpn_tunnels"]
+            bgp_asn = onprem["hosts"][host]["evpn_bgp_asn"]
+            self.fixtures[ip] = dict(tunnels=tunnels, bgp_asn=bgp_asn)
+            self.return_prefixes.append(f'{fixture["evpn_bgp_ip"]}/32')
+            hosts[host] = dict(evpn_aws_vpn_customer_gateway_ip=ip,
+                               evpn_bgp_ip=fixture["evpn_bgp_ip"], evpn_bgp_asn=bgp_asn,
+                               evpn_aws_vpn_tunnels=[dict(inside_cidr=cidr) for cidr in cidrs],
+                               expected_tunnels=tunnels, expected_aws_bgp_asn=aws_bgp_asn)
         self.secrets = [t["secret_preshared_key"] for h in self.fixtures.values() for t in h["tunnels"]]
         assert len(set(self.secrets)) == 4 and all(self.secrets)
         self.inventory = tmp / "inventory.yml"
-        self.shared = dict(tunnel={"type": "ipsec", "network_cidr": NETWORK_CIDR}, ansible_python_interpreter=sys.executable,
-                           evpn_aws_infra_admin_cidr="192.0.2.0/24", evpn_aws_infra_router_ami="ami-test",
-                           evpn_aws_infra_project_name=PROJECT, evpn_aws_infra_aws_region=REGION,
-                           # The transport preflight needs these for IPsec; 1300 is the ipsec lane's.
-                           evpn_preflight_accept_internet_mode_limits=True, evpn_preflight_workload_mtu=1300)
-        self.inventory.write_text(json.dumps({"all": {"vars": self.shared, "children": {"onprem_appliances": {"hosts": hosts}}}}))
+        shared = dict(evpn_transport_type="aws_vpn", ansible_python_interpreter=sys.executable,
+                      evpn_aws_admin_cidr="192.0.2.0/24", evpn_aws_ami="ami-test",
+                      evpn_aws_project_name=PROJECT, evpn_aws_region=REGION,
+                      # The transport preflight needs these for IPsec; 1300 is the ipsec lane's.
+                      evpn_preflight_accept_internet_mode_limits=True, evpn_preflight_workload_mtu=1300)
+        self.inventory.write_text(json.dumps({"all": {"vars": shared, "children": {"onprem": {"hosts": hosts}}}}))
         # Intercept botocore before transport; the dead endpoint also fences any unpatched client.
         (tmp / "sitecustomize.py").write_text(
             "import os, sys\n"
@@ -216,34 +221,36 @@ class Lab:
         assert_project_filters(calls)
         routes = [p for op, p in calls if op == "CreateRoute"]
         assert routes == [
-            {"RouteTableId": table, "DestinationCidrBlock": NETWORK_CIDR, "TransitGatewayId": "tgw-1"}
+            {"RouteTableId": table, "DestinationCidrBlock": prefix, "TransitGatewayId": "tgw-1"}
             for table in ("rtb-workload", "rtb-infra")
+            for prefix in self.return_prefixes
         ], f"expected workload then infra return routes, got {routes}"
-        assert write_ops(calls) == ["CreateRoute"] + ["CreateCustomerGateway", "CreateVpnConnection"] * 2 + ["CreateRoute"]
+        return_routes = ["CreateRoute"] * len(self.return_prefixes)
+        assert write_ops(calls) == return_routes + ["CreateCustomerGateway", "CreateVpnConnection"] * 2 + return_routes
 
     def prepare_role(self):
-        """Copy the shipped role and cut it down to the production return routes and VPN includes, in role order,
-        skipping unrelated infrastructure. The cut is the task named below, so renaming it breaks this."""
+        """Keep the production inventory facts, return routes and VPN includes in role order."""
         role = self.role
         shutil.copytree(ROOT / "ansible/roles/evpn_aws_infra", role)
         main = role / "tasks/main.yml"
         role_tasks = yaml.safe_load(main.read_text())
         included = {t.get("ansible.builtin.include_tasks"): t.get("when") for t in role_tasks}
-        assert included.get("vpn_preflight.yml") == included.get("vpn.yml") == "tunnel.type == 'ipsec'"
+        assert included.get("vpn_preflight.yml") == included.get("vpn.yml") == "evpn_transport_type == 'aws_vpn'"
 
         main.parent.chmod(0o755)  # the copy keeps the read-only source tree's modes
         main.unlink()
         last_setup = next(i for i, t in enumerate(role_tasks) if t["name"] == "Wait for SSH on Workload")
         main.write_text(json.dumps([t for i, t in enumerate(role_tasks)
-                                    if i > last_setup or t.get("ansible.builtin.include_tasks") in ("vpn_preflight.yml", "vpn.yml")]))
+                                    if i > last_setup or t["name"] == "Set AWS region"
+                                    or t.get("ansible.builtin.include_tasks") in ("vpn_preflight.yml", "vpn.yml")]))
 
 
 def stage_partial_failure(lab):
     """A VPN creation fails after one gateway exists; return that leftover gateway."""
     with lab.inject("CreateVpnConnection", "InternalError"):
         partial = lab.run("partial provisioning failure", lab.provision, "InternalError")
-    assert [p["RouteTableId"] for op, p in partial if op == "CreateRoute"] == ["rtb-workload"], "missing workload return route"
-    assert write_ops(partial) == ["CreateRoute", "CreateCustomerGateway", "CreateVpnConnection"]
+    assert [p["RouteTableId"] for op, p in partial if op == "CreateRoute"] == ["rtb-workload"] * len(lab.return_prefixes)
+    assert write_ops(partial) == ["CreateRoute"] * len(lab.return_prefixes) + ["CreateCustomerGateway", "CreateVpnConnection"]
     assert_project_filters(partial)
     leftover, = lab.state()["gateways"]
     assert not lab.state()["vpns"]
@@ -257,7 +264,7 @@ def stage_rejected_readbacks(lab):
         with patch.dict(lab.env, AWS_FAKE_WRONG_DH="1"):
             drifted = lab.run("reject changed DH on the second tunnel", lab.provision,
                               "AWS did not apply the requested VPN tunnel options")
-        assert [p["RouteTableId"] for op, p in drifted if op == "CreateRoute"] == ["rtb-workload"]
+        assert [p["RouteTableId"] for op, p in drifted if op == "CreateRoute"] == ["rtb-workload"] * len(lab.return_prefixes)
         # A VPN that is still pending must block provisioning too.
         fake = lab.state()
         vpn, = fake["vpns"].values()
@@ -267,7 +274,7 @@ def stage_rejected_readbacks(lab):
     with lab.restore_fixture(), patch.dict(lab.env, AWS_FAKE_MISSING_TUNNEL="1"):
         missing = lab.run("reject readback with only the first tunnel", lab.provision,
                           "AWS did not return both requested VPN tunnels")
-        assert [p["RouteTableId"] for op, p in missing if op == "CreateRoute"] == ["rtb-workload"]
+        assert [p["RouteTableId"] for op, p in missing if op == "CreateRoute"] == ["rtb-workload"] * len(lab.return_prefixes)
 
 
 def stage_retry_pair(lab, leftover):
@@ -284,7 +291,7 @@ def stage_retry_pair(lab, leftover):
     for vpn in data["vpns"].values():
         gateway = data["gateways"][vpn["CustomerGatewayId"]]
         ip = gateway["IpAddress"]
-        assert int(gateway["BgpAsn"]) == lab.fixtures[ip]["tunnels"][0]["cgw_bgp_asn"]
+        assert int(gateway["BgpAsn"]) == lab.fixtures[ip]["bgp_asn"]
         assert gateway["Type"] == "ipsec.1" and gateway["DeviceName"] == f"{PROJECT}-cgw-{ip}"
         assert vpn["Type"] == "ipsec.1" and vpn["Options"]["StaticRoutesOnly"] is False
         for obj, kind in ((gateway, "cgw"), (vpn, "vpn")):
@@ -317,9 +324,12 @@ def stage_handoff(lab, data):
     """Exercise the shipped assignment on both hosts, stopping before deploy changes any host."""
     deploy = yaml.safe_load((ROOT / "ansible/playbooks/deploy.yml").read_text())
     handoff, = [play for play in deploy if play.get("name") == "Check and load the IPsec handoff"]
-    verify = {"name": "Verify each appliance handoff", "hosts": "onprem_appliances", "gather_facts": False,
+    verify = {"name": "Verify each appliance handoff", "hosts": "onprem", "gather_facts": False,
               "tasks": [{"name": "Compare both tunnels and keys", "no_log": True,
-                         "ansible.builtin.assert": {"that": "evpn_onprem_appliance_ipsec == expected_handoff"}}]}
+                         "ansible.builtin.assert": {"that": [
+                             "evpn_aws_vpn_bgp_asn == expected_aws_bgp_asn",
+                             "evpn_aws_vpn_tunnels == expected_tunnels",
+                         ]}}]}
     (lab.tmp / "handoff.yml").write_text(json.dumps([handoff, verify]))
     handoff_calls = lab.run("per-appliance handoff", lab.tmp / "handoff.yml")
     assert {op for op, _ in handoff_calls} == {"DescribeVpnConnections", "DescribeCustomerGateways", "DescribeTransitGateways"}
@@ -337,7 +347,7 @@ def stage_denied_vpn_delete(lab, data):
              else "Failed to delete the VPN connection:")
     with lab.inject("DeleteVpnConnection", None, "UnauthorizedOperation"):
         denied = lab.run("VPN delete denied after switching transport", ROOT / "ansible/playbooks/teardown-aws.yml", denial, cause,
-                         args=("-e", json.dumps({"tunnel": {**lab.shared["tunnel"], "type": "direct-connect"}})))
+                         args=("-e", "evpn_transport_type=direct-connect"))
         assert write_ops(denied) == ["DeleteVpnConnection"] * 2
         first, second = [p["VpnConnectionId"] for op, p in denied if op == "DeleteVpnConnection"]
         assert {first, second} == data["vpns"].keys()
