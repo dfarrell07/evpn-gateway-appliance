@@ -4,12 +4,10 @@
   any_errors_fatal: true
   gather_facts: false
   vars:
-    ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
   tasks:
     - name: Create the probe pod on the production stretch
       kubernetes.core.k8s:
-        kubeconfig: "{{ ha_kubeconfig }}"
         src: "{{ playbook_dir }}/files/ha-probe.yml"
         state: present
         wait: true
@@ -20,7 +18,6 @@
 
     - name: Read the running frr-k8s pods
       kubernetes.core.k8s_info:
-        kubeconfig: "{{ ha_kubeconfig }}"
         api_version: v1
         kind: Pod
         namespace: "{{ ha_relay.evpn_bgp_workload_namespace }}"
@@ -30,7 +27,6 @@
 
     - name: Read the probe pod on the EVPN network
       kubernetes.core.k8s_info:
-        kubeconfig: "{{ ha_kubeconfig }}"
         api_version: v1
         kind: Pod
         namespace: ega-evpn
@@ -85,6 +81,24 @@
         name: network.evpn_gateway_test.evpn_multihoming_test
         tasks_from: appliances
 
+- name: Check which frames enter VXLAN through each appliance's bond
+  hosts: onprem
+  become: true
+  gather_facts: false
+  serial: 1
+  tasks:
+    - name: Check admission of tagged and untagged frames at the bond member
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: trunk_vlans_member
+      vars:
+        # An include_role parameter outranks the task's own variable of this name, which an import_role one would not.
+        # cloud_workload is empty in this inventory: the workloads are the kind speakers, one VTEP per node. Each marked
+        # broadcast is flooded once to each of them and once to the peer appliance's VTEP.
+        _evpn_onprem_appliance_sim_flood_copies: >-
+          {{ 3 * (hostvars['localhost'].ha_speakers.resources | map(attribute='status.hostIP') | unique | list | length
+                  + groups.onprem | length - 1) }}
+
 - name: Exercise the overlay during multihoming failures
   hosts: localhost
   any_errors_fatal: true
@@ -100,9 +114,6 @@
     surviving_vtep: "{{ hostvars['appliance-b'].evpn_bgp_ip }}"
     access_link: "{{ hostvars['appliance-a'].evpn_trunk_interface }}"
     ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
-  module_defaults:
-    kubernetes.core.k8s_exec:
-      kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
   tasks:
     - name: Run the multihoming workload checks
       ansible.builtin.include_role:
