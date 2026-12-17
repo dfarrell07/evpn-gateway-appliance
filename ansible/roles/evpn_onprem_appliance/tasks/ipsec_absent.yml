@@ -64,6 +64,8 @@
     - /etc/ipsec.d/ega-aws.secrets
     - /etc/ipsec.d/ega-aws-link
     - /etc/systemd/system/ipsec.service.d/ega-aws.conf
+    # ega_aws_tunnels.py's lock
+    - /etc/ipsec.d/ega-aws.lock
 
 - name: Reload systemd after removing the IPsec startup override
   ansible.builtin.systemd:

@@ -36,6 +36,27 @@
           - _ipsec_links.results | selectattr('stat.exists') | list | length == 0
         fail_msg: Appliance IPsec teardown left XFRM states, policies or interfaces behind.
 
+    - name: "TEARDOWN [onprem]: Look for leftover IPsec files"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_attributes: false
+        get_checksum: false
+        get_mime: false
+      loop:
+        - /etc/ipsec.d/ega-aws.conf
+        - /etc/ipsec.d/ega-aws.secrets
+        - /etc/ipsec.d/ega-aws.applied
+        - /etc/ipsec.d/ega-aws.lock
+        - /etc/ipsec.d/ega-aws-link
+        - /etc/systemd/system/ipsec.service.d/ega-aws.conf
+      register: _ipsec_files
+
+    - name: "TEARDOWN [onprem]: No IPsec file remains"
+      ansible.builtin.assert:
+        that: _ipsec_files.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          Appliance IPsec teardown left {{ _ipsec_files.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}.
+
     - name: "TEARDOWN [onprem]: Stop Libreswan"
       ansible.builtin.systemd:
         name: ipsec
