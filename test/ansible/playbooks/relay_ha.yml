@@ -56,6 +56,38 @@
       delay: 2
       changed_when: false
 
+    # The detection checks below only wait for "down" within a fixed window, so a slow profile
+    # would pass on timing alone. Pin the profile itself: the shipped relay, appliance and
+    # workload profiles set no timers, so FRR's defaults (300 ms, multiplier 3) must govern
+    # every multihop session each speaker holds to a relay.
+    - name: Require the default fast BFD timers on each workload speaker's sessions to both relays
+      vars:
+        ha_bfd_timer_ms: 300
+        ha_bfd_detect_multiplier: 3
+        ha_speaker_bfd: "{{ speaker_bfd_profile.stdout | from_json }}"
+      kubernetes.core.k8s_exec:
+        kubeconfig: "{{ ha_kubeconfig }}"
+        namespace: "{{ item.0.metadata.namespace }}"
+        pod: "{{ item.0.metadata.name }}"
+        container: frr
+        command: vtysh -c "show bfd peer {{ item.1 }} multihop json"
+      delegate_to: localhost
+      become: false
+      register: speaker_bfd_profile
+      loop: "{{ ha_speaker_pods | product(groups['cloud_infra'] | map('extract', hostvars, 'evpn_bgp_ip') | list) | list }}"
+      loop_control:
+        label: "{{ item.0.metadata.name }} -> {{ item.1 }}"
+      until:
+        - speaker_bfd_profile.rc == 0
+        - ha_speaker_bfd.get('status') == 'up'
+        - ha_speaker_bfd.get('multihop') | default(false) | bool
+        - ha_speaker_bfd.get('receive-interval') | default(0) | int == ha_bfd_timer_ms
+        - ha_speaker_bfd.get('transmit-interval') | default(0) | int == ha_bfd_timer_ms
+        - ha_speaker_bfd.get('detect-multiplier') | default(0) | int == ha_bfd_detect_multiplier
+      retries: 5
+      delay: 2
+      changed_when: false
+
     - name: Choose a fresh locally administered MAC for this outage
       ansible.builtin.set_fact:
         ha_new_mac: "02:{{ '%010x' | format((2**40) | random) | regex_findall('..') | join(':') }}"
