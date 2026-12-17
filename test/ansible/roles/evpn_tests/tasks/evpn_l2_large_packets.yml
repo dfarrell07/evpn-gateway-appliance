@@ -1,5 +1,6 @@
 ---
 # Included by evpn_onprem_l2_reachability.yml, with that file's block variables, after its small-packet traffic.
+# The DF probe uses the smaller of the pod MTU and path budget (1300 bytes in the shipped kind inventory).
 # The largest frame the pod may send is its own MTU, read from the pod at run time. It must cross the tunnel
 # whole. Known gap, CORENET-7514: where the pod's MTU exceeds the path budget, the tunnel fragments a larger
 # packet instead of dropping it, so the frame is capped at the budget and no size above it is checked. The
@@ -7,17 +8,17 @@
 # tunnel, ahead of reassembly: the appliance sees the request's, the relay the reply's.
 - name: "L2POD: large packets from the pod reach the simulated VM"
   vars:
-    _l2_ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
     # Largest inner IP packet the path carries whole: wg0's 1420 less VXLAN's 50.
     _l2_path_budget: 1370
     _l2_pod_mtu: "{{ (_l2_pod_link.stdout | from_json | first).mtu }}"
     _l2_budget: "{{ [_l2_pod_mtu | int, _l2_path_budget] | min }}"
+    _l2_tunnel_ends: ["{{ appliance | default(inventory_hostname) }}", "{{ groups['cloud_infra'] | first }}"]
   block:
     - name: "L2POD [k8s]: read the MTU of the pod's interface on the primary CUDN"
       kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ega-test-workload
-        command: ip -j addr show to {{ evpn_kind_workload_pod_ip }}
+        namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+        pod: "{{ kind_workloads[l2_stretch.name].name }}"
+        command: ip -j addr show to {{ _l2_pod.ip }}
       delegate_to: localhost
       register: _l2_pod_link
       changed_when: false
@@ -30,15 +31,20 @@
           inventory declares in evpn_preflight_workload_mtu; the cluster's pod network and the declaration disagree.
       when: evpn_preflight_workload_mtu is defined
 
-    - name: "L2POD [onprem]: count the pod's DF echo requests in the simulated VM"
+    # One table, two counters: the DF probe's frame size (at most the path budget) cannot match the 3000-byte
+    # datagram's length, nor can a 3000-byte one match DF. The input hook sees a datagram once, after reassembly.
+    - name: "L2POD [onprem]: count the pod's DF echo requests and 3000-byte echo requests in the simulated VM"
       ansible.builtin.command:
         cmd: ip netns exec {{ _l2_host_ns }} nft -f -
         stdin: |
           destroy table ip ega_l2_df
           table ip ega_l2_df {
+            counter df { }
+            counter big { }
             chain input {
               type filter hook input priority 0;
-              icmp type echo-request ip frag-off & 0x4000 != 0 ip length {{ _l2_budget }} counter
+              icmp type echo-request ip frag-off & 0x4000 != 0 ip length {{ _l2_budget }} counter name "df"
+              icmp type echo-request ip length 3028 counter name "big"
             }
           }
       changed_when: true
@@ -55,45 +61,26 @@
               iifname "wg0" ip frag-off & 0x3fff != 0 counter
             }
           }
-      loop: ["{{ appliance | default(inventory_hostname) }}", "{{ groups['cloud_infra'] | first }}"]
+      loop: "{{ _l2_tunnel_ends }}"
       delegate_to: "{{ item }}"
       changed_when: true
       become: true
 
-    - name: "L2POD [k8s]: ping the simulated VM from the pod with packets at the path budget"
-      kubernetes.core.k8s_exec:
-        namespace: ega-evpn
-        pod: ega-test-workload
-        command: ping -c 3 -t 1 -W 5 -s {{ _l2_budget - 28 }} -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
-      delegate_to: localhost
-      register: _l2_frame_ping
-      failed_when: (_l2_frame_ping.rc | default(1)) != 0 or _l2_frame_ping.stdout is not search(_l2_ping_ok)
-      changed_when: false
-
-    - name: "L2POD [onprem]: read the DF echo request count"
-      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft list table ip ega_l2_df
-      register: _l2_df
-      changed_when: false
-      become: true
+    - name: "L2POD [k8s]: ping the simulated VM at the smaller of the pod MTU and path budget"
+      ansible.builtin.include_tasks: ping_pod.yml
+      vars:
+        ping_pod_namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+        ping_pod_name: "{{ kind_workloads[l2_stretch.name].name }}"
+        ping_pod_target: -t 1 -W 5 -s {{ _l2_budget - 28 }} -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
+        ping_pod_warmup: false
 
     - name: "L2POD [onprem]: read the tunnel fragment counts"
       ansible.builtin.command: nft list table ip ega_l2_frag
-      loop: ["{{ appliance | default(inventory_hostname) }}", "{{ groups['cloud_infra'] | first }}"]
+      loop: "{{ _l2_tunnel_ends }}"
       delegate_to: "{{ item }}"
       register: _l2_frag
       changed_when: false
       become: true
-
-    - name: "L2POD: the packets arrived with DF set and nothing was fragmented"
-      ansible.builtin.assert:
-        that:
-          - _l2_df.stdout is search('counter packets 3 ')
-          - _l2_frag.results[0].stdout is search('counter packets 0 ')
-          - _l2_frag.results[1].stdout is search('counter packets 0 ')
-        fail_msg: >-
-          Expected 3 DF echo requests of {{ _l2_budget }} bytes in the VM and no IPv4 fragments from wg0 on the
-          appliance or relay. VM: {{ _l2_df.stdout }}; appliance: {{ _l2_frag.results[0].stdout }};
-          relay: {{ _l2_frag.results[1].stdout }}
 
     # Bridge netfilter reassembles a datagram the pod split and drops it on the node's EVPN bridge, so the nodes
     # run this exercise with it off. The sysctl is per network namespace and the ovnkube-node pods share each
@@ -131,44 +118,16 @@
           failed_when: (_l2_nf_saved.rc | default(1)) != 0
           changed_when: true
 
-        # The input hook sees a datagram once, after reassembly. Replies are not required: the VM splits them
-        # at its own MTU of 1500, more than the pod accepts.
-        - name: "L2POD [onprem]: count the pod's 3000-byte echo requests in the simulated VM"
-          ansible.builtin.command:
-            cmd: ip netns exec {{ _l2_host_ns }} nft -f -
-            stdin: |
-              destroy table ip ega_l2_df
-              table ip ega_l2_df {
-                chain input {
-                  type filter hook input priority 0;
-                  icmp type echo-request ip length 3028 counter
-                }
-              }
-          changed_when: true
-          become: true
-
+        # Replies are not required: the VM splits them at its own MTU of 1500, more than the pod accepts.
         - name: "L2POD [k8s]: ping from the pod with a datagram larger than its MTU"
           kubernetes.core.k8s_exec:
-            namespace: ega-evpn
-            pod: ega-test-workload
-            command: ping -c 3 -t 1 -W 1 -s 3000 -I {{ evpn_kind_workload_pod_ip }} {{ _l2_host_ip }}
+            namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
+            pod: "{{ kind_workloads[l2_stretch.name].name }}"
+            command: ping -c 3 -t 1 -W 1 -s 3000 -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
           delegate_to: localhost
           register: _l2_big_ping
           failed_when: false
           changed_when: false
-
-        - name: "L2POD [onprem]: read the 3000-byte echo request count"
-          ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft list table ip ega_l2_df
-          register: _l2_big
-          changed_when: false
-          become: true
-
-        - name: "L2POD: every datagram the pod split arrived whole"
-          ansible.builtin.assert:
-            that: _l2_big.stdout is search('counter packets 3 ')
-            fail_msg: >-
-              Expected 3 echo requests of 3028 bytes from the pod in the VM. VM: {{ _l2_big.stdout }};
-              ping: {{ _l2_big_ping.stdout | default(_l2_big_ping.msg | default('')) }}
 
       always:
         - name: "L2POD [k8s]: put bridge netfilter back as it was on each node"
@@ -185,6 +144,25 @@
           failed_when: (_l2_nf_restored.rc | default(1)) != 0
           changed_when: true
 
+    - name: "L2POD [onprem]: read the VM's echo request counts"
+      ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft list table ip ega_l2_df
+      register: _l2_df
+      changed_when: false
+      become: true
+
+    - name: "L2POD: the packets arrived with DF set, nothing was fragmented, and every datagram the pod split arrived whole"
+      ansible.builtin.assert:
+        that:
+          - _l2_df.stdout is search('counter df \{\s+packets 5 ')
+          - _l2_frag.results[0].stdout is search('counter packets 0 ')
+          - _l2_frag.results[1].stdout is search('counter packets 0 ')
+          - _l2_df.stdout is search('counter big \{\s+packets 3 ')
+        fail_msg: >-
+          Expected 5 DF echo requests of {{ _l2_budget }} bytes and 3 echo requests of 3028 bytes from the pod in
+          the VM, and no IPv4 fragments from wg0 on the appliance or relay. VM: {{ _l2_df.stdout }};
+          appliance: {{ _l2_frag.results[0].stdout }}; relay: {{ _l2_frag.results[1].stdout }};
+          3000-byte ping: {{ _l2_big_ping.stdout | default(_l2_big_ping.msg | default('')) }}
+
   always:
     - name: "L2POD [onprem]: remove the DF echo request counter"
       ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft destroy table ip ega_l2_df
@@ -193,7 +171,7 @@
 
     - name: "L2POD [onprem]: remove the tunnel fragment counters"
       ansible.builtin.command: nft destroy table ip ega_l2_frag
-      loop: ["{{ appliance | default(inventory_hostname) }}", "{{ groups['cloud_infra'] | first }}"]
+      loop: "{{ _l2_tunnel_ends }}"
       delegate_to: "{{ item }}"
       changed_when: false
       become: true
