@@ -1,0 +1,10 @@
+---
+# Added to onprem_inventory.yml with a second -i to exceed the appliance pair.
+all:
+  children:
+    onprem:
+      hosts:
+        appliance-c:
+          evpn_bgp_ip: 10.44.44.9
+          evpn_bgp_asn: 65046
+          evpn_wireguard_tunnel_ip: 10.44.44.9/24

@@ -124,3 +124,62 @@
         (_relay_preflight.rc != 0 and not item.expected) or
         (item.expected | length > 0 and
          (_relay_preflight.rc == 0 or item.expected not in (_relay_preflight.stdout ~ _relay_preflight.stderr)))
+
+    # Limiting the run to the appliances keeps the relay role's own pair checks, which run first and
+    # overlap these, from deciding. Several assertions share one fail_msg, so those cases match the
+    # failed condition that assert prints beside it.
+    - name: Validate the on-prem pair and relay pair rules through the product preflight
+      vars:
+        _onprem_cases:
+          - {name: valid appliance pair, inventories: [onprem_inventory.yml], args: {}, expected: ""}
+          - {name: valid relay pair, inventories: [relay_inventory.yml], args: {}, expected: ""}
+          - name: three appliances
+            inventories: [onprem_inventory.yml, onprem_third_appliance.yml]
+            args: {}
+            expected: Define at most two appliances in onprem.
+          - name: three relays
+            inventories: [relay_inventory.yml, relay_third.yml]
+            args: {}
+            expected: Define one or two relay hosts in cloud_infra.
+          - name: WireGuard appliance pair
+            inventories: [onprem_inventory.yml]
+            args: {_onprem_test_transport: wireguard}
+            expected: evpn_transport_type != 'wireguard'
+          - name: appliance pair with no stretches
+            inventories: [onprem_inventory.yml]
+            args: {_onprem_test_stretches: []}
+            expected: evpn_stretches | length > 0
+          - name: appliance pair with the trunk named like the bond
+            inventories: [onprem_inventory.yml]
+            args: {_onprem_test_trunk_interface: trunk-bond1}
+            expected: evpn_trunk_interface != _evpn_onprem_appliance_trunk_port
+          - name: appliance pair sharing a VTEP address
+            inventories: [onprem_inventory.yml]
+            args: {_onprem_test_peer_ip: 10.44.44.1}
+            expected: evpn_bgp_ip
+          - name: appliance pair sharing an ASN
+            inventories: [onprem_inventory.yml]
+            args: {_onprem_test_peer_asn: 65044}
+            expected: evpn_bgp_asn
+          - name: appliance peer ASN equal to the infra ASN
+            inventories: [onprem_inventory.yml]
+            args: {_onprem_test_peer_asn: 65100, _onprem_test_peer_infra_asn: 65101}
+            expected: evpn_bgp_asn
+      ansible.builtin.command:
+        argv: >-
+          {{ ['ansible-playbook']
+             + (['-i'] | product(item.inventories | map('regex_replace', '^', playbook_dir ~ '/')) | flatten)
+             + ['network.evpn_gateway.validate_inventory', '--limit', 'onprem',
+                '--extra-vars', item.args | to_json] }}
+      environment:
+        ANSIBLE_NOCOLOR: "1"
+        ANSIBLE_STDOUT_CALLBACK: default
+      loop: "{{ _onprem_cases }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: _onprem_preflight
+      changed_when: false
+      failed_when: >-
+        (_onprem_preflight.rc != 0 and not item.expected) or
+        (item.expected | length > 0 and
+         (_onprem_preflight.rc == 0 or item.expected not in (_onprem_preflight.stdout ~ _onprem_preflight.stderr)))

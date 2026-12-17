@@ -1,0 +1,30 @@
+---
+# On-prem appliance pair for the product preflight. A single relay keeps the relay-pair assertions out of
+# the way, so each _onprem_test_* override reaches exactly one on-prem rule.
+all:
+  vars:
+    evpn_transport_type: "{{ _onprem_test_transport | default('direct-connect') }}"
+    evpn_bgp_workload_asn: 65200
+    evpn_wireguard_port: 51820
+    evpn_trunk_interface: "{{ _onprem_test_trunk_interface | default('eth1') }}"
+    evpn_stretches: "{{ _onprem_test_stretches | default(_valid_stretches) }}"
+    _valid_stretches:
+      - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
+  children:
+    onprem:
+      hosts:
+        appliance-a:
+          evpn_bgp_ip: 10.44.44.1
+          evpn_bgp_asn: 65044
+          evpn_wireguard_tunnel_ip: 10.44.44.1/24
+        appliance-b:
+          evpn_bgp_ip: "{{ _onprem_test_peer_ip | default('10.44.44.5') }}"
+          evpn_bgp_asn: "{{ _onprem_test_peer_asn | default(65045) }}"
+          evpn_wireguard_tunnel_ip: 10.44.44.5/24
+    cloud_infra:
+      hosts:
+        relay-a:
+          evpn_bgp_ip: 10.100.0.1
+          evpn_bgp_asn: 65100
+          evpn_wireguard_tunnel_ip: 10.44.44.2/24
+          evpn_wireguard_endpoint_ip: 198.51.100.20

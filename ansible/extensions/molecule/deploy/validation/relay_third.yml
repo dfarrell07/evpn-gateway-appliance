@@ -1,0 +1,11 @@
+---
+# Added to relay_inventory.yml with a second -i to exceed the relay pair.
+all:
+  children:
+    cloud_infra:
+      hosts:
+        relay-c:
+          evpn_bgp_ip: 10.100.2.1
+          evpn_bgp_asn: 65102
+          evpn_wireguard_tunnel_ip: 10.44.44.4/24
+          evpn_wireguard_endpoint_ip: 198.51.100.22
