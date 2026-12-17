@@ -64,8 +64,14 @@
     - /etc/ipsec.d/ega-aws.secrets
     - /etc/ipsec.d/ega-aws-link
     - /etc/systemd/system/ipsec.service.d/ega-aws.conf
-    # ega_aws_tunnels.py's lock
-    - /etc/ipsec.d/ega-aws.lock
+
+# Only after this run's removal script took and released the lock: deleting a lock a stuck ipsec child still
+# holds would let the next deploy create a second one (README "Do not delete the lock file").
+- name: Remove the IPsec replacement lock after a successful removal
+  ansible.builtin.file:
+    path: /etc/ipsec.d/ega-aws.lock
+    state: absent
+  when: _evpn_onprem_appliance_ipsec_remove is not skipped
 
 - name: Reload systemd after removing the IPsec startup override
   ansible.builtin.systemd:

@@ -13,7 +13,7 @@ tunnel:
   type: wireguard          # or 'ipsec'
   mtu_mode: unsafe         # safe requires underlay MTU ≥ 1550
   onprem_ip: 10.44.44.1    # WG: tunnel address. IPSec/DX: VTEP loopback
-  cloud_ip: 10.44.44.2     # WG: tunnel address. IPSec/DX: ignored
+  cloud_ip: 10.44.44.2     # WG: tunnel address. DX: BGP peer. IPSec: ignored
   # Optional (defaults to this value if unset); covers onprem_ip/cloud_ip.
   # Update if you change onprem_ip/cloud_ip off their defaults — it is not
   # derived automatically.

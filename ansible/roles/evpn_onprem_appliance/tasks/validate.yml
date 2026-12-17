@@ -207,8 +207,9 @@
           and the FRR network statement.
 
 # These networks become the nmstate blackhole routes (suppress-prefix-length is the prefix minus one), the
-# FRR prefix list and the WireGuard AllowedIPs; a default route or a host address there would blackhole
-# or misroute all traffic, or fail mid-deploy. Check the same effective values the templates render.
+# FRR prefix list and the WireGuard AllowedIPs (the pod network only the latter, so only WireGuard checks it);
+# a default route or a host address there would blackhole or misroute all traffic, or fail mid-deploy. Check
+# the same effective values the templates render.
 - name: Require canonical, non-default IPv4 cloud networks
   vars:
     _evpn_onprem_appliance_cidr: "{{ item.value }}"
@@ -224,9 +225,11 @@
   loop:
     - {name: infra_vpc_cidr, value: "{{ infra_vpc_cidr | default('10.100.0.0/16') }}"}
     - {name: workload_vpc_cidr, value: "{{ workload_vpc_cidr | default('10.200.0.0/16') }}"}
-    - {name: ocp_pod_network_cidr, value: "{{ ocp_pod_network_cidr | default('10.128.0.0/16') }}"}
+    - {name: ocp_pod_network_cidr, value: "{{ ocp_pod_network_cidr | default('10.128.0.0/16') }}",
+       used: "{{ tunnel.type == 'wireguard' }}"}
   loop_control:
     label: "{{ item.name }}"
+  when: item.used | default(true) | bool
 
 - name: Require a valid WireGuard listen port
   when: tunnel.type == 'wireguard'
