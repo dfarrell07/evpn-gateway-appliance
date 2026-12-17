@@ -1,9 +1,10 @@
 ---
-# Post-deploy kind fixture: the primary CUDN and its route advertisements.
-- name: "CUDN [k8s]: apply the primary EVPN CUDN and wait for its network"
+# Post-deploy kind fixture: the primary CUDN of each stretch in evpn_stretches, and the route advertisements
+# that select every CUDN labeled evpn: enabled.
+- name: "CUDN [k8s]: apply each stretch's primary EVPN CUDN and wait for its network"
   kubernetes.core.k8s:
     state: present
-    src: "{{ role_path }}/files/ega-evpn-cudn.yml"
+    definition: "{{ lookup('ansible.builtin.template', role_path ~ '/templates/cudn.yml.j2') | from_yaml }}"
     wait: true
     wait_condition:
       type: NetworkCreated
@@ -11,6 +12,10 @@
     wait_timeout: 180
   delegate_to: localhost
   run_once: true
+  loop: "{{ evpn_stretches }}"
+  loop_control:
+    loop_var: l2_stretch
+    label: "{{ l2_stretch.name }}"
 
 - name: "CUDN [k8s]: apply the EVPN route advertisements and wait until they are accepted"
   kubernetes.core.k8s:
