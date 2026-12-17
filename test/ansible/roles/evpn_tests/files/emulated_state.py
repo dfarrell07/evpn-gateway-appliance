@@ -96,17 +96,17 @@ def check_host(rib, fdb, neighbors, state, vtep, vni, mac, ip):
 
 if __name__ == "__main__":
     try:
-        mode, state, *args = sys.argv[1:]
-        rib = vtysh("show bgp l2vpn evpn json")
+        mode, *args = sys.argv[1:]
         if mode == "session":
-            route_state, peer, local, remote, gateway_key, stretches = args
-            check_session(vtysh(f"show bgp neighbors {peer} json"), rib, read_json("bridge", "-j", "fdb", "show"),
+            state, route_state, peer, local, remote, gateway_key, stretches = args
+            check_session(vtysh(f"show bgp neighbors {peer} json"), vtysh("show bgp l2vpn evpn json"),
+                          read_json("bridge", "-j", "fdb", "show"),
                           state, route_state, peer, local, remote, gateway_key, json.loads(stretches))
         elif mode == "host":
-            vtep, vni, mac, ip = args
-            check_host(rib, read_json("bridge", "-j", "fdb", "show"),
+            state, vtep, vni, mac, ip = args
+            check_host(vtysh("show bgp l2vpn evpn json"), read_json("bridge", "-j", "fdb", "show"),
                        read_json("ip", "-j", "neigh", "show", "dev", f"br-vni{vni}"), state, vtep, int(vni), mac, ip)
         else:
             sys.exit(f"unknown probe: {mode}")
-    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
-        sys.exit(f"emulated EVPN check failed: {exc}")
+    except (KeyError, IndexError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        sys.exit(f"emulated EVPN check {' '.join(sys.argv[1:])} failed: {exc}")
