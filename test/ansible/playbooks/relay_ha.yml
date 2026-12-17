@@ -18,6 +18,9 @@
       {{ ha_speaker_pods | selectattr('spec.nodeName', 'equalto', hostvars['localhost'].ha_probe.resources[0].spec.nodeName) | first }}
     ha_stopped_relay: "{{ hostvars[inventory_hostname] }}"
     ha_survivor: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
+    # The TGW's address on each relay's point-to-point fabric link: the next hop
+    # for the appliance and kind prefixes behind it.
+    ha_tgw_next_hops: {relay-a: 10.44.44.9, relay-b: 10.44.44.13}
     ha_zero_loss: '(?:^|\s)0(?:[.]0+)?% packet loss(?:[,\s]|$)'
   tasks:
     - name: Verify each workload BFD session is up before disconnecting the relay
@@ -38,7 +41,7 @@
         - name: Verify BFD detects the lost relay at both appliances
           ansible.builtin.command: >-
             podman exec frr vtysh -c
-            "show bfd peer {{ ha_stopped_relay.tunnel.cloud_ip }} {{ 'multihop' if groups.get('cloud_infra', []) | length == 2 else '' }} json"
+            "show bfd peer {{ ha_stopped_relay.tunnel.cloud_ip }} {{ 'multihop' if hostvars[item].tunnel.type != 'wireguard' else '' }} json"
           delegate_to: "{{ item }}"
           loop: "{{ ha_appliances }}"
           register: lost_relay_bfd
@@ -188,7 +191,7 @@
 
         - name: Restore the relay routes through the TGW
           ansible.builtin.command: >-
-            ip route replace {{ item.cidr }} via {{ kind_gateway }}{{ item.src }}
+            ip route replace {{ item.cidr }} via {{ ha_tgw_next_hops[inventory_hostname] }}{{ item.src }}
           loop:
             - {cidr: "{{ workload_vpc_cidr }}", src: " src {{ private_ip }}"}
             - {cidr: 10.44.44.0/29, src: ""}

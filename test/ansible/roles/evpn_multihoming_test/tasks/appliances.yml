@@ -80,7 +80,7 @@
 - name: Verify the live BFD session to both relays
   ansible.builtin.command: >-
     podman exec frr vtysh -c
-    "show bfd peer {{ hostvars[item].tunnel.cloud_ip }} {{ 'multihop' if groups.get('cloud_infra', []) | length == 2 else '' }} json"
+    "show bfd peer {{ hostvars[item].tunnel.cloud_ip }} {{ 'multihop' if tunnel.type != 'wireguard' else '' }} json"
   register: bfd_peer
   changed_when: false
   retries: 20

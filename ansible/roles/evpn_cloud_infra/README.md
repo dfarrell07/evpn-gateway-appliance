@@ -28,7 +28,7 @@ pods on the Ansible controller into `cloud_workload`.
 With two relays, each relay peers with its workload peers over multihop BFD,
 sourcing the sessions from `private_ip` via the routed underlay. Configure BFD
 on each workload peer too, and allow UDP port 4784 between the relay and
-workload peers; the e2e kind setup renders the matching frr-k8s BFD profile.
+workload peers.
 
 ## Health checks
 
