@@ -20,6 +20,13 @@
       and no warning-only or restart option.
 
 - name: Exercise the EVPN prefix limit on one relay session
+  vars:
+    evpn_tests_peer: "{{ (evpn_tests_overflow.stdout | from_json)[evpn_tests_reset.vtep] }}"
+    evpn_tests_cease_ok: >-
+      {{ evpn_tests_overflow.rc == 0 and evpn_tests_peer.bgpState == 'Idle'
+         and evpn_tests_peer.get('prefixesConfigExceedMax') is true
+         and evpn_tests_peer.get('lastNotificationReason') == 'Cease/Maximum Number of Prefixes Reached'
+         and 'restartInTimerMsec' not in evpn_tests_peer }}
   block:
     # Restart the session so incoming routes cross the limit, as they would in service.
     # Lowering it on an Established peer only rechecks the routes already accepted.
@@ -35,29 +42,15 @@
       ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors {{ evpn_tests_reset.vtep }} json'
       register: evpn_tests_overflow
       changed_when: false
-      vars:
-        evpn_tests_peer: "{{ (evpn_tests_overflow.stdout | from_json)[evpn_tests_reset.vtep] }}"
-      until:
-        - evpn_tests_overflow.rc == 0
-        - evpn_tests_peer.bgpState == 'Idle'
-        - evpn_tests_peer.get('prefixesConfigExceedMax') is true
-        - evpn_tests_peer.get('lastNotificationReason') == 'Cease/Maximum Number of Prefixes Reached'
-        - "'restartInTimerMsec' not in evpn_tests_peer"
+      until: evpn_tests_cease_ok | bool
       retries: 30
       delay: 2
       # The assert below names which condition was unmet.
       ignore_errors: true
 
     - name: Require the maximum-prefix Cease with no restart timer, naming what was seen
-      vars:
-        evpn_tests_peer: "{{ (evpn_tests_overflow.stdout | from_json)[evpn_tests_reset.vtep] }}"
       ansible.builtin.assert:
-        that:
-          - evpn_tests_overflow.rc == 0
-          - evpn_tests_peer.bgpState == 'Idle'
-          - evpn_tests_peer.get('prefixesConfigExceedMax') is true
-          - evpn_tests_peer.get('lastNotificationReason') == 'Cease/Maximum Number of Prefixes Reached'
-          - "'restartInTimerMsec' not in evpn_tests_peer"
+        that: evpn_tests_cease_ok | bool
         fail_msg: >-
           {{ evpn_tests_reset.vtep }} did not stop on the maximum-prefix Cease: state {{ evpn_tests_peer.bgpState }},
           exceeded {{ evpn_tests_peer.get('prefixesConfigExceedMax') }}, last notification
@@ -70,15 +63,11 @@
 
   always:
     # An interrupted lowering step can leave the neighbor shut down.
-    - name: Make sure this neighbor is not shut down
+    - name: Make sure this neighbor is not shut down, restore the configured EVPN limit and clear only the affected session
       ansible.builtin.command: >-
         podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
-        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown'
-      changed_when: false
-
-    - name: Restore the configured EVPN limit and clear only the affected session
-      ansible.builtin.command: >-
-        {{ evpn_tests_evpn_config }} -c 'neighbor {{ evpn_tests_reset.vtep }} maximum-prefix {{ evpn_tests_max_prefix }}'
+        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown' -c 'address-family l2vpn evpn'
+        -c 'neighbor {{ evpn_tests_reset.vtep }} maximum-prefix {{ evpn_tests_max_prefix }}'
         -c 'end' -c 'clear bgp {{ evpn_tests_reset.vtep }}'
       changed_when: true
 
