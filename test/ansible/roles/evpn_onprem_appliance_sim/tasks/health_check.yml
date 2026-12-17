@@ -36,6 +36,12 @@
   changed_when: false
   when: tunnel.type | default('wireguard') == 'ipsec'
 
+- name: Confirm the VPC probes work from the VTEP before blocking both tunnels
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 2 -I {{ tunnel.onprem_ip }} {{ item }}"
+  loop: "{{ (groups['cloud_infra'] + groups['cloud_workload']) | map('extract', hostvars, 'private_ip') | list }}"
+  changed_when: false
+  when: tunnel.type | default('wireguard') == 'ipsec'
+
 # With both tunnels down, the policy rules must drop VPC-bound traffic instead of letting the default route send it
 # unencrypted. Block both AWS endpoints in both directions until BGP withdraws both VPC routes (hold time 30 s), ping
 # the relay and the workload VTEP from the VTEP address, and require that no packet to a VPC prefix leaves
