@@ -72,3 +72,6 @@
       ansible.builtin.assert:
         that: "(removed_vlan | string) not in _selfvlan.stdout.split()"
         fail_msg: "trunk-br still has stale self-VLAN {{ removed_vlan }} after removal: {{ _selfvlan.stdout }}"
+
+    - name: Check the pinned bridge MAC after a VNI was added
+      ansible.builtin.include_tasks: ../resources/verify_bridge_mac.yml

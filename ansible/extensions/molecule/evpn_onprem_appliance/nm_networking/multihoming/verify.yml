@@ -32,3 +32,8 @@
           - _bond['link-aggregation'].port == [evpn_trunk_interface]
           - "'ad_actor_system=02:65:67:61:00:01' in (_bond_options.stdout | lower).split(',')"
           - _svi['mac-address'] | lower == '02:00:5e:00:00:01'
+
+    - name: Check the pinned bridge MAC beside the anycast SVI MAC
+      ansible.builtin.include_tasks: ../resources/verify_bridge_mac.yml
+      vars:
+        evpn_test_svi_mac: 02:00:5e:00:00:01

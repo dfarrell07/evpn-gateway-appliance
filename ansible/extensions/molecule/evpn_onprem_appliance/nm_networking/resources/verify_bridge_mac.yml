@@ -1,0 +1,25 @@
+---
+# Shared verify tasks: trunk-br and every VXLAN port carry the MAC derived from evpn_bgp_ip (10.44.44.1), and each SVI carries
+# that MAC too unless evpn_test_svi_mac names another one (the multihoming anycast MAC). Without the pin, the bridge
+# takes its lowest port MAC, and the SVIs keep whichever MAC the bridge had when they were created.
+- name: Read the live interface MACs
+  ansible.builtin.command: nmstatectl show --json
+  register: _bridge_mac_state
+  changed_when: false
+
+- name: Assert the bridge, VXLAN and SVI MACs
+  vars:
+    # A literal, not the template's formula, so that a formula change fails here: the scenarios use evpn_bgp_ip 10.44.44.1.
+    _pinned: "02:ea:0a:2c:2c:01"
+    _name: "{{ 'trunk-br' if item[1] == 'bridge' else ('trunk.' ~ item[0].vlan if item[1] == 'svi' else 'vxlan' ~ (10000 + item[0].vlan)) }}"
+    _expected: "{{ evpn_test_svi_mac | default(_pinned) if item[1] == 'svi' else _pinned }}"
+    _found: >-
+      {{ (_bridge_mac_state.stdout | from_json).interfaces
+         | selectattr('name', 'equalto', _name)
+         | map(attribute='mac-address') | first | default('') | lower }}
+  ansible.builtin.assert:
+    that: _found == _expected
+    fail_msg: "{{ _name }} has MAC {{ _found or 'none' }}; expected {{ _expected }}"
+  loop: "{{ ([evpn_stretches[0]] | product(['bridge']) | list) + (evpn_stretches | product(['vxlan', 'svi']) | list) }}"
+  loop_control:
+    label: "{{ _name }}"
