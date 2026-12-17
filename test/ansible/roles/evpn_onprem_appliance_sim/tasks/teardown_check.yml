@@ -36,6 +36,13 @@
           - _ipsec_links.results | selectattr('stat.exists') | list | length == 0
         fail_msg: Appliance IPsec teardown left XFRM states, policies or interfaces behind.
 
+    # Before the retry checks below, which recreate ega-aws.conf.
+    - name: "TEARDOWN [onprem]: No VTEP interface, ega-* profile or AWS IPsec file remains"
+      ansible.builtin.include_tasks: ipsec_host_objects.yml
+      vars:
+        ipsec_host_objects_present: false
+      when: tunnel.type | default('wireguard') == 'ipsec'
+
     - name: "TEARDOWN [onprem]: Stop Libreswan"
       ansible.builtin.systemd:
         name: ipsec
