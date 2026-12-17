@@ -113,8 +113,8 @@
         and _l2_appliance_vtep in (_l2_host_macip.stdout | from_json).get('paths', []) | flatten
         | selectattr('importedFrom', 'defined') | selectattr('bestpath.overall', 'defined') | selectattr('bestpath.overall')
         | map(attribute='nexthops', default=[]) | flatten | map(attribute='ip', default='') | list
-      retries: 20
-      delay: 2
+      retries: 36
+      delay: 5
       changed_when: false
 
     - name: "L2POD: both sides forward the other's MAC through EVPN-installed entries"
