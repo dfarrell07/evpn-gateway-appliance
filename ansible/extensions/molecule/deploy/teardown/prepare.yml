@@ -59,6 +59,28 @@
         - nmcli connection up foreign-trunk-member
       changed_when: true
 
+    - name: Create the IPsec configuration directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - /etc/ipsec.d
+        - /etc/systemd/system/ipsec.service.d
+
+    # A host switched from IPsec still has these. The converge deploys WireGuard and must remove them.
+    - name: Leave the files of an earlier IPsec deploy
+      ansible.builtin.copy:
+        dest: "{{ item }}"
+        content: "# left by an earlier deploy\n"
+        mode: "0600"
+      loop:
+        - /etc/ipsec.d/ega-aws.conf
+        - /etc/ipsec.d/ega-aws.secrets
+        - /etc/ipsec.d/ega-aws.applied
+        - /etc/ipsec.d/ega-aws-link
+        - /etc/systemd/system/ipsec.service.d/ega-aws.conf
+
 - name: Prepare cached keys
   hosts: cloud_infra
   gather_facts: false
