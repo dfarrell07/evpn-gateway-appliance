@@ -21,7 +21,7 @@ kind_workloads:
   staging: {namespace: ega-evpn-staging, name: ega-test-staging}
 
 # The kind lane runs WireGuard on purpose. kind has no OpenShift Network to read the MTU from, so this
-# declares the CUDN's (test/ansible/roles/evpn_kind_workload/files/ega-evpn-cudn.yml), and the L2POD large-packet check asserts every
+# declares the CUDN's (test/ansible/roles/evpn_kind_workload/templates/cudn.yml.j2), and the L2POD large-packet check asserts every
 # workload pod's interface MTU equals it, so a pod MTU that dropped would not pass.
 evpn_preflight_accept_internet_mode_limits: true
 evpn_preflight_workload_mtu: 1300
