@@ -76,7 +76,7 @@ argument_specs:
             description: Address of the on-prem appliance's VTEP (with WireGuard, also its tunnel address); also the BGP router-id.
           cloud_ip:
             type: str
-            description: WireGuard tunnel address of the infra relay. IPsec uses the relay private_ip instead.
+            description: WireGuard tunnel address of the infra relay, or its BGP peer address with Direct Connect. IPsec uses the relay private_ip instead.
           port:
             type: int
             description: WireGuard listen port. Used as the endpoint port to the infra relay.
@@ -105,7 +105,7 @@ argument_specs:
         default: 10.128.0.0/16
         description: >-
           CIDR of the OCP pod network in the workload VPC; routed to the cloud
-          over the WireGuard tunnel (unused with IPsec). Override to match your cluster (OpenShift default is
+          over the WireGuard tunnel (unused with IPsec and Direct Connect). Override to match your cluster (OpenShift default is
           10.128.0.0/14).
       stretches:
         type: list
