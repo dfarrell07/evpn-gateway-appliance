@@ -1,0 +1,40 @@
+---
+# Read the WireGuard state of the host this runs on (the appliance or the relay) into wireguard_state: the SHA-256 of wg0.conf, the SHA-256 of
+# the private key in it (neither host has a separate key file), and the wg-quick@wg0 unit's
+# invocation and activation time. Only hashes leave the host; no key is printed. The hash tasks fail
+# before the rerun if the file is missing or has no key line, so a check that cannot see the key
+# cannot pass later.
+- name: Hash the WireGuard configuration and its private key
+  ansible.builtin.shell:
+    cmd: |
+      set -eo pipefail
+      grep -q '^PrivateKey = .' /etc/wireguard/wg0.conf
+      sha256sum < /etc/wireguard/wg0.conf | cut -d' ' -f1
+      sed -n 's/^PrivateKey = //p' /etc/wireguard/wg0.conf | sha256sum | cut -d' ' -f1
+    executable: /bin/bash
+  register: _wg_hashes
+  changed_when: false
+  become: true
+
+- name: Read the WireGuard unit's invocation
+  ansible.builtin.command: systemctl show -p ActiveState -p InvocationID -p ActiveEnterTimestamp wg-quick@wg0
+  register: _wg_unit
+  changed_when: false
+
+- name: Require a 64-character hash of each file and an active unit with an invocation
+  ansible.builtin.assert:
+    that:
+      - _wg_hashes.stdout_lines | length == 2
+      - _wg_hashes.stdout_lines | select('match', '^[0-9a-f]{64}$') | list | length == 2
+      - "'ActiveState=active' in _wg_unit.stdout_lines"
+      - _wg_unit.stdout is search('(?m)^InvocationID=[0-9a-f]{32}$')
+      - _wg_unit.stdout is search('(?m)^ActiveEnterTimestamp=.+$')
+    fail_msg: "The WireGuard state is unreadable: hashes {{ _wg_hashes.stdout_lines }}, unit {{ _wg_unit.stdout_lines }}."
+
+- name: Keep the WireGuard state
+  ansible.builtin.set_fact:
+    wireguard_state:
+      conf: "{{ _wg_hashes.stdout_lines[0] }}"
+      key: "{{ _wg_hashes.stdout_lines[1] }}"
+      invocation: "{{ _wg_unit.stdout | regex_search('(?m)^InvocationID=(\\S+)$', '\\1') | first }}"
+      entered: "{{ _wg_unit.stdout | regex_search('(?m)^ActiveEnterTimestamp=(.+)$', '\\1') | first }}"

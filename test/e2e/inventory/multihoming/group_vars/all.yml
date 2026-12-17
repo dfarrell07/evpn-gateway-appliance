@@ -18,4 +18,7 @@ evpn_bgp_workload_label: app=frr-k8s
 
 evpn_transport_type: direct-connect
 
+# The workload MTU the CUDN fixture renders (the same budget as the other inventories).
+evpn_preflight_workload_mtu: 1300
+
 evpn_bgp_workload_asn: 65200
