@@ -11,19 +11,23 @@
     - ../resources/deploy_vars.yml
   tasks:
     - name: Query the trunk interface
-      ansible.builtin.command: ip -o link show {{ evpn_trunk_interface }}
+      ansible.builtin.command: ip -j link show dev {{ evpn_trunk_interface }}
       register: _trunk
       changed_when: false
       failed_when: false
 
     - name: Trunk NIC is up and enslaved to trunk-br
       ansible.builtin.assert:
-        that: "'master trunk-br' in _trunk.stdout"
+        that:
+          - _trunk.rc == 0
+          - (_trunk.stdout | from_json | first).master | default('') == 'trunk-br'
+          - "'UP' in (_trunk.stdout | from_json | first).flags"
+          - "'LOWER_UP' in (_trunk.stdout | from_json | first).flags"
         fail_msg: "{{ evpn_trunk_interface }} is not enslaved to trunk-br: {{ _trunk.stdout or _trunk.stderr }}"
         success_msg: "{{ evpn_trunk_interface }} is enslaved to trunk-br"
 
     - name: Query each per-stretch VLAN SVI address
-      ansible.builtin.command: ip -4 -o addr show trunk.{{ item.vlan }}
+      ansible.builtin.command: ip -4 -j addr show dev trunk.{{ item.vlan }}
       loop: "{{ evpn_stretches }}"
       loop_control:
         label: "trunk.{{ item.vlan }}"
@@ -33,8 +37,18 @@
 
     - name: Each VLAN interface carries its SVI gateway
       ansible.builtin.assert:
-        that: "item.item.onprem_gateway in item.stdout"
-        fail_msg: "trunk.{{ item.item.vlan }} missing SVI {{ item.item.onprem_gateway }}: {{ item.stdout or item.stderr }}"
+        # The exact address and prefix: a substring match accepted 10.42.1.10 for 10.42.1.1
+        # and any prefix length, which drops the stretch's on-link route.
+        that:
+          - item.rc == 0
+          - (item.stdout | from_json | map(attribute='addr_info') | flatten | map(attribute='local') | list)
+            == [item.item.onprem_gateway]
+          - (item.stdout | from_json | map(attribute='addr_info') | flatten | map(attribute='prefixlen') | list)
+            == [item.item.subnet | ansible.utils.ipaddr('prefix') | int]
+        fail_msg: >-
+          trunk.{{ item.item.vlan }} must carry exactly
+          {{ item.item.onprem_gateway }}/{{ item.item.subnet | ansible.utils.ipaddr('prefix') }}:
+          {{ item.stdout or item.stderr }}
       loop: "{{ _svi.results }}"
       loop_control:
         label: "trunk.{{ item.item.vlan }}"
