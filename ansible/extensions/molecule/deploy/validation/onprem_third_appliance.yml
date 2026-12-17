@@ -1,0 +1,9 @@
+---
+# Added to onprem_inventory.yml with a second -i to exceed the appliance pair.
+all:
+  children:
+    onprem_appliances:
+      hosts:
+        appliance-c:
+          _onprem_ip: 10.44.44.9
+          _onprem_asn: 65046

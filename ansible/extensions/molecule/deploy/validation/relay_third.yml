@@ -1,0 +1,8 @@
+---
+# Added to relay_inventory.yml with a second -i to exceed the relay pair.
+all:
+  children:
+    cloud_infra:
+      hosts:
+        relay-c:
+          private_ip: 10.100.2.1

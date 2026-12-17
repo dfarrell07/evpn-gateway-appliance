@@ -25,4 +25,8 @@ all:
           private_ip: 10.100.0.1
         relay-b:
           private_ip: "{{ _relay_b_private_ip | default('10.100.1.1') }}"
+          bgp:
+            onprem_asn: 65044
+            infra_asn: "{{ _relay_b_infra_asn | default(65100) }}"
+            workload_asn: 65200
           tunnel: "{{ _relay_tunnel | combine({'cloud_ip': _relay_b_cloud_ip | default('10.44.44.3')}) }}"

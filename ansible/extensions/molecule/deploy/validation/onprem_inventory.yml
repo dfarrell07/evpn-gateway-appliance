@@ -1,0 +1,35 @@
+---
+# On-prem appliance pair for the product preflight. A single relay keeps the relay-pair assertions out of
+# the way, so each _onprem_test_* override reaches exactly one on-prem rule.
+all:
+  vars:
+    tunnel: "{{ _tunnel }}"
+    _tunnel:
+      type: "{{ _onprem_test_transport | default('direct-connect') }}"
+      onprem_ip: "{{ _onprem_ip | default('10.44.44.1') }}"
+      cloud_ip: 10.44.44.2
+      port: 51820
+    bgp: "{{ _bgp }}"
+    _bgp:
+      onprem_asn: "{{ _onprem_asn | default(65044) }}"
+      infra_asn: "{{ _infra_asn | default(65100) }}"
+      workload_asn: 65200
+    infra_relay_host: relay-a
+    trunk_interface: "{{ _onprem_test_trunk_interface | default('eth1') }}"
+    stretches: "{{ _onprem_test_stretches | default(_valid_stretches) }}"
+    _valid_stretches:
+      - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
+    evpn_onprem_appliance_ipsec: {}
+  children:
+    onprem_appliances:
+      hosts:
+        appliance-a:
+        appliance-b:
+          _onprem_ip: "{{ _onprem_test_peer_ip | default('10.44.44.5') }}"
+          _onprem_asn: "{{ _onprem_test_peer_asn | default(65045) }}"
+          # The peer's own ASNs must stay distinct, so only the appliance under test sees the collision.
+          _infra_asn: "{{ _onprem_test_peer_infra_asn | default(65100) }}"
+    cloud_infra:
+      hosts:
+        relay-a:
+          private_ip: 10.100.0.1
