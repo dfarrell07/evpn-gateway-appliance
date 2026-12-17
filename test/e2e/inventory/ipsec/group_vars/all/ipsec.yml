@@ -16,3 +16,5 @@ evpn_preflight_workload_mtu: 1300
 monitoring:
   node_exporter: true
   frr_exporter: true
+# The workload side exists at deploy time, so the strict standalone health check asserts its routes.
+evpn_health_check_workload: true
