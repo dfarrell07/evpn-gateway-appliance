@@ -91,7 +91,7 @@
       ansible.builtin.debug:
         msg: EGA_RESULT=prefix-limit
 
-- name: Withdraw and relearn one simulated on-prem host
+- name: Withdraw, relearn and move one simulated on-prem host
   hosts: onprem
   gather_facts: false
   become: true
@@ -102,6 +102,14 @@
     evpn_tests_mac: "{{ evpn_tests_vm_link.address }}"
     evpn_tests_ip: "{{ evpn_tests_vm_link.addr_info | selectattr('family', 'equalto', 'inet') | map(attribute='local') | first }}"
   tasks:
+    # It answers for the simulated host's address, so it has to go before anything learns that address.
+    - name: Remove a host namespace that an interrupted run left behind
+      ansible.builtin.command: ip netns del ega-move-{{ evpn_tests_vni }}
+      delegate_to: "{{ groups['cloud_workload'] | first }}"
+      register: evpn_tests_stale
+      failed_when: false
+      changed_when: evpn_tests_stale.rc == 0
+
     - name: Exercise removal of the host behind the trunk
       ansible.builtin.import_role:
         name: network.evpn_gateway_test.evpn_tests
@@ -110,3 +118,12 @@
     - name: Record the required result
       ansible.builtin.debug:
         msg: EGA_RESULT=host-withdrawal
+
+    - name: Move the restored MAC/IP between VTEPs
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: mobility
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=mac-move
