@@ -180,6 +180,26 @@
         expect: must belong to tunnel.network_cidr
         vars:
           tunnel: {type: wireguard, port: 51820, onprem_ip: 10.99.99.1, cloud_ip: 10.99.99.2}
+      - description: a Direct Connect BGP peer address carrying a prefix
+        expect: tunnel.cloud_ip must be a plain IPv4 address different from tunnel.onprem_ip
+        vars:
+          tunnel: {type: direct-connect, onprem_ip: 10.44.44.1, cloud_ip: 10.44.44.2/24}
+      - description: a Direct Connect BGP peer equal to the appliance address
+        expect: tunnel.cloud_ip must be a plain IPv4 address different from tunnel.onprem_ip
+        vars:
+          tunnel: {type: direct-connect, onprem_ip: 10.44.44.1, cloud_ip: 10.44.44.1}
+      - description: an infra VPC CIDR that is the default route
+        expect: infra_vpc_cidr must be a canonical IPv4 network other than the default route
+        vars:
+          infra_vpc_cidr: 0.0.0.0/0
+      - description: a workload VPC CIDR with host bits set
+        expect: workload_vpc_cidr must be a canonical IPv4 network
+        vars:
+          workload_vpc_cidr: 10.200.0.1/16
+      - description: an IPv6 pod network CIDR
+        expect: ocp_pod_network_cidr must be a canonical IPv4 network
+        vars:
+          ocp_pod_network_cidr: fd00::/48
       - description: WireGuard port zero
         expect: UDP port between 1 and 65535
         vars:

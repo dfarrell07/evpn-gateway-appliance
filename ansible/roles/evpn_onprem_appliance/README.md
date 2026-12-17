@@ -21,7 +21,10 @@ left unset — only override them if your VPC/pod-network CIDRs differ.
 - `tunnel.onprem_ip` must be an IPv4 address without a prefix inside `tunnel.network_cidr`
   (default `10.44.44.0/24`).
 - WireGuard also requires `tunnel.cloud_ip`, a distinct IPv4 address without a prefix inside
-  `tunnel.network_cidr`, and `tunnel.port` in 1-65535; other transports do not use them.
+  `tunnel.network_cidr`, and `tunnel.port` in 1-65535. Direct Connect requires `tunnel.cloud_ip`, its
+  BGP peer, as a distinct IPv4 address without a prefix. IPsec uses neither.
+- `infra_vpc_cidr`, `workload_vpc_cidr` and `ocp_pod_network_cidr` must be canonical IPv4 networks
+  other than the default route.
 
 ## Preflight checks
 

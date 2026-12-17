@@ -12,6 +12,9 @@
         tunnel: "{{ _case.vars.tunnel | default(_valid.tunnel) }}"
         bgp: "{{ _case.vars.bgp | default(_valid.bgp) }}"
         stretches: "{{ _case.vars.stretches | default(_valid.stretches) }}"
+        infra_vpc_cidr: "{{ _case.vars.infra_vpc_cidr | default('10.100.0.0/16') }}"
+        workload_vpc_cidr: "{{ _case.vars.workload_vpc_cidr | default('10.200.0.0/16') }}"
+        ocp_pod_network_cidr: "{{ _case.vars.ocp_pod_network_cidr | default('10.128.0.0/16') }}"
 
     - name: "Fail when the role accepted {{ _case.description }}"
       ansible.builtin.fail:
