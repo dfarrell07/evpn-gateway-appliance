@@ -54,9 +54,15 @@ interfaces: []
       port:
         - {{ evpn_trunk_interface }}
 {% endif %}
+{# A bridge without a set MAC takes its lowest port MAC, so adding a VNI can change it. The SVIs keep the MAC they
+   were created with, and FRR keeps advertising that one as the gateway's. One MAC derived from evpn_bgp_ip, set
+   on the bridge and every VXLAN port, stays the same across VNI changes and reboots. #}
+{% set _octets = evpn_bgp_ip.split('.') | map('int') | list %}
+{% set _bridge_mac = '02:ea:%02x:%02x:%02x:%02x' | format(_octets[0], _octets[1], _octets[2], _octets[3]) %}
   - name: trunk-br
     type: linux-bridge
     state: up
+    mac-address: {{ _bridge_mac }}
     profile-name: ega-bridge-trunk
     ipv4: {enabled: false}
     ipv6: {enabled: false}
@@ -98,6 +104,7 @@ interfaces: []
     type: vxlan
     state: up
     profile-name: ega-vxlan-{{ vni }}
+    mac-address: {{ _bridge_mac }}
     vxlan: {id: {{ vni }}, local: {{ evpn_bgp_ip }}, destination-port: 4789, learning: false}
 {% endfor %}
 {% endif %}
