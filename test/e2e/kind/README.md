@@ -44,9 +44,15 @@ fragments, not that production nodes forward them.
 `network.evpn_gateway_test.kind_day2` then adds VLAN 200 (staging, `10.42.2.0/24`, VNI 10200)
 to the staged inventory, the simulated on-prem side and a new primary CUDN, and the harness
 reruns the shipped deploy playbook. `evpn_routes` runs again for both stretches, then
-`kind_day2_verify` puts a pod on each stretch and repeats the checks above for staging. Each
-simulated host's broadcast must reach every node on its own VNI only, and each pod's broadcast
-its own simulated host only. It does not measure loss during the rerun.
+`kind_day2_verify` puts a pod on each and repeats the checks above for staging. Each simulated
+host's broadcast must reach every node on its own VNI only, and each pod's broadcast its own
+simulated host only. It does not measure loss during the rerun. The rerun runs from a new
+execution environment and must leave the WireGuard state of the appliance, and the private key of the relay, alone: `kind_day2` records,
+on each, the SHA-256 of `/etc/wireguard/wg0.conf`, the SHA-256 of the private key in it and the
+`wg-quick@wg0` unit's `InvocationID` and `ActiveEnterTimestamp` (no key is printed), and
+`kind_day2_verify` fails if any differs on the appliance, which a key rotation, a rewritten config or a tunnel
+restart would cause, and if the relay's key differs: the relay's config lists the stretches in
+`AllowedIPs`, so the staging stretch rewrites it and restarts its unit by design.
 
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls

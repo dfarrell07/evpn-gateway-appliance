@@ -34,16 +34,19 @@ export CONTAINERLAB_RUNTIME="podman"
 # Run a collection playbook from the execution environment, the same artifact AAP runs.
 # Launch it as a sibling on the host runtime through the mounted socket. run.sh mounts
 # the work dir at the same path here and on the host so the EE can bind the staged files.
+# A fresh container per playbook would lose the keys the collection caches in its .wg-keys directory, so a later deploy
+# would rotate them; a directory under the work dir keeps them for the scenario, as a controller's retained cache does.
 ee_playbook() {
 	local pb="$1"
+	mkdir -p "${EGA_WORK_DIR}/wg-keys"
 	echo ">> ansible-playbook ${pb} (via execution environment: $EGA_EE_IMAGE)"
 	podman-remote --url "unix://${EGA_RUNTIME_SOCK}" run --rm --net=host --user 0 \
 		-v "${EGA_WORK_DIR}:${EGA_WORK_DIR}:Z" \
+		-v "${EGA_WORK_DIR}/wg-keys:/usr/share/ansible/collections/ansible_collections/network/evpn_gateway/.wg-keys:Z" \
 		-e ANSIBLE_HOST_KEY_CHECKING=False \
 		-e ANSIBLE_HOST_PATTERN_MISMATCH=error \
 		-e "ANSIBLE_PRIVATE_KEY_FILE=${ssh_key}" \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
-		-e EGA_TEST_PASS \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
 		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" \
@@ -232,9 +235,6 @@ run_scenario() (
 	cp -rL "$inventory_src" "${lab_dir}/inventory"
 
 	# Each scenario owns its ordered setup, deploy and validation playbooks.
-	# All execution environments in this run share one ID, including in a retained lab.
-	read -r EGA_TEST_PASS </proc/sys/kernel/random/uuid
-	export EGA_TEST_PASS
 	next_result=0
 	for playbook in "${playbooks[@]}"; do
 		# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
