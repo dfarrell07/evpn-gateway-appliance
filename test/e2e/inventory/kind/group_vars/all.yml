@@ -15,6 +15,10 @@ evpn_stretches:
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
 
+# Workload pod per stretch, on that stretch's primary CUDN ega-evpn-<name>.
+kind_workloads:
+  production: {namespace: ega-evpn, name: ega-test-workload}
+
 # The kind lane runs WireGuard on purpose. kind has no OpenShift Network to read the MTU from, so this
 # declares the CUDN's (test/ansible/roles/evpn_kind_workload/files/ega-evpn-cudn.yml), and the L2POD large-packet check asserts every
 # workload pod's interface MTU equals it, so a pod MTU that dropped would not pass.
