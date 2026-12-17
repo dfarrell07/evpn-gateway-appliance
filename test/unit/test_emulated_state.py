@@ -64,5 +64,62 @@ class SessionDownTest(unittest.TestCase):
                                          "relay", LOCAL, REMOTE, "cloud", STRETCHES, WORKLOAD_GATEWAY_IPS)
 
 
+MAC, IP = "02:00:00:00:00:aa", "10.42.1.50"
+LEARNED = {"paths": [{"valid": True, "nexthops": [{"ip": REMOTE}]}]}
+FLOOD = row(mac="00:00:00:00:00:00", dst=REMOTE)
+
+
+def host_rib(*prefixes):
+    routes = {f"[3]:[0]:[32]:[{REMOTE}]": LEARNED, **{prefix: LEARNED for prefix in prefixes}}
+    return {f"{REMOTE}:{VNI}": routes}
+
+
+BINDING = f"[2]:[0]:[48]:[{MAC}]:[32]:[{IP}]"
+HOST_FDB = [FLOOD,
+            row(mac=MAC, dst=REMOTE, flags=["self", "extern_learn"]),
+            {"ifname": f"vxlan{VNI}", "mac": MAC, "master": f"br-vni{VNI}", "flags": ["master", "extern_learn"]}]
+HOST_NEIGHBOR = [{"dst": IP, "lladdr": MAC, "extern_learn": None}]
+
+
+def host(state, rib_routes, fdb, neighbors):
+    emulated_state.check_host(host_rib(*rib_routes), fdb, neighbors, state, REMOTE, VNI, MAC, IP)
+
+
+class HostTest(unittest.TestCase):
+    def test_present_with_route_fdb_and_neighbor_passes(self):
+        host("present", [BINDING], HOST_FDB, HOST_NEIGHBOR)
+
+    def test_absent_with_only_the_flood_entry_passes(self):
+        host("absent", [], [FLOOD], [])
+
+    def test_absent_fails_while_the_route_remains(self):
+        with self.assertRaisesRegex(ValueError, "still has routes"):
+            host("absent", [BINDING], [FLOOD], [])
+
+    def test_absent_fails_while_the_kernel_neighbor_remains(self):
+        with self.assertRaisesRegex(ValueError, "kernel neighbors"):
+            host("absent", [], [FLOOD], HOST_NEIGHBOR)
+
+    def test_absent_fails_without_the_flood_entry(self):
+        with self.assertRaisesRegex(ValueError, "missing IMET or vxlan10100 flood entry"):
+            host("absent", [], [], [])
+
+    def test_present_fails_without_the_route(self):
+        with self.assertRaisesRegex(ValueError, "missing Type-2"):
+            host("present", [], HOST_FDB, HOST_NEIGHBOR)
+
+    def test_present_fails_without_the_bridge_entry(self):
+        with self.assertRaisesRegex(ValueError, "missing bridge or VXLAN entry"):
+            host("present", [BINDING], HOST_FDB[:2], HOST_NEIGHBOR)
+
+    def test_present_fails_without_the_kernel_neighbor(self):
+        with self.assertRaisesRegex(ValueError, "missing kernel neighbor"):
+            host("present", [BINDING], HOST_FDB, [])
+
+    def test_an_unknown_state_fails(self):
+        with self.assertRaisesRegex(ValueError, "unknown host state"):
+            host("gone", [], [FLOOD], [])
+
+
 if __name__ == "__main__":
     unittest.main()
