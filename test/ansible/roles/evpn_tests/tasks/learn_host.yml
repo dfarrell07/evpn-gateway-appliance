@@ -1,0 +1,13 @@
+---
+- name: Resolve the host from the appliance SVI so zebra learns its MAC and IP
+  ansible.builtin.command: ping -I trunk.{{ evpn_tests_stretch.vlan }} -c 1 -W 1 {{ evpn_tests_ip }}
+  register: evpn_tests_local_ping
+  changed_when: false
+  until: evpn_tests_local_ping.rc == 0
+  retries: 5
+  delay: 1
+
+- name: Wait for the workload to learn the host binding and program the FDB
+  ansible.builtin.import_tasks: host_state.yml
+  vars:
+    evpn_tests_host_state: present
