@@ -25,6 +25,11 @@ and let the role discover them: `frr_kubernetes_namespace` and
 `frr_kubernetes_label` must then be set, and the role reads running frr-k8s
 pods on the Ansible controller into `cloud_workload`.
 
+With two relays, each relay peers with its workload peers over multihop BFD,
+sourcing the sessions from `private_ip` via the routed underlay. Configure BFD
+on each workload peer too, and allow UDP port 4784 between the relay and
+workload peers.
+
 ## Health checks
 
 Use `tasks_from: health_check` to check an already configured relay without
