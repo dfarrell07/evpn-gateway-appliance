@@ -57,6 +57,7 @@ ee_playbook() {
 		-e ANSIBLE_HOST_PATTERN_MISMATCH=error \
 		-e "ANSIBLE_PRIVATE_KEY_FILE=${ssh_key}" \
 		-e "KUBECONFIG=${EGA_WORK_DIR}/kubeconfig" \
+		-e EGA_TEST_PASS \
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
 		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" \
@@ -230,6 +231,9 @@ run_scenario() (
 
 	for ((pass = 1; pass <= repeat; pass++)); do
 		[ "$repeat" = 1 ] || echo ">> scenario ${scenario}: pass ${pass} of ${repeat}"
+		# All execution environments in this pass share one ID, including in a retained lab.
+		read -r EGA_TEST_PASS </proc/sys/kernel/random/uuid
+		export EGA_TEST_PASS
 		next_result=0
 		for playbook in "${playbooks[@]}"; do
 			# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
