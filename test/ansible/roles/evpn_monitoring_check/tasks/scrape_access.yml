@@ -95,7 +95,7 @@
     - name: Check the exporters stopped with the firewall
       ansible.builtin.assert:
         that:
-          - _evpn_monitoring_check_without_fw.stdout_lines | select('equalto', 'active') | list | length == 0
+          - _evpn_monitoring_check_without_fw.stdout_lines == ['inactive', 'inactive']
         fail_msg: "An exporter kept running without its firewall: {{ _evpn_monitoring_check_without_fw.stdout_lines }}"
         quiet: true
 
