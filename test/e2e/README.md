@@ -450,5 +450,6 @@ also checks each marker in the output of its own playbook invocation.
 - Internet-mode MTU enforcement and MSS clamping: the roles implement no nftables/MSS
   tasks today; the assertions land under CORENET-7514, which implements the clamp. This
   lane provides the internet-mode (WireGuard) topology hook.
-- VNI isolation: the appliance currently routes between tenant subnets; the isolation
-  test will be authored as `xfail` pending an isolation-model decision.
+- Routed isolation between stretch subnets awaits an isolation-model decision. The kind
+  scenario's day 2 checks on-link isolation: each broadcast must reach its own stretch and
+  no copy the other.
