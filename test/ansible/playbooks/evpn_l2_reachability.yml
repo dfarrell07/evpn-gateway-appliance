@@ -8,6 +8,8 @@
   hosts: localhost
   gather_facts: false
   become: false
+  vars:
+    l2_stretch: "{{ stretches[0] }}"
   tasks:
     - name: Check workload reachability
       # Creation is inside the block so even a failed creation runs the always-cleanup.

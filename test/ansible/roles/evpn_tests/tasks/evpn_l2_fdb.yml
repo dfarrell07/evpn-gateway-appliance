@@ -7,10 +7,10 @@
 # entry learned from traffic fails the check.
 - name: "L2POD [onprem]: the appliance forwards the pod's MAC to the pod's node, learning nothing"
   vars:
-    _fdb: "{{ _l2_appliance_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', evpn_kind_workload_pod_mac) }}"
+    _fdb: "{{ _l2_appliance_fdb.stdout | from_json | selectattr('mac', 'defined') | selectattr('mac', '==', _l2_pod.mac) }}"
     _bridge: >-
       {{ _fdb | selectattr('master', 'defined') | selectattr('master', '==', 'trunk-br')
-         | selectattr('vlan', 'defined') | selectattr('vlan', '==', stretches[0].vlan) | list }}
+         | selectattr('vlan', 'defined') | selectattr('vlan', '==', l2_stretch.vlan) | list }}
   ansible.builtin.command: bridge -j fdb show brport vxlan{{ _l2_vni }}
   register: _l2_appliance_fdb
   until: >-
