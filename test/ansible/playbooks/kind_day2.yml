@@ -1,12 +1,13 @@
 ---
 # Kind scenario, day 2: add a staging stretch (VLAN 200, VNI 10200) to the staged
 # inventory, the simulated on-prem side and the cluster. The harness then reruns
-# network.evpn_gateway.deploy, and network.evpn_gateway_test.kind_day2_verify checks traffic on the new stretch.
+# network.evpn_gateway.deploy, and network.evpn_gateway_test.kind_day2_verify checks both stretches.
 #
 # evpn_multi_vni_day2.yml (in #61) also adds a stretch on day 2 and reruns the deploy, in the
 # multi-VLAN scenario, and proves route targets, MAC tables and reachability per UDN. This one
-# starts from the kind scenario's single stretch and checks that the simulated host and a pod on
-# the new stretch exchange traffic.
+# starts from the kind scenario's single stretch and, which that one does not, requires the
+# WireGuard state of the appliance (the relay's private key only: its config lists the stretches) to be
+# the same after the rerun, and the simulated host and a pod on the new stretch to exchange traffic.
 - name: Add the staging stretch to the lab and its inventory
   hosts: onprem_appliances
   gather_facts: false
@@ -84,3 +85,42 @@
           status: "True"
         wait_timeout: 180
       delegate_to: localhost
+
+# The harness reruns the deploy next, from a new execution environment. The rerun changes nothing on
+# either end of the tunnel, so kind_day2_verify requires each end's state to be the same afterwards. The
+# relay is read too: a rerun that restarted only its side would otherwise pass.
+- name: Keep both WireGuard endpoints' state for the check after the rerun
+  hosts: onprem_appliances:cloud_infra
+  gather_facts: false
+  vars:
+    _wg_pass: "{{ lookup('ansible.builtin.env', 'EGA_TEST_PASS') }}"
+    _wg_baseline: /run/ega-e2e-wireguard-before.json
+  tasks:
+    - name: Require a test pass ID from the harness
+      ansible.builtin.assert:
+        that: _wg_pass is match('^[0-9a-f-]{36}$')
+
+    - name: Check for a retained baseline
+      ansible.builtin.stat:
+        path: "{{ _wg_baseline }}"
+      register: _wg_baseline_stat
+
+    - name: Read the retained baseline if present
+      ansible.builtin.slurp:
+        src: "{{ _wg_baseline }}"
+      register: _wg_retained
+      when: _wg_baseline_stat.stat.exists
+
+    - name: Record the baseline unless this pass already has one
+      when: _wg_retained.content is not defined or (_wg_retained.content | b64decode | from_json).get('pass_id') != _wg_pass
+      block:
+        - name: Read the WireGuard state before the rerun
+          ansible.builtin.include_role:
+            name: network.evpn_gateway_test.evpn_tests
+            tasks_from: wireguard_state
+
+        - name: Keep the hashes and the unit invocation for this pass
+          ansible.builtin.copy:
+            content: "{{ {'pass_id': _wg_pass, 'state': wireguard_state} | to_json }}"
+            dest: "{{ _wg_baseline }}"
+            mode: "0600"
