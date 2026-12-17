@@ -41,6 +41,12 @@ own setting. Its replies are not checked. Known gap (CORENET-7514): the cleared 
 from a production node's, which is not tested, so the check shows the forwarding path carries
 fragments, not that production nodes forward them.
 
+`network.evpn_gateway_test.kind_day2` then adds VLAN 200 (staging, `10.42.2.0/24`, VNI 10200)
+to the staged inventory, the simulated on-prem side and a new primary CUDN, and the harness
+reruns the shipped deploy playbook. `evpn_routes` runs again for both stretches, then
+`kind_day2_verify` puts a pod on staging and repeats the checks above for it. It does not
+measure loss during the rerun.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir> <cluster-name> <relay_ips>` here, deriving
