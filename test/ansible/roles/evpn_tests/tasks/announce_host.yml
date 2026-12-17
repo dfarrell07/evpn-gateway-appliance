@@ -1,0 +1,19 @@
+---
+# A first ARP can move the MAC while the new SVI still has the old, externally
+# learned neighbor. Solicit again after withdrawal until zebra learns the IP locally.
+- name: Activate the host and learn its MAC/IP on the new local gateway
+  ansible.builtin.shell: |
+    set -eu
+    {{ evpn_tests_new.activate }}
+    ip netns exec {{ evpn_tests_new.ns }} arping -q -c 1 -w 2 -I eth0 {{ evpn_tests_new.gateway }}
+    podman exec frr vtysh -c 'show evpn arp-cache vni {{ evpn_tests_vni }} ip {{ evpn_tests_ip }} json'
+  delegate_to: "{{ evpn_tests_new.host }}"
+  register: evpn_tests_announcement
+  changed_when: true
+  vars:
+    evpn_tests_neighbor: "{{ evpn_tests_announcement.stdout | from_json }}"
+  until:
+    - evpn_tests_announcement.rc == 0 and evpn_tests_announcement.stdout | trim | length > 0
+    - evpn_tests_neighbor.get('type') == 'local' and evpn_tests_neighbor.get('state') == 'active' and evpn_tests_neighbor.get('mac') == evpn_tests_mac
+  retries: 10
+  delay: 1
