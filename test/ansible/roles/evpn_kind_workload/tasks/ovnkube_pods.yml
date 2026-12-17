@@ -1,0 +1,24 @@
+---
+# Find the host-network ovnkube-node pod on each kind node: evpn_kind_workload_ovn_pods is their names. Waits until there is
+# exactly one running pod, not being deleted, on every node of kind_nodes, so a node whose pod is restarting cannot
+# drop out of a check that runs inside the pods. Runs once, on localhost.
+- name: Find the ovnkube-node pod on every kind node
+  vars:
+    _ovn_pod_list: "{{ _kind_ovn_read.resources | default([]) | rejectattr('metadata.deletionTimestamp', 'defined') }}"
+  delegate_to: localhost
+  run_once: true
+  block:
+    - name: Wait for one running ovnkube-node pod per kind node
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: ovn-kubernetes
+        label_selectors: [app=ovnkube-node]
+        field_selectors: [status.phase=Running]
+      register: _kind_ovn_read
+      until: _ovn_pod_list | map(attribute='spec.nodeName') | sort == kind_nodes | sort
+      retries: 36
+      delay: 5
+
+    - name: Record the ovnkube-node pods
+      ansible.builtin.set_fact:
+        evpn_kind_workload_ovn_pods: "{{ _ovn_pod_list | map(attribute='metadata.name') | list }}"
