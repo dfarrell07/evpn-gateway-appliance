@@ -99,3 +99,6 @@
       ansible.builtin.assert:
         that: _orphan.rc != 0
         fail_msg: "br-vni19999 is still present — the stale orphan was not pruned"
+
+    - name: Check the pinned bridge MAC
+      ansible.builtin.include_tasks: ../resources/verify_bridge_mac.yml
