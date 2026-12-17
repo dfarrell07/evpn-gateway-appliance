@@ -19,10 +19,13 @@ Define one relay or a routed relay pair in `cloud_infra`.
 - BGP ASNs must be in 1-4294967295. Each relay's ASN must differ from the appliance
   and workload ASNs, which must also differ. The two relays may share an ASN or use different ASNs.
 - `evpn_bgp_max_prefix` must be in 1-4294967295 (default `1000`).
-- `evpn_bgp_ip` must be an IPv4 address without a prefix.
+- `evpn_bgp_ip` must be an IPv4 address without a prefix, distinct between the appliance and each
+  relay.
 - WireGuard requires `evpn_wireguard_tunnel_ip` with an IPv4 interface prefix; its address must equal
   `evpn_bgp_ip`. Set the relay's distinct `evpn_wireguard_tunnel_ip`, explicit outer
   `evpn_wireguard_endpoint_ip`, and shared `evpn_wireguard_port` in 1-65535. `ansible_host` is management only.
+- `evpn_aws_infra_vpc_cidr` and `evpn_aws_workload_vpc_cidr` must be canonical IPv4 networks other
+  than the default route.
 
 ## Preflight checks
 

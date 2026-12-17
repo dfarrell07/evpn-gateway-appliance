@@ -17,6 +17,9 @@
         evpn_wireguard_port: '{{ _case.vars.evpn_wireguard_port | default(51820) }}'
         evpn_wireguard_tunnel_ip: '{{ _case.vars.evpn_wireguard_tunnel_ip | default(_valid.evpn_wireguard_tunnel_ip) }}'
         evpn_bgp_max_prefix: '{{ _case.vars.evpn_bgp_max_prefix | default(1000) }}'
+        evpn_aws_infra_vpc_cidr: "{{ _case.vars.evpn_aws_infra_vpc_cidr | default('10.100.0.0/16') }}"
+        evpn_aws_workload_vpc_cidr: "{{ _case.vars.evpn_aws_workload_vpc_cidr | default('10.200.0.0/16') }}"
+
     - name: "Fail when the role accepted {{ _case.description }}"
       ansible.builtin.fail:
         msg: "The role accepted {{ _case.description }} instead of failing before any host change."
