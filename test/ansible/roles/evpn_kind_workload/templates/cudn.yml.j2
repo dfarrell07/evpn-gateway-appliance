@@ -1,0 +1,32 @@
+# Primary L2 CUDN of the stretch l2_stretch, on its subnet; VNI 10000 + VLAN matches the VLAN on the appliance.
+apiVersion: k8s.ovn.org/v1
+kind: ClusterUserDefinedNetwork
+metadata:
+  name: ega-evpn-{{ l2_stretch.name }}
+  labels:
+    evpn: enabled
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ kind_workloads[l2_stretch.name].namespace }}
+  network:
+    topology: Layer2
+    layer2:
+      role: Primary
+      # Within the transport's budget; the kind inventory declares it (evpn_preflight_workload_mtu).
+      mtu: {{ evpn_preflight_workload_mtu | int }}
+      subnets:
+        - {{ l2_stretch.subnet }}
+      # The appliance's gateway address and the simulated host behind it. OVN keeps its gateway in .240/28.
+      reservedSubnets:
+        - {{ l2_stretch.onprem_gateway }}/32
+        - {{ l2_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(evpn_onprem_appliance_sim_vm_host | default(10) | int) }}/32
+      infrastructureSubnets:
+        - {{ l2_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(240) }}/28
+      defaultGatewayIPs:
+        - {{ l2_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(254) }}
+    transport: EVPN
+    evpn:
+      vtep: ega-vtep
+      macVRF:
+        vni: {{ 10000 + l2_stretch.vlan }}
