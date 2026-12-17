@@ -16,6 +16,17 @@
     - surviving_vtep in (segment.vteps | default([]) | map(attribute='vtep') | list)
 
 - name: Verify the workload learns the restored appliance's Ethernet A-D route
+  vars:
+    ead_rd: "{{ failed_vtep }}:10100"
+    ead_table: "{{ evpn_multihoming_test_restored_ead.stdout | from_json }}"
+    # The per-VNI route of this segment by its NLRI ([1]:[EthTag 0]:[ESI]:...), with a valid, non-stale path. The
+    # routes sit under their RD or beside an "rd" key at the top.
+    ead_paths: >-
+      {{ (ead_table.get(ead_rd) if ead_table.get(ead_rd) is mapping else ead_table) | dict2items
+         | selectattr('key', 'match', ('[1]:[0]:[' ~ esi ~ ']:') | regex_escape)
+         | map(attribute='value.paths') | flatten
+         | selectattr('valid', 'defined') | selectattr('valid')
+         | rejectattr('stale', 'defined') | rejectattr('removed', 'defined') | list }}
   kubernetes.core.k8s_exec:
     namespace: "{{ workload_speaker.metadata.namespace }}"
     pod: "{{ workload_speaker.metadata.name }}"
@@ -25,7 +36,7 @@
   changed_when: false
   retries: 20
   delay: 2
-  until: evpn_multihoming_test_restored_ead.rc == 0 and esi in evpn_multihoming_test_restored_ead.stdout
+  until: evpn_multihoming_test_restored_ead.rc == 0 and ead_paths | length > 0
 
 - name: Verify the recovered overlay delivers every ping
   kubernetes.core.k8s_exec:
