@@ -60,16 +60,56 @@ def check_session(neighbors, rib, fdb, state, route_state, peer, local, remote, 
             raise ValueError(f"{rd}: missing gateway Type-2 for {gateway} via {remote}")
 
 
+def check_host(rib, fdb, neighbors, state, vtep, vni, mac, ip):
+    rd = f"{vtep}:{vni}"
+    routes = rib.get(rd, {})
+    imet = f"[3]:[0]:[32]:[{vtep}]"
+    port = f"vxlan{vni}"
+    rows = [row for row in fdb if row["ifname"] == port]
+    to_vtep = [row for row in rows if "self" in row["flags"] and row.get("dst") == vtep]
+    if imet not in routes or not learned(routes[imet], vtep) or not any(row["mac"] == "00:00:00:00:00:00" for row in to_vtep):
+        raise ValueError(f"{rd}: missing IMET or {port} flood entry to {vtep}")
+
+    mac_prefix = f"[2]:[0]:[48]:[{mac}]"
+    host_routes = [prefix for prefix in routes if prefix.startswith(mac_prefix)]
+    host_rows = [row for row in rows if row["mac"] == mac]
+    # Zebra programs the remote host's binding into the kernel as an externally learned neighbor on the SVI.
+    # `ip -j neigh` reports extern_learn as a top-level key (null when set), unlike the flags list of `bridge -j fdb`.
+    host_neighbors = [row for row in neighbors if row.get("dst") == ip
+                      and ("extern_learn" in row or "extern_learn" in row.get("flags", []))]
+    if state == "absent":
+        if host_routes or host_rows or host_neighbors:
+            raise ValueError(f"{rd}: {mac} still has routes {host_routes}, FDB rows {host_rows} "
+                             f"or kernel neighbors {host_neighbors}")
+    elif state == "present":
+        binding = f"{mac_prefix}:[32]:[{ip}]"
+        if binding not in routes or not learned(routes[binding], vtep):
+            raise ValueError(f"{rd}: missing Type-2 for {mac}/{ip} via {vtep}")
+        vxlan_entry = any(row["mac"] == mac and "extern_learn" in row["flags"] for row in to_vtep)
+        bridge_entry = any(row.get("master") == f"br-vni{vni}" and row.get("vlan", 0) == 0
+                           and "extern_learn" in row["flags"] for row in host_rows)
+        if not vxlan_entry or not bridge_entry:
+            raise ValueError(f"{port}: missing bridge or VXLAN entry for {mac} via {vtep}: {host_rows}")
+        if not any(row.get("lladdr") == mac for row in host_neighbors):
+            raise ValueError(f"br-vni{vni}: missing kernel neighbor {ip} at {mac}: {neighbors}")
+    else:
+        raise ValueError(f"unknown host state: {state}")
+
+
 if __name__ == "__main__":
     try:
-        mode, state, *args = sys.argv[1:]
-        rib = vtysh("show bgp l2vpn evpn json")
+        mode, *args = sys.argv[1:]
         if mode == "session":
-            route_state, peer, local, remote, side, stretches, workload_gateway_ips = args
-            check_session(vtysh(f"show bgp neighbors {peer} json"), rib, read_json("bridge", "-j", "fdb", "show"),
+            state, route_state, peer, local, remote, side, stretches, workload_gateway_ips = args
+            check_session(vtysh(f"show bgp neighbors {peer} json"), vtysh("show bgp l2vpn evpn json"),
+                          read_json("bridge", "-j", "fdb", "show"),
                           state, route_state, peer, local, remote, side, json.loads(stretches),
                           json.loads(workload_gateway_ips))
+        elif mode == "host":
+            state, vtep, vni, mac, ip = args
+            check_host(vtysh("show bgp l2vpn evpn json"), read_json("bridge", "-j", "fdb", "show"),
+                       read_json("ip", "-j", "neigh", "show", "dev", f"br-vni{vni}"), state, vtep, int(vni), mac, ip)
         else:
             sys.exit(f"unknown probe: {mode}")
-    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
-        sys.exit(f"emulated EVPN check failed: {exc}")
+    except (KeyError, IndexError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        sys.exit(f"emulated EVPN check {' '.join(sys.argv[1:])} failed: {exc}")
