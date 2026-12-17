@@ -90,3 +90,23 @@
     - name: Record the required result
       ansible.builtin.debug:
         msg: EGA_RESULT=prefix-limit
+
+- name: Withdraw and relearn one simulated on-prem host
+  hosts: onprem
+  gather_facts: false
+  become: true
+  vars:
+    evpn_tests_stretch: "{{ evpn_stretches | first }}"
+    evpn_tests_vni: "{{ 10000 + evpn_tests_stretch.vlan }}"
+    evpn_tests_vm_link: "{{ (evpn_tests_vm_address.stdout | from_json) | first }}"
+    evpn_tests_mac: "{{ evpn_tests_vm_link.address }}"
+    evpn_tests_ip: "{{ evpn_tests_vm_link.addr_info | selectattr('family', 'equalto', 'inet') | map(attribute='local') | first }}"
+  tasks:
+    - name: Exercise removal of the host behind the trunk
+      ansible.builtin.import_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: withdraw_host
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=host-withdrawal
