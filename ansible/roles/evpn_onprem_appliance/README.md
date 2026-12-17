@@ -90,7 +90,8 @@ BGP session is not back within 90 s; later deploys retry until a replacement suc
 deploy reports that another replacement is still running when none is, an `ipsec` command it started is stuck
 (for example on a stopped pluto) and holds the lock: restart `ipsec.service`, which briefly drops both tunnels,
 check that `lslocks` no longer lists `/etc/ipsec.d/ega-aws.lock`, then rerun deploy. Do not delete the lock file
-instead: a new file is a second lock, so two replacements could run at once.
+instead: a new file is a second lock, so two replacements could run at once. Teardown deletes it only right after
+its own removal run has taken and released it.
 Libreswan loads both tunnels' keys at once, so after a bad key change the other tunnel also fails at its next
 re-authentication: correct the keys and redeploy promptly. While neither tunnel provides a route to a VPC,
 policy rules drop traffic to both VPC prefixes, so a covering route cannot send it unencrypted. A route more
