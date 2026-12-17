@@ -1,0 +1,23 @@
+---
+# Waits until every BGP session of FRR on each inventory host in bgp_sessions_up_hosts is Established, in every
+# address family, there is at least one EVPN peer and every EVPN peer has received prefixes.
+- name: Wait for every BGP session to be Established
+  vars:
+    _bgp_afis: "{{ (_bgp_sessions.stdout | from_json).values() | list }}"
+    _bgp_peers: "{{ _bgp_afis | map(attribute='peers', default={}) | map('dict2items') | flatten | map(attribute='value') | list }}"
+    _bgp_evpn_peers: "{{ (_bgp_sessions.stdout | from_json).get('l2VpnEvpn', {}).get('peers', {}).values() | list }}"
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, show bgp summary json]
+  delegate_to: "{{ item }}"
+  become: true
+  loop: "{{ bgp_sessions_up_hosts }}"
+  register: _bgp_sessions
+  until: >-
+    _bgp_sessions.rc == 0 and _bgp_sessions.stdout is match('^\s*\{')
+    and _bgp_peers | length > 0
+    and _bgp_peers | rejectattr('state', '==', 'Established') | list | length == 0
+    and _bgp_evpn_peers | length > 0
+    and _bgp_evpn_peers | selectattr('pfxRcd', 'defined') | selectattr('pfxRcd', 'gt', 0) | list | length == _bgp_evpn_peers | length
+  retries: 36
+  delay: 5
+  changed_when: false
