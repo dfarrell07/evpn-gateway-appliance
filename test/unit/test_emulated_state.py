@@ -1,8 +1,11 @@
 """Check the emulated-fabric state probe on canned `show bgp l2vpn evpn` and `bridge fdb` data."""
 
+import contextlib
 import importlib.util
+import io
 from pathlib import Path
 import unittest
+from unittest import mock
 
 HELPER = Path(__file__).resolve().parents[2] / "test/ansible/roles/evpn_tests/files/emulated_state.py"
 SPEC = importlib.util.spec_from_file_location("emulated_state", HELPER)
@@ -60,7 +63,7 @@ BINDING = f"[2]:[0]:[48]:[{MAC}]:[32]:[{IP}]"
 HOST_FDB = [FLOOD,
             row(mac=MAC, dst=REMOTE, flags=["self", "extern_learn"]),
             {"ifname": f"vxlan{VNI}", "mac": MAC, "master": f"br-vni{VNI}", "flags": ["master", "extern_learn"]}]
-HOST_NEIGHBOR = [{"dst": IP, "lladdr": MAC, "extern_learn": None}]
+HOST_NEIGHBOR = [{"dst": IP, "lladdr": MAC, "dev": f"br-vni{VNI}", "extern_learn": None}]
 
 
 def host(state, rib_routes, fdb, neighbors):
@@ -82,6 +85,17 @@ class HostTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "kernel neighbors"):
             host("absent", [], [FLOOD], HOST_NEIGHBOR)
 
+    def test_absent_fails_while_a_dynamic_neighbor_remains(self):
+        neighbor = {"dst": IP, "lladdr": MAC, "dev": f"br-vni{VNI}", "state": ["STALE"]}
+        with self.assertRaisesRegex(ValueError, "kernel neighbors"):
+            host("absent", [], [FLOOD], [neighbor])
+
+    def test_a_neighbor_on_another_svi_is_ignored(self):
+        neighbors = [dict(HOST_NEIGHBOR[0], dev="br-vni9999")]
+        host("absent", [], [FLOOD], neighbors)
+        with self.assertRaisesRegex(ValueError, "missing kernel neighbor"):
+            host("present", [BINDING], HOST_FDB, neighbors)
+
     def test_absent_fails_without_the_flood_entry(self):
         with self.assertRaisesRegex(ValueError, "missing IMET or vxlan10100 flood entry"):
             host("absent", [], [], [])
@@ -101,6 +115,128 @@ class HostTest(unittest.TestCase):
     def test_an_unknown_state_fails(self):
         with self.assertRaisesRegex(ValueError, "unknown host state"):
             host("gone", [], [FLOOD], [])
+
+
+def mac_row(**fields):
+    return {MAC: {"type": "remote", "remoteVtep": REMOTE, "remoteSequence": 2, "detectionCount": 0,
+                  "isDuplicate": False, **fields}}
+
+
+def arp_row(**fields):
+    return {"ip": IP, "mac": MAC, "type": "remote", "state": "active", "remoteVtep": REMOTE, "remoteSequence": 2, **fields}
+
+
+def move(number, mac_fields=None, arp_fields=None, previous=1, elapsed=30):
+    answers = {f"show evpn mac vni {VNI} mac {MAC} json": mac_row(**(mac_fields or {})),
+               f"show evpn arp-cache vni {VNI} ip {IP} json": arp_row(**(arp_fields or {}))}
+    out = io.StringIO()
+    with mock.patch.object(emulated_state, "vtysh", side_effect=answers.__getitem__), contextlib.redirect_stdout(out):
+        emulated_state.check_move(number, VNI, MAC, IP, REMOTE, previous, elapsed)
+    return out.getvalue().strip()
+
+
+class MoveTest(unittest.TestCase):
+    def test_a_new_owner_with_a_higher_sequence_prints_the_sequence(self):
+        self.assertEqual(move(1), "2")
+
+    def test_the_wrong_owner_fails(self):
+        with self.assertRaisesRegex(ValueError, "expected .* via 10.0.0.2 with sequence > 1"):
+            move(1, {"remoteVtep": LOCAL})
+
+    def test_a_sequence_that_did_not_increase_fails(self):
+        with self.assertRaisesRegex(ValueError, "sequence > 2"):
+            move(2, {"detectionCount": 2}, previous=2)
+
+    def test_a_neighbor_that_is_not_active_fails(self):
+        with self.assertRaisesRegex(ValueError, "installed via 10.0.0.2"):
+            move(1, arp_fields={"state": "stale"})
+
+    def test_a_neighbor_at_another_sequence_fails(self):
+        with self.assertRaisesRegex(ValueError, "installed via 10.0.0.2 at sequence 2"):
+            move(1, arp_fields={"remoteSequence": 1})
+
+    def test_the_count_on_an_even_move_must_equal_the_move(self):
+        self.assertEqual(move(2, {"detectionCount": 2}), "2")
+        with self.assertRaisesRegex(ValueError, "pre-threshold DAD state"):
+            move(2, {"detectionCount": 1})
+
+    def test_an_early_duplicate_flag_fails(self):
+        with self.assertRaisesRegex(ValueError, "pre-threshold DAD state"):
+            move(4, {"detectionCount": 4, "isDuplicate": True})
+
+    def test_a_slow_lab_is_named_when_the_window_passed(self):
+        with self.assertRaisesRegex(ValueError, "fixture may have aged out: 181 s"):
+            move(2, {"detectionCount": 1}, elapsed=181)
+
+
+def duplicate(rows):
+    out = io.StringIO()
+    with mock.patch.object(emulated_state, "vtysh", return_value=rows), contextlib.redirect_stdout(out):
+        emulated_state.check_duplicate(VNI, MAC, 60)
+    return out.getvalue().strip()
+
+
+class DuplicateTest(unittest.TestCase):
+    def test_a_local_mac_flagged_on_the_fifth_move_prints_the_mac(self):
+        self.assertEqual(duplicate({"macs": {MAC: {"type": "local", "detectionCount": 5, "isDuplicate": True}}}), MAC)
+
+    def test_a_missing_duplicate_flag_fails(self):
+        with self.assertRaisesRegex(ValueError, "flagged locally on fifth move"):
+            duplicate({"macs": {MAC: {"type": "local", "detectionCount": 5, "isDuplicate": False}}})
+
+    def test_a_mac_missing_from_the_duplicate_list_fails(self):
+        with self.assertRaisesRegex(ValueError, "flagged locally on fifth move"):
+            duplicate({})
+
+    def test_a_flag_at_another_count_or_type_fails(self):
+        for fields in ({"type": "local", "detectionCount": 4}, {"type": "remote", "detectionCount": 5}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "flagged locally"):
+                duplicate({"macs": {MAC: {"isDuplicate": True, **fields}}})
+
+
+DEFAULT_DAD = {"isDuplicateAddrDetection": True, "maxMoves": 5, "detectionTime": 180,
+               "isDetectionFreeze": False, "detectionFreezeTime": 0}
+
+
+class DadSettingsTest(unittest.TestCase):
+    def check(self, **changes):
+        with mock.patch.object(emulated_state, "vtysh", return_value={**DEFAULT_DAD, **changes}):
+            emulated_state.check_dad_settings()
+
+    def test_the_default_without_freeze_passes(self):
+        self.check()
+
+    def test_a_freeze_fails_and_names_the_setting(self):
+        with self.assertRaisesRegex(ValueError, "isDetectionFreeze"):
+            self.check(isDetectionFreeze=True)
+
+    def test_other_thresholds_fail(self):
+        for changes in ({"maxMoves": 3}, {"detectionTime": 30}, {"isDuplicateAddrDetection": False}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "not FRR's default"):
+                self.check(**changes)
+
+
+class ClearDuplicateTest(unittest.TestCase):
+    def clear(self, flags):
+        out = io.StringIO()
+        with mock.patch.object(emulated_state, "vtysh", side_effect=[{MAC: {"isDuplicate": flag}} for flag in flags]), \
+                mock.patch.object(emulated_state.subprocess, "run") as run, contextlib.redirect_stdout(out):
+            emulated_state.clear_duplicate(VNI, MAC)
+        return out.getvalue().strip(), run
+
+    def test_a_clean_mac_is_left_alone(self):
+        printed, run = self.clear([False, False])
+        self.assertEqual(printed, f"clean {MAC}")
+        run.assert_not_called()
+
+    def test_a_duplicate_is_cleared_with_the_vni_and_mac(self):
+        printed, run = self.clear([True, False])
+        self.assertEqual(printed, f"cleared {MAC}")
+        self.assertEqual(run.call_args.args[0][-1], f"clear evpn dup-addr vni {VNI} mac {MAC}")
+
+    def test_a_duplicate_that_stays_fails(self):
+        with self.assertRaisesRegex(ValueError, "still duplicate"):
+            self.clear([True, True])
 
 
 if __name__ == "__main__":
