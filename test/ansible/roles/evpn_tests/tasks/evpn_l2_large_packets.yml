@@ -89,14 +89,9 @@
     # nothing to turn off) is left as it is; one where it exists but is not writable fails the exercise, since the
     # datagram could then be dropped for a reason the exercise cannot clear.
     - name: "L2POD [k8s]: find the ovnkube-node pod on every kind node"
-      kubernetes.core.k8s_info:
-        kind: Pod
-        namespace: ovn-kubernetes
-        label_selectors: [app=ovnkube-node]
-        field_selectors: [status.phase=Running]
-      delegate_to: localhost
-      register: _l2_ovn
-      failed_when: _l2_ovn.resources | default([]) | length == 0
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_kind_workload
+        tasks_from: ovnkube_pods
 
     - name: "L2POD: the 3000-byte exercise with bridge netfilter off on the nodes"
       block:
@@ -113,7 +108,7 @@
               for f in iptables ip6tables; do p=/proc/sys/net/bridge/bridge-nf-call-$f;
               if [ -e $p ]; then echo 0 > $p || exit 1; fi; done'
           delegate_to: localhost
-          loop: "{{ _l2_ovn.resources | map(attribute='metadata.name') | list }}"
+          loop: "{{ evpn_kind_workload_ovn_pods }}"
           register: _l2_nf_saved
           failed_when: (_l2_nf_saved.rc | default(1)) != 0
           changed_when: true
