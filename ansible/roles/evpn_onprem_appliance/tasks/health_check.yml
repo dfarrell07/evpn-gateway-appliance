@@ -55,14 +55,24 @@
   ansible.builtin.include_tasks: health_check_ipsec.yml
   when: tunnel.type == 'ipsec'
 
-- name: "HEALTH [onprem]: remote VTEP present per VNI"
-  ansible.builtin.shell: >
-    set -o pipefail;
-    podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
-    grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
+# Any one VTEP is not enough: a pair needs its peer's type-3 route as well as the workload side's.
+- name: "HEALTH [onprem]: remote VTEPs per VNI include the peer appliance and the workload side"
+  vars:
+    _evpn_onprem_appliance_health_appliances: >-
+      {{ groups.get('onprem_appliances', [inventory_hostname]) | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list }}
+    _evpn_onprem_appliance_health_vteps: >-
+      {{ (_evpn_onprem_appliance_health_remote_vtep.stdout | default('{}', true) | from_json).remoteVteps | default([])
+         | map(attribute='ip') | list }}
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }} json"
   register: _evpn_onprem_appliance_health_remote_vtep
   changed_when: false
-  failed_when: _evpn_onprem_appliance_health_remote_vtep.stdout == ""
+  until: >-
+    _evpn_onprem_appliance_health_remote_vtep.rc == 0
+    and (_evpn_onprem_appliance_health_appliances | reject('equalto', tunnel.onprem_ip)
+         | difference(_evpn_onprem_appliance_health_vteps) | length) == 0
+    and (_evpn_onprem_appliance_health_vteps | difference(_evpn_onprem_appliance_health_appliances) | length) > 0
+  retries: 6
+  delay: 5
   loop: "{{ stretches }}"
   loop_control:
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"

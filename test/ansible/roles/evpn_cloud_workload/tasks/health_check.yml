@@ -11,14 +11,22 @@
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
 
-- name: "HEALTH [workload]: remote VTEP present per VNI"
-  ansible.builtin.shell: >
-    set -o pipefail;
-    podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
-    grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
+# Every appliance of a pair must be a remote VTEP, not just the first one listed.
+- name: "HEALTH [workload]: every appliance is a remote VTEP per VNI"
+  vars:
+    _evpn_cloud_workload_appliances: >-
+      {{ groups['onprem_appliances'] | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list }}
+    _evpn_cloud_workload_vteps: >-
+      {{ (_evpn_cloud_workload_remote_vtep.stdout | default('{}', true) | from_json).remoteVteps | default([])
+         | map(attribute='ip') | list }}
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }} json"
   register: _evpn_cloud_workload_remote_vtep
   changed_when: false
-  failed_when: _evpn_cloud_workload_remote_vtep.stdout == ""
+  until: >-
+    _evpn_cloud_workload_remote_vtep.rc == 0
+    and (_evpn_cloud_workload_appliances | difference(_evpn_cloud_workload_vteps) | length) == 0
+  retries: 6
+  delay: 5
   loop: "{{ stretches }}"
   loop_control:
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
