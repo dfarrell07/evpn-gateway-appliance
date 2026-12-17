@@ -29,6 +29,7 @@ stretches:
 # Workload pod per stretch, on that stretch's primary CUDN ega-evpn-<name>.
 kind_workloads:
   production: {namespace: ega-evpn, name: ega-test-workload}
+  staging: {namespace: ega-evpn-staging, name: ega-test-staging}
 
 monitoring:
   # Both exporters run from systemd units in the appliance image.
