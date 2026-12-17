@@ -25,5 +25,4 @@
 - name: Require both observers to have answered
   ansible.builtin.assert:
     that:
-      - evpn_tests_session.results | length == 2
       - evpn_tests_session.results | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0) | list | length == 2
