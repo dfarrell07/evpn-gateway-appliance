@@ -15,6 +15,7 @@ scenario:
     - create
     - prepare
     - converge
+    - idempotence
     - verify
     - side_effect
     - verify

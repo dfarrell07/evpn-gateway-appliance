@@ -10,6 +10,7 @@
         name: "{{ item }}"
         groups: onprem_appliances
       loop: ["{{ inventory_hostname }}", appliance-peer]
+      changed_when: false  # in-memory inventory only; keeps the idempotence step about the role
 
 - name: Apply the multihoming networking configuration
   hosts: ega-molecule

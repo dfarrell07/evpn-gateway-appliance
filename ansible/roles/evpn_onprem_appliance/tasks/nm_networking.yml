@@ -120,13 +120,51 @@
         src: nmstate.yml.j2
         dest: /var/lib/ega/nmstate.yaml
         mode: "0600"
+      # The file is the apply step's input. It also lists one-off removals, so it differs on the run after
+      # them with nothing to change; the apply step below reports real network changes.
+      changed_when: false
       vars:
         stretches: "{{ _evpn_onprem_appliance_nm_stretches }}"
         _evpn_onprem_appliance_release_profiles: "{{ _evpn_onprem_appliance_release_trunks }}"
 
+    # Apply on every run so drift is repaired, but report a change only when the running configuration or a
+    # saved profile moved. Bridge timers tick on their own, even in --running-config, and every apply rewrites
+    # each profile's timestamp, so the comparison drops both.
+    - name: Read the running network configuration before apply
+      ansible.builtin.command: nmstatectl show --running-config
+      register: _evpn_onprem_appliance_running_before
+      changed_when: false
+
+    - name: Read the saved NetworkManager profiles before apply
+      ansible.builtin.command:
+        argv: [grep, -r, -v, "^timestamp=", /etc/NetworkManager/system-connections]
+      no_log: true  # saved profiles can hold secrets
+      register: _evpn_onprem_appliance_profiles_before
+      changed_when: false
+      failed_when: _evpn_onprem_appliance_profiles_before.rc > 1
+
     - name: Apply the nmstate desired state
       ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
-      changed_when: true
+      changed_when: false
+
+    - name: Read the saved NetworkManager profiles after apply
+      ansible.builtin.command:
+        argv: [grep, -r, -v, "^timestamp=", /etc/NetworkManager/system-connections]
+      no_log: true  # saved profiles can hold secrets
+      register: _evpn_onprem_appliance_profiles_after
+      changed_when: false
+      failed_when: _evpn_onprem_appliance_profiles_after.rc > 1
+
+    - name: Report whether the nmstate apply changed the network
+      ansible.builtin.command: nmstatectl show --running-config
+      register: _evpn_onprem_appliance_applied_state
+      vars:
+        _evpn_onprem_appliance_timer_re: '(?m)^ *(gc|hello|tcn|topology-change)-timer: .*$'
+      changed_when: >-
+        (_evpn_onprem_appliance_applied_state.stdout | default('') | regex_replace(_evpn_onprem_appliance_timer_re, '') | from_yaml)
+        != (_evpn_onprem_appliance_running_before.stdout | default('') | regex_replace(_evpn_onprem_appliance_timer_re, '') | from_yaml)
+        or (_evpn_onprem_appliance_profiles_after.stdout_lines | default([]) | sort)
+        != (_evpn_onprem_appliance_profiles_before.stdout_lines | default([]) | sort)
 
 # A removed NIC can leave a saved profile that nmstatectl show cannot see.
 - name: Read saved NetworkManager profiles after reconciliation
@@ -155,7 +193,8 @@
 # dispatcher directly to reconcile the self VLANs to the desired set now (add new, remove dropped).
 - name: Reconcile trunk-br self VLAN membership
   ansible.builtin.command: /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans trunk-br up
-  changed_when: true
+  register: _evpn_onprem_appliance_trunk_vlans
+  changed_when: "'EGA_TRUNK_VLAN_' in (_evpn_onprem_appliance_trunk_vlans.stdout | default(''))"
   when: _evpn_onprem_appliance_nm_stretches | length > 0
 
 - name: Remove NetworkManager dispatchers without stretches
