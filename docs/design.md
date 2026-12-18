@@ -140,7 +140,7 @@ attachment, both of which terminate directly on the TGW. The TGW's
 route table knows:
 
 - `10.200.0.0/16 → Workload VPC attachment` (propagated from VPC attachment)
-- `10.44.44.0/24 → DX/VPN attachment` (propagated via BGP from on-prem)
+- `10.44.44.1/32 → DX/VPN attachment` (each appliance's VTEP address, propagated via BGP from on-prem)
 
 So when a VXLAN packet arrives from on-prem with destination
 `10.200.1.47` (an OCP node), TGW routes it directly to the workload
@@ -173,7 +173,7 @@ all VTEP IPs. This happens automatically:
 | Route | How TGW Learns It |
 | --- | --- |
 | Workload VPC CIDRs (contain VTEP IPs) | **VPC attachment propagation** — TGW automatically learns the CIDR of every attached VPC |
-| On-prem VTEP CIDR (e.g. 10.44.44.0/24) | **BGP propagation** — the on-prem appliance advertises its prefix via BGP over the DX/VPN attachment, TGW installs it in its route table |
+| On-prem VTEP addresses (e.g. 10.44.44.1/32) | **BGP propagation** — each on-prem appliance advertises its VTEP address as a /32 via BGP over the DX/VPN attachment, TGW installs it in its route table |
 
 No static routes needed. TGW's route table contains everything it needs
 to forward VXLAN packets directly between any pair of VTEPs.
@@ -265,16 +265,15 @@ exist.
 
 ## 3. VLAN-to-VNI Mapping
 
-The customer defines stretches in a single YAML file (`group_vars/all.yml`).
+The customer defines evpn_stretches in a single YAML file (`group_vars/all.yml`).
 Everything else is auto-derived:
 
 ```yaml
-stretches:
+evpn_stretches:
   - vlan: 100
     name: production
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
-    cloud_gateway: 10.42.1.2
 ```
 
 | Customer Provides | Ansible Derives |
@@ -303,7 +302,7 @@ graph LR
 
 ```mermaid
 graph LR
-    VX["vxlan-vni<br/>nolearning<br/>local=private_ip, dstport=4789"] --> Bridge["br-vni-vni<br/>gateway: cloud_gateway"]
+    VX["vxlan-vni<br/>nolearning<br/>local=evpn_bgp_ip, dstport=4789"] --> Bridge["br-vni-vni<br/>gateway: evpn_test_workload_gateway_ips"]
 ```
 
 The `nolearning` flag on VXLAN interfaces means all MAC learning is
@@ -312,12 +311,11 @@ the same control-plane-driven model used by production EVPN fabrics.
 
 ## 4. Tunnel Underlay
 
-The `tunnel.type` variable gates all tunnel-specific tasks:
+The `evpn_transport_type` variable gates all tunnel-specific tasks:
 
 ```yaml
-tunnel:
-  type: wireguard        # or 'ipsec' or 'direct-connect'
-  mtu_mode: safe         # or 'unsafe'
+evpn_transport_type: wireguard        # or 'aws_vpn' or 'direct-connect'
+evpn_transport_mtu_mode: safe         # or 'unsafe'
 ```
 
 ### Supported Tunnel Types
@@ -325,12 +323,12 @@ tunnel:
 | Type | Cloud Side | On-Prem Side | MTU | Use Case |
 | --- | --- | --- | --- | --- |
 | `wireguard` | Infra VPC EC2 | Appliance (wg-quick) | ~1400 inner | Dev/test |
-| `ipsec` | AWS TGW (Site-to-Site VPN) | Appliance (Libreswan) | 1399 (AWS-imposed) | Customers without DX |
+| `aws_vpn` | AWS TGW (Site-to-Site VPN) | Appliance (Libreswan) | 1399 (AWS-imposed) | Customers without DX |
 | `direct-connect` | AWS DX Gateway → TGW | Customer's DX circuit | Up to 9001 (jumbo) | Production |
 
 **WireGuard** — terminates on the infra VPC router. Ansible generates
 keys, deploys configs, opens SG rules. Works behind NAT, zero cost.
-Gated: all WireGuard tasks skipped when `tunnel.type != 'wireguard'`.
+Gated: all WireGuard tasks skipped when `evpn_transport_type != 'wireguard'`.
 
 **IPSec** — AWS Site-to-Site VPN. Two endpoints:
 
@@ -371,9 +369,9 @@ fits depends on the underlay MTU:
 | Direct Connect (jumbo) | 9001 | Yes |
 | Any underlay ≥ 1600 | ≥ 1600 | Yes |
 
-The `mtu_mode` setting controls how the appliance handles this:
+The intended MTU modes are:
 
-#### `mtu_mode: safe` (default)
+#### Safe mode
 
 Requires underlay MTU ≥ 1550. The appliance does not clamp, fragment,
 or modify frames. Inner VMs can send full 1500-byte frames and they
@@ -382,7 +380,7 @@ traverse the VXLAN tunnel without any adjustment.
 **Required for:** Direct Connect with jumbo frames, or any underlay
 where the path MTU is ≥ 1600 end-to-end.
 
-#### `mtu_mode: unsafe`
+#### Unsafe mode
 
 For underlays where the path MTU is below 1550 (WireGuard, IPSec, DX
 without jumbo). The appliance takes two measures to avoid fragmentation:
@@ -429,7 +427,7 @@ source VM, allowing PMTUD to converge (when ICMP is not blocked).
 
 ### DX Partner Model
 
-For production deployments with `mtu_mode: safe`, the customer needs a
+For production deployments using safe mode, the customer needs a
 Direct Connect circuit with jumbo frames from a DX partner.
 
 ```mermaid
@@ -518,7 +516,7 @@ no operators, no CRDs.
 ansible/
 ├── inventory/
 │   ├── hosts.yml              ← appliance + cloud router IPs
-│   └── group_vars/all.yml     ← stretches, tunnel, BGP config
+│   └── group_vars/all.yml     ← evpn_stretches, tunnel, BGP config
 ├── playbooks/
 │   ├── provision-aws.yml      ← create AWS infra from scratch
 │   ├── deploy.yml             ← configure EVPN (idempotent)
@@ -560,7 +558,6 @@ ansible-playbook playbooks/health_check.yml    # Validate (~1 min)
     name: database
     subnet: 10.42.4.0/24
     onprem_gateway: 10.42.4.1
-    cloud_gateway: 10.42.4.2
 ```
 
 ```bash
@@ -628,7 +625,7 @@ remote VTEPs. The checks do not change managed-host configuration.
 **Infra router:**
 
 - FRR container running
-- WireGuard interface up (if tunnel.type == wireguard)
+- WireGuard interface up (if evpn_transport_type == wireguard)
 - BGP session to workload is Established (strict standalone only)
 - BGP session to on-prem is Established
 - EVPN prefixes relayed from on-prem (pfxRcd > 0)
@@ -638,7 +635,7 @@ remote VTEPs. The checks do not change managed-host configuration.
 **On-prem appliance:**
 
 - FRR container running
-- WireGuard interface up (if tunnel.type == wireguard)
+- WireGuard interface up (if evpn_transport_type == wireguard)
 - BGP session to infra is Established
 - Each VNI has ≥ 1 remote VTEP (strict standalone only)
 - Local Ethernet Segment operationally up (when two appliances are configured)
@@ -655,7 +652,7 @@ simulated-VM isolation assertion is disabled pending the isolation-model decisio
 - Ansible collection for provisioning, deployment, health checks and teardown
 - bootc appliance image (Containerfile, qcow2 build, AMI build script)
 - Multi-VLAN stretch (3 VLANs proven)
-- WireGuard dev/test tunnel (gated on `tunnel.type`)
+- WireGuard dev/test tunnel (gated on `evpn_transport_type`)
 - Automated relay and appliance health checks
 - Monitoring endpoints (frr-metrics + node_exporter)
 

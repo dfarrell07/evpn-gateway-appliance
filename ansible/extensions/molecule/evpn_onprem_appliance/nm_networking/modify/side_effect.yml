@@ -7,23 +7,24 @@
     - ../resources/deploy_vars.yml
   tasks:
     - name: Read the managed trunk profile UUID
-      ansible.builtin.command: nmcli --get-values connection.uuid connection show id ega-trunk-{{ trunk_interface }}
+      ansible.builtin.command: nmcli --get-values connection.uuid connection show id ega-trunk-{{ evpn_trunk_interface }}
       register: _trunk_before
       changed_when: false
 
-    - name: Reconcile without stretches twice
+    - name: Reconcile without evpn_stretches twice
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance
         tasks_from: nm_networking
       vars:
-        stretches: []
-        tunnel: {type: ipsec, onprem_ip: 10.44.44.1}
+        evpn_stretches: []
+        evpn_transport_type: aws_vpn
+        evpn_bgp_ip: 10.44.44.1
       loop: [first_apply, reapply]
       loop_control:
         loop_var: _release_pass
 
     - name: Read the released trunk's original settings
-      ansible.builtin.command: nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id {{ trunk_interface }}
+      ansible.builtin.command: nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id {{ evpn_trunk_interface }}
       register: _released_trunk
       changed_when: false
 
@@ -35,13 +36,13 @@
       ansible.builtin.command: nmcli connection show id ega-dummy-vtep
       changed_when: false
 
-    - name: Restore the baseline stretches for the modification test
+    - name: Restore the baseline evpn_stretches for the modification test
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_onprem_appliance
         tasks_from: nm_networking
 
 # Apply config B over the already-converged baseline — the reconcile's MODIFY path. Runs the same
-# networking reconcile the product uses (tasks_from: nm_networking), just with the modified stretches
+# networking reconcile the product uses (tasks_from: nm_networking), just with the modified evpn_stretches
 # (config B); verify then asserts it converged to B (added/removed/changed), including the trunk-br
 # self-VLANs.
 - name: Side effect — re-converge with the modified config (config B)

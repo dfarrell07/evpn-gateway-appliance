@@ -23,8 +23,8 @@
         kubeconfig: "{{ ha_kubeconfig }}"
         api_version: v1
         kind: Pod
-        namespace: "{{ ha_relay.frr_kubernetes_namespace }}"
-        label_selectors: ["{{ ha_relay.frr_kubernetes_label }}"]
+        namespace: "{{ ha_relay.evpn_bgp_workload_namespace }}"
+        label_selectors: ["{{ ha_relay.evpn_bgp_workload_label }}"]
         field_selectors: [status.phase=Running]
       register: ha_speakers
 
@@ -51,7 +51,7 @@
 
     - name: Check the probe address belongs to the stretch
       ansible.builtin.assert:
-        that: ha_probe_ip | ansible.utils.ipaddr(ha_relay.stretches[0].subnet) is truthy
+        that: ha_probe_ip | ansible.utils.ipaddr(ha_relay.evpn_stretches[0].subnet) is truthy
 
     - name: Wait for baseline traffic across VXLAN
       ansible.builtin.command:
@@ -75,7 +75,7 @@
         tasks_from: edge
 
 - name: Validate the two deployed appliances
-  hosts: onprem_appliances
+  hosts: onprem
   any_errors_fatal: true
   become: true
   gather_facts: true
@@ -96,9 +96,9 @@
       {{ ha_speakers.resources | selectattr('spec.nodeName', 'equalto', ha_probe.resources[0].spec.nodeName) | first }}
     edge_mac: '02:00:5e:00:10:10'
     esi: '03:02:65:67:61:00:01:00:00:01'
-    failed_vtep: "{{ hostvars['appliance-a'].tunnel.onprem_ip }}"
-    surviving_vtep: "{{ hostvars['appliance-b'].tunnel.onprem_ip }}"
-    access_link: "{{ hostvars['appliance-a'].trunk_interface }}"
+    failed_vtep: "{{ hostvars['appliance-a'].evpn_bgp_ip }}"
+    surviving_vtep: "{{ hostvars['appliance-b'].evpn_bgp_ip }}"
+    access_link: "{{ hostvars['appliance-a'].evpn_trunk_interface }}"
     ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
   module_defaults:
     kubernetes.core.k8s_exec:

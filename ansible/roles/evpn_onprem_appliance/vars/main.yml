@@ -1,17 +1,22 @@
 ---
-_evpn_onprem_appliance_multihoming: "{{ groups.get('onprem_appliances', []) | length == 2 }}"
+# Select only consumed fields so unrelated hostvars stay unevaluated.
+_evpn_onprem_appliance_relays: >-
+  {%- set relays = [] -%}
+  {%- for relay in groups['cloud_infra'] | map('extract', hostvars) -%}
+  {%- set evpn_bgp_ip_resolved = (relay.evpn_wireguard_tunnel_ip | default('') | string | ansible.utils.ipaddr('address')
+                                 if evpn_transport_type == 'wireguard' else relay.evpn_bgp_ip | default('')) -%}
+  {%- set _ = relays.append(relay | dict2items | selectattr('key', 'in', [
+        'evpn_bgp_ip', 'evpn_bgp_asn', 'evpn_transport_type',
+        'evpn_wireguard_tunnel_ip', 'evpn_wireguard_endpoint_ip']) | items2dict
+      | combine({'evpn_bgp_ip_resolved': evpn_bgp_ip_resolved})) -%}
+  {%- endfor -%}
+  {{ relays }}
+_evpn_onprem_appliance_multihoming: "{{ groups.get('onprem', []) | length == 2 }}"
 _evpn_onprem_appliance_es_sys_mac: "02:65:67:61:00:01"
 _evpn_onprem_appliance_es_id: 1
-_evpn_onprem_appliance_trunk_port: "{{ 'trunk-bond' ~ _evpn_onprem_appliance_es_id if _evpn_onprem_appliance_multihoming else trunk_interface }}"
-_evpn_onprem_appliance_trunk_profile: "ega-trunk-{{ trunk_interface }}"
+_evpn_onprem_appliance_trunk_port: "{{ 'trunk-bond' ~ _evpn_onprem_appliance_es_id if _evpn_onprem_appliance_multihoming else evpn_trunk_interface }}"
+_evpn_onprem_appliance_trunk_profile: "ega-trunk-{{ evpn_trunk_interface }}"
 _evpn_onprem_appliance_trunk_profile_pattern: 'ega-trunk-'
 # nmstate omits profile-name on readback when it matches the interface name.
 _evpn_onprem_appliance_bond_profile: "ega-bond-trunk{{ _evpn_onprem_appliance_es_id }}"
-# IPsec peers through AWS with the relay's private address; the other lab transports use cloud_ip.
-_evpn_onprem_appliance_evpn_peer: "{{ hostvars[infra_relay_host].private_ip if tunnel.type == 'ipsec' else tunnel.cloud_ip }}"
-_evpn_onprem_appliance_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list }}"
-# A single routed relay can use a dedicated link address for each appliance.
-_evpn_onprem_appliance_relay_ip_path: "{{ ['private_ip'] if tunnel.type == 'ipsec' else ['tunnel', 'cloud_ip'] }}"
-_evpn_onprem_appliance_relay_peers: >-
-  {{ (groups['cloud_infra'] | map('extract', hostvars, _evpn_onprem_appliance_relay_ip_path) | list)
-     if groups.get('cloud_infra', []) | length == 2 else [_evpn_onprem_appliance_evpn_peer] }}
+_evpn_onprem_appliance_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'evpn_bgp_ip') | list }}"

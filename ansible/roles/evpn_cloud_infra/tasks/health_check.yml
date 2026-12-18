@@ -21,7 +21,7 @@
   register: _evpn_cloud_infra_health_wg_show
   changed_when: false
   failed_when: "'latest handshake' not in _evpn_cloud_infra_health_wg_show.stdout"
-  when: tunnel.type == 'wireguard'
+  when: evpn_transport_type == 'wireguard'
 
 # One snapshot per summary; the checks below assert against it. Poll until
 # every required peer converges; a failed poll is just "not ready" — the
@@ -31,9 +31,9 @@
 - name: "HEALTH [infra]: BGP sessions are Established"
   vars:
     _evpn_cloud_infra_health_peers: >-
-      {{ ((_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list) if tunnel.type == 'wireguard' else [])
+      {{ ((_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list) if evpn_transport_type == 'wireguard' else [])
          + (_evpn_cloud_infra_health_workload_ips if (evpn_health_check_workload | default(false) | bool) else []) }}
-    _evpn_cloud_infra_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list }}"
+    _evpn_cloud_infra_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'evpn_bgp_ip') | list }}"
   ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
   register: _evpn_cloud_infra_health_bgp_summary
   until: >-
@@ -52,7 +52,7 @@
     _evpn_cloud_infra_health_peers: >-
       {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
          + (_evpn_cloud_infra_health_workload_ips if (evpn_health_check_workload | default(false) | bool) else []) }}
-    _evpn_cloud_infra_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'private_ip') | list }}"
+    _evpn_cloud_infra_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'evpn_bgp_ip') | list }}"
   ansible.builtin.command: podman exec frr vtysh -c "show bgp l2vpn evpn summary json"
   register: _evpn_cloud_infra_health_evpn_summary
   until: >-
@@ -70,12 +70,12 @@
   ansible.builtin.assert:
     that:
       - >-
-        (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(hostvars[item].private_ip, {}).get('state', 'not found')
+        (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(hostvars[item].evpn_bgp_ip, {}).get('state', 'not found')
         == 'Established'
-      - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].private_ip, {}).get('state', 'not found') == 'Established'
-      - ((_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].private_ip, {}).get('pfxRcd', 0) | int) > 0
+      - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].evpn_bgp_ip, {}).get('state', 'not found') == 'Established'
+      - ((_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].evpn_bgp_ip, {}).get('pfxRcd', 0) | int) > 0
     fail_msg: >-
-      Workload peer {{ item }} ({{ hostvars[item].private_ip }}) is not established
+      Workload peer {{ item }} ({{ hostvars[item].evpn_bgp_ip }}) is not established
       or has advertised no EVPN prefixes.
   loop: "{{ groups['cloud_workload'] | default([]) }}"
   loop_control:
@@ -86,7 +86,7 @@
   ansible.builtin.assert:
     that:
       - >-
-        tunnel.type != 'wireguard' or
+        evpn_transport_type != 'wireguard' or
         (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(item.ip, {}).get('state') == 'Established'
       - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('state') == 'Established'
       - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('pfxRcd', 0) | int > 0

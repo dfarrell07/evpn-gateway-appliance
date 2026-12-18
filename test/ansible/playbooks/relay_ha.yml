@@ -9,10 +9,10 @@
     ha_kubeconfig: "{{ lookup('ansible.builtin.env', 'KUBECONFIG') }}"
     ha_speaker_pods: "{{ hostvars['localhost'].ha_speakers.resources }}"
     ha_probe_ip: "{{ hostvars['localhost'].ha_probe_ip }}"
-    ha_appliances: "{{ groups['onprem_appliances'] }}"
+    ha_appliances: "{{ groups['onprem'] }}"
     ha_workload_ips: "{{ ha_speaker_pods | map(attribute='status.hostIP') | unique | list }}"
     ha_peer_ips: >-
-      {{ (ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | list) + ha_workload_ips }}
+      {{ (ha_appliances | map('extract', hostvars, 'evpn_bgp_ip') | list) + ha_workload_ips }}
     ha_esi: '03:02:65:67:61:00:01:00:00:01'
     ha_probe_speaker: >-
       {{ ha_speaker_pods | selectattr('spec.nodeName', 'equalto', hostvars['localhost'].ha_probe.resources[0].spec.nodeName) | first }}
@@ -20,7 +20,7 @@
     ha_survivor: "{{ groups['cloud_infra'] | reject('equalto', inventory_hostname) | first }}"
     # The TGW's address on each relay's point-to-point fabric link: the next hop
     # for the appliance and kind prefixes behind it.
-    ha_tgw_next_hops: {relay-a: 10.44.44.9, relay-b: 10.44.44.13}
+    ha_tgw_next_hops: {relay-a: 10.100.0.2, relay-b: 10.100.1.2}
     ha_zero_loss: '(?:^|\s)0(?:[.]0+)?% packet loss(?:[,\s]|$)'
   tasks:
     - name: Verify each workload BFD session is up before disconnecting the relay
@@ -41,7 +41,7 @@
         - name: Verify BFD detects the lost relay at both appliances
           ansible.builtin.command: >-
             podman exec frr vtysh -c
-            "show bfd peer {{ ha_stopped_relay.tunnel.cloud_ip }} {{ 'multihop' if hostvars[item].tunnel.type != 'wireguard' else '' }} json"
+            "show bfd peer {{ ha_stopped_relay.evpn_bgp_ip }} multihop local-address {{ hostvars[item].evpn_bgp_ip }} json"
           delegate_to: "{{ item }}"
           loop: "{{ ha_appliances }}"
           register: lost_relay_bfd
@@ -73,8 +73,8 @@
           loop: "{{ ha_appliances }}"
           until:
             - appliance_bgp.rc == 0
-            - ha_peers.get(ha_stopped_relay.tunnel.cloud_ip, {}).get('state') != 'Established'
-            - ha_peers.get(hostvars[ha_survivor].tunnel.cloud_ip, {}).get('pfxRcd', 0) | int > 0
+            - ha_peers.get(ha_stopped_relay.evpn_bgp_ip, {}).get('state') != 'Established'
+            - ha_peers.get(hostvars[ha_survivor].evpn_bgp_ip, {}).get('pfxRcd', 0) | int > 0
           retries: 15
           delay: 2
           changed_when: false
@@ -82,8 +82,8 @@
         - name: Verify the surviving relay delivers each appliance's Type-1 and Type-4 routes to its peer
           vars:
             ha_other_appliance: "{{ ha_appliances | reject('equalto', item) | first }}"
-            ha_other_vtep: "{{ hostvars[ha_other_appliance].tunnel.onprem_ip }}"
-            ha_relay_ip: "{{ hostvars[ha_survivor].tunnel.cloud_ip }}"
+            ha_other_vtep: "{{ hostvars[ha_other_appliance].evpn_bgp_ip }}"
+            ha_relay_ip: "{{ hostvars[ha_survivor].evpn_bgp_ip }}"
             ha_peer_es_routes: >-
               {{ (retained_routes.stdout | from_json | dict2items)
                  | selectattr('key', 'match', '^' ~ (ha_other_vtep | regex_escape) ~ ':')
@@ -121,8 +121,8 @@
             label: "{{ item.metadata.name }}"
           until:
             - workload_bgp.rc == 0
-            - ha_peers.get(ha_stopped_relay.private_ip, {}).get('state') != 'Established'
-            - ha_peers.get(hostvars[ha_survivor].private_ip, {}).get('pfxRcd', 0) | int > 0
+            - ha_peers.get(ha_stopped_relay.evpn_bgp_ip, {}).get('state') != 'Established'
+            - ha_peers.get(hostvars[ha_survivor].evpn_bgp_ip, {}).get('pfxRcd', 0) | int > 0
           retries: 15
           delay: 2
           changed_when: false
@@ -133,7 +133,7 @@
             namespace: "{{ item.metadata.namespace }}"
             pod: "{{ item.metadata.name }}"
             container: frr
-            command: vtysh -c "show bfd peer {{ ha_stopped_relay.private_ip }} multihop json"
+            command: vtysh -c "show bfd peer {{ ha_stopped_relay.evpn_bgp_ip }} multihop json"
           delegate_to: localhost
           become: false
           register: lost_workload_bfd
@@ -147,7 +147,7 @@
 
         - name: Verify the probe speaker retains both appliance next hops for the segment
           vars:
-            ha_expected_vteps: "{{ ha_appliances | map('extract', hostvars, ['tunnel', 'onprem_ip']) | sort }}"
+            ha_expected_vteps: "{{ ha_appliances | map('extract', hostvars, 'evpn_bgp_ip') | sort }}"
             ha_active_vteps: >-
               {{ (workload_es.stdout | from_json).vteps | default([]) | selectattr('nexthopId', 'defined')
                  | map(attribute='vtep') | sort }}
@@ -191,10 +191,10 @@
 
         - name: Restore the relay routes through the TGW
           ansible.builtin.command: >-
-            ip route replace {{ item.cidr }} via {{ ha_tgw_next_hops[inventory_hostname] }}{{ item.src }}
+            ip route replace {{ item }} via {{ ha_tgw_next_hops[inventory_hostname] }}
           loop:
-            - {cidr: "{{ workload_vpc_cidr }}", src: " src {{ private_ip }}"}
-            - {cidr: 10.44.44.0/29, src: ""}
+            - "{{ evpn_aws_workload_vpc_cidr }}"
+            - 10.44.44.0/29
           changed_when: true
 
         - name: Wait for the restored relay to receive EVPN routes from all peers

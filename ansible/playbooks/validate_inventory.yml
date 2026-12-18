@@ -1,12 +1,12 @@
 ---
-# Validate appliance and relay inputs without changing hosts.
-# Usage: ansible-playbook playbooks/validate_inputs.yml
+# Validate appliance and relay inventory for deployment without changing hosts.
+# Usage: ansible-playbook playbooks/validate_inventory.yml
 
 - name: Validate the infra relay inputs
   hosts: cloud_infra
   any_errors_fatal: true
-  # The validation tasks only assert on group variables, so no connection, facts or privilege
-  # escalation are needed and no host is contacted before the checks pass.
+  # Validation reads inventory only. No target connection, facts or privilege escalation
+  # are needed before the checks pass.
   connection: local
   become: false
   gather_facts: false
@@ -17,7 +17,7 @@
         tasks_from: validate
 
 - name: Validate the on-prem appliance inputs
-  hosts: onprem_appliances
+  hosts: onprem
   any_errors_fatal: true
   connection: local
   become: false

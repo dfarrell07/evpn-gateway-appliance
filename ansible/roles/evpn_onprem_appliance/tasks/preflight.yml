@@ -1,21 +1,22 @@
 ---
-- name: Check the multihoming uplink before changing the appliance
+- name: Check the multihoming uplinks before changing the appliance
   when: _evpn_onprem_appliance_multihoming
   block:
     # Libreswan reserves these XFRM interfaces; their identity does not depend on installed routes or SAs.
     - name: Select both IPsec tunnel interfaces for multihoming uplink tracking
       ansible.builtin.set_fact:
         _evpn_onprem_appliance_uplinks: [ipsec1, ipsec2]
-      when: tunnel.type == 'ipsec'
+      when: evpn_transport_type == 'aws_vpn'
 
-    - name: Discover the routed uplink for other transports
-      when: tunnel.type != 'ipsec'
+    - name: Discover the routed uplinks for other transports
+      when: evpn_transport_type != 'aws_vpn'
       block:
-        - name: Discover the EVPN underlay route before applying network changes
+        - name: Discover the EVPN underlay routes before applying network changes
           ansible.builtin.command:
             # Use the VTEP source address so source-based routing selects the uplink.
-            argv: [ip, -j, route, get, "{{ _evpn_onprem_appliance_evpn_peer }}", from, "{{ tunnel.onprem_ip }}"]
-          register: _evpn_onprem_appliance_underlay_route
+            argv: [ip, -j, route, get, "{{ item }}", from, "{{ evpn_bgp_ip }}"]
+          loop: "{{ _evpn_onprem_appliance_relays | map(attribute='evpn_bgp_ip_resolved') | list }}"
+          register: _evpn_onprem_appliance_underlay_routes
           changed_when: false
           check_mode: false
           failed_when: false
@@ -23,14 +24,18 @@
         - name: Require a routed uplink distinct from the physical access port
           vars:
             _evpn_onprem_appliance_route: >-
-              {{ (_evpn_onprem_appliance_underlay_route.stdout | from_json | first | default({}))
-                 if _evpn_onprem_appliance_underlay_route.rc == 0 else {} }}
+              {{ (item.stdout | from_json | first | default({})) if item.rc == 0 else {} }}
           ansible.builtin.assert:
             that:
               - _evpn_onprem_appliance_route.dev | default('') | length > 0
-              - _evpn_onprem_appliance_route.dev not in ['lo', trunk_interface, _evpn_onprem_appliance_trunk_port]
-            fail_msg: "Cannot identify a distinct uplink to {{ _evpn_onprem_appliance_evpn_peer }}."
+              - _evpn_onprem_appliance_route.dev not in ['lo', evpn_trunk_interface, _evpn_onprem_appliance_trunk_port]
+            fail_msg: "Cannot identify a distinct uplink to {{ item.item }}."
+          loop: "{{ _evpn_onprem_appliance_underlay_routes.results }}"
+          loop_control:
+            label: "{{ item.item }}"
 
-        - name: Remember the discovered EVPN uplink
+        - name: Remember the discovered EVPN uplinks
           ansible.builtin.set_fact:
-            _evpn_onprem_appliance_uplinks: "{{ [(_evpn_onprem_appliance_underlay_route.stdout | from_json | first).dev] }}"
+            _evpn_onprem_appliance_uplinks: >-
+              {{ _evpn_onprem_appliance_underlay_routes.results | map(attribute='stdout') | map('from_json')
+                 | map('first') | map(attribute='dev') | unique | list }}

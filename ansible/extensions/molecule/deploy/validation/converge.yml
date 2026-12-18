@@ -5,8 +5,8 @@
   connection: local
   gather_facts: false
   tasks:
-    # Run the collection's actual playbook, not a copy of its preflight plays. Each group has a
-    # valid and an invalid host, so host-local failure alone cannot satisfy this regression.
+    # Run the collection's actual playbook, not a copy of its preflight plays. The appliance
+    # group has a valid and an invalid host, so host-local failure cannot satisfy that case.
     - name: Run deployment with one invalid host in the selected group
       ansible.builtin.command:
         argv:
@@ -19,7 +19,7 @@
       environment:
         ANSIBLE_NOCOLOR: "1"
         ANSIBLE_STDOUT_CALLBACK: default
-      loop: [cloud_infra, onprem_appliances]
+      loop: [cloud_infra, onprem]
       register: _deploy_preflights
       changed_when: false
       failed_when: false
@@ -35,7 +35,7 @@
       vars:
         _expected_errors:
           cloud_infra: integers between 1 and 4294967295
-          onprem_appliances: must be 2-4094
+          onprem: must be 2-4094
       loop: "{{ _deploy_preflights.results }}"
       loop_control:
         label: "{{ item.item }}"
@@ -51,7 +51,7 @@
           - network.evpn_gateway.deploy
           - --extra-vars
           - >-
-            {{ {'_invalid_group': 'none', '_transport': 'ipsec'} | to_json }}
+            {{ {'_invalid_group': 'none', '_transport': 'aws_vpn'} | to_json }}
           - --limit
           - all:!localhost
       environment:
@@ -77,25 +77,39 @@
       vars:
         _relay_cases:
           - {name: valid relay pair, args: {}, expected: ""}
-          - {name: valid IPsec relay pair, args: {_relay_test_transport: ipsec}, expected: ""}
+          - {name: valid IPsec relay pair, args: {_relay_test_transport: aws_vpn}, expected: ""}
           - name: WireGuard relay pair
             args: {_relay_test_transport: wireguard}
-            expected: Two relays require a shared routed transport
+            expected: WireGuard requires exactly one relay
           - name: IPsec relay outside the infra VPC
-            args: {_relay_test_transport: ipsec, _relay_b_private_ip: 10.250.0.1}
-            expected: inside infra_vpc_cidr
+            args: {_relay_test_transport: aws_vpn, _relay_b_bgp_ip: 10.250.0.1}
+            expected: inside evpn_aws_infra_vpc_cidr
           - name: shared appliance-facing address
-            args: {_relay_b_cloud_ip: 10.44.44.2}
+            args: {_relay_b_bgp_ip: 10.100.0.1}
             expected: Each relay must have a distinct peer address
-          - name: appliance validation ignores workload-facing addresses on a direct underlay
-            args: {_relay_b_private_ip: 10.100.0.1}
+          - name: different relay ASNs
+            args: {_relay_b_bgp_asn: 65101}
             expected: ""
+          - name: different IPsec relay ASNs
+            args: {_relay_test_transport: aws_vpn, _relay_b_bgp_asn: 65101}
+            expected: ""
+          - name: second relay ASN matches the appliance
+            args: {_relay_b_bgp_asn: 65044}
+            expected: must all differ
+          - name: second relay ASN matches the workload
+            args: {_relay_b_bgp_asn: 65200}
+            expected: must all differ
+          - name: nonnumeric second relay ASN
+            args: {_relay_b_bgp_asn: not-an-asn}
+            expected: cannot be converted to an int
       ansible.builtin.command:
         argv:
           - ansible-playbook
           - -i
           - "{{ playbook_dir }}/relay_inventory.yml"
-          - network.evpn_gateway.validate_inputs
+          - network.evpn_gateway.validate_inventory
+          - --limit
+          - onprem
           - --extra-vars
           - "{{ item.args | to_json }}"
       environment:
