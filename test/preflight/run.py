@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Transport preflight and ping-baseline cases against canned inputs: run.py plays play.yml, deploy.yml,
-provision-aws.yml or baseline.yml per case. The `ping` symlink it creates runs this file as a fake iputils ping that
-prints the case's canned output, and the `aws` symlink as an AWS CLI that must not be reached. A fake
-kubernetes.core.k8s_info serves the case's cluster objects (FAKE_K8S), or fails as if no cluster were reachable.
+provision-aws.yml, baseline.yml or discover-peers.yml per case. The `ping` symlink it creates runs this file as a
+fake iputils ping that prints the case's canned output, and the `aws` symlink as an AWS CLI that must not be
+reached. A fake kubernetes.core.k8s_info serves the case's cluster objects (FAKE_K8S), or fails as if no cluster
+were reachable.
 """
 
 import json
@@ -22,9 +23,15 @@ FULL = "20 packets transmitted, 20 received, 0% packet loss, time 3805ms"
 FAKE_K8S_INFO = """#!/usr/bin/python
 import json, os
 from ansible.module_utils.basic import AnsibleModule
-m = AnsibleModule(argument_spec=dict(api_version=dict(), kind=dict(), name=dict()), supports_check_mode=True)
+m = AnsibleModule(argument_spec=dict(api_version=dict(), kind=dict(), name=dict(), namespace=dict(),
+                                     label_selectors=dict(type="list"), field_selectors=dict(type="list")),
+                  supports_check_mode=True)
 if not os.environ.get("FAKE_K8S"):
     m.fail_json(msg="fake k8s_info: no cluster")
+# Peer discovery must ask only for running frr-k8s pods in the default namespace.
+pod_query = dict(namespace="openshift-frr-k8s", label_selectors=["app=frr-k8s"], field_selectors=["status.phase=Running"])
+if m.params["kind"] == "Pod" and any(m.params[k] != v for k, v in pod_query.items()):
+    m.fail_json(msg="fake k8s_info: unexpected Pod query %s" % {k: m.params[k] for k in pod_query})
 m.exit_json(changed=False, resources=json.loads(os.environ["FAKE_K8S"]).get(m.params["kind"], []))
 """
 STRETCH = {"evpn_stretches": [{"vlan": 100}], "evpn_preflight_workload_mtu": 0}
@@ -95,6 +102,12 @@ CASES = [
     ("baseline without RTT", "baseline.yml", vars_(ping_out=FULL), None),
     # With no peers discovered or listed, a baseline of nothing must not pass.
     ("baseline without workload VTEPs", "baseline.yml", vars_(ping_out=OK, no_workload=True), "No cloud_workload peers"),
+    # Peer discovery from running frr-k8s pods, used when the cloud_workload group is empty.
+    ("peer discovery adds each frr-k8s node", "discover-peers.yml", "{}",
+     "ok:cloud_workload: [worker-0=10.200.1.10,worker-1=10.200.1.11]",
+     json.dumps({"Pod": [{"spec": {"nodeName": "worker-%d" % i}, "status": {"hostIP": "10.200.1.1%d" % i}} for i in (0, 1)]})),
+    ("peer discovery without running frr-k8s pods", "discover-peers.yml", "{}", "No running frr-k8s pods",
+     json.dumps({"Pod": []})),
     ("baseline kept for every appliance", "baseline.yml", vars_(ping_out=PART, appliances=["appliance", "appliance2"]),
      'stats:"appliance": {|"appliance2": {'),
 ]

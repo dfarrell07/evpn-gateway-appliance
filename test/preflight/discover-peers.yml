@@ -1,0 +1,16 @@
+---
+# Runs evpn_cloud_infra's peer discovery against the fake cluster's pods, then prints the peers it added.
+- name: Discover the workload peers
+  hosts: first
+  gather_facts: false
+  tasks:
+    - name: Discover the workload peers from frr-k8s pods
+      ansible.builtin.include_role:
+        name: "{{ playbook_dir }}/../../ansible/roles/evpn_cloud_infra"
+        tasks_from: discover_peers
+
+    - name: Print the discovered peers
+      ansible.builtin.debug:
+        msg: >-
+          cloud_workload: [{{ groups['cloud_workload'] | zip(groups['cloud_workload'] | map('extract', hostvars, 'evpn_bgp_ip'))
+          | map('join', '=') | join(',') }}]
