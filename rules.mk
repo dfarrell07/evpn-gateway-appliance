@@ -116,7 +116,7 @@ ANSIBLE_SMOKE_DIR := /tmp/ega-collections
 
 .PHONY: check-ansible
 # Sanity needs the virtualenvs primed in the CI image, so host runs (USE_IMAGE=0) skip it.
-check-ansible: check-ansible-lint check-ansible-syntax check-ansible-build check-ansible-install check-ansible-ipsec check-ansible-preflight $(if $(EGA_IN_CI_IMAGE),check-ansible-sanity)
+check-ansible: check-ansible-lint check-ansible-syntax check-ansible-build check-ansible-install check-ansible-ipsec check-ansible-preflight check-ansible-aws-vpn $(if $(EGA_IN_CI_IMAGE),check-ansible-sanity)
 
 # Render the real IPsec multihoming inventory without contacting targets.
 .PHONY: check-ansible-ipsec
@@ -127,6 +127,11 @@ check-ansible-ipsec:
 .PHONY: check-ansible-preflight
 check-ansible-preflight:
 	test/preflight/run.py
+
+# The AWS VPN guards in evpn_aws_infra (preflight, handoff, status) fail closed on canned AWS answers.
+.PHONY: check-ansible-aws-vpn
+check-ansible-aws-vpn:
+	python3 test/aws_vpn/run.py
 
 
 .PHONY: check-ansible-lint
