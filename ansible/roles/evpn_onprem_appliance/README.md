@@ -80,7 +80,11 @@ The role's Libreswan Child SA up/down hook changes the corresponding XFRM link s
 XFRM interface alone does not track SA liveness. Before every pluto start, including crash recovery,
 the service lowers any existing reserved links; new links start down and only the Child SA up hook raises them.
 After Libreswan detects peer loss (DPD), loss
-of both SAs makes FRR protodown the access Ethernet Segment; one surviving tunnel keeps it up.
+of both SAs makes FRR request protodown on the access Ethernet Segment bond's member link
+(`evpn_trunk_interface`); one surviving tunnel keeps it up. Mainline Linux applies protodown only to VXLAN and
+macvlan devices and refuses it on veth and NIC drivers such as virtio or VMXNET3, so on such a kernel the link
+and bond can stay up and traffic hashed to this appliance is dropped while both tunnels are down. Confirm on the
+target kernel that the access link really goes down.
 This does not detect a forwarding failure while both SAs remain established.
 A connection or key change replaces the tunnels one at a time, a down one first, and fails if a tunnel or its
 BGP session is not back within 90 s; later deploys retry until a replacement succeeds. If
