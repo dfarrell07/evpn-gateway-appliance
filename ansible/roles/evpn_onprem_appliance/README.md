@@ -50,8 +50,7 @@ customer gateway and two-tunnel VPN, advertising its `evpn_bgp_ip/32`;
 workload route targets import both appliance ASNs. The customer
 underlay must also route between the pair's VTEPs; AWS underlay imports admit only VPC prefixes.
 Provisioning derives AWS routes and security-group prefixes from each appliance's `evpn_bgp_ip/32`.
-This transport is not yet qualified for production (no MTU/MSS controls,
-FIPS validation or hardening yet, including the egress filter and fail-closed boot below). Set `evpn_bgp_ip` to the appliance VTEP address,
+This transport is not yet qualified for production (no FIPS validation or hardening yet, including the egress filter and fail-closed boot below). Set `evpn_bgp_ip` to the appliance VTEP address,
 and `evpn_bgp_asn` to the customer gateway ASN. The relay needs a
 `evpn_bgp_ip` host variable. `evpn_wireguard_tunnel_ip` and `evpn_wireguard_port` are WireGuard-only.
 
@@ -109,11 +108,17 @@ The host needs reachability to both AWS endpoints on UDP 500 and 4500 (or ESP wi
 configures no host firewall. While AWS maintenance has one endpoint down, deploy's health checks fail until it
 returns, and a deploy that changes the IPsec configuration fails after 90 s until both are up.
 
-MTU budget (a limit, not enforced): AWS VPN tunnels carry at most 1446 bytes, or 1438 with
+MTU budget: AWS VPN tunnels carry at most 1446 bytes, or 1438 with
 NAT-T and AES-GCM, and VXLAN adds 50, leaving a 1388-byte workload MTU behind NAT-T (1396
 without; inner TCP MSS 1348 for IPv4, 1328 for IPv6, at 1388); AWS VPN does not support path MTU discovery
-([VPN quotas](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)). There is no
-MTU/MSS/DF control yet.
+([VPN quotas](https://docs.aws.amazon.com/vpn/latest/s2svpn/vpn-limits.html)). With
+`evpn_transport_mtu_mode: unsafe` the role enforces the budget on the appliance: `trunk-br`, the stretch SVIs and
+the VXLAN devices get the workload MTU (`evpn_preflight_workload_mtu` when set, else the transport's budget: 1370 for
+WireGuard, 1388 for IPsec), the VXLAN devices set DF
+(`nm_networking.yml`), and the `ega-mss-clamp` service loads an nftables bridge table that clamps
+the MSS of TCP SYNs on `trunk-br` and drops oversized non-TCP packets (IPv4 and IPv6, DF set or clear) toward the VXLAN ports (`mtu_controls.yml`).
+With `safe` (the default) none of this is set and the devices keep 1500. The OpenShift CUDN
+must carry the same MTU, which preflight checks against the declared value. Whether the AWS side clamps or fragments is not tested without AWS.
 
 ## Health checks
 
