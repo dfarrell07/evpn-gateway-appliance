@@ -15,7 +15,8 @@ Define one relay or a routed relay pair in `cloud_infra`.
 - Stretch VLANs, names and IPv4 subnets must be unique, and subnets must not overlap; VLANs must be 2-4094 and names non-empty.
   VNIs are derived as `10000 + vlan`. Use a network CIDR with prefix length at most 30 and an
   `onprem_gateway` inside it, excluding the network and broadcast addresses. Write the gateway
-  without a prefix.
+  without a prefix. A stretch subnet must not contain or lie inside any appliance, relay or workload
+  `evpn_bgp_ip`, the WireGuard tunnel network, or (for WireGuard and IPsec) either VPC CIDR.
 - BGP ASNs must be in 1-4294967295. Each relay's ASN must differ from the appliance
   and workload ASNs, which must also differ. The two relays may share an ASN or use different ASNs.
 - `evpn_bgp_max_prefix` must be in 1-4294967295 (default `1000`).

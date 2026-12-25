@@ -69,6 +69,11 @@
           evpn_stretches:
             - {vlan: 100, name: production, subnet: 10.42.0.0/16, onprem_gateway: 10.42.0.1}
             - {vlan: 200, name: staging, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
+      - description: a stretch subnet containing the appliance and relay BGP addresses
+        expect: must not overlap the underlay or cloud addresses
+        vars:
+          evpn_stretches:
+            - {vlan: 100, name: production, subnet: 10.44.44.0/24, onprem_gateway: 10.44.44.9}
       - description: a stretch subnet with host bits set
         expect: canonical IPv4 network
         vars:

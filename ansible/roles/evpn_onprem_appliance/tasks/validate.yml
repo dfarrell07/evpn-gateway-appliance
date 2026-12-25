@@ -227,6 +227,45 @@
   loop_control:
     label: "{{ item.evpn_bgp_ip }}"
 
+# The stretch SVIs share the default routing table with the underlay, so a stretch subnet that contains or lies
+# inside a VTEP, relay or workload address, the WireGuard tunnel network or a VPC prefix takes over its route.
+- name: Reject stretch subnets that overlap the underlay or cloud address space
+  vars:
+    _evpn_onprem_appliance_peer_ips: >-
+      {{ ((groups.get('onprem', []) + groups.get('cloud_workload', [])) | map('extract', hostvars)
+          | selectattr('evpn_bgp_ip', 'defined') | map(attribute='evpn_bgp_ip') | list
+          + _evpn_onprem_appliance_relays | selectattr('evpn_bgp_ip_resolved', 'defined') | map(attribute='evpn_bgp_ip_resolved') | list
+          + _evpn_onprem_appliance_relays | rejectattr('evpn_bgp_ip_resolved', 'defined') | map(attribute='evpn_bgp_ip') | list
+          + [evpn_bgp_ip])
+         | map('string') | map('ansible.utils.ipv4', 'address') | select('string') | list }}
+    _evpn_onprem_appliance_cloud_nets: >-
+      {{ [{'name': 'evpn_aws_infra_vpc_cidr', 'cidr': evpn_aws_infra_vpc_cidr | default('10.100.0.0/16')},
+          {'name': 'evpn_aws_workload_vpc_cidr', 'cidr': evpn_aws_workload_vpc_cidr | default('10.200.0.0/16')}]
+         if evpn_transport_type in ['wireguard', 'aws_vpn'] else [] }}
+    _evpn_onprem_appliance_wg_nets: >-
+      {{ [{'name': 'the WireGuard tunnel network', 'cidr': evpn_wireguard_tunnel_ip | ansible.utils.ipaddr('network/prefix')}]
+         if evpn_transport_type == 'wireguard' else [] }}
+    _evpn_onprem_appliance_underlay_overlaps: >-
+      {%- set found = [] -%}
+      {%- set nets = _evpn_onprem_appliance_cloud_nets + _evpn_onprem_appliance_wg_nets -%}
+      {%- for ip in _evpn_onprem_appliance_peer_ips | unique -%}
+      {%- set _ = nets.append({'name': 'the address ' ~ ip, 'cidr': ip ~ '/32'}) -%}
+      {%- endfor -%}
+      {%- for s in evpn_stretches -%}
+      {%- for n in nets -%}
+      {%- if (s.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipaddr(n.cidr))
+             or (n.cidr | ansible.utils.ipaddr('network') | ansible.utils.ipaddr(s.subnet)) -%}
+      {%- set _ = found.append(s.subnet ~ ' (' ~ s.name ~ ') and ' ~ n.name ~ (' (' ~ n.cidr ~ ')' if '/32' not in n.cidr else '')) -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ found }}
+  ansible.builtin.assert:
+    that: _evpn_onprem_appliance_underlay_overlaps | length == 0
+    fail_msg: >-
+      evpn_stretches[].subnet must not overlap the underlay or cloud addresses: the stretch SVI route would take over
+      traffic to them, such as the VXLAN and BGP sessions (overlapping: {{ _evpn_onprem_appliance_underlay_overlaps | join('; ') }}).
+
 - name: Require the WireGuard port
   when: evpn_transport_type == 'wireguard'
   ansible.builtin.assert:

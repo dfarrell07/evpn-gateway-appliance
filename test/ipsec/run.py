@@ -2,6 +2,7 @@
 """Render the real IPsec pair and exercise uplink discovery without target or AWS access."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -192,6 +193,34 @@ def main():
                   ["-i", str(fixture.parent / "inventory.yml"), str(root / "ansible/playbooks/validate_inventory.yml"),
                    "--limit", "appliance-valid", "-e", "{'_invalid_group': 'none', '_valid_stretches': [" + stretches + "]}"],
                   want, success=success)
+        # A stretch SVI route in the default table takes over any underlay or cloud address inside its subnet.
+        # Direct-connect inventories skip the VPC checks, so the multihoming relay address is the only overlap.
+        for name, inventory_path, subnet, gateway, success, want in (
+                ("a relay VTEP address", root / "test/e2e/inventory/multihoming", "10.100.1.0/24", "10.100.1.9", False,
+                 "the address 10.100.1.1"),
+                ("only a VPC range on direct connect", root / "test/e2e/inventory/multihoming", "10.100.200.0/24",
+                 "10.100.200.1", True, "failed=0"),
+                ("the workload VPC", fixture, "10.200.64.0/24", "10.200.64.1", False, "evpn_aws_workload_vpc_cidr (10.200.0.0/16)"),
+                ("an appliance VTEP address", fixture, "10.44.44.0/24", "10.44.44.9", False, "the address 10.44.44.1"),
+                ("the WireGuard tunnel network", root / "test/e2e/inventory/emulated", "10.44.44.0/24", "10.44.44.9", False,
+                 "the WireGuard tunnel network (10.44.44.0/24)"),
+                ("nothing", root / "test/e2e/inventory/emulated", "10.42.9.0/24", "10.42.9.1", True, "failed=0")):
+            check("appliance validation with a stretch overlapping " + name,
+                  ["-i", str(inventory_path), str(root / "ansible/playbooks/validate_inventory.yml"), "-e",
+                   "{'evpn_stretches': [" + stretch.format(100, "s100", subnet, gateway) + "]}"],
+                  want, success=success)
+        # Each appliance refuses its own address, so limit to appliance-a to prove the peer's address is checked.
+        check("appliance validation with a stretch overlapping the peer appliance's VTEP address",
+              ["-i", str(root / "test/e2e/inventory/multihoming"), str(root / "ansible/playbooks/validate_inventory.yml"),
+               "--limit", "appliance-a", "-e", "{'evpn_stretches': [" + stretch.format(100, "s100", "10.44.44.4/30", "10.44.44.6") + "]}"],
+              "the address 10.44.44.5")
+        # A workload evpn_bgp_ip is not validated elsewhere; one written with a prefix must not crash the overlap check.
+        prefixed = Path(tmp, "workload-prefix")
+        shutil.copytree(root / "test/e2e/inventory/emulated", prefixed)
+        Path(prefixed, "host_vars").mkdir()
+        Path(prefixed, "host_vars", "workload-router.yml").write_text("evpn_bgp_ip: 10.200.0.1/32\n")
+        check("appliance validation with a prefixed workload evpn_bgp_ip",
+              ["-i", str(prefixed), str(root / "ansible/playbooks/validate_inventory.yml")], "failed=0", success=True)
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
