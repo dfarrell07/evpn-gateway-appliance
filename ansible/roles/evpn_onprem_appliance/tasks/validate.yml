@@ -105,6 +105,26 @@
     that: "(evpn_stretches | map(attribute='subnet') | list | unique | length) == (evpn_stretches | length)"
     fail_msg: "evpn_stretches[].subnet must be unique: a duplicate subnet makes the SVI and VTEP addressing ambiguous."
 
+# Canonical CIDR blocks either nest or are disjoint, so two overlap exactly when one's network address is in the other.
+- name: Reject overlapping stretch subnets
+  vars:
+    _evpn_onprem_appliance_overlaps: >-
+      {%- set found = [] -%}
+      {%- for a in evpn_stretches -%}
+      {%- for b in evpn_stretches[loop.index:] -%}
+      {%- if (a.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipaddr(b.subnet))
+             or (b.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipaddr(a.subnet)) -%}
+      {%- set _ = found.append(a.subnet ~ ' (' ~ a.name ~ ') and ' ~ b.subnet ~ ' (' ~ b.name ~ ')') -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ found }}
+  ansible.builtin.assert:
+    that: _evpn_onprem_appliance_overlaps | length == 0
+    fail_msg: >-
+      evpn_stretches[].subnet must not overlap: each stretch is a separate L2 segment with its own SVI, and the
+      kernel routes the shared addresses to only one of them (overlapping: {{ _evpn_onprem_appliance_overlaps | join('; ') }}).
+
 - name: Require plain IPv4 addresses for on-prem stretch gateways
   ansible.builtin.assert:
     that:

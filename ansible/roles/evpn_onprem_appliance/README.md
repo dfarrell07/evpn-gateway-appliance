@@ -12,7 +12,7 @@ Define one relay or a routed relay pair in `cloud_infra`.
 
 ## Input requirements
 
-- Stretch VLANs, names and IPv4 subnets must be unique; VLANs must be 2-4094 and names non-empty.
+- Stretch VLANs, names and IPv4 subnets must be unique, and subnets must not overlap; VLANs must be 2-4094 and names non-empty.
   VNIs are derived as `10000 + vlan`. Use a network CIDR with prefix length at most 30 and an
   `onprem_gateway` inside it, excluding the network and broadcast addresses. Write the gateway
   without a prefix.

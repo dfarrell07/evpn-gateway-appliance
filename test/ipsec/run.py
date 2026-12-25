@@ -178,6 +178,20 @@ def main():
             check("invalid IPsec input stops before any deployment: " + field,
                   ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", "cloud_infra:onprem"], want,
                   forbidden=("PLAY [Deploy ", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC", "BAD_TEST_ONLY_PSK"))
+        # Stretch subnets are separate L2 segments, so a subnet inside another stretch's subnet is ambiguous.
+        stretch = "{{'vlan': {}, 'name': '{}', 'subnet': '{}', 'onprem_gateway': '{}'}}"
+        for name, subnets, success, want in (
+                ("nested", [(100, "10.42.0.0/16", "10.42.0.1"), (101, "10.42.1.0/24", "10.42.1.1")],
+                 False, "evpn_stretches[].subnet must not overlap"),
+                ("nested, larger last", [(101, "10.42.1.0/24", "10.42.1.1"), (100, "10.42.0.0/16", "10.42.0.1")],
+                 False, "evpn_stretches[].subnet must not overlap"),
+                ("disjoint", [(100, "10.42.0.0/24", "10.42.0.1"), (101, "10.42.1.0/24", "10.42.1.1"),
+                              (102, "10.42.2.0/23", "10.42.2.1")], True, "failed=0")):
+            stretches = ", ".join(stretch.format(vlan, "s%d" % vlan, subnet, gateway) for vlan, subnet, gateway in subnets)
+            check("appliance validation with " + name + " stretch subnets",
+                  ["-i", str(fixture.parent / "inventory.yml"), str(root / "ansible/playbooks/validate_inventory.yml"),
+                   "--limit", "appliance-valid", "-e", "{'_invalid_group': 'none', '_valid_stretches': [" + stretches + "]}"],
+                  want, success=success)
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
