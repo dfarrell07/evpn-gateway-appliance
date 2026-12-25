@@ -43,7 +43,7 @@ def main():
         for limit in ("relay-valid", "appliance-valid"):
             for address, want in (("10.44.44.5", "UNREACHABLE!"),
                                   ("10.55.55.5", "UNREACHABLE!"),
-                                  ("10.44.44.1", "distinct")):
+                                  ("10.44.44.1", "with distinct")):
                 peer["evpn_bgp_ip"] = address
                 inv.write_text(yaml.safe_dump(inventory))
                 check("per-appliance VTEP validation under --limit " + limit + ": " + address,
@@ -148,6 +148,30 @@ def main():
                 check(f"{playbook} rejects {count} hosts in {group}",
                       ["-i", str(inv), str(root / f"ansible/playbooks/{playbook}.yml")], want,
                       forbidden=("PLAY [Check relay and appliance health]", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC"))
+        # Pair rules, as one appliance judges them: under --limit the relay's and the peer's own checks cannot fail first.
+        # The rules share one message, so match the failed condition assert prints beside it.
+        wireguard = {"evpn_transport_type": "wireguard", "evpn_wireguard_port": 51820, "evpn_wireguard_endpoint_ip": "192.0.2.20",
+                     "evpn_wireguard_tunnel_ip": "{{ '10.44.44.2/24' if 'cloud_infra' in group_names else evpn_bgp_ip ~ '/24' }}"}
+        for name, shared, hosts, want in (
+                ("a third appliance", {}, {"appliance-third": {}}, "Define at most two appliances in onprem"),
+                ("WireGuard", wireguard, {}, "evpn_transport_type != 'wireguard'"),
+                ("no stretches", {"evpn_stretches": []}, {}, "evpn_stretches | length > 0"),
+                ("a trunk named like the bond", {"evpn_trunk_interface": "trunk-bond1"}, {},
+                 "evpn_trunk_interface != _evpn_onprem_appliance_trunk_port"),
+                ("a malformed peer address", {}, {"appliance-peer": {"evpn_bgp_ip": "not-an-address"}},
+                 "_peer.evpn_bgp_ip | default('') | ansible.utils.ipv4('address') is truthy"),
+                ("a peer ASN of 0", {}, {"appliance-peer": {"evpn_bgp_asn": 0}}, "_peer.evpn_bgp_asn | default(0) | int >= 1"),
+                ("a peer ASN above 4 bytes", {}, {"appliance-peer": {"evpn_bgp_asn": 4294967296}},
+                 "_peer.evpn_bgp_asn | int <= 4294967295"),
+                *((f"the {owner}'s ASN on the peer", {}, {"appliance-peer": {"evpn_bgp_asn": asn}}, "_peer.evpn_bgp_asn | int not in")
+                  for owner, asn in (("appliance", 65044), ("relay", 65100), ("workload", 65200)))):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["vars"].update(shared)
+            onprem = inventory["all"]["children"]["onprem"]["hosts"]
+            onprem.update({host: {**onprem["appliance-peer"], **values} for host, values in hosts.items()})
+            inv.write_text(yaml.safe_dump(inventory))
+            check("appliance pair rejects " + name,
+                  ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "--limit", "appliance-valid"], want)
         complete = yaml.safe_load(fixture.read_text())["all"]["children"]["onprem"]["hosts"]["appliance-valid"]["evpn_aws_vpn_tunnels"]
         for field, value, want in (
                 ("evpn_aws_vpn_bgp_asn", 0, "distinct canonical link-local /30 inside networks"),
