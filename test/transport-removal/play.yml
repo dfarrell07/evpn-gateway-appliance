@@ -1,0 +1,11 @@
+---
+# One role's task file on one host, against run.py's fake host commands.
+- name: Remove a transport
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Run the role's removal tasks
+      ansible.builtin.include_role:
+        name: "{{ role }}"
+        tasks_from: "{{ tasks }}"
