@@ -1,0 +1,173 @@
+# The MTU controls an Internet transport needs (CORENET-7514), on the real OVN-Kubernetes pod network. Included by
+# evpn_onprem_l2_reachability.yml, delegated to the appliance, after its small-packet traffic.
+#   - the pod's interface MTU, read from the pod, equals the MTU of the appliance's trunk bridge and every VXLAN device,
+#     and the workload MTU the inventory declares: a pod that sends more than the appliance carries would be dropped;
+#   - from the simulated VM, an ICMP packet of exactly that MTU reaches the pod with DF set and clear, one byte more is
+#     dropped by the appliance, and the appliance's drop counter says so;
+#   - a TCP connection from the VM to the pod passes the appliance's MSS clamp (its counter moves) and both ends settle on
+#     an MSS that fits;
+#   - the pod's own packets at its MTU reach the VM and are answered.
+# Controls required only with evpn_transport_mtu_mode unsafe, which the kind inventory sets; with safe the play only reports.
+- name: "L2MTU: the appliance's MTU controls, seen from the pod"
+  vars:
+    _vm_ns: "vm-{{ evpn_stretches[0].name }}"
+    _probe: /var/tmp/ega-mtu-probe.py
+    _controls: "{{ evpn_transport_mtu_mode | default('safe') == 'unsafe' }}"
+    _pod_mtu: "{{ (_l2_mtu_pod_link.stdout | from_json | first).mtu | int }}"
+    _ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
+    _ping_lost: '(?:^|\s)100(?:\.0+)?% packet loss(?:[,\s]|$)'
+  block:
+    - name: "L2MTU [k8s]: read the MTU of the pod's interface on the primary CUDN"
+      kubernetes.core.k8s_exec:
+        namespace: ega-evpn
+        pod: ega-test-workload
+        command: ip -j addr show to {{ evpn_kind_workload_pod_ip }}
+      delegate_to: localhost
+      register: _l2_mtu_pod_link
+      changed_when: false
+
+    - name: "L2MTU [onprem]: read the appliance's devices"
+      ansible.builtin.command: ip -j -d link show
+      register: _l2_mtu_links
+      changed_when: false
+      become: true
+
+    - name: "L2MTU [onprem]: install the probe helper"
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../evpn_onprem_appliance_sim/files/mtu_probe.py"
+        dest: "{{ _probe }}"
+        mode: "0755"
+      become: true
+
+    - name: "L2MTU [onprem]: read the simulated VM's address in its namespace"
+      ansible.builtin.command: ip netns exec {{ _vm_ns }} ip -j -4 addr show scope global
+      register: _l2_mtu_vm_addr
+      changed_when: false
+      become: true
+
+    - name: "L2MTU [onprem]: read the clamp and drop counters before the probes"
+      ansible.builtin.command: nft list table bridge ega_mss
+      register: _l2_mtu_nft_0
+      changed_when: false
+      failed_when: false
+      become: true
+
+    - name: "L2MTU [onprem]: forget the path MTUs the simulated VM has learned"
+      ansible.builtin.command: ip netns exec {{ _vm_ns }} ip route flush cache
+      changed_when: false
+      become: true
+
+    # TCP first, before any oversized datagram teaches the VM the path MTU. The pod's agnhost serves HTTP on 8080 and
+    # closes the connection after the one request, so the helper sends a line and reads the MSS the stack settled on.
+    - name: "L2MTU [onprem]: connect to the pod over TCP from the simulated VM"
+      ansible.builtin.command: >-
+        ip netns exec {{ _vm_ns }} python3 {{ _probe }} tcp-send --dst {{ evpn_kind_workload_pod_ip }} --port 8080 --bytes 16
+      register: _l2_mtu_tcp
+      changed_when: false
+      become: true
+
+    - name: "L2MTU [onprem]: read the clamp counters after the TCP connection"
+      ansible.builtin.command: nft list table bridge ega_mss
+      register: _l2_mtu_nft_1
+      changed_when: false
+      failed_when: false
+      become: true
+
+    - name: "L2MTU [onprem]: ping the pod from the simulated VM at the pod's MTU and one byte over, DF set and clear"
+      ansible.builtin.command: >-
+        ip netns exec {{ _vm_ns }} ping -c 3 -W 2 -M {{ item.0 }} -s {{ _pod_mtu | int - 28 + item.1 }}
+        {{ evpn_kind_workload_pod_ip }}
+      register: _l2_mtu_pings
+      failed_when: false
+      changed_when: false
+      loop: "{{ ['do', 'dont'] | product([0, 1]) | list }}"
+      loop_control:
+        label: "DF {{ item.0 }}, {{ _pod_mtu | int + item.1 }} bytes"
+      become: true
+
+    - name: "L2MTU [onprem]: read the drop counter after the oversized pings"
+      ansible.builtin.command: nft list table bridge ega_mss
+      register: _l2_mtu_nft_2
+      changed_when: false
+      failed_when: false
+      become: true
+
+    - name: "L2MTU [k8s]: ping the simulated VM from the pod at the pod's MTU"
+      kubernetes.core.k8s_exec:
+        namespace: ega-evpn
+        pod: ega-test-workload
+        command: >-
+          ping -c 3 -t 1 -W 5 -s {{ _pod_mtu | int - 28 }} -I {{ evpn_kind_workload_pod_ip }}
+          {{ (_l2_mtu_vm_addr.stdout | from_json | first).addr_info[0].local }}
+      delegate_to: localhost
+      register: _l2_mtu_pod_ping
+      failed_when: false
+      changed_when: false
+
+    - name: "L2MTU: compare what was measured with what the controls promise"
+      vars:
+        _devs: "{{ _l2_mtu_links.stdout | from_json }}"
+        _declared: "{{ (evpn_preflight_workload_mtu | default(0) | int) or (_pod_mtu | int) }}"
+        _mss: "{{ _pod_mtu | int - 40 }}"
+        _tcp_res: "{{ _l2_mtu_tcp.stdout | from_json }}"
+        _drops_0: "{{ _l2_mtu_nft_0.stdout | default('') | regex_findall('ip length > \\d+ counter packets (\\d+)') | map('int') | sum }}"
+        _drops_2: "{{ _l2_mtu_nft_2.stdout | default('') | regex_findall('ip length > \\d+ counter packets (\\d+)') | map('int') | sum }}"
+        _clamp_0: "{{ _l2_mtu_nft_0.stdout | default('') | regex_findall('maxseg size > \\d+ counter packets (\\d+)') | map('int') | sum }}"
+        _clamp_1: "{{ _l2_mtu_nft_1.stdout | default('') | regex_findall('maxseg size > \\d+ counter packets (\\d+)') | map('int') | sum }}"
+        _pings: >-
+          {{ dict(_l2_mtu_pings.results | map(attribute='item') | map('join', ',') | zip(_l2_mtu_pings.results | map(attribute='stdout'))) }}
+      ansible.builtin.set_fact:
+        _l2_mtu_findings: >-
+          {%- set out = [] -%}
+          {%- if _pod_mtu | int != _declared | int -%}
+          {%- set _ = out.append('the pod MTU is ' ~ _pod_mtu ~ ', not the ' ~ _declared ~ ' the inventory declares') -%}
+          {%- endif -%}
+          {%- for link in _devs -%}
+          {%- set kind = (link.linkinfo | default({})).info_kind | default('') -%}
+          {%- if (link.ifname == 'trunk-br' or kind == 'vxlan') and link.mtu != _pod_mtu | int -%}
+          {%- set _ = out.append(link.ifname ~ ' has MTU ' ~ link.mtu ~ ', the pod ' ~ _pod_mtu) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- if _l2_mtu_nft_0.rc != 0 -%}
+          {%- set _ = out.append('the appliance has no ega_mss nftables table') -%}
+          {%- endif -%}
+          {%- if not (_mss | int - 12 <= _tcp_res.mss | int <= _mss | int) -%}
+          {%- set _ = out.append('the VM-to-pod TCP connection settled on MSS ' ~ _tcp_res.mss ~ ', not ' ~ _mss) -%}
+          {%- endif -%}
+          {%- if _clamp_1 | int <= _clamp_0 | int -%}
+          {%- set _ = out.append('the MSS clamp saw no SYN from the VM (counter ' ~ _clamp_0 ~ ' then ' ~ _clamp_1 ~ ')') -%}
+          {%- endif -%}
+          {%- for res in _l2_mtu_pings.results -%}
+          {%- if res.item[1] == 0 and res.stdout is not search(_ping_ok) -%}
+          {%- set _ = out.append('a ' ~ _pod_mtu ~ '-byte ping with DF ' ~ res.item[0] ~ ' did not reach the pod: ' ~ res.stdout | default('') | truncate(200)) -%}
+          {%- elif res.item[1] == 1 and res.stdout is not search(_ping_lost) -%}
+          {%- set _ = out.append('a ' ~ (_pod_mtu | int + 1) ~ '-byte ping with DF ' ~ res.item[0] ~ ' got through: ' ~ res.stdout | default('') | truncate(200)) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- if _drops_2 | int - _drops_0 | int < 6 -%}
+          {%- set _ = out.append('the appliance dropped ' ~ (_drops_2 | int - _drops_0 | int) ~ ' of the 6 oversized pings') -%}
+          {%- endif -%}
+          {%- if _l2_mtu_pod_ping.stdout is not defined or _l2_mtu_pod_ping.stdout is not search(_ping_ok) -%}
+          {%- set _ = out.append('the pod\'s ' ~ _pod_mtu ~ '-byte pings did not all come back: ' ~ _l2_mtu_pod_ping.stdout | default(_l2_mtu_pod_ping.msg | default('')) | truncate(200)) -%}
+          {%- endif -%}
+          {{ out | to_json }}
+
+    - name: "L2MTU: report"
+      ansible.builtin.debug:
+        msg:
+          controls_required: "{{ _controls | bool }}"
+          findings: "{{ _l2_mtu_findings | from_json }}"
+          pod_mtu: "{{ _pod_mtu }}"
+          tcp: "{{ _l2_mtu_tcp.stdout | from_json }}"
+
+    - name: "L2MTU: the controls hold"
+      when: _controls | bool
+      ansible.builtin.assert:
+        that: _l2_mtu_findings | from_json | length == 0
+        fail_msg: "A missing MTU control: {{ _l2_mtu_findings }}"
+  always:
+    - name: "L2MTU [onprem]: remove the probe helper"
+      ansible.builtin.file:
+        path: "{{ _probe }}"
+        state: absent
+      become: true
