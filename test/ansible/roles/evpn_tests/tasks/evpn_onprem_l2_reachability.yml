@@ -113,3 +113,6 @@
       l2-pod ok: the simulated VM (vm-{{ evpn_stretches[0].name }}) reached the
       workload pod {{ evpn_kind_workload_pod_ip }} through the appliance
       ({{ evpn_stretches[0].onprem_gateway }}) via EVPN ({{ _l2_pod_vm_http.stdout }})
+
+- name: "L2POD [onprem]: the MTU controls hold for the pod"
+  ansible.builtin.include_tasks: evpn_l2_mtu.yml

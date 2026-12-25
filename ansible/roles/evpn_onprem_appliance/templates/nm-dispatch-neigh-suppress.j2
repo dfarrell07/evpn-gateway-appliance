@@ -1,11 +1,15 @@
 #!/bin/bash
-# NetworkManager dispatcher — re-assert the EVPN bridge-port flags NM cannot express.
+# NetworkManager dispatcher — re-assert the EVPN flags NM cannot express.
 # Managed by the evpn_onprem_appliance role. Do not edit.
 #
 # NM has no connection property for a bridge port's neigh_suppress flag
-# (NMT-2900 / RHEL-272399), so set it here whenever NM brings an appliance VXLAN
-# interface up — including as nmstate brings it up during apply. The 'up' hook is
-# sufficient: the flag is re-asserted on every bring-up.
+# (NMT-2900 / RHEL-272399), nor for the VXLAN device's DF setting, so set them here
+# whenever NM brings an appliance VXLAN interface up — including as nmstate brings it
+# up during apply. The role also runs this directly after each apply, which can modify
+# a device in place without bringing it up. Re-asserted every time.
+#
+# DF: with evpn_transport_mtu_mode unsafe, the outer packet carries DF whatever the inner one does, so
+# a frame the transport cannot carry is dropped, never fragmented. Safe leaves it unset.
 iface="$1"
 action="$2"
 
@@ -19,3 +23,4 @@ case "$iface" in
 esac
 
 bridge link set dev "$iface" neigh_suppress on learning off
+ip link set dev "$iface" type vxlan df {{ 'set' if _evpn_onprem_appliance_mtu_controls | bool else 'unset' }}

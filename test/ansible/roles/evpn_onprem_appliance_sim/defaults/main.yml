@@ -3,3 +3,12 @@
 # stretch the same VNIs need different values, or their VMs would collide across the stretch.
 evpn_onprem_appliance_sim_vm_host: 10
 evpn_onprem_appliance_sim_bridge: cpe-br
+# The workload IP MTU the transport carries: its inner MTU less VXLAN's 50 bytes (the networking spec), the figures in
+# evpn_preflight's vars. WireGuard: wg0's 1420. IPsec: 1388 behind NAT-T with AES-GCM; this lab has no NAT-T and could
+# carry 1396, but the appliance enforces the figure that holds on the Internet.
+evpn_onprem_appliance_sim_mtu_budget: >-
+  {{ (evpn_preflight_workload_mtu | default(0) | int) or (1388 if evpn_transport_type | default('wireguard') == 'aws_vpn' else 1370) }}
+# Whether mtu_enforcement.yml fails on a missing MTU control (MSS clamp, DF on the VXLAN, device MTUs, oversized UDP
+# dropped). The appliance sets them with evpn_transport_mtu_mode unsafe, so that is when they are required. Off, it runs every probe and
+# reports what it measured, which records the behaviour without the controls.
+evpn_onprem_appliance_sim_mtu_controls: "{{ evpn_transport_mtu_mode | default('safe') == 'unsafe' }}"

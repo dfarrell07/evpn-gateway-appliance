@@ -1,0 +1,60 @@
+---
+# A DF ping at the workload MTU budget, from each simulated VM to its cloud gateway, must cross, and its equally large
+# reply must come back, with no fragmentation. The ping alone cannot show that: Linux VXLAN refuses an oversized DF
+# frame only at the VTEP that encapsulates it, while the reply and the outer packet have DF clear, so a smaller MTU
+# further along fragments them and the ping still passes. So no appliance, relay or workload VTEP may fragment or
+# reassemble an IPv4 packet meanwhile. The check covers whichever appliance and tunnel the flows hash to, and says
+# nothing about larger frames. The counters are host-wide, not the probe's alone: other traffic that fragments in
+# the window would fail the check too.
+- name: "HEALTH [onprem-sim]: frames at the MTU budget cross without fragmenting"
+  run_once: true
+  when: evpn_transport_type | default('wireguard') != 'direct-connect'
+  vars:
+    # Inner IP packet bytes: the most the transport carries (defaults/main.yml). The inventories declare the MTU
+    # their workloads are given as evpn_preflight_workload_mtu, which may be lower.
+    _budget: "{{ evpn_onprem_appliance_sim_mtu_budget }}"
+    _fabric: >-
+      {{ groups['onprem'] + groups.get('cloud_infra', []) + groups.get('cloud_workload', []) }}
+    _count_fragments:
+      - python3
+      - -c
+      - >-
+        k, v = [line.split()[1:] for line in open("/proc/net/snmp") if line.startswith("Ip:")];
+        s = dict(zip(k, v)); print(s["FragCreates"], s["ReasmReqds"])
+  block:
+    - name: Count IPv4 fragments before
+      delegate_to: "{{ item }}"
+      ansible.builtin.command:
+        argv: "{{ _count_fragments }}"
+      changed_when: false
+      loop: "{{ _fabric }}"
+      register: _frags_before
+
+    # Three packets: a lost one fails the ping, and the first also warms the path up (ARP, route cache). The warm-up
+    # falls inside the fragment counters too.
+    - name: Ping from the simulated VM to the cloud gateway at the MTU budget
+      delegate_to: "{{ groups.get('edge_hosts', []) | first | default(inventory_hostname) }}"
+      ansible.builtin.command: >-
+        ip netns exec vm-{{ item.name }} ping -c 3 -M do -s {{ _budget | int - 28 }} -W 3 {{ evpn_test_workload_gateway_ips[item.name] }}
+      changed_when: false
+      loop: "{{ evpn_stretches }}"
+      loop_control:
+        label: "vm-{{ item.name }} → {{ evpn_test_workload_gateway_ips[item.name] }}, {{ _budget }} bytes"
+
+    - name: Count IPv4 fragments after
+      delegate_to: "{{ item }}"
+      ansible.builtin.command:
+        argv: "{{ _count_fragments }}"
+      changed_when: false
+      loop: "{{ _fabric }}"
+      register: _frags_after
+
+    - name: No host fragmented or reassembled a packet
+      vars:
+        _before: "{{ _frags_before.results | map(attribute='stdout') | list }}"
+        _after: "{{ _frags_after.results | map(attribute='stdout') | list }}"
+      ansible.builtin.assert:
+        that: _after == _before
+        fail_msg: >-
+          IPv4 fragments during the MTU-budget pings, as [host, "FragCreates ReasmReqds" before, after]:
+          {{ _fabric | zip(_before, _after) | list }}

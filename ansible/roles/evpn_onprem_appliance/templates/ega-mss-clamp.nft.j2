@@ -1,0 +1,32 @@
+# Managed by the evpn_onprem_appliance role. Do not edit.
+#
+# TCP MSS clamp for the stretched VLANs: a SYN or SYN-ACK that crosses trunk-br, in either direction, announces no MSS
+# above the workload MTU less its IP and TCP headers ({{ _evpn_onprem_appliance_workload_mtu }} - 40 for IPv4, - 60 for IPv6), so a
+# peer that never learns the path MTU still sends segments that fit. The bridge family sees these frames at L2, where
+# iptables' TCPMSS would need br_netfilter.
+#
+# It also drops a non-TCP packet bigger than the workload MTU on its way to a VXLAN port, DF or not. A bridge forwards a
+# frame up to 4 bytes (a VLAN tag) over a port's MTU and does not fragment it, so the devices' MTU alone lets a packet a few
+# bytes over the budget through, and an underlay that carries more than the budget (a path without NAT-T) delivers it.
+# The drop is silent, so a DF-set sender learns no path MTU from it: that is the cost of enforcing the budget where the
+# underlay would carry more (where the underlay refuses a frame, the VXLAN device can still answer with ICMP, but only
+# then). Routed traffic is limited by the SVIs' MTU, which does answer. TCP is left to the clamp: GRO and GSO make a TCP packet in this hook as large as 64 kB while its segments fit, so
+# its length says nothing about the wire.
+#
+# The rules see traffic the bridge forwards between the trunk and the VXLAN ports, which is what the stretches carry.
+# Traffic the appliance itself routes or originates leaves through the SVIs, whose MTU limits it and answers with ICMP.
+#
+# Delete and add in one file: nft applies it as a single transaction, so a reload never leaves a gap.
+table bridge ega_mss
+delete table bridge ega_mss
+
+table bridge ega_mss {
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        meta ibrname != "trunk-br" accept
+        oifname "vxlan*" ip protocol != tcp ip length > {{ _evpn_onprem_appliance_workload_mtu }} counter drop
+        oifname "vxlan*" meta l4proto != tcp ip6 length > {{ _evpn_onprem_appliance_workload_mtu | int - 40 }} counter drop
+        meta protocol ip meta l4proto tcp tcp flags & (syn | rst) == syn tcp option maxseg size > {{ _evpn_onprem_appliance_workload_mtu | int - 40 }} counter tcp option maxseg size set {{ _evpn_onprem_appliance_workload_mtu | int - 40 }}
+        meta protocol ip6 meta l4proto tcp tcp flags & (syn | rst) == syn tcp option maxseg size > {{ _evpn_onprem_appliance_workload_mtu | int - 60 }} counter tcp option maxseg size set {{ _evpn_onprem_appliance_workload_mtu | int - 60 }}
+    }
+}
