@@ -17,6 +17,8 @@ Define one relay or a routed relay pair in `cloud_infra`.
   `onprem_gateway` inside it, excluding the network and broadcast addresses. Write the gateway
   without a prefix. A stretch subnet must not contain or lie inside any appliance, relay or workload
   `evpn_bgp_ip`, the WireGuard tunnel network, or (for WireGuard and IPsec) either VPC CIDR.
+- With WireGuard or IPsec, `evpn_aws_infra_vpc_cidr` and `evpn_aws_workload_vpc_cidr` must be canonical IPv4 networks
+  (for example `10.100.0.0/16`, no host bits) and must not overlap each other.
 - BGP ASNs must be in 1-4294967295. Each relay's ASN must differ from the appliance
   and workload ASNs, which must also differ. The two relays may share an ASN or use different ASNs.
 - `evpn_bgp_max_prefix` must be in 1-4294967295 (default `1000`).

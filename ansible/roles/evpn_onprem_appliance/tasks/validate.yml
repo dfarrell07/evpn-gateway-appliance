@@ -227,6 +227,22 @@
   loop_control:
     label: "{{ item.evpn_bgp_ip }}"
 
+- name: Require canonical, disjoint VPC CIDRs
+  when: evpn_transport_type in ['wireguard', 'aws_vpn']
+  vars:
+    _evpn_onprem_appliance_vpcs:
+      - "{{ evpn_aws_infra_vpc_cidr | default('10.100.0.0/16') | string }}"
+      - "{{ evpn_aws_workload_vpc_cidr | default('10.200.0.0/16') | string }}"
+  ansible.builtin.assert:
+    that:
+      - _evpn_onprem_appliance_vpcs | map('ansible.utils.ipv4', 'network/prefix') | list == _evpn_onprem_appliance_vpcs
+      - >-
+        not (_evpn_onprem_appliance_vpcs[0] | ansible.utils.ipaddr('network') | ansible.utils.ipaddr(_evpn_onprem_appliance_vpcs[1])
+             or _evpn_onprem_appliance_vpcs[1] | ansible.utils.ipaddr('network') | ansible.utils.ipaddr(_evpn_onprem_appliance_vpcs[0]))
+    fail_msg: >-
+      evpn_aws_infra_vpc_cidr and evpn_aws_workload_vpc_cidr must be canonical IPv4 networks such as 10.100.0.0/16
+      that do not overlap (got {{ _evpn_onprem_appliance_vpcs | join(' and ') }}): they become the tunnel's routed prefixes.
+
 # The stretch SVIs share the default routing table with the underlay, so a stretch subnet that contains or lies
 # inside a VTEP, relay or workload address, the WireGuard tunnel network or a VPC prefix takes over its route.
 - name: Reject stretch subnets that overlap the underlay or cloud address space

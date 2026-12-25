@@ -221,6 +221,18 @@ def main():
         Path(prefixed, "host_vars", "workload-router.yml").write_text("evpn_bgp_ip: 10.200.0.1/32\n")
         check("appliance validation with a prefixed workload evpn_bgp_ip",
               ["-i", str(prefixed), str(root / "ansible/playbooks/validate_inventory.yml")], "failed=0", success=True)
+        # The VPC CIDRs become routed prefixes (AllowedIPs, prefix lists, route rules), so they must be canonical and disjoint.
+        vpc_refusal = "must be canonical IPv4 networks such as 10.100.0.0/16"
+        for name, extra, success, want in (
+                ("host bits set", "{'evpn_aws_infra_vpc_cidr': '10.100.0.5/16'}", False, vpc_refusal),
+                ("not a network", "{'evpn_aws_workload_vpc_cidr': 'bogus'}", False, vpc_refusal),
+                ("a null value", "{'evpn_aws_workload_vpc_cidr': null}", False, vpc_refusal),
+                ("overlapping CIDRs", "{'evpn_aws_workload_vpc_cidr': '10.100.128.0/17'}", False, vpc_refusal),
+                ("canonical CIDRs", "{'evpn_aws_infra_vpc_cidr': '10.110.0.0/16'}", True, "failed=0")):
+            check("appliance validation with VPC CIDRs: " + name,
+                  ["-i", str(root / "test/e2e/inventory/emulated"), str(root / "ansible/playbooks/validate_inventory.yml"),
+                   "-e", extra],
+                  want, success=success)
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
