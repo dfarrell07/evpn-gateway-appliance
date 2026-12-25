@@ -6,7 +6,7 @@
   vars:
     # `ip xfrm state` prints keys, so only the count leaves the host.
     count_owned: >-
-      set -o pipefail; for kind in state policy; do
+      set -eo pipefail; for kind in state policy; do
       ip xfrm $kind | awk '/^[[:space:]]*if_id 0x[12]([[:space:]]|$)/ {n++} END {print n+0}'; done
     leftover: src 192.0.2.10/32 dst 198.51.100.0/24 dir out if_id 1
   block:
