@@ -83,6 +83,15 @@ def main():
                "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
               "item.aws_bgp_asn is undefined or item.aws_bgp_asn == 64512",
               forbidden=("Look up project VPN connections", "Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
+        del inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"]
+        for appliance in inventory["all"]["children"]["onprem"]["hosts"].values():
+            appliance["evpn_bgp_ip"] = "10.44.44.1"
+        inv.write_text(yaml.safe_dump(inventory))
+        check("AWS provisioning rejects a pair sharing one VTEP address before contacting AWS",
+              ["-i", str(inv), str(root / "ansible/playbooks/provision-aws.yml"),
+               "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
+              "distinct evpn_bgp_ip",
+              forbidden=("Find existing project VPN connections", "Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
         for field, want in (
                 ("evpn_aws_vpn_customer_gateway_ip", "missing required arguments: evpn_aws_vpn_customer_gateway_ip"),
                 ("evpn_bgp_asn", "missing required arguments: evpn_bgp_asn"),
