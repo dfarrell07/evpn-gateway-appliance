@@ -66,7 +66,12 @@ m.exit_json(changed=True, vpn_connection=dict(options=dict(tunnel_options=[dict(
 """ % dict(region=REGION)
 
 # The role's until retries wait 10 seconds each; its retry sleeps are the only ones in a run.
-SITECUSTOMIZE = "import time\n_sleep = time.sleep\ntime.sleep = lambda s: _sleep(min(s, 0.01))\n"
+# Only main.yml's waits for SSH on the EC2 routers call create_connection; the fake routers accept every connection.
+SITECUSTOMIZE = """import socket, time
+_sleep = time.sleep
+time.sleep = lambda s: _sleep(min(s, 0.01))
+socket.create_connection = lambda *a, **kw: socket.socketpair()[0]
+"""
 
 # The preflight requires a public customer gateway IP, so the documentation ranges fail it, and the public-safety
 # check refuses public IPv4 literals: the arbitrary test addresses are joined from this prefix at run time.
@@ -141,10 +146,24 @@ def provision(name, want, vpn=None, route="", cgw=("available",), **kw):
             {"customer_gateway_ip": ip, "customer_gateway_asn": asn, "tunnel_inside_cidrs": cidrs}], **kw)
 
 
-def main_case(name, want, port=51820, admin="192.0.2.0/24", **knobs):
-    """A WireGuard main.yml case that must fail before any AWS call."""
-    return case("main, " + name, "main", want, cli={}, calls=[], evpn_transport_type="wireguard", evpn_aws_ami="ami-1",
+def main_case(name, want, port=51820, admin="192.0.2.0/24", cli=None, calls=(), **knobs):
+    """A WireGuard main.yml case that, unless given AWS answers, must fail before any AWS call."""
+    return case("main, " + name, "main", want, cli=cli or {}, calls=calls, evpn_transport_type="wireguard", evpn_aws_ami="ami-1",
                 evpn_aws_admin_cidr=admin, **({} if port is None else {"evpn_wireguard_port": port}), **knobs)
+
+
+def router_case(name, want, routes=("",), rules=("",), eni="eni-1", **knobs):
+    """A main.yml case that reaches AWS; routes, rules and eni answer its create-route calls, its security group rules, first
+    the Infra group's, and its lookup of the Infra router's network interface."""
+    done = ["modify-vpc-attribute", "modify-subnet-attribute", "attach-internet-gateway", "modify-instance-attribute", "wait",
+            "create-transit-gateway-route"]
+    ids = ["create-vpc", "create-subnet", "create-internet-gateway", "describe-route-tables", "create-transit-gateway",
+           "create-transit-gateway-vpc-attachment", "run-instances", "describe-transit-gateway-route-tables"]
+    states = ["describe-transit-gateways", "describe-transit-gateway-vpc-attachments"]
+    return main_case(name, want, calls=None, **knobs, cli=dict(
+        {c: [""] for c in done} | {c: ["id-1"] for c in ids} | {c: ["available"] for c in states},
+        **{"create-route": routes, "authorize-security-group-ingress": rules, "create-security-group": ["sg-1", "sg-2"],
+           "describe-instances": ["203.0.113.1 10.100.1.10", "203.0.113.2 10.200.1.10", eni]}))
 
 
 def case(name, entry, want, hosts=("first",), vpns=None, cgws=None, tgw=64512, looked_up=False, cli=None, calls=None, stuck="",
@@ -305,19 +324,30 @@ CASES = [
     main_case("no admin CIDR", "Set evpn_aws_admin_cidr, or evpn_aws_allow_open_admin_cidr", admin=""),
     # Teardown would refuse the name, so nothing may be created under it.
     main_case("a project name with a wildcard", PROJECT_MSG, evpn_aws_project_name="evpn-*"),
+    # The appliances' rules are the same, and AWS refuses a repeated one.
+    router_case("two appliances with one VTEP address", None, hosts=PAIR, second_bgp_ip="192.0.2.1"),
+    # Each group's first rule, so a later accepted one cannot hide it.
+    router_case("a refused Infra SSH rule", "UnauthorizedOperation", rules=[DENIED, ""]),
+    router_case("a refused Workload SSH rule", "UnauthorizedOperation", rules=[*[""] * 5, DENIED, ""]),
+    router_case("a refused VTEP route to the Infra router", "UnauthorizedOperation", routes=[*[""] * 5, DENIED]),
+    router_case("a failed lookup of the Infra router's interface", "UnauthorizedOperation", eni=DENIED),
 ]
 
 
 def scripted_aws(argv, answers):
-    """An AWS CLI that logs its call and gives the subcommand's next answer; the last one repeats."""
+    """An AWS CLI that logs its call and gives the subcommand's next answer; the last one repeats. Like AWS, it refuses a
+    security group rule the group already has."""
     call = [compact(json.loads(a)) if a.startswith("{") else a for a in argv[1:]]
     with open(os.environ["FAKE_AWS_CALLS"], "a+") as f:
         f.seek(0)
-        n = sum(json.loads(line)[0] == argv[1] for line in f)
+        before = [json.loads(line) for line in f]
         f.write(json.dumps(call) + "\n")
-    if argv[0] != "ec2" or argv[2:4] != ["--region", REGION] or argv[1] not in answers:
+    n = sum(c[0] == argv[1] for c in before)
+    if argv[0] != "ec2" or dict(zip(argv, argv[1:])).get("--region") != REGION or argv[1] not in answers:
         sys.exit("fake aws: unexpected: %s" % shlex.join(argv))
     answer = answers[argv[1]][min(n, len(answers[argv[1]]) - 1)]
+    if call in before and argv[1] == "authorize-security-group-ingress":
+        answer = error("InvalidPermission.Duplicate")
     if isinstance(answer, str) and answer.startswith("An error occurred"):
         print(answer, file=sys.stderr)
         return 254
