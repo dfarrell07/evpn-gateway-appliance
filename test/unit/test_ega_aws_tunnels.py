@@ -1468,6 +1468,30 @@ class RemovalTests(unittest.TestCase):
                 self.assertEqual(self.host.deletes(), [command for command in
                                  POLICY_DELETES + STATE_DELETES + LINK_DELETES if command not in skipped])
 
+    def test_unreadable_record_is_refused_and_other_kinds_are_still_removed(self):
+        for listing, kept, before, error in (
+                (POLICY_LIST, POLICY_DELETES, " index 9 ", "ip -s xfrm policy: missing policy identity"),
+                (STATE_LIST, STATE_DELETES, "proto esp spi ", "ip xfrm state: missing state identity")):
+            with self.subTest(listing=listing):
+                self.host = KernelHost(self)
+                record, _ = self.host.tables[listing][0]
+                self.assertIn(before, record)
+                self.host.tables[listing][0] = (record.replace(before, " unknown "), None)
+                self.assertEqual(self.remove(), (1, "changed\n", f"{error}\n"))
+                self.assertEqual(self.host.deletes(), [command for command in
+                                 POLICY_DELETES + STATE_DELETES + LINK_DELETES if command not in kept])
+
+    def test_listing_failure_while_waiting_for_acquire_states_fails(self):
+        self.host.add_acquire("192.0.2.31", "0x1", expires_after=None)
+        sleep = self.host.sleep
+
+        def failing_sleep(seconds):
+            sleep(seconds)
+            self.host.failures.add(STATE_LIST)
+
+        with patch.object(self.host, "sleep", side_effect=failing_sleep):
+            self.assertEqual(self.remove(), (1, "changed\n", "ip xfrm state failed (exit status 7)\n"))
+
     def test_successful_state_listing_never_prints_keys(self):
         real_run = tunnels.run_command
         with patch.object(tunnels.subprocess, "Popen") as popen:
