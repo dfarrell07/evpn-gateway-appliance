@@ -57,6 +57,7 @@
     # would pass on timing alone. Pin the profile itself: the shipped relay, appliance and
     # workload profiles set no timers, so FRR's defaults (300 ms, multiplier 3) must govern
     # every multihop session each speaker holds to a relay.
+    # A speaker detects a lost relay after the relay's transmit interval times its multiplier, so pin those too.
     - name: Require the default fast BFD timers on each workload speaker's sessions to both relays
       vars:
         ha_bfd_timer_ms: 300
@@ -81,6 +82,8 @@
         - ha_speaker_bfd.get('receive-interval') | default(0) | int == ha_bfd_timer_ms
         - ha_speaker_bfd.get('transmit-interval') | default(0) | int == ha_bfd_timer_ms
         - ha_speaker_bfd.get('detect-multiplier') | default(0) | int == ha_bfd_detect_multiplier
+        - ha_speaker_bfd.get('remote-transmit-interval') | default(0) | int == ha_bfd_timer_ms
+        - ha_speaker_bfd.get('remote-detect-multiplier') | default(0) | int == ha_bfd_detect_multiplier
       retries: 5
       delay: 2
       changed_when: false
