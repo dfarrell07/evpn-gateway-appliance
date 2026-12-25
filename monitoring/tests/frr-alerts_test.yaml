@@ -177,7 +177,7 @@ tests:
               summary: No remote VTEPs on edge-a for VNI 10100
               runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnvninoremotevteps
               netobserv_io_network_health: '{}'
-              description: 'frr/edge-a: L2 VNI 10100 in VRF blue has zero known remote VTEPs for 15m.'
+              description: 'frr/edge-a: L2 VNI 10100 in VRF blue has no known remote VTEP other than the VNI''s other scraped VTEPs for 15m.'
     promql_expr_test:
       - expr: ALERTS{alertstate="firing"}
         eval_time: 18m
@@ -596,4 +596,117 @@ tests:
             value: 1
       - expr: ALERTS{alertname="EGABfdPeerFlapping",instance="df"}
         eval_time: 25m
+        exp_samples: []
+  # On a pair each appliance counts its peer as a remote VTEP of the VNI (the appliances import
+  # each other's route targets), so a pair cut off from the cloud side still reports one remote
+  # VTEP. The alert compares the count with the other VTEPs this Prometheus scrapes for the VNI.
+  - name: A pair that lost every VTEP but its peer fires on both appliances
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x5 1+0x25
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x5 1+0x25
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{instance="appliance-a"}'
+            value: 1
+          - labels: '{instance="appliance-b"}'
+            value: 1
+  - name: Healthy pairs and standalone appliances do not fire
+    input_series:
+      # A pair that also sees the cloud side.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x30
+      # A standalone appliance that sees the cloud side.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="solo",vni="10200",vrf="blue"}
+        values: 1+0x30
+      # Two appliances that carry different VNIs do not count as each other's peers.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="split-a",vni="10300",vrf="blue"}
+        values: 1+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="split-b",vni="10400",vrf="blue"}
+        values: 1+0x30
+    promql_expr_test:
+      - expr: ALERTS{alertname="EGAEvpnVniNoRemoteVteps"}
+        eval_time: 28m
+        exp_samples: []
+  - name: A standalone appliance and a pair with a vanished peer still fire at zero
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="solo",vni="10200",vrf="blue"}
+        values: 1+0x5 0+0x25
+      # The peer's series vanishes (its scrape went stale), and the survivor loses its VTEPs.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x5 0+0x25
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x5 stale
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{instance="appliance-a"}'
+            value: 1
+          - labels: '{instance="solo"}'
+            value: 1
+  # Every rule's healthy state at once, on a pair that also sees the cloud side: no alert may be
+  # pending or firing. The fault cases above each break one thing; this guards against a rule
+  # that fires on a normal pair.
+  - name: A healthy pair raises no alert
+    input_series:
+      - series: up{job="frr",instance="appliance-a"}
+        values: 1+0x40
+      - series: up{job="frr",instance="appliance-b"}
+        values: 1+0x40
+      - series: frrk8s_scrape_success{job="frr",instance="appliance-a",collector="bgp"}
+        values: 1+0x40
+      - series: frrk8s_scrape_success{job="frr",instance="appliance-a",collector="bfd"}
+        values: 1+0x40
+      - series: frrk8s_scrape_success{job="frr",instance="appliance-a",collector="evpn"}
+        values: 1+0x40
+      - series: frrk8s_scrape_success{job="frr",instance="appliance-b",collector="bgp"}
+        values: 1+0x40
+      - series: frrk8s_scrape_success{job="frr",instance="appliance-b",collector="bfd"}
+        values: 1+0x40
+      - series: frrk8s_scrape_success{job="frr",instance="appliance-b",collector="evpn"}
+        values: 1+0x40
+      - series: promhttp_metric_handler_errors_total{job="frr",instance="appliance-a",cause="gathering"}
+        values: 0+0x40
+      - series: promhttp_metric_handler_errors_total{job="frr",instance="appliance-b",cause="gathering"}
+        values: 0+0x40
+      - series: frrk8s_bgp_session_up{job="frr",instance="appliance-a",peer="relay-1",vrf="default"}
+        values: 1+0x40
+      - series: frrk8s_bgp_session_up{job="frr",instance="appliance-b",peer="relay-1",vrf="default"}
+        values: 1+0x40
+      - series: frrk8s_bgp_family_received_prefixes{job="frr",instance="appliance-a",peer="relay-1",vrf="default",afi="l2vpn",safi="evpn"}
+        values: 8+0x40
+      - series: frrk8s_bgp_family_received_prefixes{job="frr",instance="appliance-b",peer="relay-1",vrf="default",afi="l2vpn",safi="evpn"}
+        values: 8+0x40
+      - series: frrk8s_bgp_family_announced_prefixes{job="frr",instance="appliance-a",peer="relay-1",vrf="default",afi="l2vpn",safi="evpn"}
+        values: 6+0x40
+      - series: frrk8s_bgp_family_announced_prefixes{job="frr",instance="appliance-b",peer="relay-1",vrf="default",afi="l2vpn",safi="evpn"}
+        values: 6+0x40
+      - series: frrk8s_bgp_opens_sent{job="frr",instance="appliance-a",peer="relay-1",vrf="default"}
+        values: 1+0x40
+      - series: frrk8s_bgp_opens_sent{job="frr",instance="appliance-b",peer="relay-1",vrf="default"}
+        values: 1+0x40
+      - series: frrk8s_bfd_session_up{job="frr",instance="appliance-a",peer="relay-1",vrf="default"}
+        values: 1+0x40
+      - series: frrk8s_bfd_session_up{job="frr",instance="appliance-b",peer="relay-1",vrf="default"}
+        values: 1+0x40
+      - series: frrk8s_bfd_session_down_events{job="frr",instance="appliance-a",peer="relay-1",vrf="default"}
+        values: 2+0x40
+      - series: frrk8s_bfd_session_down_events{job="frr",instance="appliance-b",peer="relay-1",vrf="default"}
+        values: 2+0x40
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x40
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x40
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 40m
         exp_samples: []

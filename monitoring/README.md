@@ -68,7 +68,7 @@ To use them:
 | EGABgpEvpnNoPrefixesAccepted | warning | An Established peer accepts zero l2vpn/evpn prefixes for 5m | Nonzero, absent for 4m, or session not up |
 | EGABgpEvpnNoPrefixesAnnounced | warning | An Established peer is sent zero l2vpn/evpn prefixes for 5m | Nonzero, absent for 4m, or session not up |
 | EGABgpPeerFlapping | warning | 3 or more OPENs sent to a peer in 10m, for 5m | Fewer, or counter absent |
-| EGAEvpnVniNoRemoteVteps | warning | An L2 VNI has zero remote VTEPs for 15m | Nonzero, or absent for 4m |
+| EGAEvpnVniNoRemoteVteps | warning | An L2 VNI has no remote VTEP other than the other VTEPs this Prometheus scrapes for it (a pair's peer does not count) for 15m | More remote VTEPs than that, or absent for 4m |
 | EGABfdSessionDown | critical | A BFD session is down for 30s | Up, or absent for 4m |
 | EGABfdPeerFlapping | warning | 3 or more BFD down events for a peer in 10m, for 5m | Fewer, or counter absent |
 
