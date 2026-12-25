@@ -156,6 +156,10 @@ class CheckRoutes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "one valid, non-stale path from each of"):
             check(self.two_paths(RELAY, RELAY), relays=(RELAY, OTHER_RELAY))
 
+    def test_two_paths_from_the_only_relay_fail(self):
+        with self.assertRaisesRegex(ValueError, "one valid, non-stale path from each of"):
+            check(self.two_paths(RELAY, RELAY))
+
     def test_path_from_an_unexpected_peer_fails(self):
         with self.assertRaisesRegex(ValueError, "one valid, non-stale path from each of"):
             check(self.two_paths("10.44.44.9"))
@@ -408,6 +412,27 @@ class CheckEsRoutes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
             self.run_check(self.routes(change))
 
+    def test_same_segment_routes_of_another_appliance_are_ignored(self):
+        # Both appliances advertise the shared segment; only the peer's routes count.
+        def change(routes):
+            for rd in ("1", "10100", "10200", "10300"):
+                routes[f"10.44.44.1:{rd}"] = copy.deepcopy(routes[f"10.44.44.5:{rd}"])
+        self.run_check(self.routes(change))
+
+    def test_per_vni_route_with_a_nonzero_ethernet_tag_fails(self):
+        def change(routes):
+            routes["10.44.44.5:10200"][PER_VNI.replace("[1]:[0]:", "[1]:[200]:")] = (
+                routes["10.44.44.5:10200"].pop(PER_VNI))
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(self.routes(change))
+
+    def test_no_stretches_and_no_per_vni_routes_fails(self):
+        def change(routes):
+            for vni in ("10100", "10200", "10300"):
+                routes[f"10.44.44.5:{vni}"].pop(PER_VNI)
+        with self.assertRaisesRegex(ValueError, "per-VNI Ethernet A-D"):
+            self.run_check(self.routes(change), vlans=())
+
 
 class CheckAnycast(unittest.TestCase):
     def run_check(self, vlans=("100",), *, links=LINKS, gateway=GATEWAY, fdb=FDB):
@@ -436,6 +461,12 @@ class CheckAnycast(unittest.TestCase):
     def test_no_stretches_fails(self):
         with self.assertRaisesRegex(ValueError, "no stretches"):
             self.run_check(vlans=())
+
+    def test_every_stretch_is_checked(self):
+        links = copy.deepcopy(LINKS)
+        links[1]["linkinfo"]["info_slave_data"]["learning"] = True
+        with self.assertRaisesRegex(ValueError, "vxlan10200: expected learning off"):
+            self.run_check(vlans=("100", "200"), links=links)
 
     def test_learning_on_after_a_fault_fails(self):
         links = copy.deepcopy(LINKS)

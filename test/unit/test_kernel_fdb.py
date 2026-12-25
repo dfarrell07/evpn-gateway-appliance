@@ -118,6 +118,11 @@ class SharedVxlanDevice(unittest.TestCase):
         with self.assertRaises(SystemExit):
             hops_of([dict(self.ROW, vlan=3), entry(src_vni=10100, nhid=11)], tunnels=self.TUNNELS)
 
+    def test_vlan_is_offset_within_a_tunnel_range(self):
+        fdb = [dict(self.ROW, vlan=102), entry(src_vni=10200, nhid=11)]
+        with patch.object(kernel_fdb, "read_json", read(fdb, tunnels=self.TUNNELS)), patch.object(kernel_fdb, "run"):
+            self.assertEqual(kernel_fdb.next_hops(MAC, 10200), ["10.44.44.1", "10.44.44.2"])
+
 
 if __name__ == "__main__":
     unittest.main()
