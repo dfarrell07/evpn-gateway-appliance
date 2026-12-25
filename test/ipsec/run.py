@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Render the real IPsec pair and exercise uplink discovery without target or AWS access."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -192,6 +193,14 @@ def main():
                   ["-i", str(fixture.parent / "inventory.yml"), str(root / "ansible/playbooks/validate_inventory.yml"),
                    "--limit", "appliance-valid", "-e", "{'_invalid_group': 'none', '_valid_stretches': [" + stretches + "]}"],
                   want, success=success)
+        # The relay peer's allowed IPs are its address plus the stretch subnets, with no empty entry for none.
+        for subnets, want in (([], "10.44.44.1/32"),
+                              (["10.42.1.0/24", "10.42.2.0/24"], "10.44.44.1/32, 10.42.1.0/24, 10.42.2.0/24")):
+            check("WireGuard relay AllowedIPs with %d stretches" % len(subnets),
+                  ["-i", "localhost,", str(root / "test/ipsec/wg_relay.yml"), "-e",
+                   json.dumps({"evpn_stretches": [{"subnet": subnet} for subnet in subnets],
+                               "_expected_allowed_ips": want})],
+                  "failed=0", success=True)
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
