@@ -1,0 +1,53 @@
+---
+# Render every node of an inventory into out/<host>.json for run.py, without contacting any host.
+- name: Resolve the relays' peers
+  hosts: cloud_infra
+  connection: local
+  gather_facts: false
+  tasks:
+    # Where the relay would discover its peers in the cluster. They are not rendered: frr-k8s configures them.
+    - name: Add two workload speakers
+      ansible.builtin.add_host:
+        name: "speaker-{{ item }}"
+        groups: cloud_workload
+        evpn_bgp_ip: "{{ evpn_aws_workload_vpc_cidr | default('10.200.0.0/16') | ansible.utils.nthhost(item) }}"
+        _frr: null
+      loop: [10, 11]
+      run_once: true
+      when: groups['cloud_workload'] | default([]) | length == 0
+
+    - name: Resolve the on-prem peers
+      ansible.builtin.include_role:
+        name: "{{ playbook_dir }}/../../ansible/roles/evpn_cloud_infra"
+        tasks_from: onprem_peers
+
+- name: Render each node
+  hosts: onprem:cloud_infra:cloud_workload
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../ansible/roles/evpn_onprem_appliance/vars/main.yml
+  vars:
+    # What the role reads from the host, and the sessions to AWS, which test/ipsec checks.
+    _evpn_onprem_appliance_uplinks: [uplink0]
+    _evpn_onprem_appliance_ipsec_peers: []
+    _appliance: ../../ansible/roles/evpn_onprem_appliance/templates
+    _group: "{{ group_names | first }}"
+    _template:
+      onprem: "{{ _appliance }}/frr-onprem-appliance.conf.j2"
+      cloud_infra: ../../ansible/roles/evpn_cloud_infra/templates/frr-infra-relay.conf.j2
+      cloud_workload: ../ansible/roles/evpn_cloud_workload/templates/frr-workload-vtep.conf.j2
+    _node:
+      group: "{{ _group }}"
+      address: "{{ evpn_bgp_ip }}"
+      tunnel_address: "{{ evpn_wireguard_tunnel_ip | default('') }}"
+      asn: "{{ evpn_bgp_workload_asn if _group == 'cloud_workload' else evpn_bgp_asn }}"
+      vlans: "{{ evpn_stretches | map(attribute='vlan') }}"
+      frr: "{{ _frr | default(lookup('ansible.builtin.template', _template[_group])) }}"
+      nmstate: "{{ lookup('ansible.builtin.template', _appliance ~ '/nmstate.yml.j2') if _group == 'onprem' else '' }}"
+  tasks:
+    - name: Write the node's configuration
+      ansible.builtin.copy:
+        content: "{{ _node | to_json }}"
+        dest: "{{ out }}/{{ inventory_hostname }}.json"
+        mode: "0600"
