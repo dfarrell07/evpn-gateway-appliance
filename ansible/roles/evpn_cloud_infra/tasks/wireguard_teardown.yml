@@ -1,16 +1,15 @@
 ---
-- name: Discover installed services
-  ansible.builtin.service_facts:
-
+# Used by teardown and by a deploy on another transport, so a switch leaves nothing a teardown would remove.
+# A host that never had WireGuard has no unit to stop.
 - name: Stop and disable the WireGuard tunnel
   ansible.builtin.systemd:
     name: wg-quick@wg0
     state: stopped
     enabled: false
-  when: >-
-    ('wg-quick@wg0' ~ '.service') in ansible_facts.services
-    or 'wg-quick@.service' in ansible_facts.services
+  register: _evpn_cloud_infra_wg_off
+  failed_when: _evpn_cloud_infra_wg_off.failed and 'Could not find' not in (_evpn_cloud_infra_wg_off.msg | default(''))
 
+# The configuration holds the tunnel's private key.
 - name: Remove the WireGuard tunnel configuration
   ansible.builtin.file:
     path: /etc/wireguard/wg0.conf

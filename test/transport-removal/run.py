@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Removing a transport, at teardown or when a host switches to another one: a real failure must stop the run, and an
-absent or stopped service must not. run.py plays the appliance's ipsec_absent.yml and both roles' WireGuard stop once
-per case. The `ipsec`, `ip` and `systemctl` symlinks it creates run this file as those commands, answering from the
+absent or stopped service must not. run.py plays the appliance's ipsec_absent.yml and the WireGuard teardown, which the
+relay and the appliance run on a switch as well, once per case. The `ipsec`, `ip` and `systemctl` symlinks it creates run this file as those commands, answering from the
 case's FAKE_ANSWERS and logging each call.
 
 Each case runs a temporary copy of the roles with /etc and /run/pluto moved under its directory.
@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 ROLES = HERE.parents[1] / "ansible" / "roles"
 APPLIANCE, RELAY = "evpn_onprem_appliance", "evpn_cloud_infra"
 SOCKET = "run/pluto/pluto.ctl"
+WGCONF = "etc/wireguard/wg0.conf"
 FILES = ["etc/ipsec.d/ega-aws-link", "etc/ipsec.d/ega-aws.applied", "etc/ipsec.d/ega-aws.conf", "etc/ipsec.d/ega-aws.secrets",
          "etc/systemd/system/ipsec.service.d/ega-aws.conf"]
 UNAPPLIED = [f for f in FILES if not f.endswith(".applied")]
@@ -34,7 +35,7 @@ BROKEN = [30, "", "write(pluto_ctl) failed: Broken pipe (errno 32)"]
 READ, REMOVE, REREAD = ("Read loaded IPsec connections", "Remove appliance IPsec kernel leftovers",
                         "Reread Libreswan secrets after removing appliance keys")
 UNLOAD = "Stop and unload appliance IPsec connections"
-WG_OFF = "Stop and disable WireGuard for other transports"
+WG_OFF = "Stop and disable the WireGuard tunnel"
 DELETES = ["ipsec delete ega-aws-1", "ipsec delete ega-aws-2"]
 WG_STOPS = ["systemctl disable wg-quick@wg0", "systemctl stop wg-quick@wg0"]
 
@@ -50,13 +51,13 @@ def ipsec(name, want=None, left=(), calls=(), present=(SOCKET, *FILES), **answer
                 present=present, answers=replies)
 
 
-def wireguard(name, want=None, calls=(), **answers):
-    """The same case of the WireGuard stop in each role."""
+def wireguard(name, want=None, left=(), calls=(), present=(WGCONF,), **answers):
+    """A case of the WireGuard teardown: the private key's file must go unless the tunnel could not be stopped."""
     replies = {"systemctl show wg-quick@wg0": [0, "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n", ""],
                "systemctl is-enabled wg-quick@wg0 -l": [0, "enabled\n", ""]}
     replies.update({"systemctl %s wg-quick@wg0" % k: v for k, v in answers.items()})
-    return [dict(name="WireGuard, %s: %s" % (role, name), role=role, tasks="wg_off", want=want, left=[], calls=list(calls),
-                 present=(), answers=replies) for role in (APPLIANCE, RELAY)]
+    return dict(name="WireGuard: " + name, role=RELAY, tasks="wireguard_teardown", want=want, left=list(left),
+                calls=list(calls), present=present, answers=replies)
 
 
 CASES = [
@@ -73,9 +74,10 @@ CASES = [
     ipsec("pluto keeps the secrets", REREAD, calls=DELETES, rereadsecrets=BROKEN),
     # The connection stays loaded with its key.
     ipsec("pluto refuses a delete", UNLOAD, UNAPPLIED, DELETES, **{"delete ega-aws-1": BROKEN}),
-    *wireguard("not installed", **{"show": [0, "LoadState=not-found\nActiveState=inactive\n", ""], "is-enabled": [1, "not-found\n", ""]}),
-    # A tunnel left up keeps its routes, which shadow the new transport's.
-    *wireguard("stop fails", WG_OFF, WG_STOPS, stop=[1, "", "Failed to stop unit: Connection timed out"]),
+    wireguard("tunnel up", calls=WG_STOPS),
+    wireguard("not installed, key left behind", **{"show": [0, "LoadState=not-found\nActiveState=inactive\n", ""], "is-enabled": [1, "not-found\n", ""]}),
+    # A tunnel left up keeps its routes, which shadow the new transport's, and its key.
+    wireguard("stop fails", WG_OFF, [WGCONF], WG_STOPS, stop=[1, "", "Failed to stop unit: Connection timed out"]),
 ]
 
 
@@ -95,12 +97,11 @@ def fake(name, args):
 
 
 def copy_roles(tmp, hang):
-    """Copy what the cases play of both roles, with the host paths under tmp and each WireGuard stop in a file of its own."""
-    for role in (APPLIANCE, RELAY):
-        (tmp / "roles" / role / "tasks").mkdir(parents=True)
-        main = yaml.safe_load((ROLES / role / "tasks" / "main.yml").read_text())
-        stop = [task for task in main if task["name"] == WG_OFF]
-        (tmp / "roles" / role / "tasks" / "wg_off.yml").write_text(yaml.safe_dump(stop))
+    """Copy what the cases play of both roles, with the host paths under tmp."""
+    (tmp / "roles" / RELAY / "tasks").mkdir(parents=True)
+    text = (ROLES / RELAY / "tasks" / "wireguard_teardown.yml").read_text().replace("/etc/wireguard", str(tmp) + "/etc/wireguard")
+    (tmp / "roles" / RELAY / "tasks" / "wireguard_teardown.yml").write_text(text)
+    (tmp / "roles" / APPLIANCE / "tasks").mkdir(parents=True)
     (tmp / "roles" / APPLIANCE / "files").mkdir()
     for path in ("tasks/ipsec_absent.yml", "files/ega_aws_tunnels.py"):
         text = (ROLES / APPLIANCE / path).read_text()
@@ -118,7 +119,7 @@ def play(case):
         (tmp / "bin").mkdir()
         for name in ("ipsec", "ip", "systemctl"):
             (tmp / "bin" / name).symlink_to(HERE / "run.py")
-        for path in (SOCKET, *FILES):
+        for path in (SOCKET, *FILES, WGCONF):
             (tmp / path).parent.mkdir(parents=True, exist_ok=True)
         for path in case["present"]:
             (tmp / path).touch()
@@ -131,7 +132,7 @@ def play(case):
                  "ansible_python_interpreter": sys.executable}
         p = subprocess.run(["ansible-playbook", "-i", "localhost,", str(HERE / "play.yml"), "-e", json.dumps(extra)],
                            env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        left = [f for f in FILES if (tmp / f).exists()]
+        left = [f for f in (*FILES, WGCONF) if (tmp / f).exists()]
         calls = [c for c in log.read_text().splitlines() if c.startswith(("ipsec delete ", *WG_STOPS))]
     failed = p.stdout.split("\nfatal: ", 1)[0].rsplit("\nTASK [", 1)[-1].split("]", 1)[0] if p.returncode else ""
     want = "%s : %s" % (case["role"], case["want"]) if case["want"] else ""
