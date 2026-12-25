@@ -151,6 +151,34 @@
         evpn_bgp_asn: 65100
         _evpn_cloud_infra_onprem_hosts: [appliance-explicit-prefix]
         evpn_bgp_workload_asn: 65200
+    # wg rejects a trailing comma in AllowedIPs, which leaves the tunnel down.
+    - name: Accept WireGuard without stretches, admitting only the appliance
+      block:
+        - name: Validate an empty stretch list
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_cloud_infra
+            tasks_from: validate
+          vars:
+            evpn_bgp_ip: "10.100.0.1"
+            evpn_stretches: []
+            evpn_transport_type: wireguard
+            evpn_wireguard_port: 51820
+            evpn_wireguard_tunnel_ip: 10.44.44.2/24
+            evpn_bgp_asn: 65100
+            evpn_bgp_workload_asn: 65200
+
+        - name: Render the WireGuard server configuration without stretches
+          vars:
+            evpn_stretches: []
+            evpn_wireguard_port: 51820
+            evpn_wireguard_tunnel_ip: 10.44.44.2/24
+            wg_server_private: unused
+            wg_client_public: unused
+            _evpn_cloud_infra_onprem_peers: [{ip: 10.44.44.1}]
+            _wg_conf: "{{ lookup('ansible.builtin.template', '../../../../roles/evpn_cloud_infra/templates/wg-server.conf.j2') }}"
+          ansible.builtin.assert:
+            that: "'AllowedIPs = 10.44.44.1/32' in _wg_conf.splitlines()"
+
     - name: Accept externally provided IPsec transport without WireGuard-only inputs
       ansible.builtin.include_role:
         name: network.evpn_gateway.evpn_cloud_infra
