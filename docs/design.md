@@ -382,19 +382,42 @@ where the path MTU is ≥ 1600 end-to-end.
 
 #### Unsafe mode
 
-For underlays where the path MTU is below 1550 (WireGuard, IPSec, DX
-without jumbo). The appliance takes two measures to avoid fragmentation:
+For underlays where the path MTU is below 1550 (WireGuard, IPSec). Direct Connect
+without jumbo is not covered: unsafe mode rejects it. The appliance takes three measures to avoid fragmentation. The workload
+MTU is the transport's inner MTU less the 50 bytes of IPv4 VXLAN: 1370
+for WireGuard, 1388 for IPsec.
 
-1. **DF bit is always set on outer VXLAN packets.** Packets that exceed
-   the tunnel MTU are **dropped, not fragmented**. Fragmentation is
-   never acceptable (CPU slow-path, doubled packet loss, reassembly
-   overhead — see below).
+1. **The workload MTU is set on the bridge devices.** `trunk-br`, each
+   `trunk.<vlan>` SVI and each `vxlanN` device carry it, so
+   routed traffic that does not fit gets ICMP fragmentation-needed. A
+   bridge sends none: a bridged packet over the budget is dropped
+   silently (see the next measure). The OpenShift side must use the
+   same value (CUDN MTU).
 
-2. **TCP MSS clamping** on the bridge interfaces. The appliance rewrites
-   the TCP MSS in SYN packets transiting the bridge so that TCP
-   connections negotiate a segment size that fits within the tunnel MTU
-   after VXLAN encapsulation. This ensures TCP traffic flows without
-   drops. Configured via `iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu` on each bridge.
+2. **DF bit is always set on outer VXLAN packets** (`ip link set dev
+   vxlanN type vxlan df set`, applied by the NetworkManager dispatcher
+   because nmstate cannot express it). Packets that exceed the tunnel
+   MTU are **dropped, not fragmented**. Fragmentation is never
+   acceptable (CPU slow-path, doubled packet loss, reassembly overhead —
+   see below). An nftables rule on the bridge also drops any non-TCP
+   packet larger than the workload MTU on its way to a VXLAN port,
+   because a bridge forwards a few bytes over a port's MTU and a sender
+   that clears DF must not get its packet fragmented either. TCP is
+   left to the MSS clamp, since offloads make a TCP packet's length at
+   the bridge much larger than its segments on the wire.
+   These rules cover what the bridge forwards between the trunk and the
+   VXLAN ports, which is the stretches' traffic. Traffic the appliance
+   routes or originates itself leaves through the SVIs, whose MTU limits
+   it and answers with ICMP; no test covers that path.
+
+3. **TCP MSS clamping** on `trunk-br`. The appliance rewrites the TCP MSS
+   in SYN and SYN-ACK packets transiting the bridge, in both
+   directions, to the workload MTU less 40 (IPv4) or 60 (IPv6) bytes, so
+   that TCP connections negotiate a segment size that fits within the
+   tunnel MTU after VXLAN encapsulation. This ensures TCP traffic flows
+   without drops. The rules are an nftables bridge-family table
+   (`ega_mss`, installed by the `ega-mss-clamp` service). iptables'
+   TCPMSS target does not see bridged frames without `br_netfilter`.
 
 **Documented rough edges with `unsafe` mode:**
 

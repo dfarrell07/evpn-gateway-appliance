@@ -6,8 +6,11 @@
 # directly or through the multihoming bond. Each fixed-VNI VXLAN is an access port,
 # and each gateway SVI is a VLAN sub-interface of the shared bridge.
 #
+# The bridge, the SVIs and the VXLAN devices all carry the workload MTU (1500, or the transport's inner MTU with
+# evpn_transport_mtu_mode unsafe), so the appliance drops what its own devices cannot forward, as the CUDN's MTU does at the pods.
+#
 # Two things nmstate cannot express, handled by dispatchers: trunk-br's own VLAN membership
-# and the VXLAN neigh_suppress flag.
+# and the VXLAN neigh_suppress and DF flags.
 #
 # With no evpn_stretches, render the IPsec VTEP if needed and reconcile the release,
 # detach, and absence lists.
@@ -58,6 +61,7 @@ interfaces: []
     type: linux-bridge
     state: up
     profile-name: ega-bridge-trunk
+    mtu: {{ _evpn_onprem_appliance_workload_mtu }}
     ipv4: {enabled: false}
     ipv6: {enabled: false}
     bridge:
@@ -83,6 +87,7 @@ interfaces: []
     type: vlan
     state: up
     profile-name: ega-vlan-{{ s.vlan }}
+    mtu: {{ _evpn_onprem_appliance_workload_mtu }}
     vlan: {base-iface: trunk-br, id: {{ s.vlan }}}
 {% if _evpn_onprem_appliance_multihoming %}
     mac-address: 02:00:5e:00:00:01
@@ -98,6 +103,7 @@ interfaces: []
     type: vxlan
     state: up
     profile-name: ega-vxlan-{{ vni }}
+    mtu: {{ _evpn_onprem_appliance_workload_mtu }}
     vxlan: {id: {{ vni }}, local: {{ evpn_bgp_ip }}, destination-port: 4789, learning: false}
 {% endfor %}
 {% endif %}

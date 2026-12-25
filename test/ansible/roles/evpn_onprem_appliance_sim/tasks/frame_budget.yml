@@ -10,11 +10,9 @@
   run_once: true
   when: evpn_transport_type | default('wireguard') != 'direct-connect'
   vars:
-    # Inner IP packet bytes. WireGuard: wg0's 1420 less VXLAN's 50 (the networking spec). IPsec: AWS's 1446 less 50,
-    # because this lab has no NAT-T; behind NAT-T the budget is 1388 (evpn_onprem_appliance's README).
-    # This is the most the transport carries, not the MTU workloads are given: the ipsec inventory declares that one,
-    # lower, as evpn_preflight_workload_mtu (1300).
-    _budget: "{{ 1396 if evpn_transport_type | default('wireguard') == 'aws_vpn' else 1370 }}"
+    # Inner IP packet bytes: the MTU the inventory declares for its workloads (evpn_preflight_workload_mtu), else
+    # the most the transport carries (defaults/main.yml).
+    _budget: "{{ evpn_onprem_appliance_sim_mtu_budget }}"
     _fabric: >-
       {{ groups['onprem'] + groups.get('cloud_infra', []) + groups.get('cloud_workload', []) }}
     _count_fragments:
