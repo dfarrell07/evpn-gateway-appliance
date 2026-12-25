@@ -16,9 +16,14 @@ action="$2"
 
 desired=" {% for s in evpn_stretches %}{{ s.vlan }} {% endfor %}"
 
+# Try every VID, then exit nonzero if any add or delete failed, so the role's run fails the deploy (NM only logs it).
+rc=0
+bridge() { command bridge "$@" || { rc=1; return 1; }; }
+
 # Current self VIDs (first numeric field of each row under `dev trunk-br`, header skipped), space-
-# separated so the " $vid " membership tests below work.
-current=" $(bridge vlan show dev trunk-br | awk 'NR>1 {for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+$/) {print $i; break}}' | tr '\n' ' ')"
+# separated so the " $vid " membership tests below work. A failed read says nothing about them: change nothing.
+vlans=$(bridge vlan show dev trunk-br) || exit 1
+current=" $(printf '%s\n' "$vlans" | awk 'NR>1 {for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+$/) {print $i; break}}' | tr '\n' ' ')"
 
 # Remove any self VID we no longer want (never the default PVID 1).
 for vid in $current; do
@@ -36,3 +41,5 @@ for vid in $desired; do
         *) bridge vlan add vid "$vid" dev trunk-br self ;;
     esac
 done
+
+exit $rc
