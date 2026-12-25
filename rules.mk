@@ -29,8 +29,9 @@ check-corpus:
 # Public-exposure scan over tracked and new-but-not-ignored files (emails, non-doc
 # IPs, AWS account IDs, keys/tokens, secret assignments, internal links) for this
 # PUBLIC repository. --exclude-standard keeps gitignored local artifacts (generated
-# inventory, keys) out; --allow-private skips RFC1918 lab addrs; annotate known-public
-# values with an inline `public-safe: ok`.
+# inventory, keys) out and `ls-files -d` lists the deleted files to leave out;
+# --allow-private skips RFC1918 lab addrs; annotate known-public values with an
+# inline `public-safe: ok`.
 #
 #   make check-public TERMS=path also screen for customer/partner/account names listed
 #                                in `path` (keep that file OUTSIDE the repo; never commit it)
@@ -38,7 +39,8 @@ check-corpus:
 TERMS ?=
 .PHONY: check-public
 check-public:
-	git ls-files -z -c -o --exclude-standard | xargs -0 -r python3 $(TOOLS)/check-public-safe.py --allow-private $(if $(TERMS),--terms $(TERMS),)
+	git ls-files -z -c -o --exclude-standard | grep -zvxF -e "$$(git ls-files -d)" | \
+		xargs -0 -r python3 $(TOOLS)/check-public-safe.py --allow-private $(if $(TERMS),--terms $(TERMS),)
 
 # Lenient repo-wide yaml check (anchors + duplicate merge keys) over every tracked/
 # untracked-not-ignored yaml, including the plans corpus and .ci-operator.yaml, using
