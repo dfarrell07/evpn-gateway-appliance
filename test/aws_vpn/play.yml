@@ -1,5 +1,5 @@
 ---
-# One evpn_aws_infra VPN entry point (`entry`) against the case's appliances; run by run.py.
+# One evpn_aws_infra entry point (`entry`) against the case's appliances; run by run.py.
 - name: Choose the appliances
   hosts: appliance_candidates
   gather_facts: false
@@ -10,7 +10,7 @@
       when: inventory_hostname in appliances
 
 # The controller, as in deploy.yml's handoff and the health check's status read.
-- name: Run the VPN entry point
+- name: Run the entry point
   hosts: localhost
   gather_facts: false
   tasks:
