@@ -710,3 +710,26 @@ tests:
       - expr: ALERTS
         eval_time: 40m
         exp_samples: []
+  - name: Only the pair member that lost the cloud side fires
+    input_series:
+      # appliance-b's sessions to the cloud side fail, appliance-a still sees the cloud VTEP.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x5 1+0x25
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x5 0+0x25
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{instance="appliance-b"}'
+            value: 1
+  - name: Two series of one VNI on one appliance do not count as a second VTEP
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 1+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="red"}
+        values: 1+0x30
+    promql_expr_test:
+      - expr: ALERTS{alertname="EGAEvpnVniNoRemoteVteps"}
+        eval_time: 28m
+        exp_samples: []

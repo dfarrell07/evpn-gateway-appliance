@@ -164,8 +164,10 @@ no OPEN has been sent for about 10m (the rule's window), so it outlasts the fix.
 An L2 VNI has had no known remote VTEP for 15m, so the stretch has no destination for BUM
 traffic and learns no remote MACs. The other appliance of a pair counts as a remote VTEP of
 each VNI, so the alert counts only VTEPs beyond the ones this Prometheus scrapes for the VNI:
-a pair with only each other left fires on both appliances. A Prometheus that scrapes every VTEP of
-a VNI cannot tell, and fires; scope those targets out by job.
+a pair with only each other left fires on both appliances, and a pair whose one member lost the
+cloud side fires on that member only. A Prometheus that scrapes every VTEP of a VNI under one job
+cannot tell, and fires; scope those targets out by job. If the peer is up but not scraped, a cut-off
+appliance stays quiet; EGAFrrMetricsDown covers the missing scrape.
 
 - `show evpn vni VNI` for the VNI's state and remote VTEPs.
 - `show bgp l2vpn evpn route vni VNI type multicast`: each remote VTEP of the VNI needs an

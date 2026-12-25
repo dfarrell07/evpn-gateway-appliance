@@ -100,14 +100,26 @@ groups:
             {{ $labels.vrf }} in 10m, held for 5m.
       # A VTEP counts the other appliance of a pair as a remote VTEP (they import each other's
       # route targets), so a pair cut off from the cloud side still reports 1 and `== 0` never
-      # fires. The count is compared with the other VTEPs this Prometheus scrapes for the VNI,
-      # so only VTEPs it does not scrape (the cloud side) can keep the alert quiet. A Prometheus
-      # that scrapes every VTEP of a VNI would fire here; scope those targets out by job.
+      # fires. The count is compared with the other VTEPs this Prometheus scrapes for the VNI
+      # (instances still seeing a VTEP), so only VTEPs it does not scrape (the cloud side) can
+      # keep the alert quiet. A VTEP that sees none fires on its own: its healthy peer, which
+      # still sees the cloud side, does not. A Prometheus that scrapes every VTEP of a VNI under
+      # one job would fire; scope those targets out by job. With a peer that is up but not
+      # scraped, a cut-off appliance stays quiet; EGAFrrMetricsDown covers the missing scrape.
       - alert: EGAEvpnVniNoRemoteVteps
         expr: >-
-          last_over_time(frrk8s_evpn_l2_remote_vteps[4m])
-          <= on (job, vni) group_left ()
-          (count by (job, vni) (last_over_time(frrk8s_evpn_l2_remote_vteps[4m])) - 1)
+          last_over_time(frrk8s_evpn_l2_remote_vteps[4m]) == 0
+          or
+          (
+            (
+              last_over_time(frrk8s_evpn_l2_remote_vteps[4m])
+              + (last_over_time(frrk8s_evpn_l2_remote_vteps[4m]) > bool 0)
+            )
+            <= on (job, vni) group_left ()
+            count by (job, vni) (
+              count by (job, vni, instance) (last_over_time(frrk8s_evpn_l2_remote_vteps[4m]) > 0)
+            )
+          )
         for: 15m
         labels:
           severity: warning
