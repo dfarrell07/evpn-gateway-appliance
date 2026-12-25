@@ -1,9 +1,4 @@
 ---
-- name: Restart WireGuard
-  ansible.builtin.systemd:
-    name: wg-quick@wg0
-    state: restarted
-
 # Connection or key changes replace the appliance tunnels one at a time, keeping unrelated connections up.
 # Handlers flush after FRR is reconciled, so FRR already peers with any new inside addresses or ASN.
 - name: Replace AWS IPsec connections

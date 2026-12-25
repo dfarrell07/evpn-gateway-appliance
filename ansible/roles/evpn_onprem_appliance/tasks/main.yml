@@ -51,13 +51,14 @@
     src: wg-client.conf.j2
     dest: /etc/wireguard/wg0.conf
     mode: "0600"
-  notify: Restart WireGuard
+  register: _evpn_onprem_appliance_wg_conf
   when: evpn_transport_type == 'wireguard'
 
-- name: Enable and start WireGuard
+# Not a handler: a later failure would drop it, and the next run would see no change to restart for.
+- name: Enable WireGuard and run its current configuration
   ansible.builtin.systemd:
     name: wg-quick@wg0
-    state: started
+    state: "{{ (_evpn_onprem_appliance_wg_conf is changed) | ternary('restarted', 'started') }}"
     enabled: true
   when: evpn_transport_type == 'wireguard'
 
