@@ -162,6 +162,10 @@ def main():
                  "distinct canonical link-local /30 inside networks"),
                 ("evpn_aws_vpn_tunnels", ["BAD_TEST_ONLY_PSK!", complete[1]],
                  "distinct canonical link-local /30 inside networks"),
+                # These conditions share one message, so match the failed condition printed beside it.
+                ("evpn_aws_vpn_tunnels", [dict(complete[0], inside_cidr="169.254.10.1/30"), complete[1]], "'network/prefix') | list == _cidrs"),
+                ("evpn_aws_vpn_tunnels", [dict(complete[0], inside_cidr="169.254.10.0/29"), complete[1]], "'prefix') | unique == [30]"),
+                ("evpn_aws_vpn_tunnels", [complete[0], dict(complete[1], inside_cidr=complete[0]["inside_cidr"])], "_cidrs | unique | length == 2"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], outside_ip="not-an-address"), complete[1]],
                  "valid, distinct tunnel IPv4 outside addresses"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], outside_ip={"invalid": "BAD_TEST_ONLY_PSK!"}), complete[1]],
@@ -178,6 +182,15 @@ def main():
             check("invalid IPsec input stops before any deployment: " + field,
                   ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", "cloud_infra:onprem"], want,
                   forbidden=("PLAY [Deploy ", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC", "BAD_TEST_ONLY_PSK"))
+        # Routes to an address outside the VPC prefixes would bypass the tunnels.
+        for group, host, address, want in (
+                ("cloud_infra", "relay-valid", "10.250.0.1", "item.evpn_bgp_ip | ansible.utils.ipv4(evpn_aws_infra_vpc_cidr"),
+                ("cloud_workload", "workload", "10.250.0.1", "reject('ansible.utils.in_network', evpn_aws_workload_vpc_cidr")):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["children"][group]["hosts"][host]["evpn_bgp_ip"] = address
+            inv.write_text(yaml.safe_dump(inventory))
+            check("IPsec inventory rejects a " + host + " address outside its VPC",
+                  ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "--limit", "onprem"], want)
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},

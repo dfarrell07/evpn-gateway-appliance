@@ -30,6 +30,9 @@ all:
           evpn_wireguard_tunnel_ip: 10.44.44.2/24
           evpn_wireguard_endpoint_ip: 192.0.2.2
           evpn_bgp_asn: 65044
+        relay-asn-large:
+          evpn_bgp_ip: 10.44.44.2
+          evpn_bgp_asn: 4294967296
         relay-ip-prefix:
           evpn_bgp_ip: 10.44.44.2/24
           evpn_bgp_asn: 65100

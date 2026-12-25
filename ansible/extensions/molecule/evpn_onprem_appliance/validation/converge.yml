@@ -105,6 +105,10 @@
         expect: integers between 1 and 4294967295
         vars:
           evpn_bgp_asn: 4294967296
+      - description: a relay ASN above the four-byte range
+        expect: integers between 1 and 4294967295
+        peer_host: relay-asn-large
+        vars: {}
       - description: a negative BGP maximum-prefix limit
         expect: evpn_bgp_max_prefix must be between 1 and 4294967295
         vars:
