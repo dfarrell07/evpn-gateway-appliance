@@ -43,7 +43,7 @@ def main():
         for limit in ("relay-valid", "appliance-valid"):
             for address, want in (("10.44.44.5", "UNREACHABLE!"),
                                   ("10.55.55.5", "UNREACHABLE!"),
-                                  ("10.44.44.1", "distinct")):
+                                  ("10.44.44.1", "appliances with distinct")):
                 peer["evpn_bgp_ip"] = address
                 inv.write_text(yaml.safe_dump(inventory))
                 check("per-appliance VTEP validation under --limit " + limit + ": " + address,
