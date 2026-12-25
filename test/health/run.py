@@ -36,6 +36,11 @@ STRETCHES = [{"vlan": v, "name": "vlan%d" % v, "subnet": "10.42.%d.0/24" % n, "o
 UP = {"state": "Established", "pfxRcd": 3}
 
 
+def segment(*flags, type4=True):
+    """A pair's Ethernet Segment on the first appliance; FRR gives the peer a dfPreference once its Type-4 route arrives."""
+    return {"flags": list(flags), "vteps": [{"vtep": B, "nexthopId": 1, **({"dfPreference": 32767} if type4 else {})}]}
+
+
 def case(name, target, transport, want=None, pair=False, strict=False, **faults):
     """One host's checks on a healthy fabric with the faults applied. want is the check that must fail, by its task
     name without the HEALTH prefix. A fault replaces one entry of the state; in a dict it replaces the given keys, or
@@ -52,7 +57,7 @@ def case(name, target, transport, want=None, pair=False, strict=False, **faults)
     state = {
         "containers": "frr", "wg": "peer: x\n  latest handshake: 5 seconds ago", "vxlan": "", "vxlan_rc": 0,
         "bgp": {p: UP for p in bgp}, "evpn": {p: UP for p in evpn},
-        "es": [{"flags": ["local", "remote", "operUp"]}] if pair else [],
+        "es": [segment("local", "remote", "operUp")] if pair else [],
         "sas": {"ega-aws-1": OUTSIDE[0], "ega-aws-2": OUTSIDE[1]}, "sas_rc": 0,
         "vteps": {vni: ([B] if pair else []) + [WORKLOAD] for vni in ("10100", "10200")}, "ping": "0",
     }
@@ -75,7 +80,8 @@ FRR = "FRR container is running"
 ONPREM_PEER = "Every on-prem peer is established and advertising EVPN prefixes"
 WORKLOAD_PEER = "Every workload peer is established and advertising EVPN prefixes"
 NO_VXLAN = "No VXLAN interfaces on relay"
-ES = "Ethernet Segment is operationally up"
+ES = "Ethernet Segment is up and shared with the peer appliance"
+VNI = "Every stretch's VNI is configured"
 WG = "WireGuard interface is up"
 BGP = "BGP session to infra is Established"
 SAS = "Both AWS VPN tunnels have an established Child SA"
@@ -111,8 +117,13 @@ CASES = [
     case("appliance, no WireGuard handshake", "appliance", "wireguard", WG, wg="peer: x"),
     case("appliance, relay session down", "appliance", DC, BGP, bgp={RELAY: DOWN}),
     case("appliance, second relay down", "appliance", DC, BGP, pair=True, bgp={RELAY2: DOWN}),
-    case("appliance, no local Ethernet Segment", "appliance", DC, ES, pair=True, es=[{"flags": ["remote", "operUp"]}]),
-    case("appliance, Ethernet Segment down", "appliance", DC, ES, pair=True, es=[{"flags": ["local", "remote"]}]),
+    # The peer's routes go with the relays, and the failure must still name the relays.
+    case("appliance, both relays down", "appliance", DC, BGP, pair=True, bgp={RELAY: DOWN, RELAY2: DOWN}, es=[{"flags": ["local", "operUp"]}]),
+    case("appliance, no local Ethernet Segment", "appliance", DC, ES, pair=True, es=[segment("remote", "operUp")]),
+    case("appliance, Ethernet Segment down", "appliance", DC, ES, pair=True, es=[segment("local", "remote")]),
+    case("appliance, Ethernet Segment without the peer appliance", "appliance", DC, ES, pair=True, es=[{"flags": ["local", "operUp"]}]),
+    case("appliance, no Type-4 route from the peer appliance", "appliance", DC, ES, pair=True, es=[segment("local", "remote", "operUp", type4=False)]),
+    case("appliance, a stretch without its VNI", "appliance", DC, VNI, vteps={"10200": None}),
     case("appliance, strict, a stretch without remote VTEPs", "appliance", DC, VTEP, strict=True, vteps={"10200": []}),
     case("appliance, workload VTEP unreachable", "appliance", "wireguard", LOSS, ping="100"),
     case("appliance, workload VTEP unreachable over IPsec", "appliance", VPN, LOSS, ping="100"),
@@ -138,9 +149,9 @@ def fake(name, args):
     elif name == "podman" and line == "exec frr vtysh -c show evpn es detail json":
         print(json.dumps(state["es"]))
     elif vni:
-        vteps = state["vteps"][vni[1]]
+        vteps = state["vteps"].get(vni[1])
         if vni[2]:
-            print(json.dumps({"vni": int(vni[1]), "remoteVteps": [{"ip": v} for v in vteps]}))
+            print(json.dumps({} if vteps is None else {"vni": int(vni[1]), "remoteVteps": [{"ip": v} for v in vteps]}))
         elif vteps:
             print("VNI: %s\n Remote VTEPs for this VNI:\n%s" % (vni[1], "\n".join("  %s flood: HER" % v for v in vteps)))
         else:

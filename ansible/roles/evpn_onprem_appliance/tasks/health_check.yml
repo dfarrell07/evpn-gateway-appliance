@@ -15,21 +15,20 @@
   changed_when: false
   failed_when: "'frr' not in _evpn_onprem_appliance_health_frr_ps.stdout_lines"
 
-- name: "HEALTH [onprem]: Ethernet Segment is operationally up"
-  vars:
-    _evpn_onprem_appliance_health_local_segments: >-
-      {{ (_evpn_onprem_appliance_health_es.stdout | from_json)
-         | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'local') | list }}
-  ansible.builtin.command: podman exec frr vtysh -c "show evpn es detail json"
-  register: _evpn_onprem_appliance_health_es
+# Strict mode's VTEP check needs the workload side, but the appliance's own VNIs exist as soon as it is deployed. The
+# relay only counts prefixes, so other stretches hide a missing one. FRR prints {} for a VNI it does not know.
+- name: "HEALTH [onprem]: Every stretch's VNI is configured"
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }} json"
+  register: _evpn_onprem_appliance_health_vni
   changed_when: false
-  retries: 45
-  delay: 5
+  loop: "{{ evpn_stretches }}"
   until: >-
-    _evpn_onprem_appliance_health_es.rc == 0 and
-    _evpn_onprem_appliance_health_local_segments | length > 0 and
-    (_evpn_onprem_appliance_health_local_segments | rejectattr('flags', 'contains', 'operUp') | list | length == 0)
-  when: groups.get('onprem', []) | length == 2
+    _evpn_onprem_appliance_health_vni.rc == 0 and
+    'vni' in (_evpn_onprem_appliance_health_vni.stdout | default('{}', true) | from_json)
+  retries: 6
+  delay: 5
+  loop_control:
+    label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
 
 - name: "HEALTH [onprem]: WireGuard interface is up"
   ansible.builtin.command: wg show wg0
@@ -54,6 +53,26 @@
 - name: Check on-prem IPsec health
   ansible.builtin.include_tasks: health_check_ipsec.yml
   when: evpn_transport_type == 'aws_vpn'
+
+# After the relay checks, because the peer's routes arrive through the relays. FRR prints a VTEP's dfPreference only once
+# the peer appliance's Type-4 route is there; without that route both appliances forward as DF.
+- name: "HEALTH [onprem]: Ethernet Segment is up and shared with the peer appliance"
+  vars:
+    _evpn_onprem_appliance_health_local_segments: >-
+      {{ (_evpn_onprem_appliance_health_es.stdout | from_json)
+         | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'local') | list }}
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn es detail json"
+  register: _evpn_onprem_appliance_health_es
+  changed_when: false
+  retries: 45
+  delay: 5
+  until: >-
+    _evpn_onprem_appliance_health_es.rc == 0 and
+    _evpn_onprem_appliance_health_local_segments | length > 0 and
+    (_evpn_onprem_appliance_health_local_segments | rejectattr('flags', 'contains', 'operUp') | list | length == 0) and
+    (_evpn_onprem_appliance_health_local_segments | map(attribute='vteps', default=[])
+     | map('selectattr', 'dfPreference', 'defined') | map('list') | select('equalto', []) | list | length == 0)
+  when: groups.get('onprem', []) | length == 2
 
 - name: "HEALTH [onprem]: remote VTEP present per VNI"
   ansible.builtin.shell: >
