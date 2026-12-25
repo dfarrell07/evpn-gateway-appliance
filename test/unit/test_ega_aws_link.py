@@ -43,9 +43,9 @@ class LinkEvents(unittest.TestCase):
             log = Path(tmp, "calls")
             ip = Path(tmp, "ip")
             ip.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$LINK_LOG"\n'
-                          '[ "$*" != "link show dev $MISSING" ]\n')
+                          '[ "$*" != "link show dev $MISSING" ] && [ "$*" != "$FAILING" ]\n')
             ip.chmod(0o755)
-            env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], LINK_LOG=str(log))
+            env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], LINK_LOG=str(log), FAILING="")
             for missing in ("", "ipsec1", "ipsec2"):
                 with self.subTest(missing=missing):
                     log.unlink(missing_ok=True)
@@ -56,3 +56,9 @@ class LinkEvents(unittest.TestCase):
                         if device != missing:
                             expected.append(f"link set dev {device} down")
                     self.assertEqual(log.read_text().splitlines() if log.exists() else [], expected)
+            # A link that stays up hides the lost tunnel from FRR, so the ipsec service must not start.
+            for device in ("ipsec1", "ipsec2"):
+                with self.subTest(failing=device):
+                    result = subprocess.run(["sh", str(HOOK), "--reset"], check=False, env=dict(
+                        env, MISSING="", FAILING=f"link set dev {device} down"))
+                    self.assertNotEqual(result.returncode, 0)
