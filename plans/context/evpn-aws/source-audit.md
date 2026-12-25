@@ -45,8 +45,8 @@ history, and vet each piece the same way:
 - Vet the snapshot with `python3 plans/context/evpn-aws/tools/check-public-safe.py <snapshot>`
   (without `--allow-private`, so RFC 1918 lab addresses are reported and must be reviewed), which
   scans ordinary text regardless of extension, including Containerfiles and Terraform.
-  Review its [input limits](ci-source.md#where-things-stand): oversized/binary/missing inputs
-  can pass without examination, so a clean scan alone does not prove complete import review.
+  Review its [input limits](ci-source.md#where-things-stand): files with a known binary
+  suffix pass without examination, so a clean scan alone does not prove complete import review.
   A native scanner does not yet replace it ([deferred](ci-source.md#deferred)).
   The baseline Python scanner with `--allow-private` on `1c8e88873af8` reported two public addresses in `ansible/inventory/hosts.yml`;
   the baked key at `image/Containerfile:169`, whose comment also names an internal lab

@@ -20,9 +20,10 @@ Rechecked on 2026-10-16 against main `7d7b39c`, after collection
 
 Known limits of the current checks:
 
-- `check-public-safe.py` skips missing inputs, files over 2,000,000 bytes, known binary
-  suffixes and files with an early NUL byte, and skips every rule on a line carrying its
-  inline approval marker. It reads the working tree, not history or commit messages.
+- `check-public-safe.py` skips known binary suffixes and every rule on a line carrying its
+  inline approval marker. It finds a password or key only next to a telling name, not in a
+  Kubernetes Secret's base64 `data`, a URL or a value on the next line. It reads the working
+  tree, not history or commit messages.
 - `check-pins.py` resolves hexadecimal revisions only; a link pinned to a tag is not checked.
   Cite tool and repository sources by commit SHA, with the release version in prose.
 - Positive Prow runs exist for the current runner. A safe failing run that Tide refuses
@@ -97,7 +98,7 @@ for a demonstrated coverage need or maintenance saving.
 - **Gitleaks in place of `check-public-safe.py`.** Gitleaks finds provider tokens the helper
   does not, but its default configuration excludes paths such as lockfiles and SVGs, and
   it has no email, IP or private-term rules. Porting those rules costs more than the
-  100-line helper. Gitleaks as an additional provider-token check is a reasonable later
+  helper. Gitleaks as an additional provider-token check is a reasonable later
   proposal; `gitleaks dir` does not honor `.gitignore`, so feed it Git-selected files.
 - **History and commit-message scanning in Prow.** Needs a chosen scanner; confirm with one
   run that the job's clone contains `PULL_BASE_SHA`, and never fall back to a shorter range;
@@ -357,7 +358,7 @@ Custom CI code needs a requirement that no maintained tool covers. Current code:
 
 | Code | Lines | What it checks | Keep until |
 | --- | --- | --- | --- |
-| `plans/context/evpn-aws/tools/check-public-safe.py` | 100 | Email addresses, non-documentation IPv4 addresses (`--allow-private` skips RFC 1918), AWS account IDs, cloud/API tokens, private and SSH keys, support-case numbers, secret assignments and selected chat/private-document links; names only through a private `--terms` file | A native scanner covers its email, address, account and private-term rules |
+| `plans/context/evpn-aws/tools/check-public-safe.py` | 129 | Email addresses, non-documentation IPv4 addresses (`--allow-private` skips RFC 1918), AWS account IDs, cloud/API tokens, private and SSH keys, support-case numbers, secret assignments and selected chat/private-document links; names only through a private `--terms` file | A native scanner covers its email, address, account and private-term rules |
 | `plans/context/evpn-aws/tools/check-links.py`, `check-pins.py` | 111 + 45 | Relative links and anchors in the plans; online, external URLs including fragments (rate-limited hosts are reported as unreachable rather than broken, but still fail the run; rerun later) and GitHub blob/tree paths at a hexadecimal revision through authenticated `gh`. A resolving pin proves the path exists, not the claim made about it | A native link checker handles literal filenames and authenticated revision paths |
 | `plans/context/evpn-aws/tools/check-all.sh` | 15 | Runs the helpers above and accumulates failures; `--offline` skips URLs and pins | The helpers above are retired |
 | `ansible/tools/check-collection-tarball.sh` | 26 | Tarball root paths against an allowlist, required `meta/runtime.yml` and `README.md`; prints the `MANIFEST.json` digest | The native `manifest` directive plus required-path checks replace it |
