@@ -63,6 +63,12 @@
           evpn_stretches:
             - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
             - {vlan: 200, name: staging, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.2}
+      - description: a stretch subnet inside another stretch subnet
+        expect: subnet must not overlap
+        vars:
+          evpn_stretches:
+            - {vlan: 100, name: production, subnet: 10.42.0.0/16, onprem_gateway: 10.42.0.1}
+            - {vlan: 200, name: staging, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
       - description: a stretch subnet with host bits set
         expect: canonical IPv4 network
         vars:
