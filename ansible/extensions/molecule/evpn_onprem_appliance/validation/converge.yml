@@ -40,12 +40,12 @@
           evpn_stretches:
             - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
             - {vlan: 100, name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.1}
-      - description: the same VLAN as an integer and a numeric string
-        expect: must be unique
+      - description: a numeric-string VLAN (the templates add 10000 to it)
+        expect: written as an unquoted integer
         vars:
           evpn_stretches:
             - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
-            - {vlan: "100", name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.1}
+            - {vlan: "200", name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.1}
       - description: an empty stretch name
         expect: must not be empty
         vars:

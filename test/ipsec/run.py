@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Render the real IPsec pair and exercise uplink discovery without target or AWS access."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -59,6 +60,12 @@ def main():
         check("CIDR-only IPsec inventory validates without workload hosts",
               ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml")],
               "failed=0", success=True)
+        # A quoted VLAN passes the role's argument spec (it coerces to int) but the templates add 10000 to it.
+        check("inventory validation rejects a string stretch VLAN",
+              ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "-e", json.dumps(
+                  {"evpn_stretches": [{"vlan": "100", "name": "production", "subnet": "10.42.1.0/24",
+                                       "onprem_gateway": "10.42.1.1"}]})],
+              "written as an unquoted integer")
         inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"] = 64599
         inv.write_text(yaml.safe_dump(inventory))
         check("deployment validation accepts a custom TGW ASN",

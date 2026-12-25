@@ -55,10 +55,12 @@
 - name: Require stretch VLAN IDs in the range that can be carried on a trunk
   ansible.builtin.assert:
     that:
-      - item.vlan | int >= 2
-      - item.vlan | int <= 4094
+      - item.vlan is integer
+      - item.vlan >= 2
+      - item.vlan <= 4094
     fail_msg: >-
-      evpn_stretches[].vlan must be 2-4094 (got {{ item.vlan }} for '{{ item.name }}'). VLAN 1 is the
+      evpn_stretches[].vlan must be 2-4094, written as an unquoted integer (got {{ item.vlan | to_json }} for
+      '{{ item.name }}'). VLAN 1 is the
       trunk port's untagged/native VLAN and would collide with the trunk's untagged membership;
       802.1Q defines VLAN IDs up to 4094. The VNI is derived as 10000 + vlan.
   loop: "{{ evpn_stretches }}"
