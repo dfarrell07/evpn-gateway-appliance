@@ -44,6 +44,7 @@
           - "('ip route ' ~ evpn_bgp_ip ~ '/32 blackhole') in _frr"
           - "('leftid=' ~ evpn_aws_vpn_customer_gateway_ip) in _ipsec"
           - "'conn ega-aws-1' in _ipsec and 'conn ega-aws-2' in _ipsec"
+          - _ipsec | regex_findall('ipsec-interface=(\d+)') == ['1', '2']
           - _nm.interfaces | selectattr('name', 'equalto', 'ega-vtep') | map(attribute='type') | list == ['dummy']
           - _nm.interfaces | selectattr('name', 'equalto', 'trunk-bond1') | map(attribute='type') | list == ['bond']
           - "'02:00:5e:00:00:01' in (_nm | to_json)"
@@ -55,6 +56,13 @@
           - "('router bgp ' ~ evpn_bgp_asn) in _frr"
           - "('neighbor ' ~ (item.inside_cidr | ansible.utils.ipmath(1)) ~ ' remote-as 64512') in _frr"
           - "('right=' ~ item.outside_ip) in _ipsec"
+          # Failover to the other tunnel: source from this tunnel, and never let AWS keep a failed one as a restart helper.
+          - "('leftinterface-ip=' ~ _inside ~ '/30') in _ipsec"
+          - "('neighbor ' ~ _aws ~ ' update-source ' ~ _inside ~ '\n') in _frr"
+          - "('neighbor ' ~ _aws ~ ' graceful-restart-disable\n') in _frr"
+      vars:
+        _aws: "{{ item.inside_cidr | ansible.utils.ipmath(1) }}"
+        _inside: "{{ item.inside_cidr | ansible.utils.ipmath(2) }}"
       loop: "{{ evpn_aws_vpn_tunnels }}"
       loop_control:
         label: "{{ item.inside_cidr }}"
