@@ -9,6 +9,28 @@ import tempfile
 import yaml
 
 
+def topology(root, transport):
+    """Return a valid inventory for one transport."""
+    molecule = root / "ansible/extensions/molecule/deploy/validation"
+    if transport == "aws_vpn":
+        inventory = yaml.safe_load((molecule / "inventory-ipsec.yml").read_text())
+        inventory["all"]["children"]["cloud_infra"]["hosts"]["relay-second"] = {
+            "evpn_bgp_ip": "10.100.1.1", "evpn_bgp_asn": 65100}
+        return inventory
+    inventory = yaml.safe_load((molecule / "relay_inventory.yml").read_text())
+    inventory["all"]["vars"]["evpn_transport_type"] = transport
+    groups = inventory["all"]["children"]
+    appliance = groups["onprem"]["hosts"]["appliance"]
+    if transport == "wireguard":
+        del groups["cloud_infra"]["hosts"]["relay-b"]
+    else:
+        del appliance["evpn_wireguard_tunnel_ip"]
+        groups["onprem"]["hosts"]["appliance-2"] = dict(appliance, evpn_bgp_ip="10.44.44.5", evpn_bgp_asn=65045)
+        for relay in groups["cloud_infra"]["hosts"].values():
+            del relay["evpn_wireguard_tunnel_ip"], relay["evpn_wireguard_endpoint_ip"]
+    return inventory
+
+
 def main():
     if Path(sys.argv[0]).name == "ip":
         # IPsec uplinks are inventory-derived; no route probe may run, before or after deploy.
@@ -187,6 +209,47 @@ def main():
             check("invalid IPsec input stops before any deployment: " + field,
                   ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", "cloud_infra:onprem"], want,
                   forbidden=("PLAY [Deploy ", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC", "BAD_TEST_ONLY_PSK"))
+        # One VTEP address belongs to one host on every transport, however it is written. The second appliance's
+        # /32 spelling fails its own plain-address check, but a run limited to the first never reaches that check,
+        # so only the cross-host rule can refuse it there.
+        validate = str(root / "ansible/playbooks/validate_inventory.yml")
+        for transport in ("wireguard", "aws_vpn", "direct-connect"):
+            template = topology(root, transport)
+            groups = template["all"]["children"]
+            appliances, relays = list(groups["onprem"]["hosts"]), list(groups["cloud_infra"]["hosts"])
+
+            def check_variant(name, edit, want, args=(), success=False):
+                variant = yaml.safe_load(yaml.safe_dump(template))
+                edit(variant["all"]["children"]["onprem"]["hosts"], variant["all"]["children"]["cloud_infra"]["hosts"])
+                inv.write_text(yaml.safe_dump(variant))
+                check(f"{transport}: {name}", ["-i", str(inv), validate, *args], want, success=success)
+
+            vtep = groups["onprem"]["hosts"][appliances[0]]["evpn_bgp_ip"]
+            check_variant("distinct VTEP addresses validate", lambda onprem, cloud: None, "failed=0", success=True)
+            check_variant("a relay sharing the appliance VTEP is refused",
+                          lambda onprem, cloud: cloud[relays[0]].update(evpn_bgp_ip=vtep),
+                          "evpn_bgp_ip values must be distinct" if len(relays) == 1 else "Two relays require a shared routed transport")
+            if len(relays) == 2:
+                check_variant("two relays sharing a VTEP are refused",
+                              lambda onprem, cloud: cloud[relays[1]].update(evpn_bgp_ip=cloud[relays[0]]["evpn_bgp_ip"]),
+                              "Each relay must have a distinct peer address")
+            if len(appliances) == 2:
+                check_variant("two appliances sharing a VTEP are refused",
+                              lambda onprem, cloud: onprem[appliances[1]].update(evpn_bgp_ip=vtep), "with distinct")
+                check_variant(f"two appliances sharing a VTEP, one written as /32, are refused under --limit {appliances[0]}",
+                              lambda onprem, cloud: onprem[appliances[1]].update(evpn_bgp_ip=vtep + "/32"),
+                              "needs its own evpn_bgp_ip", args=("--limit", appliances[0]))
+                # Only the first appliance's checks run under this limit, and they compare its own address.
+                check_variant(f"a second appliance sharing a relay VTEP is refused under --limit {appliances[0]}",
+                              lambda onprem, cloud: onprem[appliances[1]].update(evpn_bgp_ip=cloud[relays[0]]["evpn_bgp_ip"]),
+                              "needs its own evpn_bgp_ip", args=("--limit", appliances[0]))
+                # Ansible already lists a host once in groups['onprem'] however many child groups hold it; this guards that the rule stays quiet.
+                variant = yaml.safe_load(yaml.safe_dump(template))
+                variant["all"]["children"]["onprem"]["children"] = {
+                    "site": {"hosts": {name: {} for name in appliances}}}
+                inv.write_text(yaml.safe_dump(variant))
+                check(f"{transport}: a host listed in two onprem groups validates",
+                      ["-i", str(inv), validate], "failed=0", success=True)
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
