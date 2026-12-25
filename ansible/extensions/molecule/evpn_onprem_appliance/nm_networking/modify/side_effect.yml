@@ -23,6 +23,10 @@
       loop_control:
         loop_var: _release_pass
 
+    - name: Verify reapplying the IPsec VTEP and policy rules reports no change
+      ansible.builtin.assert:
+        that: _evpn_onprem_appliance_apply is not changed
+
     - name: Read the released trunk's original settings
       ansible.builtin.command: nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id {{ evpn_trunk_interface }}
       register: _released_trunk

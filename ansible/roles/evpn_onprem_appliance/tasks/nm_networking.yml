@@ -120,13 +120,32 @@
         src: nmstate.yml.j2
         dest: /var/lib/ega/nmstate.yaml
         mode: "0600"
+      # The file is the apply step's input. It also lists one-off removals, so it differs on the run after
+      # them with nothing to change; the apply step below reports real network changes.
+      changed_when: false
       vars:
         evpn_stretches: "{{ _evpn_onprem_appliance_nm_stretches }}"
         _evpn_onprem_appliance_release_profiles: "{{ _evpn_onprem_appliance_release_trunks }}"
 
+    # Apply on every run so nmstate repairs the drift it sees, but report a change only when the running
+    # configuration or a saved profile differs afterwards. Bridge timers and profile timestamps move on their
+    # own, and nmstate repeats and renumbers a profile's routes and rules on every apply, so ignore those.
     - name: Apply the nmstate desired state
-      ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
-      changed_when: true
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          set -eo pipefail
+          snapshot() {
+            nmstatectl show --running-config | sed -E '/^ *(gc|hello)-timer:/d' &&
+              { grep -rv '^timestamp=' /etc/NetworkManager/system-connections || true; } |
+              sed -E 's/:(route|routing-rule)[0-9]+/:\1/' | sort -u
+          }
+          before=$(snapshot)
+          nmstatectl apply /var/lib/ega/nmstate.yaml
+          after=$(snapshot)
+          [ "$before" = "$after" ] || echo EGA_NETWORK_CHANGED
+      register: _evpn_onprem_appliance_apply
+      changed_when: "'EGA_NETWORK_CHANGED' in _evpn_onprem_appliance_apply.stdout"
 
 # A removed NIC can leave a saved profile that nmstatectl show cannot see.
 - name: Read saved NetworkManager profiles after reconciliation
@@ -155,7 +174,8 @@
 # dispatcher directly to reconcile the self VLANs to the desired set now (add new, remove dropped).
 - name: Reconcile trunk-br self VLAN membership
   ansible.builtin.command: /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans trunk-br up
-  changed_when: true
+  register: _evpn_onprem_appliance_trunk_vlans
+  changed_when: "'EGA_TRUNK_VLAN_' in _evpn_onprem_appliance_trunk_vlans.stdout"
   when: _evpn_onprem_appliance_nm_stretches | length > 0
 
 - name: Remove NetworkManager dispatchers without evpn_stretches
