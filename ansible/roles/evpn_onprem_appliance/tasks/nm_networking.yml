@@ -158,6 +158,42 @@
   changed_when: true
   when: _evpn_onprem_appliance_nm_stretches | length > 0
 
+# Likewise a device that apply modified in place (an MTU change) is not brought up again, so its neigh_suppress and DF
+# flags are re-asserted directly. Read the DF setting back: a kernel that rejects it must fail the deploy, not leave
+# oversized frames fragmented.
+- name: Reconcile the VXLAN flags
+  ansible.builtin.command: /etc/NetworkManager/dispatcher.d/90-ega-neigh-suppress vxlan{{ 10000 + item.vlan }} up
+  loop: "{{ _evpn_onprem_appliance_nm_stretches }}"
+  loop_control:
+    label: "vxlan{{ 10000 + item.vlan }}"
+  changed_when: true
+
+- name: Read the VXLAN devices back
+  ansible.builtin.command: ip -j -d link show type vxlan
+  register: _evpn_onprem_appliance_vxlans
+  changed_when: false
+  when: _evpn_onprem_appliance_nm_stretches | length > 0
+
+- name: Require the VXLAN DF setting and MTU
+  vars:
+    _evpn_onprem_appliance_df: "{{ 'set' if _evpn_onprem_appliance_mtu_controls | bool else 'unset' }}"
+    _evpn_onprem_appliance_vxlan_names: >-
+      {% for s in _evpn_onprem_appliance_nm_stretches %}vxlan{{ 10000 + s.vlan }}{{ ',' if not loop.last }}{% endfor %}
+    _evpn_onprem_appliance_vxlan_links: >-
+      {{ (_evpn_onprem_appliance_vxlans.stdout | from_json)
+         | selectattr('ifname', 'in', _evpn_onprem_appliance_vxlan_names | trim | split(',')) | list }}
+  ansible.builtin.assert:
+    that:
+      - _evpn_onprem_appliance_vxlan_links | length == _evpn_onprem_appliance_nm_stretches | length
+      - _evpn_onprem_appliance_vxlan_links | map(attribute='mtu') | unique | list == [_evpn_onprem_appliance_workload_mtu | int]
+      - _evpn_onprem_appliance_vxlan_links | map(attribute='linkinfo.info_data.df') | unique | list == [_evpn_onprem_appliance_df]
+    fail_msg: >-
+      The VXLAN devices must have MTU {{ _evpn_onprem_appliance_workload_mtu }} and DF {{ _evpn_onprem_appliance_df }}: got
+      {{ _evpn_onprem_appliance_vxlan_links | map(attribute='ifname') | zip(_evpn_onprem_appliance_vxlan_links | map(attribute='mtu'),
+      _evpn_onprem_appliance_vxlan_links | map(attribute='linkinfo.info_data.df')) | list }}
+    quiet: true
+  when: _evpn_onprem_appliance_nm_stretches | length > 0
+
 - name: Remove NetworkManager dispatchers without evpn_stretches
   ansible.builtin.file:
     path: "/etc/NetworkManager/dispatcher.d/{{ item }}"

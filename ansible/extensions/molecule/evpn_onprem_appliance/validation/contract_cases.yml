@@ -101,6 +101,11 @@ _contract_cases:
     vars:
       evpn_transport_mtu_mode: invalid
     expect: 'value of evpn_transport_mtu_mode must be one of: safe, unsafe, got: invalid'
+  - description: the MTU controls on Direct Connect
+    vars:
+      evpn_transport_type: direct-connect
+      evpn_transport_mtu_mode: unsafe
+    expect: 'direct-connect keeps the safe mode'
   - description: a configured VNI rather than a derived VNI
     vars:
       evpn_stretches:

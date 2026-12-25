@@ -43,6 +43,11 @@
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim
         tasks_from: frame_budget
 
+    - name: Check the MTU controls
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_onprem_appliance_sim
+        tasks_from: mtu_enforcement
+
     - name: Run simulated-VM health checks
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_onprem_appliance_sim

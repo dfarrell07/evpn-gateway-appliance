@@ -9,6 +9,14 @@
 # play changes a host; that entry point declares the same types and required values as main. Keep
 # this file to controller-side assertions, without depending on target-host changes.
 
+- name: Reject the MTU controls on a transport with no inner MTU figure
+  when: evpn_transport_mtu_mode | default('safe') == 'unsafe'
+  ansible.builtin.assert:
+    that: evpn_transport_type in ['wireguard', 'aws_vpn']
+    fail_msg: >-
+      evpn_transport_mtu_mode unsafe sets the workload MTU for an internet transport (wireguard or aws_vpn);
+      {{ evpn_transport_type }} keeps the safe mode.
+
 - name: Require one or two cloud infra relays in inventory
   ansible.builtin.assert:
     that: 1 <= groups.get('cloud_infra', []) | length <= 2
