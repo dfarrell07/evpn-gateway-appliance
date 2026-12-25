@@ -26,6 +26,12 @@ exit
 !
 {% endfor %}
 {% endif %}
+{# Reload input only: keeps frr-reload.py from sending `no interface` for a moved uplink FRR rejects while it exists. #}
+{% for stale in _evpn_onprem_appliance_stale_uplinks.stdout_lines | default([]) %}
+interface {{ stale }}
+exit
+!
+{% endfor %}
 {% if evpn_transport_type == 'aws_vpn' %}
 ip prefix-list EGA-AWS-OUT seq 5 permit {{ evpn_bgp_ip }}/32
 ip prefix-list EGA-AWS-IN seq 5 permit {{ evpn_aws_infra_vpc_cidr | default('10.100.0.0/16') }}

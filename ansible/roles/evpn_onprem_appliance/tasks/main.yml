@@ -76,6 +76,30 @@
   ansible.builtin.include_tasks: nm_networking.yml
 
 # ── FRR ────────────────────────────────────────────────────────
+# A moved uplink (new routed device, or IPsec <-> other transport) drops the old `interface X` stanza from the
+# desired file, so frr-reload.py sends `no interface X`. FRR rejects that while X exists and zebra keeps tracking X
+# (and on 10.4.3 the rejection can break the reload's final `write`). Keep a bare stanza for each live interface
+# FRR still has as an uplink; the reload then removes `evpn mh uplink` line by line. Also without multihoming:
+# a pair cut to one appliance has no uplinks left, and its old ones would keep `evpn mh uplink` the same way.
+- name: Find live interfaces FRR still tracks as multihoming uplinks
+  ansible.builtin.shell: |
+    set -o pipefail
+    { timeout -k 1s 30s podman exec frr vtysh -c 'show running-config' 2>/dev/null || true
+      cat /etc/frr/frr.conf 2>/dev/null || true; } |
+      awk '/^interface[[:space:]]/ && NF >= 2 { cur = $2 } /^[[:space:]]*evpn mh uplink[[:space:]]*$/ { print cur }' |
+      LC_ALL=C sort -u |
+      while IFS= read -r name; do
+        case " $UPLINKS " in *" $name "*) continue ;; esac
+        if [ -d "/sys/class/net/$name" ]; then printf '%s\n' "$name"; fi
+      done
+  args:
+    executable: /bin/bash
+  environment:
+    UPLINKS: "{{ (_evpn_onprem_appliance_uplinks if _evpn_onprem_appliance_multihoming else []) | join(' ') }}"
+  register: _evpn_onprem_appliance_stale_uplinks
+  changed_when: false
+  check_mode: false
+
 - name: Reconcile FRR configuration
   ansible.builtin.include_role:
     name: evpn_frr
