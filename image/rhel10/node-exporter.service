@@ -25,7 +25,8 @@ ExecStart=/usr/bin/podman run \
     --path.sysfs=/host/sys \
     --path.rootfs=/rootfs \
     --collector.textfile.directory=/var/lib/node_exporter/textfile \
-    --web.listen-address=127.0.0.1:9100
+    --web.listen-address=127.0.0.1:9100 \
+    --no-collector.accelerator
 ExecStop=/usr/bin/podman stop node_exporter
 # --init keeps node_exporter off PID 1, where it exits 2 on SIGTERM; podman run then exits 143.
 SuccessExitStatus=143

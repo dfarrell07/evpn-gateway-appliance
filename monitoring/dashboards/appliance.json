@@ -464,7 +464,7 @@
       "id": 8,
       "title": "Ethernet segment DF state",
       "type": "state-timeline",
-      "description": "This VTEP's designated-forwarder role per Ethernet segment. Members that are down, bypassed, not ready for BGP or stale are not eligible and do not count as a DF vote; ega_evpn_es_probe_success 0 means the producer is stale.",
+      "description": "This VTEP's designated-forwarder role per Ethernet segment (DF or non-DF; a healthy non-DF is not a fault), whether it is eligible to vote (oper up, ready for BGP, not in bypass), and whether the producer's last read succeeded. Ineligible or failed members are not counted as a DF vote.",
       "gridPos": {
         "h": 8,
         "w": 24,
@@ -480,25 +480,94 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "text"
-          },
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {
-                  "text": "Down",
-                  "color": "red",
-                  "index": 0
-                },
-                "1": {
-                  "text": "Up",
-                  "color": "green",
-                  "index": 1
-                }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "non-DF",
+                        "color": "text",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "DF",
+                        "color": "blue",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
               }
-            }
-          ]
-        }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "ineligible",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "eligible",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "failed",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "ok",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "rowHeight": 0.8

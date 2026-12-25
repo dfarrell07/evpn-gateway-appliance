@@ -615,8 +615,16 @@ tests:
         values: '1+0x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
         values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
         values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+60x10'
     alert_rule_test:
       - eval_time: 10m
         alertname: EGAEvpnEsDfNotUnique
@@ -634,8 +642,16 @@ tests:
         values: '1+0x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
         values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
         values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+60x10'
     alert_rule_test:
       - eval_time: 4m
         alertname: EGAEvpnEsDfNotUnique
@@ -665,6 +681,10 @@ tests:
         values: '1+0x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
         values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x10'
     alert_rule_test:
       - eval_time: 6m
         alertname: EGAEvpnEsDfNotUnique
@@ -692,6 +712,10 @@ tests:
         values: '0+0x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
         values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x10'
       # appliance-b: the eligible DF, so the segment is healthy.
       - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
         values: '1+0x10'
@@ -699,6 +723,10 @@ tests:
         values: '1+0x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
         values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+60x10'
       # appliance-c: reports non-DF but its producer went stale; its vote must not
       # count, so the segment still has exactly one fresh eligible DF.
       - series: ega_evpn_es_df{job="node",instance="appliance-c",esi="03:02:65:67:61:00:01:00:00:01"}
@@ -707,6 +735,10 @@ tests:
         values: '1+0x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-c"}
         values: '0+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-c",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-c"}
+        values: '0+60x10'
     alert_rule_test:
       - eval_time: 10m
         alertname: EGAEvpnEsDfNotUnique
@@ -721,9 +753,431 @@ tests:
         values: '1+0x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
         values: '0+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x10'
       - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
         values: '0+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '0+60x10'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+60x10'
     alert_rule_test:
       - eval_time: 10m
         alertname: EGAEvpnEsDfNotUnique
         exp_alerts: []
+  # Two separate pairs share the fixed ESI (the role pins es-id 1 and the sys-mac), so the
+  # alert groups by the producer's site label as well as the ESI.
+  - name: Two healthy sites that share the fixed ESI do not fire
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a2"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b2"}
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts: []
+  # The textfile collector serves a file for as long as it exists, so a stopped producer
+  # keeps probe_success at 1 and its old DF vote alive. Only the file's mtime shows it.
+  - name: A frozen producer file does not count as a live vote
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x15'
+      # appliance-b's timer stopped at t=0: its file still says DF, eligible, success.
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '0+0x15'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+60x15'
+    alert_rule_test:
+      # The frozen vote must drop out before the 5m handover allowance ends, or it alone
+      # could page: this pins the freshness window at no more than the alert's `for`.
+      - eval_time: 5m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts: []
+  # At a 2m scrape a healthy file is up to 2m30s old between scrapes (30s timer), so the
+  # freshness window has to be wider than that or a real two-DF fault would drop out.
+  - name: Two DFs still fire at a 2m scrape
+    interval: 2m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '-30+120x10'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+120x10'
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x10'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '-30+120x10'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+120x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              netobserv: "true"
+              esi: 03:02:65:67:61:00:01:00:00:01
+            exp_annotations:
+              summary: "Ethernet segment 03:02:65:67:61:00:01:00:00:01 has 2 designated forwarders"
+              runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnesdfnotunique
+              netobserv_io_network_health: '{}'
+              description: >-
+                Ethernet segment 03:02:65:67:61:00:01:00:00:01 has had no DF or more than one for 5m
+                across its fresh, eligible members; it is now 2. Members that are down, bypassed, not
+                ready for BGP or stale do not count as a DF vote, and a segment whose eligible members
+                all went away does not fire.
+  # Every real deployment sets site, so a fault must still fire per site, with its label.
+  - name: Two DFs at one site fire next to a healthy site
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a2"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b2"}
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              netobserv: "true"
+              esi: 03:02:65:67:61:00:01:00:00:01
+              site: 10.44.44.1-10.44.44.5
+            exp_annotations:
+              summary: "Ethernet segment 03:02:65:67:61:00:01:00:00:01 has 2 designated forwarders"
+              runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnesdfnotunique
+              netobserv_io_network_health: '{}'
+              description: >-
+                Ethernet segment 03:02:65:67:61:00:01:00:00:01 has had no DF or more than one for 5m
+                across its fresh, eligible members; it is now 2. Members that are down, bypassed, not
+                ready for BGP or stale do not count as a DF vote, and a segment whose eligible members
+                all went away does not fire.
+  # A healthy site must not hide another site that has no DF.
+  - name: A site with no DF fires next to a healthy site
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a2"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b2"}
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              netobserv: "true"
+              esi: 03:02:65:67:61:00:01:00:00:01
+              site: 10.55.55.1-10.55.55.5
+            exp_annotations:
+              summary: "Ethernet segment 03:02:65:67:61:00:01:00:00:01 has 0 designated forwarders"
+              runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnesdfnotunique
+              netobserv_io_network_health: '{}'
+              description: >-
+                Ethernet segment 03:02:65:67:61:00:01:00:00:01 has had no DF or more than one for 5m
+                across its fresh, eligible members; it is now 0. Members that are down, bypassed, not
+                ready for BGP or stale do not count as a DF vote, and a segment whose eligible members
+                all went away does not fire.
+  # The eligibility gate is per site too: a site whose members are all down stays silent.
+  - name: A site with no eligible member stays silent next to a healthy site
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b1",esi="03:02:65:67:61:00:01:00:00:01",site="10.44.44.1-10.44.44.5"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b1"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b1",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b1"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="a2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="a2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="a2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="a2"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="b2",esi="03:02:65:67:61:00:01:00:00:01",site="10.55.55.1-10.55.55.5"}
+        values: '0+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="b2"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="b2",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="b2"}
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts: []
+  # A frozen file must not count as eligible either: here the only fresh member is down.
+  - name: A frozen eligible member does not keep the segment armed
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '0+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x15'
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '0+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '0+0x15'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts: []
+  # The freshness age is the node's own clock (node_time_seconds) minus the file's mtime, so an
+  # appliance clock that disagrees with Prometheus' hides neither a real fault nor a stopped producer.
+  - name: Two DFs still fire when the appliance clocks run 10 minutes ahead
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '600+60x15'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '600+60x15'
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '600+60x15'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '600+60x15'
+    promql_expr_test:
+      - expr: count by (esi) (ALERTS{alertname="EGAEvpnEsDfNotUnique",alertstate="firing"})
+        eval_time: 14m
+        exp_samples:
+          - labels: '{esi="03:02:65:67:61:00:01:00:00:01"}'
+            value: 1
+  - name: Two DFs still fire when the appliance clocks run 10 minutes behind
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '-600+60x15'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '-600+60x15'
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '-600+60x15'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '-600+60x15'
+    promql_expr_test:
+      - expr: count by (esi) (ALERTS{alertname="EGAEvpnEsDfNotUnique",alertstate="firing"})
+        eval_time: 14m
+        exp_samples:
+          - labels: '{esi="03:02:65:67:61:00:01:00:00:01"}'
+            value: 1
+  - name: A stopped producer is still ignored when its clock runs 10 minutes ahead
+    interval: 1m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '0+60x15'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+60x15'
+      # appliance-b's timer stopped at t=0 on a clock 10 minutes ahead of Prometheus'.
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x15'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x15'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '600+0x15'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '600+60x15'
+    promql_expr_test:
+      - expr: ALERTS{alertname="EGAEvpnEsDfNotUnique"}
+        eval_time: 14m
+        exp_samples: []

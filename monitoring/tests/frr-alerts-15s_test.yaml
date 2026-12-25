@@ -27,3 +27,46 @@ tests:
               runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egabfdsessiondown
               netobserv_io_network_health: '{}'
               description: 'frr/edge-a: peer peer-down in VRF blue reports BFD down for 30s.'
+  # EGAEvpnEsDfNotUnique reads a file's age at scrape time (node_time_seconds minus its mtime),
+  # so a long scrape interval does not age it: at a 4m scrape, files 70s old (a timer run
+  # late) still vote and a real two-DF fault keeps firing.
+  - name: Two DFs still fire at a 4m scrape
+    interval: 4m
+    input_series:
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x5'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x5'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '1+0x5'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-a",file="ega_es_df.prom"}
+        values: '-70+240x5'
+      - series: node_time_seconds{job="node",instance="appliance-a"}
+        values: '0+240x5'
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x5'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x5'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x5'
+      - series: node_textfile_mtime_seconds{job="node",instance="appliance-b",file="ega_es_df.prom"}
+        values: '-70+240x5'
+      - series: node_time_seconds{job="node",instance="appliance-b"}
+        values: '0+240x5'
+    alert_rule_test:
+      - eval_time: 15m45s
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              netobserv: "true"
+              esi: 03:02:65:67:61:00:01:00:00:01
+            exp_annotations:
+              summary: "Ethernet segment 03:02:65:67:61:00:01:00:00:01 has 2 designated forwarders"
+              runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnesdfnotunique
+              netobserv_io_network_health: '{}'
+              description: >-
+                Ethernet segment 03:02:65:67:61:00:01:00:00:01 has had no DF or more than one for 5m
+                across its fresh, eligible members; it is now 2. Members that are down, bypassed, not
+                ready for BGP or stale do not count as a DF vote, and a segment whose eligible members
+                all went away does not fire.

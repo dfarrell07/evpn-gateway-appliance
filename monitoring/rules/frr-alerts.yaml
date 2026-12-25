@@ -140,23 +140,37 @@ groups:
       # EVPN multihoming needs exactly one designated forwarder per Ethernet
       # segment: with an active election, none means no VTEP sends BUM traffic such as ARP
       # from the overlay to the multihomed host, and two send it twice. No single node sees
-      # the others' election, so this sums each VTEP's ega_evpn_es_df by esi. The producer
+      # the others' election, so this sums each VTEP's ega_evpn_es_df by esi and site. The
+      # appliance role pins the ESI, so every pair uses the same one; the producer's site
+      # label (the pair's sorted VTEP addresses) keeps separate pairs apart. The producer
       # computes eligibility (oper up, ready for BGP, not in bypass) because zebra reports a
-      # down segment as non-DF and a bypassed or not-ready one as DF; a failed or unreadable
-      # producer leaves its series stale, and staleness makes a member absent rather than a
-      # non-DF vote. ESIs must be unique across everything this Prometheus scrapes.
+      # down segment as non-DF and a bypassed or not-ready one as DF. A member votes only
+      # while its last read succeeded and its textfile is under 300s old by the node's own
+      # clock (node_time_seconds minus the mtime, both read in one scrape, so neither clock
+      # skew nor the scrape interval changes the age): the textfile collector serves a file
+      # for as long as it exists, so a stopped producer would otherwise keep voting. A healthy
+      # file is at most about 41s old (30s timer, 1s accuracy, 10s read timeout); 300s leaves
+      # room for late runs and, being no longer than the for, keeps a frozen vote from firing.
       - alert: EGAEvpnEsDfNotUnique
         expr: >-
           (
-            sum by (esi) (
+            sum by (esi, site) (
               ega_evpn_es_df * ega_evpn_es_eligible
-              * on (instance) group_left() ega_evpn_es_probe_success
+              * on (job, instance) group_left() (
+                (ega_evpn_es_probe_success == 1)
+                and on (job, instance)
+                (node_time_seconds - on (job, instance) group_right () node_textfile_mtime_seconds{file=~"(.*/)?ega_es_df\\.prom"} < 300)
+              )
             ) != 1
           )
-          and on (esi) (
-            sum by (esi) (
+          and on (esi, site) (
+            sum by (esi, site) (
               ega_evpn_es_eligible
-              * on (instance) group_left() ega_evpn_es_probe_success
+              * on (job, instance) group_left() (
+                (ega_evpn_es_probe_success == 1)
+                and on (job, instance)
+                (node_time_seconds - on (job, instance) group_right () node_textfile_mtime_seconds{file=~"(.*/)?ega_es_df\\.prom"} < 300)
+              )
             ) > 0
           )
         for: 5m

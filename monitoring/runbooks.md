@@ -248,8 +248,15 @@ all went away does not fire.
   appliance of the segment, and check the `df`, `nonDF`, `operUp`, `readyForBgp` and
   `bypass` flags plus `dfPreference`.
 - Check the producer on each appliance: `systemctl status ega-es-df.timer` and
-  `cat /var/lib/node_exporter/textfile/ega_es_df.prom`; a failed or unreadable producer
-  leaves its series stale (`ega_evpn_es_probe_success 0`).
+  `cat /var/lib/node_exporter/textfile/ega_es_df.prom`. A failed read reports
+  `ega_evpn_es_probe_success 0`; a stopped timer leaves the file unchanged, and the alert
+  stops counting that member once the file is older than 300s
+  (`node_textfile_mtime_seconds`), because node-exporter serves a file for as long as it exists.
+- Every pair reports the role's fixed ESI, so the alert groups by the `site` label the
+  producer adds (the pair's sorted VTEP addresses). Two separate fabrics that use the same
+  VTEP addresses behind one Prometheus would share a site; give them distinct addresses.
+  Deploy both appliances of a pair from the same inventory: if only one is redeployed after a
+  VTEP address change, the two report different `site` labels and the non-DF one fires with 0 DFs.
 - A split-brain (two DFs) usually means the VTEPs cannot see each other's Type-4 routes:
   check the BGP sessions to the relays and the relay health.
 - No DF with eligible members usually means the election did not converge after a

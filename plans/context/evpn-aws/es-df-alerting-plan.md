@@ -28,8 +28,8 @@ unmerged; its textfile enablement is absorbed here): every 30 s, read
 `/var/lib/node_exporter/textfile/ega_es_df.prom`:
 
 ```prometheus
-ega_evpn_es_df{esi="03:02:65:67:61:00:01:00:00:01"} 1      # this VTEP is the DF
-ega_evpn_es_eligible{esi="…"} 1                            # operUp and readyForBgp and not esBypass
+ega_evpn_es_df{esi="03:02:65:67:61:00:01:00:00:01",site="<vtep-a>-<vtep-b>"} 1      # this VTEP is the DF; site = the pair's sorted VTEP addresses (the ESI is fixed, so every pair shares it)
+ega_evpn_es_eligible{esi="…"} 1                            # operUp and readyForBgp and not bypass
 ega_evpn_es_probe_success 1                               # this run's vtysh read and parse succeeded
 ```
 
@@ -41,13 +41,12 @@ in the image and the non-bootc container, as in #48's `37a3d68`.
 The eligibility is computed by the producer rather than read from zebra's role, because zebra
 reports a down segment as non-DF and a bypassed or not-ready one as DF
 ([draft evidence](https://github.com/dfarrell07/evpn-gateway-appliance/tree/9d88b8f9aee70317f325c630d77965877420fcf6)):
-`eligible = operUp ∧ readyForBgp ∧ ¬esBypass`. The flag names are verified against the
+`eligible = operUp ∧ readyForBgp ∧ ¬bypass`. The flag names are verified against the
 pinned FRR in the multihoming lab during implementation (`show evpn es detail json` flags:
-`local`, `df`, `nonDF`, `operUp`, `readyForBgp`, `esBypass`).
+`local`, `df`, `nonDF`, `operUp`, `readyForBgp`, `bypass`).
 
-A failed or empty read writes `ega_evpn_es_probe_success 0` and leaves the previous series
-stale (staleness, not false zero), mirroring #48's probe: the alert below treats a stale member
-as absent rather than as a non-DF vote.
+A failed or empty read replaces the file with only `ega_evpn_es_probe_success 0`, mirroring #48's
+probe: the alert below treats that member as absent rather than as a non-DF vote.
 
 ### Alert
 
@@ -56,17 +55,23 @@ and fire when that count is not exactly one while at least one fresh, eligible m
 the handover allowance is the `for` (draft value: 5 m, documented in the runbook):
 
 ```promql
+# vote := ega_evpn_es_probe_success == 1
+#         and on (job, instance) node_time_seconds - on (job, instance) group_right () node_textfile_mtime_seconds{file=~"(.*/)?ega_es_df\\.prom"} < 300
 (
-  sum by (esi) (ega_evpn_es_df * on (instance) ega_evpn_es_probe_success * on (esi, instance) ega_evpn_es_eligible) != 1
+  sum by (esi, site) (ega_evpn_es_df * ega_evpn_es_eligible * on (job, instance) group_left() vote) != 1
 )
-and on (esi) (
-  sum by (esi) (ega_evpn_es_eligible * on (instance) ega_evpn_es_probe_success) > 0
+and on (esi, site) (
+  sum by (esi, site) (ega_evpn_es_eligible * on (job, instance) group_left() vote) > 0
 )
 ```
 
-No single node sees the others' election, so the series are aggregated per ESI across VTEPs.
-ESIs must be unique across everything the Prometheus scrapes, as in the draft rule. Promtool
-cases cover: two DFs, zero DFs with an eligible member, stale member (silences a zero count),
+No single node sees the others' election, so the series are aggregated per ESI and site across
+VTEPs. The role pins the ESI, so every pair has the same one; the `site` label keeps pairs
+apart. A member's vote counts only while its file is under 300s old (the textfile collector
+serves a file forever, so `probe_success` alone cannot show a stopped producer; 300s covers
+the 30s timer and a scrape interval up to 4m). Promtool
+cases cover: two DFs (also at a 2m scrape), two healthy sites sharing the ESI, a frozen file,
+zero DFs with an eligible member, stale member (silences a zero count),
 bypassed or not-ready DF (not counted), the handover window (no fire before the `for`), and
 all-members-down (no fire: no eligible member).
 
@@ -115,6 +120,6 @@ member holds the DF).
   eligible DF per segment with fresh producers on both appliances after the failure
   scenarios and relay outage cycles, and the teardown is clean. The run used a delta node
   image carrying the textfile-enabled node-exporter unit; Prow's images job builds the
-  Containerfile change. Enabling node-exporter in the lab also exposed a latent unit bug —
-  `--no-collector.accelerator` is unsupported by the embedded payload and crash-looped
-  node-exporter in every appliance image; this story removes it.
+  Containerfile change. The unit keeps `--no-collector.accelerator`: Prow's e2e on the
+  embedded payload panicked at start without it (no accelerator config file), and the image
+  checks require it.
