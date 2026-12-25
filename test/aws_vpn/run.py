@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """AWS VPN guard cases against canned AWS answers: run.py plays play.yml once per case, with one of the
-evpn_aws_infra entry points vpn_preflight, vpn_handoff or vpn_status. Fake amazon.aws.ec2_vpc_vpn_info and
-ec2_transit_gateway_info modules serve the case's VPN connections (FAKE_AWS_VPNS) and TGW Amazon ASN
-(FAKE_AWS_TGW_ASN), and the `aws` symlink it creates runs this file as an AWS CLI that serves the case's customer
-gateways (FAKE_AWS_CGWS). Every negative case must fail on its guard's own message.
+evpn_aws_infra entry points vpn_preflight, vpn_handoff, vpn_status, vpn, teardown_vpn, teardown or main. Fake
+amazon.aws.ec2_vpc_vpn_info and ec2_transit_gateway_info modules serve the case's VPN connections (FAKE_AWS_VPNS) and
+TGW Amazon ASN (FAKE_AWS_TGW_ASN), and the `aws` symlink it creates runs this file as an AWS CLI that serves the case's
+customer gateways (FAKE_AWS_CGWS) or, for provisioning and teardown, its scripted answers (FAKE_AWS_CLI). Every negative
+case must fail on its guard's own message, and no case may print a preshared key.
 """
 
+import concurrent.futures
 import json
 import os
 import re
@@ -24,8 +26,8 @@ import json, os
 from ansible.module_utils.basic import AnsibleModule
 m = AnsibleModule(argument_spec=dict(region=dict(), filters=dict(type="dict")), supports_check_mode=True)
 want = {"tag:Project": "%(project)s", "tag:Name": "%(project)s-vpn-*"}
-# Only the preflight reads VPNs in every state.
-if os.environ["FAKE_AWS_ENTRY"] != "vpn_preflight":
+# Only the preflight and the teardown read VPNs in every state.
+if os.environ["FAKE_AWS_ENTRY"] in ("vpn_handoff", "vpn_status"):
     want["state"] = "available"
 if m.params["region"] != "%(region)s" or m.params["filters"] != want:
     m.fail_json(msg="fake ec2_vpc_vpn_info: unexpected %%s %%s" %% (m.params["region"], m.params["filters"]))
@@ -49,7 +51,21 @@ m.exit_json(changed=False, transit_gateways=[
     {"transit_gateway_id": i, "options": {"amazon_side_asn": asn[i] if isinstance(asn, dict) else asn}} for i in ids])
 """ % dict(region=REGION)
 
-# The role's until retries 30 times with a 10 second delay; its retry sleeps are the only ones in a run.
+# Deletes a VPN by ID, except the one in FAKE_AWS_STUCK, and logs the delete with the AWS CLI's calls.
+FAKE_VPN = """#!/usr/bin/python
+import json, os
+from ansible.module_utils.basic import AnsibleModule
+m = AnsibleModule(argument_spec=dict(region=dict(), vpn_connection_id=dict(), state=dict(choices=["absent"])))
+if m.params["region"] != "%(region)s":
+    m.fail_json(msg="fake ec2_vpc_vpn: unexpected %%s" %% m.params["region"])
+with open(os.environ["FAKE_AWS_CALLS"], "a") as f:
+    f.write(json.dumps(["ec2_vpc_vpn", m.params["state"], m.params["vpn_connection_id"]]) + "\\n")
+if m.params["vpn_connection_id"] == os.environ.get("FAKE_AWS_STUCK"):
+    m.fail_json(msg="Failed to delete the VPN connection: " + m.params["vpn_connection_id"])
+m.exit_json(changed=True, vpn_connection=dict(options=dict(tunnel_options=[dict(pre_shared_key="fake-psk")])))
+""" % dict(region=REGION)
+
+# The role's until retries wait 10 seconds each; its retry sleeps are the only ones in a run.
 SITECUSTOMIZE = "import time\n_sleep = time.sleep\ntime.sleep = lambda s: _sleep(min(s, 0.01))\n"
 
 # The preflight requires a public customer gateway IP, so the documentation ranges fail it, and the public-safety
@@ -86,12 +102,59 @@ def cgw(host="first", ip=None, asn=None, extended=None):
     return entry
 
 
-def case(name, entry, want, hosts=("first",), vpns=None, cgws=None, tgw=64512, looked_up=False, **knobs):
+# The tunnel options AWS must have applied, as `aws ec2 describe-vpn-connections` with the role's query prints them.
+PINNED = dict(
+    IKEVersions=[{"Value": "ikev2"}],
+    Phase1EncryptionAlgorithms=[{"Value": "AES256-GCM-16"}], Phase2EncryptionAlgorithms=[{"Value": "AES256-GCM-16"}],
+    Phase1IntegrityAlgorithms=[{"Value": "SHA2-256"}], Phase2IntegrityAlgorithms=[{"Value": "SHA2-256"}],
+    Phase1DHGroupNumbers=[{"Value": 14}], Phase2DHGroupNumbers=[{"Value": 14}],
+    Phase1LifetimeSeconds=28800, Phase2LifetimeSeconds=3600, RekeyMarginTimeSeconds=270, RekeyFuzzPercentage=100,
+    DPDTimeoutSeconds=40, DPDTimeoutAction="clear", StartupAction="add")
+
+
+def readback(state="available", count=2, **second):
+    """The first appliance's VPN as AWS created it, with `count` tunnels and the `second` options on the last one."""
+    options = [dict(PINNED, TunnelInsideCidr=c, OutsideIpAddress="203.0.113.%d" % n)
+               for n, c in enumerate(APPLIANCES["first"][2][:count], 1)]
+    options[-1].update(second)
+    return {"State": state, "TunnelOptions": options}
+
+
+def compact(value):
+    """JSON in one form, without spaces, so that a wanted call can hold it as one word."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def error(code, text=""):
+    """An AWS CLI failure, as a scripted answer."""
+    return "An error occurred (%s) when calling the operation: %s" % (code, text)
+
+
+def provision(name, want, vpn=None, route="", cgw=("available",), **kw):
+    """A vpn.yml case: the first appliance's customer gateway, VPN and VTEP route, with the facts main.yml sets before it."""
+    ip, asn, cidrs = APPLIANCES["first"]
+    return case("provision, " + name, "vpn", want, cli={
+        "create-customer-gateway": ["cgw-1"], "describe-customer-gateways": cgw, "create-vpn-connection": ["vpn-1"],
+        "describe-vpn-connections": vpn or [readback()], "create-route": [route]},
+        _evpn_aws_infra_region=REGION, _evpn_aws_infra_tgw={"stdout": "tgw-1"}, _evpn_aws_infra_infra_rt={"stdout": "rtb-1"},
+        _evpn_aws_infra_onprem_prefixes=["192.0.2.1/32"], _evpn_aws_infra_vpn_appliances=[
+            {"customer_gateway_ip": ip, "customer_gateway_asn": asn, "tunnel_inside_cidrs": cidrs}], **kw)
+
+
+def main_case(name, want, port=51820, admin="192.0.2.0/24", **knobs):
+    """A WireGuard main.yml case that must fail before any AWS call."""
+    return case("main, " + name, "main", want, cli={}, calls=[], evpn_transport_type="wireguard", evpn_aws_ami="ami-1",
+                evpn_aws_admin_cidr=admin, **({} if port is None else {"evpn_wireguard_port": port}), **knobs)
+
+
+def case(name, entry, want, hosts=("first",), vpns=None, cgws=None, tgw=64512, looked_up=False, cli=None, calls=None, stuck="",
+         **knobs):
     """One case. The VPN entry points default to the VPNs, customer gateways and TGW ASN the hosts' inventory describes;
-    the knobs are the hosts.yml variables. vpn_preflight defaults to no VPNs. looked_up requires the fake VPN lookup
-    to have answered."""
+    the knobs are the hosts.yml variables. The other entry points default to no VPNs. looked_up requires the fake VPN lookup
+    to have answered. cli scripts the AWS CLI's answers per subcommand; calls are the AWS calls the run must make, in
+    order, each as words of the call; stuck is the VPN ID whose delete fails."""
     if vpns is None:
-        vpns = [] if entry == "vpn_preflight" else [vpn(h) for h in hosts]
+        vpns = [vpn(h) for h in hosts] if entry in ("vpn_handoff", "vpn_status") else []
     if cgws is None:
         cgws = [cgw(h) for h in hosts]
     if entry == "vpn_handoff" and want is None:
@@ -106,8 +169,9 @@ def case(name, entry, want, hosts=("first",), vpns=None, cgws=None, tgw=64512, l
                 "customer_gateway_ip": ip, "aws_bgp_asn": tgw[v["transit_gateway_id"]] if isinstance(tgw, dict) else tgw,
                 "tunnels": [{"outside_ip": t[c]["outside_ip_address"], "inside_cidr": c,
                              "secret_preshared_key": t[c]["pre_shared_key"]} for c in cidrs]}
-    return dict(name=name, entry=entry, want=want, looked_up=looked_up, extra=dict(knobs, entry=entry, appliances=list(hosts), public=PUBLIC),
+    return dict(name=name, entry=entry, want=want, looked_up=looked_up, calls=calls, extra=dict(knobs, entry=entry, appliances=list(hosts), public=PUBLIC),
                 env=dict(FAKE_AWS_ENTRY=entry, FAKE_AWS_CGWS=json.dumps(cgws), FAKE_AWS_TGW_ASN=json.dumps(tgw),
+                         FAKE_AWS_STUCK=stuck, **({} if cli is None else {"FAKE_AWS_CLI": json.dumps(cli)}),
                          **({} if vpns is NO_AWS else {"FAKE_AWS_VPNS": json.dumps(vpns)})))
 
 
@@ -124,6 +188,14 @@ NAMES = "Expected one available VPN with Project=evpn-poc per appliance"
 CGW_MSG = "customer gateway IP or ASN differs from the inventory"
 TUNNELS = "Action failed: The AWS tunnel inside networks or transit gateway ASN differ from the inventory"
 UP = "Every appliance's two AWS VPN tunnels must be UP"
+BOTH = "AWS did not return both requested VPN tunnels"
+PINS = "AWS did not apply the requested VPN tunnel options"
+DENIED = error("UnauthorizedOperation")
+REQUESTED = {"StaticRoutesOnly": False, "TunnelOptions": [dict(PINNED, TunnelInsideCidr=c) for c in APPLIANCES["first"][2]]}
+CREATED = ["create-customer-gateway", "describe-customer-gateways cgw-1", "describe-customer-gateways cgw-1",
+           "create-vpn-connection cgw-1 tgw-1 " + compact(REQUESTED), *["describe-vpn-connections vpn-1"] * 3, "create-route 192.0.2.1/32 tgw-1"]
+VPN_IDS = ["vpn-%s.10" % PUBLIC, "vpn-%s.20" % PUBLIC]
+FIND_CGWS = "describe-customer-gateways Name=tag:Project,Values=evpn-poc Name=tag:Name,Values=evpn-poc-cgw-*"
 CIDRS = ["169.254.10.0/30", "169.254.10.4/30"]
 
 
@@ -206,11 +278,57 @@ CASES = [
     # A stray VPN's four UP tunnels would satisfy the count alone.
     case("status, a stray VPN in place of a missing one", "vpn_status", [UP, "found 2 of 2"], PAIR,
          vpns=[vpn("first"), vpn("third")]),
+    provision("a slow customer gateway and VPN", None, cgw=["pending", "available"],
+              vpn=[error("InvalidVpnConnectionID.NotFound"), readback("pending"), readback()], calls=CREATED),
+    # The per-tunnel check passes on the one tunnel there is.
+    provision("one tunnel", BOTH, vpn=[readback(count=1)]),
+    provision("a weaker cipher also allowed", [PINS, cond("item | dict2items")],
+              vpn=[readback(Phase2EncryptionAlgorithms=[{"Value": "AES256-GCM-16"}, {"Value": "AES128"}])]),
+    provision("a tunnel without an outside address", [PINS, cond("item.OutsideIpAddress")], vpn=[readback(OutsideIpAddress="")]),
+    provision("a refused VTEP route", "UnauthorizedOperation", route=DENIED),
+    case("teardown, slow VPN and customer gateway deletes", "teardown_vpn", None, vpns=[vpn("first"), vpn("second", state="deleting")],
+         cli={"describe-transit-gateway-attachments": [error("RequestLimitExceeded"), ["tgw-attach-1"], []],
+              "describe-customer-gateways": [["cgw-1", "cgw-2"]],
+              "delete-customer-gateway": [error("IncorrectState", "The customer gateway is in use."), error("RequestLimitExceeded"), ""]},
+         calls=["ec2_vpc_vpn absent " + VPN_IDS[0],
+                *["describe-transit-gateway-attachments Name=resource-id,Values=" + ",".join(VPN_IDS)] * 3, FIND_CGWS,
+                *["delete-customer-gateway cgw-1"] * 3, "delete-customer-gateway cgw-2"]),
+    case("teardown, no VPN or customer gateway", "teardown_vpn", None, cli={"describe-customer-gateways": [[]]}, calls=[FIND_CGWS]),
+    case("teardown, a refused customer gateway delete", "teardown_vpn", "UnauthorizedOperation",
+         cli={"describe-customer-gateways": [["cgw-1"]], "delete-customer-gateway": [DENIED]},
+         calls=[FIND_CGWS, "delete-customer-gateway cgw-1"]),
+    case("teardown, a VPN that cannot be deleted", "teardown",
+         "Delete project VPN connections failed in eu-west-1 (Failed to delete the VPN connection: %s)" % VPN_IDS[0],
+         vpns=[vpn()], stuck=VPN_IDS[0], calls=["ec2_vpc_vpn absent " + VPN_IDS[0]]),
+    case("teardown, a project name with a wildcard", "teardown", PROJECT_MSG, evpn_aws_project_name="evpn-*", calls=[]),
+    main_case("WireGuard without its port", "WireGuard requires evpn_wireguard_port", port=None),
+    main_case("no admin CIDR", "Set evpn_aws_admin_cidr, or evpn_aws_allow_open_admin_cidr", admin=""),
+    # Teardown would refuse the name, so nothing may be created under it.
+    main_case("a project name with a wildcard", PROJECT_MSG, evpn_aws_project_name="evpn-*"),
 ]
+
+
+def scripted_aws(argv, answers):
+    """An AWS CLI that logs its call and gives the subcommand's next answer; the last one repeats."""
+    call = [compact(json.loads(a)) if a.startswith("{") else a for a in argv[1:]]
+    with open(os.environ["FAKE_AWS_CALLS"], "a+") as f:
+        f.seek(0)
+        n = sum(json.loads(line)[0] == argv[1] for line in f)
+        f.write(json.dumps(call) + "\n")
+    if argv[0] != "ec2" or argv[2:4] != ["--region", REGION] or argv[1] not in answers:
+        sys.exit("fake aws: unexpected: %s" % shlex.join(argv))
+    answer = answers[argv[1]][min(n, len(answers[argv[1]]) - 1)]
+    if isinstance(answer, str) and answer.startswith("An error occurred"):
+        print(answer, file=sys.stderr)
+        return 254
+    print(answer if isinstance(answer, str) else json.dumps(answer))
+    return 0
 
 
 def fake_aws(argv):
     """The AWS CLI as vpn_handoff.yml runs it: the customer gateways of the VPNs' gateway IDs, in order."""
+    if "FAKE_AWS_CLI" in os.environ:
+        return scripted_aws(argv, json.loads(os.environ["FAKE_AWS_CLI"]))
     ids = [v["customer_gateway_id"] for v in json.loads(os.environ["FAKE_AWS_VPNS"])]
     if argv != ["ec2", "describe-customer-gateways", "--region", REGION, "--customer-gateway-ids", *ids,
                 "--query", "CustomerGateways", "--output", "json"]:
@@ -226,9 +344,9 @@ def play(tmp, c):
     env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_AWS_")}
     env.update(c["env"], PATH=tmp + os.pathsep + os.environ["PATH"], ANSIBLE_NOCOLOR="1",
                PYTHONPATH=os.pathsep.join(filter(None, [os.path.join(tmp, "site"), os.environ.get("PYTHONPATH")])),
-               FAKE_AWS_MARK=os.path.join(tmp, "looked-up"),
+               FAKE_AWS_MARK=os.path.join(tmp, "looked-up"), FAKE_AWS_CALLS=os.path.join(tmp, "calls"),
                ANSIBLE_HOME=os.path.join(tmp, "ansible"), ANSIBLE_REMOTE_TEMP=os.path.join(tmp, "ansible", "tmp"),
-               ANSIBLE_COLLECTIONS_PATH=collections)
+               ANSIBLE_COLLECTIONS_PATH=collections, ANSIBLE_ROLES_PATH=os.path.join(ANSIBLE, "roles"))
     try:
         # A case takes seconds; the bound keeps a stuck play from hanging the check.
         p = subprocess.run(["ansible-playbook", "-v", "-i", os.path.join(HERE, "hosts.yml"),
@@ -239,7 +357,16 @@ def play(tmp, c):
     return p.returncode, p.stdout + p.stderr
 
 
+def bad_calls(path, want):
+    """Whether the logged AWS calls differ from the wanted ones, each given as words the call must have."""
+    with open(path) as f:
+        calls = [json.loads(line) for line in f]
+    return len(calls) != len(want) or any(not set(w.split()) <= set(c) for w, c in zip(want, calls))
+
+
 def bad(rc, out, want):
+    if "fake-psk" in out or "fake aws: unexpected" in out:
+        return True
     if want is None:
         return rc != 0
     if rc == 0:
@@ -249,30 +376,44 @@ def bad(rc, out, want):
     return any(w not in out for w in (want if isinstance(want, list) else [want]))
 
 
-def main():
-    results = []
+def prepare(tmp):
+    """Create the case's fake AWS CLI and modules in its own directory."""
+    os.symlink(os.path.abspath(__file__), os.path.join(tmp, "aws"))
+    os.mkdir(os.path.join(tmp, "site"))
+    with open(os.path.join(tmp, "site", "sitecustomize.py"), "w") as f:
+        f.write(SITECUSTOMIZE)
+    modules = os.path.join(tmp, "collections", "ansible_collections", "amazon", "aws", "plugins", "modules")
+    os.makedirs(modules)
+    # teardown.yml loads only if its other modules resolve; no case may run them.
+    with open(os.path.join(ANSIBLE, "roles", "evpn_aws_infra", "tasks", "teardown.yml")) as f:
+        fakes = dict.fromkeys(re.findall(r"amazon\.aws\.(\w+):", f.read()), "#!/usr/bin/python\nraise SystemExit('no fake')\n")
+    fakes.update(ec2_vpc_vpn_info=FAKE_VPN_INFO, ec2_transit_gateway_info=FAKE_TGW_INFO, ec2_vpc_vpn=FAKE_VPN)
+    for name, src in fakes.items():
+        with open(os.path.join(modules, name + ".py"), "w") as f:
+            f.write(src)
+    open(os.path.join(tmp, "calls"), "w").close()
+
+
+def check(c):
+    """Run the case; return (whether it failed, rc, output)."""
     with tempfile.TemporaryDirectory() as tmp:
-        os.symlink(os.path.abspath(__file__), os.path.join(tmp, "aws"))
-        os.mkdir(os.path.join(tmp, "site"))
-        with open(os.path.join(tmp, "site", "sitecustomize.py"), "w") as f:
-            f.write(SITECUSTOMIZE)
-        modules = os.path.join(tmp, "collections", "ansible_collections", "amazon", "aws", "plugins", "modules")
-        os.makedirs(modules)
-        for name, src in (("ec2_vpc_vpn_info", FAKE_VPN_INFO), ("ec2_transit_gateway_info", FAKE_TGW_INFO)):
-            with open(os.path.join(modules, name + ".py"), "w") as f:
-                f.write(src)
-        for c in CASES:
-            mark = os.path.join(tmp, "looked-up")
-            if os.path.exists(mark):
-                os.remove(mark)
-            rc, out = play(tmp, c)
-            failed = bad(rc, out, c["want"]) or (c["looked_up"] and not os.path.exists(mark))
-            results.append((c["name"], failed, c["want"], rc, out))
-    for name, failed, want, rc, out in results:
-        print("%s %s" % ("FAIL" if failed else "ok  ", name))
+        prepare(tmp)
+        rc, out = play(tmp, c)
+        failed = bad(rc, out, c["want"]) or (c["looked_up"] and not os.path.exists(os.path.join(tmp, "looked-up")))
+        if c["calls"] is not None and bad_calls(os.path.join(tmp, "calls"), c["calls"]):
+            with open(os.path.join(tmp, "calls")) as f:
+                out, failed = out + "AWS calls:\n" + f.read() + "want: %s\n" % c["calls"], True
+        return failed, rc, out
+
+
+def main():
+    with concurrent.futures.ThreadPoolExecutor(min(8, os.cpu_count())) as pool:
+        results = list(pool.map(check, CASES))
+    for c, (failed, rc, out) in zip(CASES, results):
+        print("%s %s" % ("FAIL" if failed else "ok  ", c["name"]))
         if failed:
-            print("  want %s, rc=%d\n%s" % (want or "success", rc, out[-2000:]))
-    failed = sum(r[1] for r in results)
+            print("  want %s, rc=%d\n%s" % (c["want"] or "success", rc, out[-2000:]))
+    failed = sum(r[0] for r in results)
     print("%d of %d cases failed" % (failed, len(results)))
     return 1 if failed else 0
 

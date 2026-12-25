@@ -128,7 +128,7 @@ check-ansible-ipsec:
 check-ansible-preflight:
 	test/preflight/run.py
 
-# The AWS VPN guards in evpn_aws_infra (preflight, handoff, status) fail closed on canned AWS answers.
+# The AWS VPN, provisioning and teardown guards in evpn_aws_infra fail closed on canned AWS answers.
 .PHONY: check-ansible-aws-vpn
 check-ansible-aws-vpn:
 	python3 test/aws_vpn/run.py
