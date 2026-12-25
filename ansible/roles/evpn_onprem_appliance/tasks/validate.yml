@@ -72,10 +72,19 @@
       evpn_stretches[].vlan must be unique: each VLAN derives one VNI, one VNI bridge, one VXLAN
       interface and one trunk sub-interface, so a duplicate would collide on all of them.
 
+- name: Require string, number or boolean stretch names
+  ansible.builtin.assert:
+    that:
+      - item.name is string or item.name is number or item.name is boolean
+    fail_msg: "evpn_stretches[].name must be a string, number or boolean (VLAN {{ item.vlan }})."
+  loop: "{{ evpn_stretches }}"
+  loop_control:
+    label: "{{ item.vlan }}"
+
 - name: Require non-empty stretch names
   ansible.builtin.assert:
     that:
-      - item.name | length > 0
+      - item.name | string | length > 0
     fail_msg: "evpn_stretches[].name must not be empty (VLAN {{ item.vlan }})."
   loop: "{{ evpn_stretches }}"
   loop_control:
@@ -83,7 +92,7 @@
 
 - name: Reject duplicate stretch names
   ansible.builtin.assert:
-    that: "(evpn_stretches | map(attribute='name') | list | unique | length) == (evpn_stretches | length)"
+    that: "(evpn_stretches | map(attribute='name') | map('string') | unique | length) == (evpn_stretches | length)"
     fail_msg: "evpn_stretches[].name must be unique so task output and per-stretch labels stay unambiguous."
 
 - name: Require canonical IPv4 stretch subnets with usable host addresses
@@ -99,11 +108,6 @@
   loop: "{{ evpn_stretches }}"
   loop_control:
     label: "{{ item.name }}"
-
-- name: Reject duplicate stretch subnets
-  ansible.builtin.assert:
-    that: "(evpn_stretches | map(attribute='subnet') | list | unique | length) == (evpn_stretches | length)"
-    fail_msg: "evpn_stretches[].subnet must be unique: a duplicate subnet makes the SVI and VTEP addressing ambiguous."
 
 # Canonical CIDR blocks either nest or are disjoint, so two overlap exactly when one's network address is in the other.
 - name: Reject overlapping stretch subnets

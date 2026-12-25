@@ -233,6 +233,23 @@ def main():
                   ["-i", str(root / "test/e2e/inventory/emulated"), str(root / "ansible/playbooks/validate_inventory.yml"),
                    "-e", extra],
                   want, success=success)
+        # YAML turns an unquoted name such as 2024 or yes into an int or bool; it is a valid label, not a crash.
+        for name, value, success, want in (
+                ("a numeric name", "2024", True, "failed=0"),
+                ("a boolean name", "yes", True, "failed=0"),
+                ("an empty name", "''", False, "evpn_stretches[].name must not be empty"),
+                ("an empty list name", "[]", False, "evpn_stretches[].name must be a string, number or boolean"),
+                ("a null name", "null", False, "evpn_stretches[].name must be a string, number or boolean")):
+            check("appliance validation with " + name,
+                  ["-i", str(root / "test/e2e/inventory/emulated"), str(root / "ansible/playbooks/validate_inventory.yml"), "-e",
+                   "{'evpn_stretches': [{'vlan': 100, 'name': " + value + ", 'subnet': '10.42.9.0/24', 'onprem_gateway': '10.42.9.1'}]}"],
+                  want, success=success)
+        # A number and its string render as the same label, so they count as duplicates.
+        check("appliance validation with the names 1 and '1'",
+              ["-i", str(root / "test/e2e/inventory/emulated"), str(root / "ansible/playbooks/validate_inventory.yml"), "-e",
+               "{'evpn_stretches': [{'vlan': 100, 'name': 1, 'subnet': '10.42.8.0/24', 'onprem_gateway': '10.42.8.1'}, "
+               "{'vlan': 101, 'name': '1', 'subnet': '10.42.9.0/24', 'onprem_gateway': '10.42.9.1'}]}"],
+              "evpn_stretches[].name must be unique")
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},

@@ -58,7 +58,7 @@
             - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
             - {vlan: 200, name: production, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.1}
       - description: duplicate stretch subnets
-        expect: subnet must be unique
+        expect: subnet must not overlap
         vars:
           evpn_stretches:
             - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
