@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """AWS VPN guard cases against canned AWS answers: run.py plays play.yml once per case, with one of the
-evpn_aws_infra entry points vpn_preflight, vpn_handoff, vpn_status, vpn, teardown_vpn, teardown or main. Fake
+evpn_aws_infra entry points validate, vpn_preflight, vpn_handoff, vpn_status, vpn, teardown_vpn, teardown or main. Fake
 amazon.aws.ec2_vpc_vpn_info and ec2_transit_gateway_info modules serve the case's VPN connections (FAKE_AWS_VPNS) and
 TGW Amazon ASN (FAKE_AWS_TGW_ASN), and the `aws` symlink it creates runs this file as an AWS CLI that serves the case's
 customer gateways (FAKE_AWS_CGWS) or, for provisioning and teardown, its scripted answers (FAKE_AWS_CLI). Every negative
@@ -166,6 +166,12 @@ def router_case(name, want, routes=("",), rules=("",), eni="eni-1", **knobs):
            "describe-instances": ["203.0.113.1 10.100.1.10", "203.0.113.2 10.200.1.10", eni]}))
 
 
+def admin_case(cidr, want=None, **knobs):
+    """A validate.yml case for the CIDR allowed to reach the routers' SSH and WireGuard ports."""
+    return case("validate, admin CIDR %r%s" % (cidr, ", opt-in %(evpn_aws_allow_open_admin_cidr)r" % knobs if knobs else ""), "validate", want, evpn_aws_admin_cidr=cidr,
+                evpn_transport_type="wireguard", evpn_wireguard_port=51820, **knobs)
+
+
 def case(name, entry, want, hosts=("first",), vpns=None, cgws=None, tgw=64512, looked_up=False, cli=None, calls=None, stuck="",
          **knobs):
     """One case. The VPN entry points default to the VPNs, customer gateways and TGW ASN the hosts' inventory describes;
@@ -209,6 +215,7 @@ TUNNELS = "Action failed: The AWS tunnel inside networks or transit gateway ASN 
 UP = "Every appliance's two AWS VPN tunnels must be UP"
 BOTH = "AWS did not return both requested VPN tunnels"
 PINS = "AWS did not apply the requested VPN tunnel options"
+ADMIN = "Set evpn_aws_admin_cidr to an IPv4 network with a prefix length above 0, or evpn_aws_allow_open_admin_cidr"
 DENIED = error("UnauthorizedOperation")
 REQUESTED = {"StaticRoutesOnly": False, "TunnelOptions": [dict(PINNED, TunnelInsideCidr=c) for c in APPLIANCES["first"][2]]}
 CREATED = ["create-customer-gateway", "describe-customer-gateways cgw-1", "describe-customer-gateways cgw-1",
@@ -321,7 +328,16 @@ CASES = [
          vpns=[vpn()], stuck=VPN_IDS[0], calls=["ec2_vpc_vpn absent " + VPN_IDS[0]]),
     case("teardown, a project name with a wildcard", "teardown", PROJECT_MSG, evpn_aws_project_name="evpn-*", calls=[]),
     main_case("WireGuard without its port", "WireGuard requires evpn_wireguard_port", port=None),
-    main_case("no admin CIDR", "Set evpn_aws_admin_cidr, or evpn_aws_allow_open_admin_cidr", admin=""),
+    main_case("no admin CIDR", ADMIN, admin=""),
+    main_case("an open admin CIDR", ADMIN, admin="0.0.0.0/0"),
+    # AWS accepts host bits.
+    *[admin_case(c) for c in ("192.0.2.200/32", "192.0.2.0/24", "192.0.2.200/24")],
+    # AWS refuses an address without a prefix length.
+    *[admin_case(c, ADMIN) for c in ("192.0.2.200/0", "192.0.2.200", "192.0.2.300/32", "192.0.2.0/33", "10/8", "2001:db8::/32", "any")],
+    *[admin_case(c, evpn_aws_allow_open_admin_cidr=True) for c in ("", "0.0.0.0/0")],
+    # -e name=value gives a string, and "false" is a true one.
+    admin_case("0.0.0.0/0", ADMIN, evpn_aws_allow_open_admin_cidr="false"),
+    admin_case("192.0.2.0/24", evpn_aws_allow_open_admin_cidr="false"),
     # Teardown would refuse the name, so nothing may be created under it.
     main_case("a project name with a wildcard", PROJECT_MSG, evpn_aws_project_name="evpn-*"),
     # The appliances' rules are the same, and AWS refuses a repeated one.
