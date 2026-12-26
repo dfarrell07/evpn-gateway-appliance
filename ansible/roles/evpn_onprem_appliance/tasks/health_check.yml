@@ -75,15 +75,24 @@
      | map('selectattr', 'dfPreference', 'defined') | map('list') | select('equalto', []) | list | length == 0)
   when: groups.get('onprem', []) | length == 2
 
-- name: "HEALTH [onprem]: remote VTEP present per VNI"
-  ansible.builtin.shell: >
-    set -o pipefail;
-    podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
-    grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
+# FRR also lists VTEPs it knows only from type-2 routes and cannot flood to, with flood "-"; a type-3 route sets "HER".
+- name: "HEALTH [onprem]: the peer appliance and a workload VTEP are remote VTEPs per VNI"
+  vars:
+    _evpn_onprem_appliance_health_peers: >-
+      {{ groups.get('onprem', []) | map('extract', hostvars, 'evpn_bgp_ip') | difference([evpn_bgp_ip]) }}
+    _evpn_onprem_appliance_health_vteps: >-
+      {{ (_evpn_onprem_appliance_health_remote_vtep.stdout | from_json).remoteVteps | default([])
+         | selectattr('flood', 'equalto', 'HER') | map(attribute='ip') | list }}
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }} json"
   register: _evpn_onprem_appliance_health_remote_vtep
   changed_when: false
-  failed_when: _evpn_onprem_appliance_health_remote_vtep.stdout == ""
   loop: "{{ evpn_stretches }}"
+  until:
+    - _evpn_onprem_appliance_health_remote_vtep.rc == 0
+    - _evpn_onprem_appliance_health_peers is subset(_evpn_onprem_appliance_health_vteps)
+    - _evpn_onprem_appliance_health_vteps | difference(_evpn_onprem_appliance_health_peers) | length > 0
+  retries: 6
+  delay: 5
   loop_control:
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
   # Strict mode only (evpn_health_check_workload): the remote VTEPs need the workload side's route advertisements.
