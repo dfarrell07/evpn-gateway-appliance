@@ -1,27 +1,16 @@
 ---
-- name: Verify the baseline VXLAN path and learn the edge MAC
-  kubernetes.core.k8s_exec:
-    namespace: ega-evpn
-    pod: ha-probe
-    command: ping -c 5 -W 1 {{ edge_ip }}
-  register: baseline_ping
-  changed_when: false
-  retries: 10
-  delay: 2
-  until: baseline_ping.rc == 0 and baseline_ping.stdout is search(ping_ok) and 'DUP!' not in baseline_ping.stdout
+- name: Check the deployed anycast gateways before injecting faults
+  ansible.builtin.import_tasks: anycast.yml
 
-- name: Require every echo to the edge host answered exactly once
-  ansible.builtin.command: python3 {{ role_path }}/../../playbooks/files/ping_check.py --judge 5
-  args:
-    stdin: "{{ baseline_ping.stdout }}"
-  delegate_to: localhost
-  changed_when: false
+- name: Verify kernel forwarding with both appliances active
+  ansible.builtin.include_tasks: edge_fdb.yml
 
-- name: Verify both appliances know the same edge MAC on the Ethernet Segment
+- name: Verify both appliances know each stretch's edge MAC on the Ethernet Segment
   vars:
-    mac: "{{ (appliance_mac.stdout | from_json).get(edge_mac, {}) }}"
-  ansible.builtin.command: podman exec frr vtysh -c "show evpn mac vni 10100 mac {{ edge_mac }} json"
-  delegate_to: "{{ item }}"
+    mac: "{{ (appliance_mac.stdout | from_json).get(item.1.edge_mac, {}) }}"
+  ansible.builtin.command: >-
+    podman exec frr vtysh -c "show evpn mac vni {{ 10000 + item.1.vlan }} mac {{ item.1.edge_mac }} json"
+  delegate_to: "{{ item.0 }}"
   register: appliance_mac
   changed_when: false
   retries: 15
@@ -30,7 +19,12 @@
     - mac.type | default('') == 'local'
     - mac.esi | default('') == esi
     - not (mac.isDuplicate | default(true) | bool)
-  loop: "{{ groups['onprem'] }}"
+  loop: "{{ groups['onprem'] | product(multihoming_probes) | list }}"
+  loop_control:
+    label: "{{ item.0 }} VLAN {{ item.1.vlan }}"
+
+- name: Verify baseline VXLAN traffic in both directions
+  ansible.builtin.include_tasks: traffic.yml
 
 - name: Discover the appliance uplink used by the lab
   ansible.builtin.command:
