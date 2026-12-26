@@ -36,7 +36,7 @@ activate the family has no series, so they stay silent (see the table), and that
 prefix and VTEP alerts read each series' last value within 4m (`last_over_time`). Names start with `EGA` to show where
 an alert comes from when both sets are loaded, use `Bgp`/`Bfd` casing and add `Evpn` to the
 prefix alerts, whose `NoPrefixesAccepted` reflects FRR's accepted, post-policy count. EGA adds the collector,
-gather-error and remote-VTEP alerts. Like BGP Cloud Connector's, every alert carries
+target-down, gather-error and remote-VTEP alerts. Like BGP Cloud Connector's, every alert carries
 `netobserv: "true"` and a `netobserv_io_network_health: '{}'` annotation, so NetObserv's Network
 Health shows them under Global. NetObserv reads rules only through its FlowCollector's
 `spec.prometheus.querier`, so load them where that querier sees them, in a Prometheus that
@@ -129,7 +129,8 @@ Use the FRR and EVPN panels to diagnose remote path or peer loss.
 - `grafana/aws-transport-alerts.yaml`: three Grafana-managed alerts, one per state panel.
 
 A Direct Connect connection can end on a customer router and a VPN backup can keep EVPN BGP up,
-so FRR metrics cannot see these failures.
+so FRR metrics cannot see these failures. With `evpn_transport_type: aws_vpn` the appliance peers with
+AWS over each tunnel, so there EGABgpSessionDown, which is critical, also fires when one tunnel is down.
 
 To use them:
 
