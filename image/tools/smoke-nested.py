@@ -66,6 +66,13 @@ FRR_METRICS_PY = (
     'import ssl, urllib.request; urllib.request.urlopen("https://127.0.0.1:7573/metrics", timeout=5,'
     ' context=ssl._create_unverified_context())'
 )
+# An ARP entry as zebra leaves it when its container stops. The kernel drops it from a link without carrier.
+LEAVE_ARP_ENTRY = """ip link add stale type veth peer name stale-peer
+ip link set stale-peer up
+ip link set stale up
+ip neigh add 192.0.2.9 lladdr 02:00:00:00:00:09 dev stale nud noarp extern_learn proto zebra
+"""
+NO_ARP_ENTRY = 'test -z "$(ip neigh show nud all proto zebra)"'
 
 
 def exec_in(
@@ -343,6 +350,10 @@ def main() -> None:
                 print(f"{unit} did not stop cleanly", file=sys.stderr)
                 status = 1
                 raise SystemExit(status)
+        if exec_in(container_id, ["sh", "-ec", LEAVE_ARP_ENTRY]) != 0:
+            print("could not add an ARP entry", file=sys.stderr)
+            status = 1
+            raise SystemExit(status)
         start = subprocess.run(
             ["podman", "exec", container_id, "systemctl", "start", *container_units],
         )
@@ -350,6 +361,10 @@ def main() -> None:
             status = start.returncode
             raise SystemExit(status)
         if wait_ready(container_id) != 0:
+            status = 1
+            raise SystemExit(status)
+        if exec_in(container_id, ["sh", "-ec", NO_ARP_ENTRY]) != 0:
+            print("FRR started with an ARP entry from its last run", file=sys.stderr)
             status = 1
             raise SystemExit(status)
         print(
