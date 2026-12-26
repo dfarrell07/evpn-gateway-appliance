@@ -98,9 +98,15 @@
           - _evpn_preflight_dx_vteps | reject('equalto', '') | unique | length == _evpn_preflight_dx_appliances | length
         fail_msg: Direct Connect requires one appliance or a multihoming pair with distinct VTEP addresses.
 
+    # The switch is read by the appliances (and may be set on the onprem group or a host), so read it from
+    # each appliance's variables, not the relay's or the controller's.
     - name: "PREFLIGHT: Refuse DX multihoming with AWS telemetry"
+      vars:
+        _evpn_preflight_dx_telemetry: >-
+          {{ _evpn_preflight_dx_appliances | map('extract', hostvars, 'evpn_direct_connect_health_check')
+             | map('default', true) | map('bool') | select | list }}
       ansible.builtin.assert:
-        that: groups.get('onprem', []) | length < 2 or evpn_direct_connect_health_check | default(true) is ansible.builtin.falsy(convert_bool=true)
+        that: _evpn_preflight_dx_appliances | length < 2 or _evpn_preflight_dx_telemetry | length == 0
         fail_msg: >-
           DX multihoming with AWS telemetry is not yet qualified. Use evpn_direct_connect_health_check false
           only for emulation; dx_status currently checks the TGW route for one VTEP.

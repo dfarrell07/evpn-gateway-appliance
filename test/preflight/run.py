@@ -157,6 +157,8 @@ def main():
         for name, extra, want in (
                 ("DX pair in emulation", {}, None),
                 ("DX pair with AWS telemetry", {"evpn_direct_connect_health_check": True}, "DX multihoming with AWS telemetry is not yet qualified"),
+                ("DX pair with AWS telemetry on one appliance", {"second_telemetry": True}, "DX multihoming with AWS telemetry is not yet qualified"),
+                ("DX pair with AWS telemetry on the first appliance", {"first_telemetry": True}, "DX multihoming with AWS telemetry is not yet qualified"),
                 ("DX pair VTEP inside VPC CIDR", {"second_vtep": "10.100.0.5"}, "Every DX appliance"),
                 ("DX pair duplicates VTEP", {"second_vtep": "10.44.44.1"}, "distinct addresses and ASNs"),
                 ("DX pair missing next hop", {"second_next_hop": ""}, "Every DX appliance"),
@@ -164,6 +166,15 @@ def main():
             rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"), vars_(**extra),
                            "--limit", "relay", inventory=os.path.join(HERE, "dx-pair.yml"))
             results.append((name, bad(rc, out, want), want, rc, out))
+        # Unset on the appliances, the switch takes the appliance role's direct-connect default (true), even when the relay sets it false.
+        with open(os.path.join(HERE, "dx-pair.yml")) as f:
+            unset = "".join(line for line in f if "evpn_direct_connect_health_check" not in line)
+        with open(os.path.join(tmp, "dx-pair-unset.yml"), "w") as f:
+            f.write(unset.replace("          evpn_bgp_asn: 65100\n", "          evpn_bgp_asn: 65100\n          evpn_direct_connect_health_check: false\n"))
+        rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"), "{}", "--limit", "relay",
+                       inventory=os.path.join(tmp, "dx-pair-unset.yml"))
+        want = "DX multihoming with AWS telemetry is not yet qualified"
+        results.append(("DX pair with the switch unset on the appliances", bad(rc, out, want), want, rc, out))
         os.symlink(os.path.abspath(__file__), os.path.join(tmp, "ip"))
         os.symlink(os.path.abspath(__file__), os.path.join(tmp, "cat"))
         for name, extra, want in (
