@@ -640,6 +640,7 @@ remote VTEPs. The checks do not change managed-host configuration.
 - BGP session to infra is Established (otherwise)
 - Each workload VTEP answers ping from the appliance's VTEP address; none known also fails (WireGuard and IPsec)
 - Each stretch's VNI up in FRR
+- No kernel forwarding entry on a stretch's VXLAN device that FRR does not list (FRR 10.4.3 and 10.5 keep the entries of hosts that left while FRR was down)
 - Each VNI has the peer appliance and at least one workload as remote VTEPs (strict standalone only)
 - Local Ethernet Segment operationally up and shared with the peer appliance (when two appliances are configured)
 

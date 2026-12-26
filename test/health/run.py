@@ -22,6 +22,8 @@ SHOW = "podman exec frr vtysh -c show "
 FRR, WG, VXLAN, SAS = "podman ps --format {{.Names}} --filter name=^frr$", "wg show wg0", "ip -o link show type vxlan", "ipsec trafficstatus"
 BGP, EVPN, ES = SHOW + "bgp summary json", SHOW + "bgp l2vpn evpn summary json", SHOW + "evpn es detail json"
 VNI, VTEPS = SHOW + "bgp l2vpn evpn vni %d json", SHOW + "evpn vni %d"
+FDB, MACS = "bridge -j fdb show dev vxlan%d", SHOW + "evpn mac vni %d json"
+HOST, GONE = "02:00:00:00:00:77", "02:00:00:00:00:88"
 PING = "ping -q -c 20 -i 0.2 -W 2 -I " + APPLIANCE + " %s"
 
 
@@ -39,6 +41,22 @@ def segment(*flags, **peer):
 def vni(number, **state):
     """bgpd's view of a stretch's VNI, up unless the fault says otherwise."""
     return {"vni": number, "inKernel": "True", "importRts": ["65100:%d" % number], "sviInterface": f"trunk.{number - 10000}", **state}
+
+
+def fdb(*macs):
+    """The kernel's entries on a VXLAN device: per MAC the bridge's two and the device's own, extern_learn when FRR installed them,
+    then the flood entry and the bridge's own address."""
+    entries = [e for mac in macs for e in (
+        {"mac": mac, "vlan": 1, "flags": ["extern_learn"], "master": "br0", "state": ""},
+        {"mac": mac, "flags": ["extern_learn"], "master": "br0", "state": ""},
+        {"mac": mac, "dst": WORKLOAD, "flags": ["self", "extern_learn"], "state": ""})]
+    return entries + [{"mac": "00:00:00:00:00:00", "dst": WORKLOAD, "flags": ["self"], "state": "permanent"},
+                      {"mac": "96:f8:37:a6:db:3d", "flags": [], "master": "br0", "state": "permanent"}]
+
+
+def macs(*known):
+    """zebra's remote MACs for a VNI; with none it prints an empty object."""
+    return {"numMacs": len(known), "macs": {mac: {"type": "remote", "remoteVtep": WORKLOAD} for mac in known}} if known else {}
 
 
 def vteps(**flood):
@@ -60,6 +78,7 @@ def appliance(*peers):
             ES: segment("local", "remote", "operUp", dfPreference=32767),
             **{VNI % n: vni(n) for n in (10100, 10200)},
             **{VTEPS % n: vteps() for n in (10100, 10200)},
+            FDB % 10100: fdb(HOST), MACS % 10100: macs(HOST), FDB % 10200: fdb(), MACS % 10200: macs(),
             **{PING % w: "20 packets transmitted, 20 received, 0% packet loss, time 1ms" for w in (WORKLOAD, WORKLOAD2)}}
 
 
@@ -74,6 +93,7 @@ IPSEC_UP = "evpn_onprem_appliance", IPSEC, 1, appliance(*AWS)
 NO_FRR, NO_HANDSHAKE = "FRR container is running", "WireGuard interface is up"
 ONPREM, CLOUD = "Every on-prem peer is established", "Every workload peer is established"
 SESSION, DEAD_VNI, SHARED = "BGP session to infra", "Every stretch's VNI is up", "Ethernet Segment is up and shared"
+STALE = "No forwarding entry for a host FRR does not know"
 CHILD_SAS, UNDERLAY, LOSS = "Both AWS VPN tunnels", "Both AWS underlay BGP peers", "Record loss and RTT"
 
 # Name, healthy fabric, the fault's answers, the check that must fail, strict mode, stretches.
@@ -99,6 +119,9 @@ CASES = [
     ("missing VNI", PAIR_UP, {VNI % 10100: {}}, DEAD_VNI),
     ("second VXLAN port down or off its bridge", PAIR_UP, {VNI % 10200: vni(10200, inKernel="False")}, DEAD_VNI),
     ("second stretch's gateway interface down", PAIR_UP, {VNI % 10200: vni(10200, sviInterface="unknown")}, DEAD_VNI),
+    ("a host's entry FRR does not know", PAIR_UP, {FDB % 10100: fdb(HOST, GONE)}, STALE),
+    ("a stale entry on the second stretch", PAIR_UP, {FDB % 10200: fdb(GONE)}, STALE),
+    ("a stale entry when FRR lists no MAC", PAIR_UP, {FDB % 10100: fdb(GONE), MACS % 10100: {}}, STALE),
     ("second relay down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY2])}, SESSION),
     # The peer's routes go with the relays, and the failure must still name the relays.
     ("both relays down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY, RELAY2]), ES: segment("local", "operUp")}, SESSION),
@@ -143,7 +166,7 @@ def play(tmp, _name, fabric, fault, want, strict=False, stretches=2):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp, "bin").mkdir()
-        for command in ("podman", "wg", "ip", "ipsec", "ping"):
+        for command in ("podman", "wg", "ip", "bridge", "ipsec", "ping"):
             Path(tmp, "bin", command).symlink_to(Path(__file__).resolve())
         Path(tmp, "ega-aws.conf").write_text("".join(
             f"conn ega-aws-{n}\n  right={outside}\n  leftinterface-ip={aws[:-1]}2/30\n" for n, (outside, aws) in enumerate(zip(OUTSIDE, AWS), 1)))

@@ -119,7 +119,8 @@ MTU/MSS/DF control yet.
 
 Use `tasks_from: health_check` to check an already configured appliance
 without running deployment tasks. It checks the FRR container, each stretch's VNI
-(`10000 + vlan`), and transport health: the relay BGP session for non-IPsec transports,
+(`10000 + vlan`), that the kernel holds no forwarding entry for a host FRR does not know
+(FRR 10.4.3 and 10.5 leave those behind after a restart), and transport health: the relay BGP session for non-IPsec transports,
 plus WireGuard handshake presence when selected. When `evpn_health_check_workload` is true
 (default false), each VNI also needs the peer appliance and a workload as remote VTEPs. With two appliances, it also
 requires the local Ethernet Segment to be operationally up and shared with the peer
