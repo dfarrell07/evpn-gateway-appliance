@@ -150,6 +150,12 @@ checks consume only a subset. See the `health_check` entry in
 The public `network.evpn_gateway.health_check` playbook runs these checks
 against `onprem` and the relay checks against `cloud_infra`.
 
+## Trunk VLANs
+
+The trunk carries only the stretches' tagged VLANs; untagged frames and other tags are dropped. A customer
+switch cannot send a stretch on its native (untagged) VLAN. NetworkManager 1.52.0 and 1.52.1
+without the fix for RHEL-102744 (RHEL 10.0 has it from 1.52.0-7) fail the next deploy and drop all VLANs from the trunk.
+
 ## Known limitations (tracked, not fixed by this role)
 
 - The on-prem networking (nmstate, `tasks/nm_networking.yml`) is exercised by
