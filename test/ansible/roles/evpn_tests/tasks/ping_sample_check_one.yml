@@ -1,0 +1,27 @@
+---
+- name: Stop the numbered echoes after a reply to an echo sent after the stop
+  ansible.builtin.file:
+    path: "{{ item.dir }}/run"
+    state: absent
+  delegate_to: "{{ item.host }}"
+
+- name: Require every numbered echo answered once, losses within the sample's bound
+  ansible.builtin.async_status:
+    jid: "{{ item.job }}"
+  delegate_to: "{{ item.host }}"
+  register: _ping_sample_result
+  until: _ping_sample_result is finished
+  # The sampler waits up to the bound plus 2 s for a reply after the stop, then 1 s more for echoes in flight.
+  retries: "{{ (item.bound | float + 10) | int }}"
+  delay: 1
+  changed_when: false
+  # A failed sample must not stop the loop: the samples after it are judged too, and every failure is reported together.
+  failed_when: false
+
+- name: Record the sample if it was not judged clean
+  ansible.builtin.set_fact:
+    ping_sample_failures: >-
+      {{ ping_sample_failures + [item.host ~ ' ping ' ~ item.args ~ ': '
+         ~ (((_ping_sample_result.stdout | default('')) ~ (_ping_sample_result.stderr | default(''))) | trim
+            or _ping_sample_result.msg | default('no result before the wait ended'))] }}
+  when: _ping_sample_result.finished | default(0) != 1 or _ping_sample_result.rc | default(1) != 0
