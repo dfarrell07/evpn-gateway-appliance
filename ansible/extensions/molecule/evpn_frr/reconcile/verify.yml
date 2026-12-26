@@ -164,3 +164,69 @@
                 echo "${changed:-0}"
           register: restore_helper
           changed_when: restore_helper.stdout == '1'
+
+    - name: Verify teardown clears interface-level EVPN multihoming lines
+      block:
+        - name: Remove interfaces left by an earlier failed run
+          ansible.builtin.command:
+            argv: [ip, link, del, "{{ item }}"]
+          loop: [ega-mh-es0, ega-mh-up0]
+          register: stale_interfaces
+          changed_when: stale_interfaces.rc == 0
+          failed_when: false
+
+        - name: Create kernel interfaces for the Ethernet segment
+          ansible.builtin.command:
+            argv: [ip, link, add, "{{ item }}", type, dummy]
+          loop: [ega-mh-es0, ega-mh-up0]
+          changed_when: true
+
+        - name: Deploy Ethernet segment configuration on the interfaces
+          ansible.builtin.include_role:
+            name: evpn_frr_fixture
+          vars:
+            evpn_frr_fixture_es_ports: [ega-mh-es0]
+            evpn_frr_fixture_uplinks: [ega-mh-up0]
+
+        - name: Read the deployed running FRR configuration
+          ansible.builtin.command:
+            argv: [podman, exec, frr, vtysh, -c, show running-config]
+          register: deployed_config
+          changed_when: false
+
+        - name: Require the multihoming lines before teardown
+          ansible.builtin.assert:
+            that:
+              - "'evpn mh es-id 1' in deployed_config.stdout_lines | map('trim')"
+              - "'evpn mh es-sys-mac 02:00:00:00:00:01' in deployed_config.stdout_lines | map('trim')"
+              - "'evpn mh uplink' in deployed_config.stdout_lines | map('trim')"
+
+        - name: Tear down FRR
+          ansible.builtin.include_role:
+            name: network.evpn_gateway.evpn_frr
+            tasks_from: teardown
+
+        - name: Read the running FRR configuration after teardown
+          ansible.builtin.command:
+            argv: [podman, exec, frr, vtysh, -c, show running-config]
+          register: torn_down_running
+          changed_when: false
+
+        - name: Read the saved FRR configuration after teardown
+          ansible.builtin.slurp:
+            src: /etc/frr/frr.conf
+          register: torn_down_saved
+
+        - name: Verify no multihoming lines remain running or saved
+          ansible.builtin.assert:
+            that:
+              - "'evpn mh' not in torn_down_running.stdout"
+              - "'evpn mh' not in (torn_down_saved.content | b64decode)"
+      always:
+        - name: Remove the kernel interfaces
+          ansible.builtin.command:
+            argv: [ip, link, del, "{{ item }}"]
+          loop: [ega-mh-es0, ega-mh-up0]
+          register: remove_interfaces
+          changed_when: remove_interfaces.rc == 0
+          failed_when: false

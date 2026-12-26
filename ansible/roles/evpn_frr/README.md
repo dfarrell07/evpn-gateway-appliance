@@ -18,5 +18,8 @@ The appliance starts Zebra with `--graceful_restart` and uses FRR's default
 route cleanup timer. Configuration updates are applied live.
 
 The `teardown` entry point reconciles a minimal configuration through the same
-validation and reload flow. FRR stays enabled and running, with its daemon
+validation and reload flow. Because `frr-reload.py` only clears interface-level
+lines (such as EVPN multihoming) for interfaces the desired file names, teardown
+lists every interface that carries configuration so the reload removes those
+lines too (any other FRR interface setting goes with them). FRR stays enabled and running, with its daemon
 configuration and runtime state retained.
