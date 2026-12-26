@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -162,7 +163,7 @@ def main() -> None:
         os.makedirs(artifact_dir, exist_ok=True)
         tmp_base = os.environ.get("TMPDIR") or "/tmp"
         workdir = tempfile.mkdtemp(prefix="ega-smoke-payloads.", dir=tmp_base)
-        run_id = workdir.rsplit(".", 1)[-1].lower()
+        run_id = secrets.token_hex(4)
         inventory = os.path.join(artifact_dir, f"payload-inventory-{run_id}.txt")
 
         appliance_image_id = podman(
