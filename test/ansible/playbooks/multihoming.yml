@@ -5,17 +5,36 @@
   gather_facts: false
   vars:
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
-    l2_stretch: "{{ ha_relay.evpn_stretches[0] }}"
   tasks:
+    # The gateway, traffic and broadcast checks iterate the probes, so an empty or partial list would pass them.
+    - name: Require one probe for each configured stretch, in order, the first on the production pod
+      ansible.builtin.assert:
+        that:
+          - multihoming_probes | length > 0
+          - multihoming_probes | map(attribute='vlan') | list == ha_relay.evpn_stretches | map(attribute='vlan') | list
+          - ha_relay.evpn_stretches[0].name == 'production'
+          - kind_workloads.production.namespace == 'ega-evpn' and kind_workloads.production.name == 'ha-probe'
+        fail_msg: >-
+          multihoming_probes covers VLANs {{ multihoming_probes | map(attribute='vlan') | list }},
+          the stretches {{ ha_relay.evpn_stretches | map(attribute='vlan') | list }}
+
     - name: Remove any probe pod left by a previous run
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_kind_workload
         tasks_from: delete_pod
+      loop: "{{ ha_relay.evpn_stretches }}"
+      loop_control:
+        loop_var: l2_stretch
+        label: "{{ l2_stretch.name }}"
 
-    - name: Create the probe pod on the production stretch
+    - name: Create a probe pod on every stretch
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_kind_workload
         tasks_from: create_pod
+      loop: "{{ ha_relay.evpn_stretches }}"
+      loop_control:
+        loop_var: l2_stretch
+        label: "{{ l2_stretch.name }}"
 
     - name: Read the kind nodes
       kubernetes.core.k8s_info:
@@ -52,10 +71,25 @@
       retries: 36
       delay: 5
 
-    - name: Resolve the pod's address on the stretch before measuring traffic
-      ansible.builtin.command: arping -f -w 225 -I edge-br.100 {{ evpn_kind_workload_pods.production.ip }}
+    - name: Record each stretch's probe with its pod address
+      vars:
+        pod: "{{ kind_workloads[item.1.name] }}"
+        address: "{{ evpn_kind_workload_pods[item.1.name].ip }}"
+      ansible.builtin.set_fact:
+        ha_probe_targets: >-
+          {{ ha_probe_targets | default([]) +
+             [item.0 | combine({'namespace': pod.namespace, 'pod': pod.name, 'workload_ip': address})] }}
+      loop: "{{ multihoming_probes | zip(ha_relay.evpn_stretches) | list }}"
+      loop_control:
+        label: "{{ item.1.name }}"
+
+    - name: Resolve each pod from the edge on its own stretch before measuring traffic
+      ansible.builtin.command: arping -f -w 225 -I edge-br.{{ item.vlan }} {{ item.workload_ip }}
       delegate_to: edge-host
       changed_when: false
+      loop: "{{ ha_probe_targets }}"
+      loop_control:
+        label: "{{ item.vlan }}"
 
     - name: Wait for baseline traffic across VXLAN
       ansible.builtin.command:

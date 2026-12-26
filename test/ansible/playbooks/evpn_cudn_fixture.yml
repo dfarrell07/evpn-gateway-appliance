@@ -8,6 +8,17 @@
   gather_facts: false
   become: false
   tasks:
+    - name: Create the namespaces for the additional stretches
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ kind_workloads[item.name].namespace }}"
+            labels:
+              k8s.ovn.org/primary-user-defined-network: ""
+      loop: "{{ evpn_stretches[1:] }}"
+
     - name: Apply the primary CUDN and its route advertisements
       ansible.builtin.import_role:
         name: network.evpn_gateway_test.evpn_kind_workload
