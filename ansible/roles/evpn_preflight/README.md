@@ -34,5 +34,5 @@ calls afterward for selected appliances and which can query their uplink routes.
 Set both `evpn_preflight_*` variables in `group_vars/all.yml` so provisioning sees
 them on the controller. This role does not require the complete appliance or
 relay deployment inputs. On-premises interface MTUs are not inspected, and the
-checks do not configure MTU or MSS clamping. Direct Connect is not checked yet;
+checks do not configure MTU or MSS clamping (the appliance role does, with `evpn_transport_mtu_mode: unsafe`). Direct Connect is not checked yet;
 its common post-deploy health checks remain.
