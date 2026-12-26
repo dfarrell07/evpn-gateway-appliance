@@ -33,10 +33,6 @@
         ping_sample_bound: 200
         ping_sample_grace: 10
 
-    - name: Keep the underlay sample
-      ansible.builtin.set_fact:
-        ipsec_underlay_sample: "{{ ping_sample }}"
-
     # A sampler left by a failed play is stopped by removing its directory (a passing judge removes it too).
     - name: Restart IPsec under the probes
       block:
@@ -50,10 +46,6 @@
             ping_sample_args: "{{ evpn_test_workload_gateway_ips[evpn_stretches[0].name] }}"
             ping_sample_bound: 200
             ping_sample_grace: 10
-
-        - name: Keep the overlay sample
-          ansible.builtin.set_fact:
-            ipsec_overlay_sample: "{{ ping_sample }}"
 
         - name: Restart IPsec and wait for its tunnels
           block:
@@ -120,26 +112,15 @@
         - name: Mark the tunnels and sessions back
           ansible.builtin.shell: python3 {{ item.dir }}/ping_check.py --mark {{ item.dir }} "$(date +%s.%N)"
           delegate_to: "{{ item.host }}"
-          loop:
-            - "{{ ipsec_underlay_sample }}"
-            - "{{ ipsec_overlay_sample }}"
+          loop: "{{ ping_samples }}"
           changed_when: false
 
         # Judged last: the Child SAs and both BGP sessions are verified first, so a restart that never brought them
         # back fails on that and not on the traffic its tail measured.
-        - name: Stop and judge the underlay probe
+        - name: Stop and judge the probes
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_tests
             tasks_from: ping_sample_check
-          vars:
-            ping_sample: "{{ ipsec_underlay_sample }}"
-
-        - name: Stop and judge the overlay probe
-          ansible.builtin.include_role:
-            name: network.evpn_gateway_test.evpn_tests
-            tasks_from: ping_sample_check
-          vars:
-            ping_sample: "{{ ipsec_overlay_sample }}"
 
       always:
         - name: Remove the ping sample directories
@@ -147,7 +128,7 @@
             path: "{{ item.dir }}"
             state: absent
           delegate_to: "{{ item.host }}"
-          loop: "{{ [ipsec_underlay_sample | default(none), ipsec_overlay_sample | default(none)] | select | list }}"
+          loop: "{{ ping_samples | default([]) }}"
 
     # The last task of the check, so a run that skipped it has no result line.
     - name: Record the required result

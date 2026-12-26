@@ -49,27 +49,17 @@
         ping_sample_bound: 0
         ping_sample_strict_start: true
 
-    - name: Keep the underlay sample
-      ansible.builtin.set_fact:
-        ipsec_underlay_sample: "{{ ping_sample }}"
-
     - name: Start the overlay probe
       when: inventory_hostname == groups['onprem'][0]
-      block:
-        - name: Sample overlay echoes
-          ansible.builtin.include_role:
-            name: network.evpn_gateway_test.evpn_tests
-            tasks_from: ping_sample_start
-          vars:
-            ping_sample_host: "{{ groups['edge_hosts'][0] }}"
-            ping_sample_netns: "vm-{{ evpn_stretches[0].name }}"
-            ping_sample_args: "{{ evpn_test_workload_gateway_ips[evpn_stretches[0].name] }}"
-            ping_sample_bound: 0
-            ping_sample_strict_start: true
-
-        - name: Keep the overlay sample
-          ansible.builtin.set_fact:
-            ipsec_overlay_sample: "{{ ping_sample }}"
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: ping_sample_start
+      vars:
+        ping_sample_host: "{{ groups['edge_hosts'][0] }}"
+        ping_sample_netns: "vm-{{ evpn_stretches[0].name }}"
+        ping_sample_args: "{{ evpn_test_workload_gateway_ips[evpn_stretches[0].name] }}"
+        ping_sample_bound: 0
+        ping_sample_strict_start: true
 
 - name: Rerun the unchanged deploy
   ansible.builtin.import_playbook: network.evpn_gateway.deploy
@@ -80,20 +70,10 @@
   gather_facts: false
   any_errors_fatal: true
   tasks:
-    - name: Stop and judge the underlay probe
+    - name: Stop and judge the probes
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
         tasks_from: ping_sample_check
-      vars:
-        ping_sample: "{{ ipsec_underlay_sample }}"
-
-    - name: Stop and judge the overlay probe
-      when: inventory_hostname == groups['onprem'][0]
-      ansible.builtin.include_role:
-        name: network.evpn_gateway_test.evpn_tests
-        tasks_from: ping_sample_check
-      vars:
-        ping_sample: "{{ ipsec_overlay_sample }}"
 
     - name: Read the Child SAs again
       ansible.builtin.include_role:

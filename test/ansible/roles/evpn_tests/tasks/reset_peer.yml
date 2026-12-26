@@ -53,11 +53,11 @@
     # re-enable it is written, so a slow task does not start the grace late.
     - name: Mark the fault over
       ansible.builtin.command: >-
-        python3 {{ ping_sample.dir }}/ping_check.py --mark {{ ping_sample.dir }}
-        {{ evpn_tests_reenabled.stdout_lines | last }}
-      delegate_to: "{{ ping_sample.host | default(inventory_hostname) }}"
+        python3 {{ item.dir }}/ping_check.py --mark {{ item.dir }} {{ evpn_tests_reenabled.stdout_lines | last }}
+      delegate_to: "{{ item.host }}"
+      loop: "{{ ping_samples | default([]) }}"
       changed_when: false
-      when: ping_sample | default(none) is not none and evpn_tests_reenabled.stdout_lines | default([]) | length > 0
+      when: evpn_tests_reenabled.stdout_lines | default([]) | length > 0
 
     - name: Wait for the sessions, then judge the numbered echoes sent through the reset
       block:
@@ -73,10 +73,10 @@
       always:
         - name: End a ping sample that a failed step left running
           ansible.builtin.file:
-            path: "{{ ping_sample.dir }}"
+            path: "{{ item.dir }}"
             state: absent
-          delegate_to: "{{ ping_sample.host | default(inventory_hostname) }}"
-          when: ping_sample | default(none) is not none
+          delegate_to: "{{ item.host }}"
+          loop: "{{ ping_samples | default([]) }}"
 
     - name: Check traffic from the simulated host after recovery
       ansible.builtin.import_tasks: ping_stretch.yml
