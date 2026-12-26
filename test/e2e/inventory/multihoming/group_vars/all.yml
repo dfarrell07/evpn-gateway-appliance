@@ -8,6 +8,10 @@ evpn_stretches:
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
 
+# The probe pod on the production stretch's primary CUDN (create_pod of evpn_kind_workload).
+kind_workloads:
+  production: {namespace: ega-evpn, name: ha-probe}
+
 # The workload side exists once the CUDN fixtures are applied, so the strict
 # standalone health check asserts its routes.
 evpn_health_check_workload: true
