@@ -30,3 +30,4 @@ all:
           evpn_bgp_asn: "{{ _relay_b_bgp_asn | default(65100) }}"
           evpn_wireguard_tunnel_ip: 10.44.44.3/24
           evpn_wireguard_endpoint_ip: 198.51.100.21
+          evpn_transport_type: "{{ _relay_b_test_transport | default(_relay_test_transport | default('direct-connect')) }}"

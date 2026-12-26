@@ -43,13 +43,31 @@ def main():
         for limit in ("relay-valid", "appliance-valid"):
             for address, want in (("10.44.44.5", "UNREACHABLE!"),
                                   ("10.55.55.5", "UNREACHABLE!"),
-                                  ("10.44.44.1", "distinct")):
+                                  ("10.44.44.1", "with distinct")):
                 peer["evpn_bgp_ip"] = address
                 inv.write_text(yaml.safe_dump(inventory))
                 check("per-appliance VTEP validation under --limit " + limit + ": " + address,
                       ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", limit], want)
         # Inventory checks must not need endpoints, keys, workload discovery or target access.
         fixture = root / "ansible/extensions/molecule/deploy/validation/inventory-ipsec.yml"
+        # Under --limit appliance-valid the peer's and the relay's own checks cannot refuse the pair first. The WireGuard
+        # inputs are valid for one appliance.
+        wireguard = {"evpn_transport_type": "wireguard", "evpn_wireguard_port": 51820, "evpn_wireguard_endpoint_ip": "192.0.2.20",
+                     "evpn_wireguard_tunnel_ip": "{{ '10.44.44.2/24' if 'cloud_infra' in group_names else evpn_bgp_ip ~ '/24' }}"}
+        for name, shared, host, values, want in (
+                ("a third appliance", {}, "appliance-third", {}, "Define at most two appliances in onprem"),
+                ("WireGuard", wireguard, "appliance-peer", {}, "evpn_transport_type != 'wireguard'"),
+                ("a shared ASN", {}, "appliance-peer", {"evpn_bgp_asn": 65044}, "_peer.evpn_bgp_asn | int not in"),
+                ("a peer without a stretch", {}, "appliance-peer", {"evpn_stretches": [
+                    {"vlan": 200, "name": "other", "subnet": "10.42.2.0/24", "onprem_gateway": "10.42.2.1"}]},
+                 "| symmetric_difference(hostvars[inventory_hostname].evpn_stretches")):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["vars"].update(shared)
+            hosts = inventory["all"]["children"]["onprem"]["hosts"]
+            hosts[host] = {**hosts["appliance-peer"], **values}
+            inv.write_text(yaml.safe_dump(inventory))
+            check("appliance pair rejects " + name,
+                  ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "--limit", "appliance-valid"], want)
         inventory = yaml.safe_load(fixture.read_text())
         inventory["all"]["children"]["cloud_workload"]["hosts"] = {}
         for appliance in inventory["all"]["children"]["onprem"]["hosts"].values():
@@ -83,6 +101,14 @@ def main():
                "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
               "item.aws_bgp_asn is undefined or item.aws_bgp_asn == 64512",
               forbidden=("Look up project VPN connections", "Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
+        # The sample group_vars give every appliance this address. Provisioned so, one could not be corrected without a teardown.
+        del inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"]
+        for appliance in inventory["all"]["children"]["onprem"]["hosts"].values():
+            appliance["evpn_bgp_ip"] = "10.44.44.1"
+        inv.write_text(yaml.safe_dump(inventory))
+        check("AWS provisioning rejects a pair sharing one VTEP address",
+              ["-i", str(inv), str(root / "ansible/playbooks/provision-aws.yml"), "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
+              "distinct evpn_bgp_ip", forbidden=("Find existing project VPN connections", "Create Infra VPC"))
         for field, want in (
                 ("evpn_aws_vpn_customer_gateway_ip", "missing required arguments: evpn_aws_vpn_customer_gateway_ip"),
                 ("evpn_bgp_asn", "missing required arguments: evpn_bgp_asn"),
@@ -178,6 +204,14 @@ def main():
             check("invalid IPsec input stops before any deployment: " + field,
                   ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", "cloud_infra:onprem"], want,
                   forbidden=("PLAY [Deploy ", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC", "BAD_TEST_ONLY_PSK"))
+        # Routes to a workload outside the VPC prefix would bypass the tunnels.
+        for host in ("workload", "workload-second"):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["children"]["cloud_workload"]["hosts"].setdefault(host, {})["evpn_bgp_ip"] = "10.250.0.1"
+            inv.write_text(yaml.safe_dump(inventory))
+            check(f"IPsec inventory rejects a {host} address outside its VPC",
+                  ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "--limit", "onprem"],
+                  "reject('ansible.utils.in_network', evpn_aws_workload_vpc_cidr")
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
