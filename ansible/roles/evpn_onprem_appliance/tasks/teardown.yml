@@ -25,6 +25,11 @@
 - name: Remove AWS IPsec host configuration
   ansible.builtin.include_tasks: ipsec_absent.yml
 
+- name: Remove the MSS clamp
+  ansible.builtin.include_tasks: mtu_controls.yml
+  vars:
+    _evpn_onprem_appliance_nm_teardown: true
+
 # Use the normal reconcile to release trunks and remove owned profiles, including
 # saved profiles for missing NICs. Teardown also removes the IPsec VTEP and its rules.
 - name: Reconcile the on-prem networking without evpn_stretches
