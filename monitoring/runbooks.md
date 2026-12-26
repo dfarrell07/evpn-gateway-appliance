@@ -184,8 +184,8 @@ A known VTEP does not prove that VXLAN traffic reaches it.
 
 ## EGABfdSessionDown
 
-A BFD session has been down for 30s, which can take down the BGP session that uses it. The
-appliance's FRR configuration has no BFD peers yet, so on appliances this alert stays quiet.
+A BFD session has been down for 30s, which can take down the BGP session that uses it.
+Appliances and relays run BFD only with a multihoming pair or two relays.
 
 - `show bfd vrf VRF peers` for the state and diagnostic, and `show bfd vrf VRF peers counters`
   for packet counters.

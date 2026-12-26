@@ -72,7 +72,7 @@ To use them:
 | EGABfdSessionDown | critical | A BFD session is down for 30s | Up, or absent for 4m |
 | EGABfdPeerFlapping | warning | 3 or more BFD down events for a peer in 10m, for 5m | Fewer, or counter absent |
 
-The base appliance configuration has no BFD peers, so there its BFD panels stay empty and the
+BFD runs only with a multihoming pair or two relays; otherwise the BFD panels stay empty and the
 BFD alerts stay quiet. A failed collector emits none of its series, so its other alerts cannot
 fire; EGAFrrCollectorFailed is critical for that reason. Because those alerts read each series'
 last value within 4m, a failed scrape or collector neither resets a hold nor clears a firing
