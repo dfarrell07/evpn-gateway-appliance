@@ -101,6 +101,13 @@
           failed_when: false
           changed_when: true
 
+        # Nothing sends to the released address, so the workload's kernel keeps it STALE without probing it and zebra goes
+        # on advertising it: the on-prem host below could not take the address back.
+        - name: Drop the workload's binding of the released address
+          ansible.builtin.command: ip neigh flush to {{ evpn_tests_ip }} dev {{ evpn_tests_cloud.svi }}
+          delegate_to: "{{ evpn_tests_cloud.host }}"
+          changed_when: true
+
         - name: Clear the probe MAC on each VTEP that detected it
           ansible.builtin.script: emulated_state.py clear {{ evpn_tests_vni }} {{ evpn_tests_mac }}
           delegate_to: "{{ item.host }}"
