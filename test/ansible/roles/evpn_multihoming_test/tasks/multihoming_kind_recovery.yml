@@ -47,6 +47,8 @@
 - name: Verify VXLAN traffic in both directions after recovery
   ansible.builtin.include_tasks: traffic.yml
 
+# The both-active BUM check waits for the non-DF flood fix under CORENET-7502.
+
 - name: Verify the workload receives the restored appliance's Type-2 route for the edge MAC
   kubernetes.core.k8s_exec:
     namespace: "{{ workload_speaker.metadata.namespace }}"
