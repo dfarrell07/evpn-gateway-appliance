@@ -25,16 +25,15 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BINARY = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".gz", ".tgz", ".tar", ".zip", ".xz",
           ".bz2", ".qcow2", ".raw", ".vmdk", ".woff", ".woff2", ".ttf", ".pyc"}
-MAX_BYTES = 2_000_000
 ALLOW_PRIVATE = False
 CGNAT = ipaddress.ip_network("100.64.0.0/10")  # public-safe: ok
 DOC_IPS = re.compile(r"^(127\.|0\.0\.0\.0|169\.254\.169\.254|203\.0\.113\.|198\.51\.100\.|192\.0\.2\.)")
 RULES = [
-    ("email address", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"), None),
-    ("IPv4 address", re.compile(r"(?<![\w.])(\d{1,3}\.){3}\d{1,3}(?![\w.])"), lambda m: skip_ip(m[0])),
-    ("12-digit account ID", re.compile(r"(?<![\w.-])\d{12}(?![\w.-])"), None),
+    ("email address", re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"), None),
+    ("IPv4 address", re.compile(r"(?<![\w.])(\d{1,3}\.){3}\d{1,3}(?!\.?\w)"), lambda m: skip_ip(m[0])),
+    ("12-digit account ID", re.compile(r"(?<![\w.-])\d{12}(?![\w-]|\.\d)"), None),
     ("AWS access key ID", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b"), None),
-    ("token", re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,})"), None),
+    ("token", re.compile(r"\b((gh[pousr]|github_pat)_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,})"), None),
     ("private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), None),
     ("SSH public key", re.compile(r"\bssh-(rsa|ed25519|dss)\s+AAAA[0-9A-Za-z+/=]{20,}"), None),
     ("internal chat, private document or ticket link",
@@ -43,6 +42,11 @@ RULES = [
     ("support-case number", re.compile(r"(?i)\b(support case|sfdc case|case (number|no\.?|#))\s*:?\s*0?\d{6,8}\b"), None),
     ("secret assignment", re.compile(r"(?i)\b(password|passwd|secret|api[_-]?key|token)\b\s*[:=]\s*['\"]?[A-Za-z0-9/+_-]{8,}"),
      lambda m: bool(re.search(r"\$|<|\{|example|placeholder|xxxx|secretName|SecretName", m[0], re.I))),
+    # The same under more names and quoting, such as db_password, AWS_SECRET_ACCESS_KEY, JSON's "password": or Libreswan's
+    # : PSK "..." or FRR's neighbor password. Only with a digit, which most variables, code and placeholders lack. AWS's clientToken is no credential.
+    ("secret value", re.compile(r"(?i)(passw(or)?d|secret|(?<!client)token|psk|(api|access|pre[_-]?shared|private)[_-]?key)"
+                                r"(\\?[\"']?\]?\s*[:=]\s*\\?[\"']?|\s+[\"']?)(\$\d|[^\s\"'`$<{([])(?=[^\s\"'`[]{0,99}\d)[^\s\"'`[]{7,}"),
+     lambda m: bool(re.search(r"\{|<|xxxx|example|placeholder|TEST_?ONLY|SYNTHETIC", m[0], re.I))),
 ]
 
 
@@ -79,7 +83,7 @@ def main():
         if not f.is_file() or f.suffix.lower() in BINARY or ".git" in f.parts:
             continue
         data = f.read_bytes()
-        if len(data) > MAX_BYTES or b"\0" in data[:4096]:
+        if b"\0" in data[:4096]:
             continue
         rel = f.relative_to(ROOT) if ROOT in f.parents else f
         for n, line in enumerate(data.decode("utf-8", errors="ignore").splitlines(), 1):
