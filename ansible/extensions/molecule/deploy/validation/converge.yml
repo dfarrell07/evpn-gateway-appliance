@@ -84,6 +84,9 @@
           - name: IPsec relay outside the infra VPC
             args: {_relay_test_transport: aws_vpn, _relay_b_bgp_ip: 10.250.0.1}
             expected: inside evpn_aws_infra_vpc_cidr
+          - name: relays on different transports
+            args: {_relay_b_test_transport: aws_vpn}
+            expected: Two relays require a shared routed transport
           - name: shared appliance-facing address
             args: {_relay_b_bgp_ip: 10.100.0.1}
             expected: Each relay must have a distinct peer address
