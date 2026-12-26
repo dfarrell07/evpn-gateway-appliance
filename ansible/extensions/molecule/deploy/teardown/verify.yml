@@ -73,8 +73,9 @@
     - name: The deployment tunnel is inactive and will not start at boot
       ansible.builtin.assert:
         that:
-          - _wg_active.stdout in ['inactive', 'unknown']
-          - _wg_enabled.stdout in ['disabled', 'not-found', '']
+          # The node image ships wg-quick@.service, so an empty or "not-found" answer means the wrong unit was probed.
+          - _wg_active.stdout == 'inactive'
+          - _wg_enabled.stdout == 'disabled'
 
     - name: Check managed configuration and state paths
       ansible.builtin.stat:
