@@ -162,7 +162,8 @@ no OPEN has been sent for about 10m (the rule's window), so it outlasts the fix.
 ## EGAEvpnVniNoRemoteVteps
 
 An L2 VNI has had no known remote VTEP for 15m, so the stretch has no destination for BUM
-traffic and learns no remote MACs.
+traffic and learns no remote MACs. On a multihoming pair the other appliance counts as a remote
+VTEP, so by default this fires only when that one is missing too; README.md says how to change it.
 
 - `show evpn vni VNI` for the VNI's state and remote VTEPs.
 - `show bgp l2vpn evpn route vni VNI type multicast`: each remote VTEP of the VNI needs an
@@ -179,8 +180,8 @@ A known VTEP does not prove that VXLAN traffic reaches it.
 
 ## EGABfdSessionDown
 
-A BFD session has been down for 30s, which can take down the BGP session that uses it. The
-appliance's FRR configuration has no BFD peers yet, so on appliances this alert stays quiet.
+A BFD session has been down for 30s, which can take down the BGP session that uses it.
+Appliances and relays run BFD with a multihoming pair or two relays.
 
 - `show bfd vrf VRF peers` for the state and diagnostic, and `show bfd vrf VRF peers counters`
   for packet counters.

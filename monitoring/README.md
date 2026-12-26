@@ -72,7 +72,7 @@ To use them:
 | EGABfdSessionDown | critical | A BFD session is down for 30s | Up, or absent for 4m |
 | EGABfdPeerFlapping | warning | 3 or more BFD down events for a peer in 10m, for 5m | Fewer, or counter absent |
 
-The base appliance configuration has no BFD peers, so there its BFD panels stay empty and the
+BFD runs only with a multihoming pair or two relays; otherwise the BFD panels stay empty and the
 BFD alerts stay quiet. A failed collector emits none of its series, so its other alerts cannot
 fire; EGAFrrCollectorFailed is critical for that reason. Because those alerts read each series'
 last value within 4m, a failed scrape or collector neither resets a hold nor clears a firing
@@ -92,6 +92,10 @@ These alerts do not detect:
   between scrapes; the flapping alerts and the dashboard's OPEN and BFD down-event panels catch
   repeated ones;
 - a target that never reported FRR collector status, or none in the last day;
+- a stretch that loses every cloud VTEP on a multihoming pair: the two appliances are each other's
+  remote VTEPs, so `EGAEvpnVniNoRemoteVteps` still counts one. Where Prometheus scrapes only pairs,
+  its `== 0` can be `< 2`; it then also fires when the other appliance is down and the stretch has
+  a single cloud VTEP;
 - Ethernet-segment designated-forwarder state;
 - WireGuard peer liveness: node-exporter has no WireGuard collector, and `wg0` carrier does
   not show it; BGP to the relay gives indirect evidence;
