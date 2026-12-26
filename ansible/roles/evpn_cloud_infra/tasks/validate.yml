@@ -115,13 +115,11 @@
       the appliance and workload peers, and an equal ASN makes a session iBGP or invalid (got
       {{ _evpn_cloud_infra_asns | join(', ') }}).
 
-- name: Limit relay inventory to one appliance pair on a routed transport
+- name: Limit relay inventory to one appliance or a pair with distinct addresses
   ansible.builtin.assert:
     that:
       - _evpn_cloud_infra_onprem_hosts | length <= 2
       - >-
-        _evpn_cloud_infra_onprem_hosts | length < 2 or
-        (evpn_transport_type != 'wireguard'
-          and _evpn_cloud_infra_onprem_hosts | map('extract', hostvars, 'evpn_bgp_ip') | unique | length == 2
-          and _evpn_cloud_infra_onprem_hosts | map('extract', hostvars, 'evpn_bgp_asn') | map('int') | unique | length == 2)
-    fail_msg: Provide one appliance or two multihoming appliances with distinct addresses and ASNs on a routed transport.
+        _evpn_cloud_infra_onprem_hosts | map('extract', hostvars, 'evpn_bgp_ip') | unique | length ==
+        _evpn_cloud_infra_onprem_hosts | length
+    fail_msg: Provide one appliance or two multihoming appliances with distinct addresses.
