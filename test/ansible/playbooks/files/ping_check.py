@@ -125,8 +125,8 @@ def judge_sample(lines, last, bound, resumed=None, grace=None, strict_start=Fals
 def sample(directory, bound, probe):
     """Require transmit progress through a reply to an echo sent after the stop.
 
-    Return the output and that reply. The window lets every earlier echo that is still in flight be answered
-    before it is counted as lost."""
+    Return the output, why it cannot be judged (None when it can), that reply and when forwarding resumed. The window
+    lets every earlier echo that is still in flight be answered before it is counted as lost."""
     run = Path(directory, "run")
     run.touch()
     master, slave = pty.openpty()  # a terminal, so ping writes each line as it happens
@@ -186,20 +186,20 @@ def sample(directory, bound, probe):
     lines += [pending] if pending else []
     proc.wait()
     if marker_error:
-        raise ValueError(marker_error)
+        return lines, marker_error, None, None
     if not interrupted or proc.returncode or any("ping: sendmsg:" in line for line in lines):
-        lines.append(f"ping exited before completing the sample or had a send error (status {proc.returncode})")
-        return lines, None, None
+        return lines, f"ping exited early or had a send error (status {proc.returncode})", None, None
     if last is not None:
         # Prefer the send time derived from the RTT. Outstanding notices are timestamped
         # one send later, so allow an extra interval when comparing progress observations.
         progress = outstanding_at | sent_at
         times = [progress.get(seq) for seq in range(min(timely), last + 1)]
-        if None in times or any(right - left > MAX_TRANSMIT_GAP + INTERVAL
-                                for left, right in zip(times, times[1:])):
-            lines.append("ping transmit progress stalled during the sample")
-            return lines, None, None
-    return lines, last, resumed_after({seq: when for seq, when in arrivals.items() if seq <= (last or 0)}, marker)
+        if None in times:
+            return lines, "ping's output does not show when every echo was sent", None, None
+        gap = max((right - left for left, right in zip(times, times[1:])), default=0)
+        if gap > MAX_TRANSMIT_GAP + INTERVAL:
+            return lines, f"ping sent nothing for {gap:.1f} s (busy host?), so loss then cannot be judged", None, None
+    return lines, None, last, resumed_after({seq: when for seq, when in arrivals.items() if seq <= (last or 0)}, marker)
 
 
 def write_marker(directory, event, now=None):
@@ -236,13 +236,10 @@ def main(args):
         # accounts for any wait between kernel receipt and ping reading the reply.
         # By default ping's send buffer holds only a few echoes. Once an outage outlasts the ARP entry, echoes queue
         # there and ping blocks for 1 s at a time, so on a slow host MAX_TRANSMIT_GAP fails an outage within its bound.
-        try:
-            lines, last, resumed = sample(directory, bound,
-                                          [*prefix, "-n", "-D", "-O", "-U", "-S", "65536", "-i", str(INTERVAL), *args])
-        except ValueError as err:
-            fail(str(err))
+        lines, broken, last, resumed = sample(
+            directory, bound, [*prefix, "-n", "-D", "-O", "-U", "-S", "65536", "-i", str(INTERVAL), *args])
         print("\n".join(lines))
-        fail(judge_sample(lines, last, bound, resumed, grace, strict_start))
+        fail(broken or judge_sample(lines, last, bound, resumed, grace, strict_start))
 
     replied = False
     for attempt in range(20):
