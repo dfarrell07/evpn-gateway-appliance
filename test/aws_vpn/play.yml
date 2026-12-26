@@ -1,0 +1,15 @@
+---
+# One evpn_aws_infra VPN entry point on the controller, as deploy and the health check run it; played by run.py.
+- name: Run the VPN entry point
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Include the role's entry point
+      ansible.builtin.include_role:
+        name: evpn_aws_infra
+        tasks_from: "{{ entry }}"
+
+    - name: Require the handoff that the AWS answers describe
+      ansible.builtin.assert:
+        that: evpn_aws_infra_vpn == handoff
+      when: entry == 'vpn_handoff'
