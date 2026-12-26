@@ -13,8 +13,9 @@
     _arp_prefix: "{{ arp_stretch.subnet | ansible.utils.ipaddr('prefix') }}"
     _arp_mac: "02:ee:6a:00:00:50"
     # The veth's own end gets a fixed MAC too: the bridge learns it and EVPN advertises it, so a random one would
-    # leave an unpredictable forwarding entry behind on the appliance.
-    _arp_host_mac: "02:ee:6a:00:00:51"
+    # leave an unpredictable forwarding entry behind on the appliance. It must be a high address: the workload's bridge
+    # has no pinned MAC, so it takes its lowest port's and would advertise the gateway with the endpoint's.
+    _arp_host_mac: "fe:ee:6a:00:00:51"
     _arp_crossed: >-
       {{ (_arp_counter.stdout | from_json).nftables | selectattr('counter', 'defined')
          | map(attribute='counter.packets') | first }}
