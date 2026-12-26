@@ -1,5 +1,18 @@
 frr defaults traditional
 !
+{% for name in evpn_frr_fixture_es_ports | default([]) %}
+interface {{ name }}
+ evpn mh es-id 1
+ evpn mh es-sys-mac 02:00:00:00:00:01
+exit
+!
+{% endfor %}
+{% for name in evpn_frr_fixture_uplinks | default([]) %}
+interface {{ name }}
+ evpn mh uplink
+exit
+!
+{% endfor %}
 router bgp 65000
  bgp router-id 192.0.2.1
  neighbor 192.0.2.2 remote-as 65001
