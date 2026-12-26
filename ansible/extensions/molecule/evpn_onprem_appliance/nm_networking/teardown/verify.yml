@@ -1,9 +1,7 @@
 ---
 # Verify teardown reached the empty state: no ega-* profiles, no IPsec VTEP or policy rules, no
-# per-stretch VLAN interfaces, no trunk bridge, and the trunk NIC survives without its role-owned
-# profile or a bridge controller.
-# Each check captures state (failed_when:false) then asserts with a
-# readable message.
+# per-stretch interfaces, no trunk bridge, and the trunk NIC survives without a bridge controller.
+# side_effect.yml has already read the released profile under the NIC's own name.
 - name: Verify teardown
   hosts: all
   gather_facts: false
@@ -14,7 +12,6 @@
       ansible.builtin.command: nmcli -t -f NAME connection show
       register: _conns
       changed_when: false
-      failed_when: false
 
     - name: No ega-* NetworkManager profiles remain
       ansible.builtin.assert:
@@ -31,70 +28,25 @@
         that: >-
           _rules.stdout | from_json | selectattr('priority', 'in', [3000, 3001, 3002, 3003]) | list | length == 0
 
-    - name: Query the IPsec VTEP interface
-      ansible.builtin.command: ip link show ega-vtep
-      register: _vtep
-      changed_when: false
-      failed_when: false
-
-    - name: IPsec VTEP interface removed
-      ansible.builtin.assert:
-        that: _vtep.rc != 0
-        fail_msg: "ega-vtep is still present: {{ _vtep.stdout }}"
-
-    - name: Query each per-stretch VLAN interface
-      ansible.builtin.command: ip link show trunk.{{ item.vlan }}
-      loop: "{{ evpn_stretches }}"
-      loop_control:
-        label: "trunk.{{ item.vlan }}"
-      register: _vni
-      changed_when: false
-      failed_when: false
-
-    - name: No per-stretch VLAN interface remains
-      ansible.builtin.assert:
-        that: item.rc != 0
-        fail_msg: "trunk.{{ item.item.vlan }} is still present"
-      loop: "{{ _vni.results }}"
-      loop_control:
-        label: "trunk.{{ item.item.vlan }}"
-
-    - name: Query the trunk bridge
-      ansible.builtin.command: ip link show trunk-br
-      register: _tb
-      changed_when: false
-      failed_when: false
-
-    - name: Trunk bridge removed
-      ansible.builtin.assert:
-        that: _tb.rc != 0
-        fail_msg: "trunk-br is still present"
-
-    - name: Query the trunk NIC
-      ansible.builtin.command: ip -o link show {{ evpn_trunk_interface }}
-      register: _trunk
-      changed_when: false
-      failed_when: false
-
-    - name: Verify the released profile is named after the physical NIC
-      ansible.builtin.command: nmcli connection show id {{ evpn_trunk_interface }}
+    - name: Read the remaining interfaces
+      ansible.builtin.command: ip -json link show
+      register: _links
       changed_when: false
 
-    - name: Trunk NIC survives but is released (no bridge master)
+    - name: The role's interfaces are gone and the trunk NIC survives without a bridge master
+      vars:
+        _names: "{{ _links.stdout | from_json | map(attribute='ifname') | list }}"
       ansible.builtin.assert:
         that:
-          - _trunk.rc == 0
-          - "'master' not in _trunk.stdout"
-        fail_msg: "{{ evpn_trunk_interface }} missing or still enslaved: rc={{ _trunk.rc }} '{{ _trunk.stdout }}'"
+          # trunk-br, the bond, trunk.<vlan>, vxlan<vni> and ega-vtep; trunk0 is the NIC.
+          - _names | select('match', 'trunk[.-]|vxlan|ega-') | list | length == 0
+          - evpn_trunk_interface in _names
+          - (_links.stdout | from_json | selectattr('ifname', 'equalto', evpn_trunk_interface) | first).master is undefined
+        fail_msg: "{{ _links.stdout }}"
 
     # Check saved keyfiles too, since a stale controller reference can survive a reboot.
-    - name: Search NetworkManager keyfiles for a lingering trunk-br reference
+    - name: No NetworkManager keyfile references trunk-br
       ansible.builtin.command: grep -rl trunk-br /etc/NetworkManager/system-connections
-      register: _kf
+      register: _keyfiles
       changed_when: false
-      failed_when: false
-
-    - name: No keyfile references trunk-br (detach persisted, survives reboot)
-      ansible.builtin.assert:
-        that: _kf.rc != 0
-        fail_msg: "keyfiles still reference trunk-br (dangling master): {{ _kf.stdout_lines }}"
+      failed_when: _keyfiles.rc != 1
