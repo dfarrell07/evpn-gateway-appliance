@@ -88,7 +88,7 @@ WG = "WireGuard interface is up"
 BGP = "BGP session to infra is Established"
 SAS = "Both AWS VPN tunnels have an established Child SA"
 UNDERLAY = "Both AWS underlay BGP peers are Established"
-VTEP = "remote VTEP"
+VTEP = "the peer appliance and a workload VTEP are remote VTEPs per VNI"
 LOSS = "Record loss and RTT to each workload VTEP"
 DC, VPN = "direct-connect", "aws_vpn"
 
