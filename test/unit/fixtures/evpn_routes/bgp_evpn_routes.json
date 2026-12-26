@@ -31,6 +31,7 @@
         "valid": true,
         "nexthops": [{"ip": "10.100.0.2"}],
         "aspath": {"string": "65100 65200"},
+        "peer": {"peerId": "10.44.44.2"},
         "extendedCommunity": {"string": "RT:65200:10100 ET:8"},
         "pmsi": {"label": 10100}
       }]]
@@ -45,6 +46,7 @@
         "vni": 10100,
         "nexthops": [{"ip": "10.100.0.2"}],
         "aspath": {"string": "65100 65200"},
+        "peer": {"peerId": "10.44.44.2"},
         "extendedCommunity": {"string": "RT:65200:10100 ET:8"}
       }]]
     },
@@ -58,6 +60,7 @@
         "vni": 10100,
         "nexthops": [{"ip": "10.100.0.2"}],
         "aspath": {"string": "65100 65200"},
+        "peer": {"peerId": "10.44.44.2"},
         "extendedCommunity": {"string": "RT:65200:10100 ET:8"}
       }]]
     }
