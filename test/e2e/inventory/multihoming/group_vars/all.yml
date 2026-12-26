@@ -27,6 +27,13 @@ kind_workloads:
   staging: {namespace: ega-evpn-staging, name: stretch-probe}
   management: {namespace: ega-evpn-management, name: stretch-probe}
 
+# Use the speaker image for its ping and the Python socket that sends the UDP broadcast.
+evpn_kind_workload_pod_spec:
+  containers:
+    - name: probe
+      image: quay.io/frrouting/frr:10.4.3
+      command: [sleep, infinity]
+
 # The workload side exists once the CUDN fixtures are applied, so the strict
 # standalone health check asserts its routes.
 evpn_health_check_workload: true

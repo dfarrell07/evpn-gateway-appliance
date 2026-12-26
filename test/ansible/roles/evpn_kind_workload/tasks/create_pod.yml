@@ -13,19 +13,21 @@
       apiVersion: v1
       kind: Pod
       metadata: "{{ kind_workloads[l2_stretch.name] }}"
-      spec:
-        containers:
-          - name: agnhost
-            image: registry.k8s.io/e2e-test-images/agnhost:2.43
-            args:
-              - netexec
-              - --http-port=8080
-              - --udp-port=8081
-            # Ready only once the HTTP server answers: the reachability checks fetch once.
-            readinessProbe:
-              exec:
-                command: [curl, -fsS, --noproxy, '*', 'http://127.0.0.1:8080/hostname']
-        restartPolicy: Always
+      spec: "{{ evpn_kind_workload_pod_spec | default(_l2_pod_spec) }}"
+  vars:
+    _l2_pod_spec:
+      containers:
+        - name: agnhost
+          image: registry.k8s.io/e2e-test-images/agnhost:2.43
+          args:
+            - netexec
+            - --http-port=8080
+            - --udp-port=8081
+          # Ready only once the HTTP server answers: the reachability checks fetch once.
+          readinessProbe:
+            exec:
+              command: [curl, -fsS, --noproxy, '*', 'http://127.0.0.1:8080/hostname']
+      restartPolicy: Always
   delegate_to: localhost
   run_once: true
 
