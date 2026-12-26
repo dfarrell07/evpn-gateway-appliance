@@ -42,8 +42,7 @@ by `when:`. Each scenario lists its required invocations in order as
 `playbook=marker[,marker...]` entries in `required_results`. Each invocation must
 print its own `EGA_RESULT=<marker>` lines in a `full` run. A scenario
 that runs your own `EGA_PLAYBOOKS` in place of its default skips this (`run.sh` passes the variable
-through, checked to be space-separated playbook names; `run_remote.sh` does not); `multihoming` ignores the
-variable, so its results are still required.
+through, checked to be space-separated playbook names; `run_remote.sh` does not).
 Scenarios run sequentially with separate work/artifact subdirectories and containerlab names
 (`ega-<scenario>`). A failed scenario is cleaned up in `full` mode; later scenarios still
 run, and the lane fails if any scenario fails. Both runners forward `EGA_SCENARIOS` and
