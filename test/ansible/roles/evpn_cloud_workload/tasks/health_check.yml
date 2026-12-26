@@ -1,16 +1,8 @@
 ---
 # Workload-side checks for the standalone VTEP, run by network.evpn_gateway_test.health_check.
 # The production workload side is OCP-native, not
-# an SSH-reachable host running FRR, so these checks live with the fixture.
-- name: "HEALTH [workload]: BGP session to infra is Established"
-  ansible.builtin.shell: >
-    set -o pipefail;
-    podman exec frr vtysh -c "show bgp summary json" |
-    python3 -c "import sys,json; d=json.load(sys.stdin);
-    p=d['ipv4Unicast']['peers']['{{ hostvars[groups['cloud_infra'] | first].evpn_bgp_ip }}'];
-    assert p['state']=='Established', f'state={p[\"state\"]}'"
-  changed_when: false
-
+# an SSH-reachable host running FRR, so these checks live with the fixture. evpn_routes, which runs first in that playbook,
+# fails on this host when its session to the relay is down.
 - name: "HEALTH [workload]: Ping on-prem gateway"
   ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 3 -I {{ evpn_test_workload_gateway_ips[item.name] }} {{ item.onprem_gateway }}"
   changed_when: false
