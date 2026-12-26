@@ -24,7 +24,7 @@ kind_workloads:
 # declares the CUDN's (test/ansible/roles/evpn_kind_workload/templates/cudn.yml.j2), and the L2POD large-packet check asserts every
 # workload pod's interface MTU equals it, so a pod MTU that dropped would not pass.
 evpn_preflight_accept_internet_mode_limits: true
-evpn_preflight_workload_mtu: 1300
+evpn_preflight_workload_mtu: 1370
 
 # The workload objects exist as post-deploy test fixtures, so the strict standalone health check runs after them.
 evpn_health_check_workload: true
