@@ -131,6 +131,13 @@ CASES = [
     *[case("appliance, stretch %s without its VNI" % v, "appliance", DC, VNI, vnis={v: None}) for v in ("10100", "10200")],
     case("appliance, a stretch whose VXLAN port is down", "appliance", DC, VNI, vnis={"10200": False}),
     *[case("appliance, strict, stretch %s without remote VTEPs" % v, "appliance", DC, VTEP, strict=True, vteps={v: []}) for v in ("10100", "10200")],
+    case("appliance, strict pair, one workload node down", "appliance", DC, pair=True, strict=True, vteps={v: [B, WORKLOAD] for v in ("10100", "10200")}),
+    case("appliance, strict pair, the peer appliance is not a remote VTEP", "appliance", DC, VTEP, pair=True, strict=True, vteps={"10200": [WORKLOAD, WORKLOAD2]}),
+    case("appliance, strict pair, no workload VTEP", "appliance", DC, VTEP, pair=True, strict=True, vteps={"10100": [B]}),
+    case("appliance, strict, workload VTEPs known only from type-2 routes", "appliance", DC, VTEP, strict=True,
+         vteps={"10100": [(WORKLOAD, "-"), (WORKLOAD2, "-")]}),
+    case("appliance, strict pair, the peer appliance known only from type-2 routes", "appliance", DC, VTEP, pair=True, strict=True,
+         vteps={"10100": [(B, "-"), WORKLOAD]}),
     case("appliance, workload VTEP unreachable", "appliance", "wireguard", LOSS, ping={WORKLOAD: "100"}),
     case("appliance, second workload VTEP unreachable over IPsec", "appliance", VPN, LOSS, ping={WORKLOAD2: "100"}),
     *[case("appliance, %s without a Child SA" % c, "appliance", VPN, SAS, sas={c: None}) for c in ("ega-aws-1", "ega-aws-2")],
@@ -162,13 +169,9 @@ def fake(name, args):
         up = state["vnis"].get(bgp_vni[1])
         print(json.dumps({} if up is None else {"vni": int(bgp_vni[1]), "inKernel": str(up)}))
     elif vni:
-        vteps = state["vteps"][vni[1]]
-        if vni[2]:
-            print(json.dumps({"vni": int(vni[1]), "remoteVteps": [{"ip": v, "flood": "HER"} for v in vteps]}))
-        elif vteps:
-            print("VNI: %s\n Remote VTEPs for this VNI:\n%s" % (vni[1], "\n".join("  %s flood: HER" % v for v in vteps)))
-        else:
-            print("VNI: %s\n No remote VTEPs known for this VNI" % vni[1])
+        # A VTEP is an address, or an (address, flood) pair for one FRR knows only from type-2 routes (flood "-").
+        vteps = [(v, "HER") if isinstance(v, str) else v for v in state["vteps"][vni[1]]]
+        print(json.dumps({"vni": int(vni[1]), "remoteVteps": [{"ip": ip, "flood": flood} for ip, flood in vteps]}))
     elif name == "wg" and line == "show wg0":
         print(state["wg"])
     elif name == "ip" and line == "-o link show type vxlan":
