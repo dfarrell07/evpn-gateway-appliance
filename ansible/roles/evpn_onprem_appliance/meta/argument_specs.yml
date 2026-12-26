@@ -33,7 +33,9 @@ argument_specs:
       evpn_transport_mtu_mode:
         type: str
         choices: [safe, unsafe]
-        description: Intended underlay MTU regime; implementation remains pending.
+        description: >-
+          Underlay MTU regime. With unsafe the role sets the workload MTU on the bridge devices, sets DF on the
+          VXLAN devices and clamps TCP MSS. Safe (the default) leaves 1500 and no clamp.
       evpn_bgp_ip:
         type: str
         required: true

@@ -9,6 +9,25 @@
 # play changes a host; that entry point declares the same types and required values as main. Keep
 # this file to controller-side assertions, without depending on target-host changes.
 
+- name: Reject the MTU controls on a transport with no inner MTU figure
+  when: evpn_transport_mtu_mode | default('safe') == 'unsafe'
+  ansible.builtin.assert:
+    that: evpn_transport_type in ['wireguard', 'aws_vpn']
+    fail_msg: >-
+      evpn_transport_mtu_mode unsafe sets the workload MTU for an internet transport (wireguard or aws_vpn);
+      {{ evpn_transport_type }} keeps the safe mode.
+
+# Preflight holds a declared workload MTU to the same figures, but a run of this role alone would not.
+- name: Hold the workload MTU to the transport's budget
+  when:
+    - evpn_transport_mtu_mode | default('safe') == 'unsafe'
+    - evpn_transport_type in _evpn_onprem_appliance_inner_mtu
+  ansible.builtin.assert:
+    that: _evpn_onprem_appliance_workload_mtu | int <= _evpn_onprem_appliance_inner_mtu[evpn_transport_type]
+    fail_msg: >-
+      evpn_preflight_workload_mtu {{ _evpn_onprem_appliance_workload_mtu }} is above the {{ evpn_transport_type }}
+      budget of {{ _evpn_onprem_appliance_inner_mtu[evpn_transport_type] }}.
+
 - name: Require one or two cloud infra relays in inventory
   ansible.builtin.assert:
     that: 1 <= groups.get('cloud_infra', []) | length <= 2
