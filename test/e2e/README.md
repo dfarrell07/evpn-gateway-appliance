@@ -89,10 +89,23 @@ The lane checks the following behavior.
 - DF takeover after the appliance uplink goes down, FRR requests access
   protodown, and the test then disconnects the access link and stops FRR;
 - the surviving appliance's Type-2 advertisement for the edge-host MAC and
-  zero-loss VXLAN traffic initiated from each side after convergence;
+  zero packet loss in a five-echo VXLAN ping from each side after convergence;
+- numbered echoes from the edge host to the probe pod run through each fault, with an ICMP
+  identifier chosen so the flow leaves through the appliance being cut. Each may lose one
+  run of at most 10 s (access link) or 30 s (appliance down), with no duplicates;
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
-  appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
+  appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops;
+- kernel forwarding for the edge MAC on VLAN 100. Each active appliance's bond has a
+  non-permanent bridge FDB entry for it on VLAN 100, learned locally or synchronized from its peer.
+  On the probe pod's kind node, its kernel FDB next-hop group resolves to both VTEPs,
+  to appliance B alone during each link failure and to both again after recovery.
+  The VXLAN entry must be one EVPN installed (`extern_learn`), not one learned from traffic.
+- the Type-3 and gateway Type-2 routes of VLAN 100, with their route targets and next hops,
+  before and after the appliance faults.
+
+Fedora 44 lab hosts (kernel 7.2) reject FRR's bridge FDB entry for a MAC behind a remote
+Ethernet Segment, so the kernel next-hop check fails there and passes on RHEL 10, which CI runs.
 
 The outage test leaves the management link up for restoration. The lab veth
 does not enforce protodown, so the test checks FRR's request before bringing
@@ -111,16 +124,6 @@ The `multihoming` scenario connects a multihomed pair of appliances and a shared
 edge to two EVPN relays. The relays reach OVN-Kubernetes and FRR-K8s through the
 emulated transit gateway. The production playbook discovers the workload VTEPs
 from Kubernetes and checks the sessions to both relays before the outage test.
-
-The transit gateway carries VXLAN directly between the appliances and kind VTEPs.
-The test disconnects each relay's fabric link in turn and checks that BFD detects
-the outage on both appliances and every kind speaker. Each appliance must retain
-the other's Type-1 and Type-4 routes through the surviving relay, and the probe's kind speaker must
-retain both appliance next hops. The test requires zero packet loss in each
-direction between the edge and the production pod after convergence. It restores
-the relay's link and waits for its EVPN prefixes to return before the next outage. The scenario also runs the appliance and access-link failure
-checks described above. The separate `kind` scenario remains the single-appliance
-WireGuard baseline with a real workload.
 
 ```bash
 sudo EGA_SCENARIOS=multihoming test/e2e/run.sh

@@ -1,0 +1,14 @@
+---
+- name: Require lossless traffic from the pod to the edge
+  ansible.builtin.include_role:
+    name: network.evpn_gateway_test.evpn_tests
+    tasks_from: ping_pod
+  vars:
+    ping_pod_namespace: ega-evpn
+    ping_pod_name: ha-probe
+    ping_pod_target: "{{ edge_ip }}"
+
+- name: Require lossless traffic from the edge to the pod
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I edge-br.100 {{ workload_ip }}"
+  delegate_to: edge-host
+  changed_when: false

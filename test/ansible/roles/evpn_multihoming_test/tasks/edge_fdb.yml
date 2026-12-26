@@ -1,0 +1,7 @@
+---
+- name: Verify kernel forwarding of the edge MAC on every stretch
+  ansible.builtin.include_tasks: edge_fdb_stretch.yml
+  loop: "{{ multihoming_probes }}"
+  loop_control:
+    loop_var: probe
+    label: "{{ probe.vlan }}"
