@@ -32,6 +32,10 @@ workload peers. Also set `keepaliveTime` and `holdTime` on each frr-k8s neighbor
 for example the defaults `60s` and `180s`: without them FRR 10.4.0-10.4.4 and
 10.5.0-10.5.4 keep a lost relay for 30 s after BFD reports it down.
 
+With one relay or two, set `connectTime: 10s` on each frr-k8s neighbor. By default frr-k8s
+accepts no BGP connections and waits up to 120 s between its own attempts, so after a
+network break the session can stay down long after the network is back.
+
 ## Health checks
 
 Use `tasks_from: health_check` to check an already configured relay without
