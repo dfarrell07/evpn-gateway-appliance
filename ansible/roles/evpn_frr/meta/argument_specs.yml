@@ -7,3 +7,8 @@ argument_specs:
         type: str
         required: true
         description: Template filename relative to the calling role's templates directory.
+      evpn_frr_clear_interfaces:
+        type: bool
+        required: false
+        default: false
+        description: List the interfaces carrying FRR configuration in the desired file so the reload removes their lines. Set by the teardown entry point.

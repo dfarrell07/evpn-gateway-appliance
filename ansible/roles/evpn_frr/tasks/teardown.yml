@@ -2,4 +2,5 @@
 - name: Reconcile FRR to its unconfigured appliance baseline
   ansible.builtin.include_tasks: main.yml
   vars:
-    evpn_frr_config_template: "{{ role_path }}/files/empty.conf"
+    evpn_frr_config_template: "{{ role_path }}/templates/teardown.conf.j2"
+    evpn_frr_clear_interfaces: true
