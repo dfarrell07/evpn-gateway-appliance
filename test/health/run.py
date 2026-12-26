@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Play the relay and appliance health checks against canned command output: a healthy fabric must pass on each
+transport, and each single fault must fail the check that covers it."""
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+APPLIANCE, PEER, RELAY, RELAY2 = "10.44.44.1", "10.44.44.5", "10.100.0.1", "10.100.0.2"
+WG_RELAY, WORKLOAD, WORKLOAD2 = "10.44.44.2", "10.200.0.1", "10.200.0.2"
+AWS, OUTSIDE = ("169.254.10.1", "169.254.11.1"), ("203.0.113.1", "203.0.113.2")
+WIREGUARD, IPSEC, DX = "wireguard", "aws_vpn", "direct-connect"
+
+# The commands the checks run, as the keys of a case's canned answers.
+SHOW = "podman exec frr vtysh -c show "
+FRR, WG, VXLAN, SAS = "podman ps --format {{.Names}} --filter name=^frr$", "wg show wg0", "ip -o link show type vxlan", "ipsec trafficstatus"
+BGP, EVPN, ES = SHOW + "bgp summary json", SHOW + "bgp l2vpn evpn summary json", SHOW + "evpn es detail json"
+VNI, VTEPS = SHOW + "bgp l2vpn evpn vni %d json", SHOW + "evpn vni %d"
+PING = "ping -q -c 20 -i 0.2 -W 2 -I " + APPLIANCE + " %s"
+
+
+def sessions(*peers, down=(), empty=()):
+    """The peers as both BGP summaries show them: per address family, and at the top for EVPN alone."""
+    answer = {"peers": {p: {"state": "Active" if p in down else "Established", "pfxRcd": 0 if p in empty else 3} for p in peers}}
+    return {"ipv4Unicast": answer, **answer}
+
+
+def segment(*flags, **peer):
+    """The pair's Ethernet Segment; FRR gives the peer a dfPreference once its Type-4 route arrives."""
+    return [{"flags": list(flags), "vteps": [{"vtep": PEER, **peer}]}]
+
+
+def vteps(**flood):
+    """A VNI's remote VTEPs; FRR floods to one ("HER") once its Type-3 route arrives, else shows "-"."""
+    return "\n".join(["Remote VTEPs for this VNI:", *(f"  {ip} flood: {flood.get(name, 'HER')}" for name, ip in (("peer", PEER), ("workload", WORKLOAD)))])
+
+
+def sas(*conns):
+    return "\n".join(f"006 #{n}: \"{conn}\", type=ESP, id='{aws}'" for n, (conn, aws) in enumerate(conns))
+
+
+def relay(transport, *appliances):
+    return {FRR: "frr", WG: "latest handshake: 5 seconds ago", VXLAN: "",
+            BGP: sessions(*([] if transport == IPSEC else appliances), WORKLOAD, WORKLOAD2), EVPN: sessions(*appliances, WORKLOAD, WORKLOAD2)}
+
+
+def appliance(*peers):
+    return {FRR: "frr", WG: "latest handshake: 5 seconds ago", BGP: sessions(*peers), SAS: sas(*zip(("ega-aws-1", "ega-aws-2"), OUTSIDE)),
+            ES: segment("local", "remote", "operUp", dfPreference=32767),
+            **{VNI % n: {"vni": n, "inKernel": "True"} for n in (10100, 10200)},
+            **{VTEPS % n: vteps() for n in (10100, 10200)},
+            **{PING % w: "20 packets transmitted, 20 received, 0% packet loss, time 1ms" for w in (WORKLOAD, WORKLOAD2)}}
+
+
+# Role, transport, appliances and relays, and the answers of a healthy fabric.
+WG_RELAY_UP = "evpn_cloud_infra", WIREGUARD, 1, relay(WIREGUARD, APPLIANCE)
+DX_RELAY_UP = "evpn_cloud_infra", DX, 2, relay(DX, APPLIANCE, PEER)
+IPSEC_RELAY_UP = "evpn_cloud_infra", IPSEC, 1, relay(IPSEC, APPLIANCE)
+WG_UP = "evpn_onprem_appliance", WIREGUARD, 1, appliance(WG_RELAY)
+PAIR_UP = "evpn_onprem_appliance", DX, 2, appliance(RELAY, RELAY2)
+IPSEC_UP = "evpn_onprem_appliance", IPSEC, 1, appliance(*AWS)
+
+NO_FRR, NO_HANDSHAKE = "FRR container is running", "WireGuard interface is up"
+ONPREM, CLOUD = "Every on-prem peer is established", "Every workload peer is established"
+SESSION, DEAD_VNI, SHARED = "BGP session to infra", "Every stretch's VNI is up", "Ethernet Segment is up and shared"
+CHILD_SAS, UNDERLAY, LOSS = "Both AWS VPN tunnels", "Both AWS underlay BGP peers", "Record loss and RTT"
+
+# Name, healthy fabric, the fault's answers, the check that must fail, strict mode.
+CASES = [
+    ("WireGuard relay", WG_RELAY_UP, {}, None),
+    ("relay of a pair, strict", DX_RELAY_UP, {}, None, True),
+    ("IPsec relay", IPSEC_RELAY_UP, {}, None),
+    ("relay FRR stopped", DX_RELAY_UP, {FRR: ""}, NO_FRR),
+    ("relay without a handshake", WG_RELAY_UP, {WG: "peer: x"}, NO_HANDSHAKE),
+    ("appliance BGP down", WG_RELAY_UP, {BGP: sessions(APPLIANCE, down=[APPLIANCE])}, ONPREM),
+    ("second appliance down", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, down=[PEER])}, ONPREM),
+    ("no routes from the appliance", IPSEC_RELAY_UP, {EVPN: sessions(APPLIANCE, empty=[APPLIANCE])}, ONPREM),
+    ("second workload down", DX_RELAY_UP, {BGP: sessions(WORKLOAD, WORKLOAD2, down=[WORKLOAD2])}, CLOUD, True),
+    ("no routes from the second workload", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, WORKLOAD, WORKLOAD2, empty=[WORKLOAD2])}, CLOUD, True),
+    ("second workload's EVPN session down", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, WORKLOAD, WORKLOAD2, down=[WORKLOAD2])}, CLOUD, True),
+    ("a VXLAN interface on the relay", DX_RELAY_UP, {VXLAN: "9: vxlan10100: <UP>"}, "No VXLAN interfaces"),
+    ("WireGuard appliance, strict", WG_UP, {}, None, True),
+    ("appliance of a pair, strict", PAIR_UP, {}, None, True),
+    ("IPsec appliance", IPSEC_UP, {}, None),
+    ("appliance FRR stopped", PAIR_UP, {FRR: ""}, NO_FRR),
+    ("appliance without a handshake", WG_UP, {WG: "peer: x"}, NO_HANDSHAKE),
+    ("missing VNI", PAIR_UP, {VNI % 10100: {}}, DEAD_VNI),
+    ("second VXLAN port down or off its bridge", PAIR_UP, {VNI % 10200: {"vni": 10200, "inKernel": "False"}}, DEAD_VNI),
+    ("second relay down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY2])}, SESSION),
+    # The peer's routes go with the relays, and the failure must still name the relays.
+    ("both relays down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY, RELAY2]), ES: segment("local", "operUp")}, SESSION),
+    ("no local segment", PAIR_UP, {ES: segment("remote", "operUp", dfPreference=1)}, SHARED),
+    ("segment down", PAIR_UP, {ES: segment("local", "remote", dfPreference=1)}, SHARED),
+    ("no Type-4 route from the peer", PAIR_UP, {ES: segment("local", "remote", "operUp")}, SHARED),
+    ("second stretch without the peer appliance's Type-3 route", PAIR_UP, {VTEPS % 10200: vteps(peer="-")}, "remote VTEPs per VNI", True),
+    ("second stretch without a workload's Type-3 route", PAIR_UP, {VTEPS % 10200: vteps(workload="-")}, "remote VTEPs per VNI", True),
+    ("a tunnel to a former AWS endpoint", IPSEC_UP, {SAS: sas(("ega-aws-1", OUTSIDE[0]), ("ega-aws-2", "203.0.113.9"))}, CHILD_SAS),
+    ("second underlay session down", IPSEC_UP, {BGP: sessions(*AWS, down=[AWS[1]])}, UNDERLAY),
+    ("second workload VTEP unreachable", IPSEC_UP, {PING % WORKLOAD2: "20 packets transmitted, 0 received, 100% packet loss"}, LOSS),
+]
+
+
+def play(tmp, _name, fabric, fault, want, strict=False):
+    """Run one case; return its output if it did not end as wanted."""
+    role, transport, count, healthy = fabric
+    groups = {"onprem": [("appliance", APPLIANCE), ("appliance2", PEER)][:count], "cloud_infra": [("relay", RELAY), ("relay2", RELAY2)][:count],
+              "cloud_workload": [("workload", WORKLOAD), ("workload2", WORKLOAD2)]}
+    asns = {"onprem": 65044, "cloud_infra": 65100, "cloud_workload": 65200}
+    inventory = {"all": {
+        "vars": {"ansible_connection": "local", "ansible_python_interpreter": sys.executable, "role": role, "evpn_transport_type": transport,
+                 "evpn_health_check_workload": strict, "evpn_aws_vpn_health_check": False, "evpn_bgp_workload_asn": 65200, "evpn_trunk_interface": "trunk0", "evpn_stretches": [
+                     {"vlan": v, "name": f"vlan{v}", "subnet": f"10.42.{n}.0/24", "onprem_gateway": f"10.42.{n}.1"} for n, v in ((1, 100), (2, 200))]},
+        "children": {**{g: {"hosts": {h: {"evpn_bgp_ip": ip, "evpn_bgp_asn": asns[g] + n, "evpn_wireguard_tunnel_ip": WG_RELAY + "/24"}
+                                      for n, (h, ip) in enumerate(hosts)}} for g, hosts in groups.items()},
+                     "target": {"hosts": {"relay" if role == "evpn_cloud_infra" else "appliance": {}}}}}}
+    case = Path(tempfile.mkdtemp(dir=tmp))
+    Path(case, "hosts.json").write_text(json.dumps(inventory))
+    Path(case, "answers.json").write_text(json.dumps({**healthy, **fault}))
+    result = subprocess.run(["ansible-playbook", "-i", str(case / "hosts.json"), str(HERE / "play.yml")], capture_output=True, text=True, check=False, env=dict(
+        os.environ, PATH=f"{tmp}/bin{os.pathsep}{os.environ['PATH']}", ANSIBLE_ROLES_PATH=f"{tmp}/roles", ANSIBLE_NOCOLOR="1",
+        ANSIBLE_HOME=str(case), ANSIBLE_REMOTE_TEMP=str(case), ANSWERS=str(case / "answers.json")))
+    failed = re.search(r"^TASK \[([^\n]*)\] \**\n(?:(?!TASK \[)[^\n]*\n)*?(?:fatal|failed): ", result.stdout, re.M)
+    ok = want in failed[1] if want and failed else result.returncode == 0 and not want
+    return "" if ok else result.stdout[-3000:] + result.stderr
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        Path(tmp, "bin").mkdir()
+        for command in ("podman", "wg", "ip", "ipsec", "ping"):
+            Path(tmp, "bin", command).symlink_to(Path(__file__).resolve())
+        Path(tmp, "ega-aws.conf").write_text("".join(
+            f"conn ega-aws-{n}\n  right={outside}\n  leftinterface-ip={aws[:-1]}2/30\n" for n, (outside, aws) in enumerate(zip(OUTSIDE, AWS), 1)))
+        # Copy the roles without the polls' waits and with the IPsec configuration here.
+        shutil.copytree(HERE.parents[1] / "ansible/roles", Path(tmp, "roles"), copy_function=shutil.copyfile)
+        for path in Path(tmp, "roles").glob("*/tasks/health_check*.yml"):
+            text = re.sub(r"retries: \d+", "retries: 1", path.read_text())
+            path.write_text(re.sub(r"delay: \d+", "delay: 0", text).replace("/etc/ipsec.d/", tmp + "/"))
+        with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+            results = list(pool.map(lambda case: play(tmp, *case), CASES))
+    for case, output in zip(CASES, results):
+        print("FAIL" if output else "ok  ", case[0], output)
+    return any(results)
+
+
+if __name__ == "__main__":
+    if os.path.basename(sys.argv[0]) == "run.py":
+        sys.exit(main())
+    line = " ".join([os.path.basename(sys.argv[0]), *sys.argv[1:]])
+    answer = json.loads(Path(os.environ["ANSWERS"]).read_text()).get(line)
+    if answer is None:
+        sys.exit("unexpected command: " + line)
+    print(answer if isinstance(answer, str) else json.dumps(answer))

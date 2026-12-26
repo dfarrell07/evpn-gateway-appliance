@@ -113,7 +113,7 @@ argument_specs:
   health_check:
     short_description: Check the running appliance without deploying or changing its configuration.
     description:
-      - Checks FRR, remote VTEPs per VNI, Ethernet Segment readiness for a multihomed pair, and transport health.
+      - Checks FRR, each stretch's VNI, remote VTEPs per VNI, the Ethernet Segment a multihomed pair shares, and transport health.
       - For IPsec, requires both Child SAs and both AWS underlay BGP peers; optionally checks AWS VPN telemetry on the controller.
       - For other transports, checks the relay BGP session and WireGuard when selected.
       - For WireGuard and IPsec, records loss and average RTT to every workload VTEP; total loss or no peers fails.
