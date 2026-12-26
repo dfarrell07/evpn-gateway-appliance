@@ -1,0 +1,10 @@
+---
+# One role's health checks on one host, against the case's canned command output; run by run.py.
+- name: Health checks
+  hosts: target
+  gather_facts: false
+  tasks:
+    - name: Run the role's health checks
+      ansible.builtin.include_role:
+        name: "{{ role }}"
+        tasks_from: health_check
