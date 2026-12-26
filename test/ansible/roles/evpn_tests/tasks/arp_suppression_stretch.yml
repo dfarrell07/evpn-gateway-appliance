@@ -140,9 +140,14 @@
           {{ _arp_reply.stdout }} {{ _arp_reply.stderr }}
 
   always:
-    - *arp_cleanup
+    # Down before the removal: FRR 10.4 can miss that a port's MACs are gone when the port itself is deleted, and then
+    # advertises them for good. It reads the two events from separate sockets, in either order. FRR 10.5 reads one.
+    - name: "ARP [workload]: take the endpoint's port down"
+      ansible.builtin.shell: "[ ! -e /sys/class/net/ega-arp ] || ip link set ega-arp down"
+      delegate_to: "{{ _arp_workload }}"
+      changed_when: true
 
-    # Once the endpoint is gone its MACs are withdrawn from EVPN and the appliance's forwarding entries for them
+    # The endpoint's MACs are now withdrawn from EVPN and the appliance's forwarding entries for them
     # should go too. Preserve the original entries in the result if the wait expires.
     - name: "ARP [onprem]: require the endpoint's forwarding entries to disappear"
       ansible.builtin.command: bridge fdb show dev vxlan{{ _arp_vni }}
@@ -154,3 +159,5 @@
       retries: 30
       delay: 2
       changed_when: false
+
+    - *arp_cleanup
