@@ -1,3 +1,5 @@
 ---
 _evpn_cloud_infra_onprem_hosts: "{{ groups.get('onprem', []) }}"
 _evpn_cloud_infra_bfd: "{{ _evpn_cloud_infra_onprem_hosts | length == 2 or groups.get('cloud_infra', []) | length == 2 }}"
+# With no stretches, a healthy appliance has no VNI and advertises nothing.
+_evpn_cloud_infra_health_min_prefixes: "{{ 1 if evpn_stretches | length > 0 else 0 }}"

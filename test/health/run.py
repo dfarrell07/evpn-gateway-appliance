@@ -76,11 +76,12 @@ ONPREM, CLOUD = "Every on-prem peer is established", "Every workload peer is est
 SESSION, DEAD_VNI, SHARED = "BGP session to infra", "Every stretch's VNI is up", "Ethernet Segment is up and shared"
 CHILD_SAS, UNDERLAY, LOSS = "Both AWS VPN tunnels", "Both AWS underlay BGP peers", "Record loss and RTT"
 
-# Name, healthy fabric, the fault's answers, the check that must fail, strict mode.
+# Name, healthy fabric, the fault's answers, the check that must fail, strict mode, stretches.
 CASES = [
     ("WireGuard relay", WG_RELAY_UP, {}, None),
     ("relay of a pair, strict", DX_RELAY_UP, {}, None, True),
     ("IPsec relay", IPSEC_RELAY_UP, {}, None),
+    ("relay without stretches", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, empty=[APPLIANCE, PEER])}, None, False, 0),
     ("relay FRR stopped", DX_RELAY_UP, {FRR: ""}, NO_FRR),
     ("relay without a handshake", WG_RELAY_UP, {WG: "peer: x"}, NO_HANDSHAKE),
     ("appliance BGP down", WG_RELAY_UP, {BGP: sessions(APPLIANCE, down=[APPLIANCE])}, ONPREM),
@@ -112,7 +113,7 @@ CASES = [
 ]
 
 
-def play(tmp, _name, fabric, fault, want, strict=False):
+def play(tmp, _name, fabric, fault, want, strict=False, stretches=2):
     """Run one case; return its output if it did not end as wanted."""
     role, transport, count, healthy = fabric
     groups = {"onprem": [("appliance", APPLIANCE), ("appliance2", PEER)][:count], "cloud_infra": [("relay", RELAY), ("relay2", RELAY2)][:count],
@@ -121,7 +122,7 @@ def play(tmp, _name, fabric, fault, want, strict=False):
     inventory = {"all": {
         "vars": {"ansible_connection": "local", "ansible_shell_executable": "/bin/bash", "ansible_python_interpreter": sys.executable, "role": role, "evpn_transport_type": transport,
                  "evpn_health_check_workload": strict, "evpn_aws_vpn_health_check": False, "evpn_bgp_workload_asn": 65200, "evpn_trunk_interface": "trunk0", "evpn_stretches": [
-                     {"vlan": v, "name": f"vlan{v}", "subnet": f"10.42.{n}.0/24", "onprem_gateway": f"10.42.{n}.1"} for n, v in ((1, 100), (2, 200))]},
+                     {"vlan": v, "name": f"vlan{v}", "subnet": f"10.42.{n}.0/24", "onprem_gateway": f"10.42.{n}.1"} for n, v in ((1, 100), (2, 200))[:stretches]]},
         "children": {**{g: {"hosts": {h: {"evpn_bgp_ip": ip, "evpn_bgp_asn": asns[g] + n, "evpn_wireguard_tunnel_ip": WG_RELAY + "/24"}
                                       for n, (h, ip) in enumerate(hosts)}} for g, hosts in groups.items()},
                      "target": {"hosts": {"relay" if role == "evpn_cloud_infra" else "appliance": {}}}}}}
