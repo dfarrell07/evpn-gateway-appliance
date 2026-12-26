@@ -255,10 +255,9 @@ class Replacer:
         timeout = 45 if '"ega-aws-' in status else 0
         confirmed_ready(self.wait_ready(self.peers, timeout, match_endpoint=False))
         # An old outside endpoint still carries traffic; recovery below must match the new one.
-        one, two = self.peers
-        loaded = False
-        if (not confirmed_ready(self.ready(one, match_endpoint=False))
-                and not confirmed_ready(self.ready(two, match_endpoint=False))):
+        up = [peer for peer in self.peers if confirmed_ready(self.ready(peer, match_endpoint=False))]
+        loaded = not up
+        if loaded:
             # Nothing is up to protect. Load both so one failed AWS endpoint
             # cannot prevent the other from starting. Libreswan keeps retrying
             # the other (auto=start), which the loop below waits for without
@@ -269,13 +268,9 @@ class Replacer:
             if self.wait_ready(self.peers, 90) is not Readiness.READY:
                 raise RuntimeError("Neither ega-aws-1 nor ega-aws-2 came up with its "
                                    f"BGP session within 90 s. {RETRY}")
-            loaded = True
             order = [peer for peer in self.peers if self.ready(peer) is not Readiness.READY]
-        elif (confirmed_ready(self.ready(one, match_endpoint=False))
-              and not confirmed_ready(self.ready(two, match_endpoint=False))):
-            order = [two, one]
         else:
-            order = [one, two]
+            order = [peer for peer in self.peers if peer not in up] + up
         # An already-down tunnel goes first; each must be back within 90 s before
         # the next, so a bad connection change or AWS endpoint outage never
         # takes down both tunnels.

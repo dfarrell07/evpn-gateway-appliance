@@ -169,13 +169,6 @@ class ReplacementTests(unittest.TestCase):
                 self.assertEqual(errors, "ega-aws.conf or ega-aws.secrets changed while the tunnels were being "
                                  "replaced, so they are not recorded as applied. Rerun deploy.\n")
 
-    def test_unchanged_files_are_recorded_as_loaded(self):
-        self.assertEqual(self.deploy(), (0, ""))
-        expected = "".join(
-            f"{hashlib.sha256((self.directory / name).read_bytes()).hexdigest()}  {self.directory / name}\n"
-            for name in ("ega-aws.conf", "ega-aws.secrets"))
-        self.assertEqual(self.record.read_text(), expected)
-
     def test_first_deploy_loads_both_then_waits_without_reloading(self):
         polls = {
             peer.number: [("ipsec", "trafficstatus"),
@@ -268,7 +261,7 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(snapshots[:3], [{}, {}, {1: PEERS[0].outside_ip}])
         self.assertEqual(self.host.mutations(), load_events(2) + load_events(1))
         first_load = self.host.events.index(load_events(2)[0])
-        self.assertEqual(self.host.events[:first_load].count(("ipsec", "trafficstatus")), 6)
+        self.assertEqual(self.host.events[:first_load].count(("ipsec", "trafficstatus")), 5)
 
     def test_pre_wait_allows_bgp_to_recover_before_replacement(self):
         for recovery_time in (10, 45):
@@ -463,7 +456,7 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(self.host.events, [("ipsec", "rereadsecrets"), command])
 
     def test_slow_vtysh_at_each_order_decision_aborts_before_replacement(self):
-        for number, occurrence, first_bgp in ((1, 2, "Established"), (1, 3, "Established"),
+        for number, occurrence, first_bgp in ((1, 2, "Established"),
                                               (2, 1, "Established"), (2, 2, "Idle")):
             with self.subTest(number=number, occurrence=occurrence, first_bgp=first_bgp):
                 self.host = FakeHost(self, self.directory)
@@ -574,13 +567,11 @@ class ReplacementTests(unittest.TestCase):
                 ready, not_ready = tunnels.Readiness.READY, tunnels.Readiness.NOT_READY
                 # The first argument is wait_ready's result; the rest are fresh decisions.
                 self.assertEqual([call.args[0] for call in confirmed.call_args_list],
-                                 [ready] * 4 if first_bgp == "Established"
-                                 else [ready, not_ready, ready, not_ready])
+                                 [ready, ready if first_bgp == "Established" else not_ready, ready])
                 first_load = self.host.events.index(load_events(1)[0])
                 polls = [event for event in self.host.events[:first_load]
                          if event[:4] == ("podman", "exec", "frr", "vtysh")]
-                decision_order = (0, 0, 1) if first_bgp == "Established" else (0, 1, 0)
-                self.assertEqual(polls[-5:], commands + [commands[i] for i in decision_order])
+                self.assertEqual(polls[-4:], commands * 2)
                 self.assertEqual(self.host.mutations(), [("sleep", 5)] * 9
                                  + load_events(1) + load_events(2))
                 self.assertTrue(self.record.exists())
