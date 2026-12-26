@@ -1,0 +1,15 @@
+# Managed by the evpn_onprem_appliance role. Do not edit.
+[Unit]
+Description=EGA TCP MSS clamp for the stretched VLANs
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/ega/mss-clamp.nft
+ExecReload=/usr/sbin/nft -f /etc/ega/mss-clamp.nft
+ExecStop=-/usr/sbin/nft delete table bridge ega_mss
+
+[Install]
+WantedBy=multi-user.target
