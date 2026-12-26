@@ -18,6 +18,9 @@ spec:
           - address: RELAY_PRIVATE_IP
             asn: 65100
             ebgpMultiHop: true
+            # The default timers, set so FRR 10.4.3 acts on BFD at once (evpn_cloud_infra README).
+            keepaliveTime: 60s
+            holdTime: 180s
             toReceive:
               allowed:
                 prefixes:
