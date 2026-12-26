@@ -170,7 +170,9 @@ def main(args):
     if directory:
         # Use userspace RTT so subtracting it from the reply's print timestamp also
         # accounts for any wait between kernel receipt and ping reading the reply.
-        lines, last = sample(directory, bound, [*prefix, "-n", "-D", "-O", "-U", "-i", str(INTERVAL), *args])
+        # By default ping's send buffer holds only a few echoes. Once an outage outlasts the ARP entry, echoes queue
+        # there and ping blocks for 1 s at a time, so on a slow host MAX_TRANSMIT_GAP fails an outage within its bound.
+        lines, last = sample(directory, bound, [*prefix, "-n", "-D", "-O", "-U", "-S", "65536", "-i", str(INTERVAL), *args])
         print("\n".join(lines))
         fail(judge_sample(lines, last, bound))
 
