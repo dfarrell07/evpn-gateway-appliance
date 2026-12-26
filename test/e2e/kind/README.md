@@ -71,6 +71,17 @@ host's MAC, which its bridge ages out after 300 s of silence. The harness refres
 the host bindings immediately before each crash. A recovery check fails if 240 s have elapsed
 since that refresh started.
 
+The same play checks the MTU controls of the Internet transport (`evpn_transport_mtu_mode: unsafe`, which the kind
+inventory sets; `evpn_l2_mtu.yml`). The CUDN's MTU is 1370, `wg0`'s 1420 less VXLAN's 50, and the
+inventory declares it as `evpn_preflight_workload_mtu`. The pod's interface MTU, read from the pod,
+must equal it and the MTU of the appliance's trunk bridge and every VXLAN device. From the simulated
+host, an ICMP packet of the pod's MTU must reach the pod with DF set and clear, one byte more must be
+dropped by the appliance (its drop counter must move), and a TCP connection to the pod must pass the
+MSS clamp (its counter must move) and settle on an MSS that fits. The pod's own packets at its MTU must
+reach the host and be answered. Known gaps: the TCP MSS the pod announces is also bounded by the pod's
+own MTU, so only the clamp counter shows the appliance acted; and the pod cannot ask for DF, so the
+pod-to-host direction shows delivery at the MTU, not the drop above it.
+
 `entrypoint_e2e.sh` detects the kind network's `ega-kind-br` node in the
 scenario topology and, before the containerlab deploy, calls
 `setup-cluster.sh setup <work_dir> <cluster-name> <relay_ips>` here, deriving

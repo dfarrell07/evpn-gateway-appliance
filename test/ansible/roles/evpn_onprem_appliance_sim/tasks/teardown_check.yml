@@ -1,7 +1,8 @@
 ---
-# After network.evpn_gateway.teardown: the appliance keeps no IPsec kernel objects of the role's (XFRM states and
-# policies with if_id 1 or 2, and the ipsec1 and ipsec2 interfaces). Then, with Libreswan stopped, the role's IPsec
-# removal retries an if_id 1 leftover while its configuration remains, and leaves one alone once it is gone.
+# After network.evpn_gateway.teardown: the appliance keeps no MSS clamp and no IPsec kernel objects of the role's
+# (XFRM states and policies with if_id 1 or 2, and the ipsec1 and ipsec2 interfaces). Then, with Libreswan stopped,
+# the role's IPsec removal retries an if_id 1 leftover while its configuration remains, and leaves one alone once it
+# is gone.
 - name: Check the appliance teardown
   vars:
     # `ip xfrm state` prints keys, so only the count leaves the host.
@@ -43,6 +44,30 @@
       ansible.builtin.include_tasks: ipsec_host_objects.yml
       vars:
         ipsec_host_objects_present: false
+    # A lane that deployed with evpn_transport_mtu_mode unsafe leaves no MSS clamp: table, unit or rules file.
+    - name: "TEARDOWN [onprem]: Look for a leftover MSS clamp"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_attributes: false
+        get_checksum: false
+        get_mime: false
+      loop:
+        - /etc/systemd/system/ega-mss-clamp.service
+        - /etc/ega/mss-clamp.nft
+      register: _mss_files
+
+    - name: "TEARDOWN [onprem]: Look for a leftover MSS clamp table"
+      ansible.builtin.command: nft list table bridge ega_mss
+      register: _mss_table
+      changed_when: false
+      failed_when: false
+
+    - name: "TEARDOWN [onprem]: No MSS clamp remains"
+      ansible.builtin.assert:
+        that:
+          - _mss_files.results | selectattr('stat.exists') | list | length == 0
+          - _mss_table.rc != 0
+        fail_msg: Appliance teardown left the MSS clamp (table, unit or rules file) behind.
 
     - name: "TEARDOWN [onprem]: Stop Libreswan"
       ansible.builtin.systemd:
