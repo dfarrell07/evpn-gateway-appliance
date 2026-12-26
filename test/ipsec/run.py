@@ -158,6 +158,9 @@ def main():
                 ("no stretches", {"evpn_stretches": []}, {}, "evpn_stretches | length > 0"),
                 ("a trunk named like the bond", {"evpn_trunk_interface": "trunk-bond1"}, {},
                  "evpn_trunk_interface != _evpn_onprem_appliance_trunk_port"),
+                ("a peer without a stretch", {}, {"appliance-peer": {"evpn_stretches": [
+                    {"vlan": 200, "name": "other", "subnet": "10.42.2.0/24", "onprem_gateway": "10.42.2.1"}]}},
+                 "| symmetric_difference(hostvars[inventory_hostname].evpn_stretches"),
                 ("a malformed peer address", {}, {"appliance-peer": {"evpn_bgp_ip": "not-an-address"}},
                  "_peer.evpn_bgp_ip | default('') | ansible.utils.ipv4('address') is truthy"),
                 ("a peer ASN of 0", {}, {"appliance-peer": {"evpn_bgp_asn": 0}}, "_peer.evpn_bgp_asn | default(0) | int >= 1"),
