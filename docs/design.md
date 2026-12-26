@@ -637,8 +637,9 @@ remote VTEPs. The checks do not change managed-host configuration.
 - FRR container running
 - WireGuard interface up (if evpn_transport_type == wireguard)
 - BGP session to infra is Established
+- Each stretch's VNI up in FRR
 - Each VNI has ≥ 1 remote VTEP (strict standalone only)
-- Local Ethernet Segment operationally up (when two appliances are configured)
+- Local Ethernet Segment operationally up and shared with the peer appliance (when two appliances are configured)
 
 Production workload peers are OCP-native and are not SSH-managed by these
 checks. The test collection owns standalone workload-VTEP health checks and

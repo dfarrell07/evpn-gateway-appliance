@@ -37,6 +37,11 @@ STRETCHES = [{"vlan": v, "name": "vlan%d" % v, "subnet": "10.42.%d.0/24" % n, "o
 UP = {"state": "Established", "pfxRcd": 3}
 
 
+def segment(*flags, type4=True):
+    """A pair's Ethernet Segment on the first appliance; FRR gives the peer a dfPreference once its Type-4 route arrives."""
+    return {"flags": list(flags), "vteps": [{"vtep": B, "nexthopId": 1, **({"dfPreference": 32767} if type4 else {})}]}
+
+
 def case(name, target, transport, want=None, pair=False, strict=False, **faults):
     """One host's checks on a healthy fabric with the faults applied. want is the check that must fail, by its task
     name without the HEALTH prefix. A fault replaces one entry of the state; in a dict it replaces the given keys, or
@@ -53,10 +58,10 @@ def case(name, target, transport, want=None, pair=False, strict=False, **faults)
     state = {
         "containers": "frr", "wg": "peer: x\n  latest handshake: 5 seconds ago", "vxlan": "", "vxlan_rc": 0,
         "bgp": {p: UP for p in bgp}, "evpn": {p: UP for p in evpn},
-        "es": [{"flags": ["local", "remote", "operUp"]}] if pair else [],
+        "es": [segment("local", "remote", "operUp")] if pair else [],
         "sas": {"ega-aws-1": OUTSIDE[0], "ega-aws-2": OUTSIDE[1]}, "sas_rc": 0,
         "vteps": {vni: ([B] if pair else []) + [WORKLOAD, WORKLOAD2] for vni in ("10100", "10200")},
-        "ping": {WORKLOAD: "0", WORKLOAD2: "0"},
+        "vnis": {"10100": True, "10200": True}, "ping": {WORKLOAD: "0", WORKLOAD2: "0"},
     }
     for key, value in faults.items():
         if isinstance(value, dict):
@@ -77,7 +82,8 @@ FRR = "FRR container is running"
 ONPREM_PEER = "Every on-prem peer is established and advertising EVPN prefixes"
 WORKLOAD_PEER = "Every workload peer is established and advertising EVPN prefixes"
 NO_VXLAN = "No VXLAN interfaces on relay"
-ES = "Ethernet Segment is operationally up"
+ES = "Ethernet Segment is up and shared with the peer appliance"
+VNI = "Every stretch's VNI is up"
 WG = "WireGuard interface is up"
 BGP = "BGP session to infra is Established"
 SAS = "Both AWS VPN tunnels have an established Child SA"
@@ -116,8 +122,14 @@ CASES = [
     case("appliance, relay session down", "appliance", DC, BGP, bgp={RELAY: DOWN}),
     case("appliance, first relay of a pair down", "appliance", DC, BGP, pair=True, bgp={RELAY: DOWN}),
     case("appliance, second relay down", "appliance", DC, BGP, pair=True, bgp={RELAY2: DOWN}),
-    case("appliance, no local Ethernet Segment", "appliance", DC, ES, pair=True, es=[{"flags": ["remote", "operUp"]}]),
-    case("appliance, Ethernet Segment down", "appliance", DC, ES, pair=True, es=[{"flags": ["local", "remote"]}]),
+    # The peer's routes go with the relays, and the failure must still name the relays.
+    case("appliance, both relays down", "appliance", DC, BGP, pair=True, bgp={RELAY: DOWN, RELAY2: DOWN}, es=[{"flags": ["local", "operUp"]}]),
+    case("appliance, no local Ethernet Segment", "appliance", DC, ES, pair=True, es=[segment("remote", "operUp")]),
+    case("appliance, Ethernet Segment down", "appliance", DC, ES, pair=True, es=[segment("local", "remote")]),
+    case("appliance, Ethernet Segment without the peer appliance", "appliance", DC, ES, pair=True, es=[{"flags": ["local", "operUp"]}]),
+    case("appliance, no Type-4 route from the peer appliance", "appliance", DC, ES, pair=True, es=[segment("local", "remote", "operUp", type4=False)]),
+    *[case("appliance, stretch %s without its VNI" % v, "appliance", DC, VNI, vnis={v: None}) for v in ("10100", "10200")],
+    case("appliance, a stretch whose VXLAN port is down", "appliance", DC, VNI, vnis={"10200": False}),
     *[case("appliance, strict, stretch %s without remote VTEPs" % v, "appliance", DC, VTEP, strict=True, vteps={v: []}) for v in ("10100", "10200")],
     case("appliance, workload VTEP unreachable", "appliance", "wireguard", LOSS, ping={WORKLOAD: "100"}),
     case("appliance, second workload VTEP unreachable over IPsec", "appliance", VPN, LOSS, ping={WORKLOAD2: "100"}),
@@ -136,6 +148,7 @@ def fake(name, args):
     """Answer one read-only command as the health checks run it, or fail on any other."""
     state = json.loads(os.environ["FAKE_STATE"])
     line = " ".join(args)
+    bgp_vni = re.fullmatch(r"exec frr vtysh -c show bgp l2vpn evpn vni (\d+) json", line)
     vni = re.fullmatch(r"exec frr vtysh -c show evpn vni (\d+)( json)?", line)
     if name == "podman" and line.startswith("ps ") and line.endswith("--filter name=^frr$"):
         print(state["containers"])
@@ -145,6 +158,9 @@ def fake(name, args):
         print(json.dumps({"peers": state["evpn"]}))
     elif name == "podman" and line == "exec frr vtysh -c show evpn es detail json":
         print(json.dumps(state["es"]))
+    elif name == "podman" and bgp_vni:
+        up = state["vnis"].get(bgp_vni[1])
+        print(json.dumps({} if up is None else {"vni": int(bgp_vni[1]), "inKernel": str(up)}))
     elif vni:
         vteps = state["vteps"][vni[1]]
         if vni[2]:
