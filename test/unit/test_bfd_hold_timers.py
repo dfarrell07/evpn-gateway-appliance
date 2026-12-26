@@ -1,0 +1,32 @@
+"""Every BGP neighbor the FRR templates protect with BFD needs its own timers line: without one, FRR 10.4.3 keeps a
+silently failed peer's session and routes for 30 s after BFD reports it down."""
+
+from pathlib import Path
+import re
+import unittest
+
+from jinja2 import ChainableUndefined, Environment
+
+ROLES = Path(__file__).resolve().parents[2] / "ansible/roles"
+APPLIANCE = ROLES / "evpn_onprem_appliance/templates/frr-onprem-appliance.conf.j2"
+RELAY = ROLES / "evpn_cloud_infra/templates/frr-infra-relay.conf.j2"
+
+
+class BfdHoldTimers(unittest.TestCase):
+    def check(self, template, expected, **values):
+        config = Environment(trim_blocks=True, undefined=ChainableUndefined).from_string(template.read_text()).render(evpn_bgp_ip="192.0.2.9", **values)
+        for option in ("bfd", "timers 60 180"):
+            self.assertEqual(re.findall(rf"^ neighbor (\S+) {option}$", config, re.M), expected)
+
+    def test_appliance(self):
+        self.check(APPLIANCE, ["192.0.2.1"], _evpn_onprem_appliance_multihoming=True,
+                   _evpn_onprem_appliance_relays=[{"evpn_bgp_ip_resolved": "192.0.2.1"}])
+
+    def test_relay(self):
+        self.check(RELAY, ["192.0.2.3", "192.0.2.1"], groups={"cloud_workload": ["workload"], "cloud_infra": ["relay", "relay2"]},
+                   hostvars={"workload": {"evpn_bgp_ip": "192.0.2.3"}},
+                   _evpn_cloud_infra_onprem_peers=[{"ip": "192.0.2.1", "bfd": True}, {"ip": "192.0.2.2", "bfd": False}])
+
+
+if __name__ == "__main__":
+    unittest.main()
