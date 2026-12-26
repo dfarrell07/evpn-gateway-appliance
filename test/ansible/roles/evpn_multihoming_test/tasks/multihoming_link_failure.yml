@@ -1,6 +1,18 @@
 ---
 - name: Disconnect the selected appliance paths and verify failover
   block:
+    - name: Require live BGP and BFD sessions on every relay before isolating A
+      vars:
+        peer: "{{ (evpn_multihoming_test_before_bgp.stdout | from_json)[failed_vtep] }}"
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp neighbors {{ failed_vtep }} json"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['cloud_infra'] }}"
+      register: evpn_multihoming_test_before_bgp
+      changed_when: false
+      failed_when: >-
+        evpn_multihoming_test_before_bgp.rc != 0 or peer.bgpState != 'Established' or peer.peerBfdInfo.status != 'Up'
+      when: appliance_outage
+
     - name: Select an echo flow through appliance A
       ansible.builtin.include_tasks: edge_echo_id.yml
 
@@ -50,7 +62,7 @@
 
     - name: Verify the expected BFD state on the relay
       vars:
-        expected_bfd_status: "{{ ['down', 'absent'] if appliance_outage else ['up'] }}"
+        expected_bfd_status: "{{ 'down' if appliance_outage else 'up' }}"
       ansible.builtin.command: >-
         podman exec frr vtysh -c
         "show bfd peer {{ failed_vtep }} multihop local-address {{ hostvars[item].evpn_bgp_ip }} json"
@@ -62,7 +74,33 @@
       delay: 1
       until:
         - evpn_multihoming_test_failed_bfd.rc == 0
-        - (evpn_multihoming_test_failed_bfd.stdout | from_json).status | default('absent') in expected_bfd_status
+        - (evpn_multihoming_test_failed_bfd.stdout | from_json).status | default('') == expected_bfd_status
+
+    # Compare both event ages in one FRR response on each relay, even if polling the other relay took longer
+    # than the hold time. BFD truncates age to seconds, so allow up to 999 ms of unreported delay.
+    - name: Require BGP to drop the appliance within four seconds of BFD detecting the outage
+      vars:
+        peer: "{{ (evpn_multihoming_test_failed_bgp.stdout | from_json).get(failed_vtep, {}) }}"
+        age: "{{ peer.peerBfdInfo.lastUpdate.split(':') | map('int') | list }}"
+        drop_ms: >-
+          {{ (((age[0] * 24 + age[1]) * 60 + age[2]) * 60 + age[3]) * 1000 - peer.lastResetTimerMsecs }}
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp neighbors {{ failed_vtep }} json"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['cloud_infra'] }}"
+      register: evpn_multihoming_test_failed_bgp
+      changed_when: false
+      retries: 4
+      delay: 1
+      until:
+        - evpn_multihoming_test_failed_bgp.rc == 0
+        - evpn_multihoming_test_failed_bgp.stdout is match('^\s*\{')
+        - peer | length > 0
+        - peer.bgpState != 'Established'
+        - peer.peerBfdInfo.status | default('') == 'Down'
+        - peer.peerBfdInfo.lastUpdate | default('') is match('^[0-9]+:[0-2][0-9]:[0-5][0-9]:[0-5][0-9]$')
+        - peer.lastResetTimerMsecs | default(none) is integer and peer.lastResetTimerMsecs >= 0
+        - drop_ms | int in range(-999, 3001)
+      when: appliance_outage
 
     - name: Verify the access failure withdraws appliance A's Ethernet A-D per-ES route
       vars:
