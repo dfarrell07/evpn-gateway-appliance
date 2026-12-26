@@ -12,6 +12,14 @@ evpn_stretches:
     name: production
     subnet: 10.42.1.0/24
     onprem_gateway: 10.42.1.1
+  - vlan: 200
+    name: staging
+    subnet: 10.42.2.0/24
+    onprem_gateway: 10.42.2.1
+  - vlan: 300
+    name: management
+    subnet: 10.42.3.0/24
+    onprem_gateway: 10.42.3.1
 
 # The workload side exists once the CUDN fixtures are applied, so the strict
 # standalone health check asserts its routes.
@@ -26,6 +34,18 @@ multihoming_probes:
     namespace: ega-evpn
     pod: ha-probe
     network: ega-evpn-production
+  - vlan: 200
+    edge_ip: 10.42.2.10
+    edge_mac: '02:00:5e:00:10:20'
+    namespace: ega-evpn-staging
+    pod: stretch-probe
+    network: ega-evpn-staging
+  - vlan: 300
+    edge_ip: 10.42.3.10
+    edge_mac: '02:00:5e:00:10:30'
+    namespace: ega-evpn-management
+    pod: stretch-probe
+    network: ega-evpn-management
 
 # The Ethernet Segment the two appliances derive from their shared bond.
 multihoming_esi: '03:02:65:67:61:00:01:00:00:01'
