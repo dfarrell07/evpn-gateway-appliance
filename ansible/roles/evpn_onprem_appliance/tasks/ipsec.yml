@@ -67,6 +67,14 @@
   notify: Replace AWS IPsec connections
   no_log: true
 
+- name: Follow a late or changed uplink address
+  ansible.builtin.copy:
+    src: nm-dispatch-ipsec.sh
+    dest: /etc/NetworkManager/dispatcher.d/90-ega-ipsec
+    owner: root
+    group: root
+    mode: "0755"
+
 # Replace the tunnels in the final handler flush unless the current files are the ones last applied, so a
 # failed or interrupted deploy is retried; a reboot meanwhile loads the new files.
 - name: Check that the AWS IPsec connections are applied
