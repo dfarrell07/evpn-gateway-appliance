@@ -73,16 +73,14 @@ The lane checks the following behavior.
   withdraws its Type-1 Ethernet A-D per-ES route, leaving appliance B as the
   sole active EVPN next hop for the edge MAC;
 - DF takeover after the appliance uplink goes down, FRR requests access
-  protodown, and the test then disconnects the access link and stops FRR;
+  protodown, the appliance takes its access link down, and the test stops FRR;
 - the surviving appliance's Type-2 advertisement for the edge-host MAC and
   zero-loss VXLAN traffic initiated from each side after convergence;
 - recovery after both link failures and an abrupt FRR container restart. The
   edge LACP bundle regains both members, the workload receives the restored
   appliance's Type-2 route for the edge MAC, and both VTEPs become active next hops.
 
-The outage test leaves the management link up for restoration. The lab veth
-does not enforce protodown, so the test checks FRR's request before bringing
-the access link down explicitly. Access-link withdrawal on production NICs,
+The outage test leaves the management link up for restoration. Access-link withdrawal on production NICs,
 physical power loss, cable pulls, and NSX/DVS behavior need separate validation.
 Flood suppression on a supported FRR payload is also a separate qualification
 step. [Upstream FRR split-horizon work](https://github.com/FRRouting/frr/pull/23741)
@@ -256,10 +254,10 @@ Each appliance has its own VPN connection (two tunnels, public test-only handoff
 The TGW runs Libreswan responders and FRR for all four tunnels, with separate infra/workload VPC links.
 The customer underlay routes between appliance VTEPs through the lab management network; AWS traffic
 crosses IPsec. Health checks reuse the multihoming LACP and recovery checks and delete both TGW Libreswan
-connections for appliance A. They require FRR's tunnel-triggered access protodown request with Ethernet links
-still up, then disconnect A's access link because the lab veth does not enforce protodown. They reuse the
+connections for appliance A. They require FRR's tunnel-triggered access protodown request and the appliance to
+take its access link down. They reuse the
 multihoming checks for convergence to appliance B and zero-loss traffic initiated from each side after
-convergence. Cleanup restores the access link and connections in `always`, followed by appliance and tunnel
+convergence. Cleanup restores the connections in `always`, followed by appliance and tunnel
 recovery checks; every wait is bounded. The lane does not prove IKE/ESP proposal compatibility with AWS (the simulator copies
 the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
 limits, and its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)

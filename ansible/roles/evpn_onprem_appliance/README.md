@@ -80,7 +80,7 @@ The role's Libreswan Child SA up/down hook changes the corresponding XFRM link s
 XFRM interface alone does not track SA liveness. Before every pluto start, including crash recovery,
 the service lowers any existing reserved links; new links start down and only the Child SA up hook raises them.
 After Libreswan detects peer loss (DPD), loss
-of both SAs makes FRR protodown the access Ethernet Segment; one surviving tunnel keeps it up.
+of both SAs takes the access link down within seconds; one surviving tunnel keeps it up.
 This does not detect a forwarding failure while both SAs remain established.
 A connection or key change replaces the tunnels one at a time, a down one first, and fails if a tunnel or its
 BGP session is not back within 90 s; later deploys retry until a replacement succeeds. If
@@ -171,6 +171,10 @@ Both modes attach fixed-VNI VXLAN interfaces to the shared VLAN-aware bridge
 as access ports. Each gateway SVI lives on the corresponding VLAN interface.
 Multihoming adds the appliance bond and Ethernet Segment configuration and
 uses the shared anycast SVI MAC.
+
+When an appliance of a pair loses all its uplinks, its access link goes down, so the switch uses the other
+appliance. FRR asks for this with protodown, which Ethernet drivers reject, so `ega-es-uplink.service` does it.
+If both appliances lose all uplinks, the stretch gateways are unreachable from the site until one returns.
 
 With multihoming, the role works around an FRR bug: a MAC learned on the bond before its
 Ethernet Segment attaches is advertised without the ESI. After every FRR container start
