@@ -12,7 +12,7 @@ in AWS as if they were on the same switch.
 | Component | What It Is |
 | --- | --- |
 | **Ansible collection** | Provisions AWS, deploys EVPN, validates, tears down. |
-| **bootc appliance image** | CentOS Stream 9 image with FRR, WireGuard, exporters baked in. Outputs qcow2 (on-prem) or AMI (AWS). |
+| **bootc appliance image** | RHEL 10 image with FRR, WireGuard, exporters baked in. Outputs qcow2 (on-prem) or AMI (AWS). |
 
 ### Architecture Summary
 
@@ -80,7 +80,7 @@ side peers only with the relay: N+M sessions total.
 graph TB
     subgraph OnPrem["On-Prem"]
         A1["Appliance 1<br/>AS 65044"]
-        A2["Appliance 2<br/>AS 65044"]
+        A2["Appliance 2<br/>AS 65045"]
     end
     subgraph Infra["Infra VPC — Relay"]
         R1["Relay Router<br/>AS 65100<br/>next-hop-unchanged"]
@@ -447,9 +447,9 @@ We don't provide: the underlay circuit.
 
 ```mermaid
 graph TB
-    subgraph Appliance["RHEL / CentOS Stream 9 — bootc Image Mode"]
-        systemd["systemd"] --> podman["podman --restart=always"]
-        podman --> FRR["FRR container<br/>quay.io/frrouting/frr:10.5"]
+    subgraph Appliance["RHEL 10 — bootc Image Mode"]
+        systemd["systemd units, Restart=always"] --> podman["podman run --rm"]
+        podman --> FRR["FRR container<br/>frr:embedded"]
         FRR --> watchfrr["watchfrr"]
         watchfrr --> zebra["zebra"]
         watchfrr --> bgpd["bgpd"]
@@ -470,22 +470,20 @@ Config pushed by Ansible over SSH. No custom agents. No custom code. All upstrea
 - **Reproducible** — same Containerfile builds the qcow2 (on-prem) and
   AMI (AWS). One artifact, one CI pipeline.
 - **Pre-baked** — wireguard-tools, podman, FRR systemd service,
-  exporters, IP forwarding, SSH keys all baked in. Ansible only pushes
+  exporters and IP forwarding all baked in. Ansible only pushes
   config, never installs packages.
 
 ### Why FRR in a Container (Not RPM)
 
-The FRR container image (`quay.io/frrouting/frr:10.5.3`) is the same
-upstream image used by OVN-Kubernetes and FRR-K8s in OpenShift. One
-artifact, one vulnerability scan, tested in the same CI.
+The appliance image embeds OpenShift's FRR image (`openshift4/frr-rhel9`),
+the one FRR-K8s uses in OpenShift, as `frr:embedded`.
 
-### Process Supervision (Three Layers)
+### Process Supervision (Two Layers)
 
 | Layer | Handles | Recovery Time |
 | --- | --- | --- |
 | **watchfrr** | bgpd/zebra/bfdd crash | < 1 second |
-| **podman --restart=always** | FRR container crash | 1-5 seconds |
-| **systemd** | podman/container runtime crash | 1-5 seconds |
+| **systemd** (`frr-container.service`, `Restart=always`) | FRR container or podman crash | 1-5 seconds |
 
 Data plane survives control plane crashes: the Linux kernel's FIB,
 VXLAN interfaces, and bridges keep forwarding with last-known routes
@@ -565,7 +563,8 @@ ansible-playbook playbooks/deploy.yml   # idempotent, only adds the new stretch
 ```
 
 FRR's `advertise-all-vni` auto-discovers the new VNI from the kernel.
-Existing stretches are untouched.
+Existing stretches are untouched, except that with WireGuard the relay restarts
+its tunnel, which briefly interrupts all of them.
 
 ### AAP Integration
 
@@ -578,13 +577,13 @@ For customers with Ansible Automation Platform:
 
 ## 7. High Availability
 
-### Phase 1 (Current): Single Appliance
+### Single Appliance
 
 Acceptable for migration windows (not permanent stretched production).
-FRR restarts via watchfrr/podman/systemd. If the appliance dies, all
+FRR restarts via watchfrr/systemd. If the appliance dies, all
 stretched VLANs go dark until manual recovery.
 
-### Phase 2: EVPN All-Active Multi-Homing
+### Two Appliances: EVPN All-Active Multi-Homing
 
 Two appliances, LACP bond toward the upstream switch or edge bridge,
 shared Ethernet Segment ID. FRR supports this natively.
@@ -600,18 +599,18 @@ graph TB
 
 Both appliances are active simultaneously. EVPN Type-1 (EAD) and
 Type-4 (ES) routes handle Designated Forwarder election (which appliance
-forwards BUM traffic per VLAN) and fast failover. With BFD at 50ms × 3,
-failover is ~150ms.
+forwards BUM traffic per VLAN) and fast failover. BFD runs with FRR's
+default timers, 300ms × 3, so a lost appliance is detected in ~0.9s.
 
 ### Failure Scenarios
 
 | Failure | Impact | Recovery |
 | --- | --- | --- |
 | bgpd crashes | watchfrr restarts in < 1s. BGP re-establishes in ~5s. | Automatic |
-| FRR container dies | podman restarts. ~15-30s to full convergence. | Automatic |
-| Appliance hardware failure | HA peer takes over via BFD (~150ms). | Automatic (with MH) |
+| FRR container dies | systemd restarts it. ~15-30s to full convergence. | Automatic |
+| Appliance hardware failure | HA peer takes over once BFD detects it (~0.9s). | Automatic (with MH) |
 | DX circuit flap | VXLAN packets can't reach cloud. Local VLAN traffic unaffected. | Automatic on recovery |
-| Infra relay failure | Existing VXLAN tunnels continue until BGP hold-timer (90s). | EC2 auto-recovery |
+| Infra relay failure | Existing VXLAN tunnels continue until BGP drops the relay: 180s hold time, or ~0.9s with BFD (two appliances or two relays). With WireGuard they stop at once, since the relay carries them. | EC2 auto-recovery |
 
 ## 8. Health Checks
 
@@ -636,6 +635,8 @@ remote VTEPs. The checks do not change managed-host configuration.
 
 - FRR container running
 - WireGuard interface up (if evpn_transport_type == wireguard)
+- Both IPsec tunnels, their AWS BGP sessions and AWS's tunnel telemetry up (if evpn_transport_type == aws_vpn)
+- Each workload VTEP answers ping from the appliance's VTEP address; none known also fails (WireGuard and IPSec)
 - BGP session to infra is Established
 - Each VNI has ≥ 1 remote VTEP (strict standalone only)
 - Local Ethernet Segment operationally up (when two appliances are configured)
@@ -658,11 +659,9 @@ simulated-VM isolation assertion is disabled pending the isolation-model decisio
 
 ### Phase 2 — HA + DX Partner
 
-- EVPN multi-homing (dual appliance, LACP bond, BFD)
 - Direct Connect partner integration playbooks
 - MTU validation (hard-block if < 1550)
 - Real trunk port to upstream switch / edge bridge
-- Reference Grafana dashboard JSON + alert rules
 
 ### Phase 3 — AAP Integration + Production Hardening
 
