@@ -122,7 +122,6 @@
         mode: "0600"
       vars:
         evpn_stretches: "{{ _evpn_onprem_appliance_nm_stretches }}"
-        _evpn_onprem_appliance_release_profiles: "{{ _evpn_onprem_appliance_release_trunks }}"
 
     - name: Apply the nmstate desired state
       ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
