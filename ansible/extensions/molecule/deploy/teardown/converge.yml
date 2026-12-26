@@ -4,6 +4,34 @@
   roles:
     - network.evpn_gateway.evpn_cloud_infra
 
+- name: Switch the relay to another transport and back
+  hosts: cloud_infra
+  tasks:
+    - name: Deploy the relay without WireGuard
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_cloud_infra
+      vars:
+        evpn_transport_type: direct-connect
+
+    - name: Look for the previous transport's interface and configuration
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /sys/class/net/wg0
+        - /etc/wireguard/wg0.conf
+      register: _switched
+
+    - name: The switch removed the WireGuard tunnel and its private key
+      ansible.builtin.assert:
+        that: not item.stat.exists
+      loop: "{{ _switched.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Deploy the relay with WireGuard again
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_cloud_infra
+
 - name: Deploy the on-prem appliance
   hosts: onprem
   pre_tasks:
