@@ -178,6 +178,14 @@ def main():
             check("invalid IPsec input stops before any deployment: " + field,
                   ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", "cloud_infra:onprem"], want,
                   forbidden=("PLAY [Deploy ", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC", "BAD_TEST_ONLY_PSK"))
+        # Routes to a workload outside the VPC prefix would bypass the tunnels.
+        for host in ("workload", "workload-second"):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["children"]["cloud_workload"]["hosts"].setdefault(host, {})["evpn_bgp_ip"] = "10.250.0.1"
+            inv.write_text(yaml.safe_dump(inventory))
+            check(f"IPsec inventory rejects a {host} address outside its VPC",
+                  ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "--limit", "onprem"],
+                  "reject('ansible.utils.in_network', evpn_aws_workload_vpc_cidr")
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
