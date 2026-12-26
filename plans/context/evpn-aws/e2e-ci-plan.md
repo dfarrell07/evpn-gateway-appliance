@@ -28,13 +28,15 @@ the branch carries in per-PR CI.
 | --- | --- | --- | --- | --- | --- | --- |
 | [MAC pin][mac-pin] (`e2e/rs-mac-pin`) | `f64c8e41` | 1 | Pins the on-prem bridge and VXLAN port MACs, so a stale gateway MAC no longer leaks into EVPN routes (a product change) | T6 (a Molecule check that asserts the literal pinned MACs; makes the `kind` route check deterministic) | none | none |
 | [Untagged trunk][pvid] (`e2e/rs-pvid`) | `bfa1b7b6` | 1 | Blocks untagged trunk traffic on the on-prem appliance, so untagged frames no longer reach every VNI (a product change, the L2 isolation fix; split out of PR 2) | T4 (the fix; PR 2 holds its frames test) | none | MAC pin |
-| **PR 1** [pr-teardown] (`e2e/rs-pr1`) | `abaee617` | 4 | Required results per scenario, diagnostics for every failed run with a secret scan, clean teardown on every transport, `make appliance-frr-check`, `EGA_REPEAT` | T22, T26 | none | #88 |
-| **PR 2** [pr-l2] (`e2e/rs-pr2-v2`) | `884c2814` | 12 | Exact VTEPs, route targets and next hops; shared on-prem ASN refused; full-size frames; ARP suppression; the health check failing on a broken fabric; the frames that test the L2 isolation fix; BPDU and LLDP behaviour | T1, T2, T4, T5, T6, T16, T17, T23 | T4 L3 probe (once the product fix lands) | PR 1, MAC pin, untagged trunk |
-| **PR 3** [pr-restarts] (`e2e/rs-pr3-v2`) | `460f9697` | 8 | Numbered traffic across FRR restarts, IPsec reruns and restarts, relay session resets, the prefix limit, host withdrawal and the MAC move, each with a stated bound | T8, T9, T10, T13, T15, T17, T22 | T8 hops other than the relay sessions; T10 cutover and rollback; T15 scale | PR 2, #88 |
-| [BFD hold timers][bfd-fix] (`fix/bfd-hold-timers-v2`) | `1784d0eb` | 1 | Gives every BFD-protected BGP neighbor its own timers, so a silently lost peer's session and routes go within about 2 s of BFD, not 31 s (FRR 10.4.3 holds a BFD-down session 30 s unless the neighbor sets timers; fixed upstream in `ed8692b6fd`, drop the line once the shipped FRR has it) (a product change) | T12 (a unit test that fails without it) | none | none |
-| [Silent appliance loss][bfd-test] (`e2e/rs-bfd-test-v3`) | `e9164e03` | 2 | The BFD fix on top of PR 3, and the check that each relay's BGP session to a silently lost appliance leaves Established within 9 s | T12 | the same check for a lost relay | PR 3, BFD hold timers |
-| **PR 4** [pr-ops] (`e2e/rs-pr4-v2`) | `79272897` | 8 | Configuration changes, metrics and alerts, the AWS API against fakes, a bounded FRR reload stress (opt-in periodic) | T13, T21, T22, T23, T24 (API half) | none | PR 1 (live alerts and reload stress only) |
-| **PR 5** [pr-kind-next] (`e2e/rs-pr5-v2`) | `234864c3` | 9 | The `kind` lane: pods both ways (ping, HTTP, UDP), fragments and large packets, broadcast isolation, a day-2 stretch whose rerun leaves WireGuard alone, CUDN removal and recreation with every numbered ping answered once, FRR crashes on the appliance and the relay | T1, T4, T6, T13, T16, T21, T22 | T9 pod and VM moves; T14 | PR 3, #88, #73, #61, MAC pin |
+| [FRR teardown][frr-teardown] (`e2e/rs-frr-teardown-fix-v3`) | `96d897a7` | 1 | Teardown clears the interface-level FRR lines (EVPN multihoming `es-id`, `es-sys-mac`, `uplink`) that `frr-reload` leaves when the desired file names no interface, in the running and saved configuration (a product change; PR 1's teardown check fails on multihoming topologies without it) | T22 (a Molecule case on real dummy interfaces) | the Molecule case and a live FRR reload not yet run; the lab teardown check is the proof | none |
+| **PR 1** [pr-teardown] (`e2e/rs-pr1-v3b`) | `bc01adcf` | 3 | Required results per scenario, diagnostics for every failed run with a secret scan, clean teardown on every transport, `make appliance-frr-check`, `EGA_REPEAT` | T22, T26 | none | #88 |
+| **PR 2** [pr-l2] (`e2e/rs-pr2-v3e`) | `ceb9ac33` | 12 | Exact VTEPs, route targets and next hops; shared on-prem ASN refused; full-size frames; ARP suppression; the health check failing on a broken fabric; the frames that test the L2 isolation fix; BPDU and LLDP behaviour | T1, T2, T4, T5, T6, T16, T17, T23 | T4 L3 probe (once the product fix lands) | PR 1, MAC pin, untagged trunk |
+| **PR 3** [pr-restarts] (`e2e/rs-pr3-v3f`) | `40260197` | 8 | Numbered traffic across FRR restarts, IPsec reruns and restarts, relay session resets, the prefix limit, host withdrawal and the MAC move, each with a stated bound | T8, T9, T10, T13, T15, T17, T22 | T8 hops other than the relay sessions; T10 cutover and rollback; T15 scale | PR 2, #88 |
+| [Internet MTU][mtu] (`e2e/rs-mtu-pr2-v5`) | `e12f9069` | 1 | Enforces the Internet transport's MTU, don't-fragment and MSS on the appliance (validation, an idempotent MSS clamp, NetworkManager settings) and tests it, in `emulated`, `ipsec` and `kind` | T16 | the `ipsec` health check needs an el10 run (Fedora labs flood multihomed MACs, so the budget-size ping shows duplicates) | PR 2 |
+| [BFD hold timers][bfd-fix] (`fix/bfd-hold-timers-v3`) | `c17c791e` | 1 | Gives every BFD-protected BGP neighbor its own timers, so a silently lost peer's session and routes go within about 2 s of BFD, not 31 s (FRR 10.4.3 holds a BFD-down session 30 s unless the neighbor sets timers; fixed upstream in `ed8692b6fd`, drop the line once the shipped FRR has it) (a product change) | T12 (a unit test that fails without it) | none | none |
+| [Silent appliance loss][bfd-test] (`e2e/rs-bfd-test-v10`) | `c0389f3e` | 2 | The BFD fix on top of PR 3, and the check that each relay's BGP session to a silently lost appliance leaves Established within 9 s | T12 | the same check for a lost relay | PR 3, BFD hold timers |
+| **PR 4** [pr-ops] (`e2e/rs-pr4-v3b`) | `07706665` | 8 | Configuration changes, metrics and alerts, the AWS API against fakes, a bounded FRR reload stress (opt-in periodic) | T13, T21, T22, T23, T24 (API half) | none | PR 1 (live alerts and reload stress only) |
+| **PR 5** [pr-kind-next] (`e2e/rs-pr5-v3f`) | `2552350f` | 10 | The `kind` lane: pods both ways (ping, HTTP, UDP), fragments and large packets, broadcast isolation, a day-2 stretch whose rerun leaves WireGuard alone, CUDN removal and recreation with every numbered ping answered once, FRR crashes on the appliance and the relay | T1, T4, T6, T13, T16, T21, T22 | T9 pod and VM moves; T14 | PR 3, #88, #73, #61, MAC pin |
 | **PR 6** [pr-multihoming-next] (`lab/restack-pr6-v2`) | `433c5e52` | 11 | Multihoming: per-VNI forwarding, one broadcast per stretch after a takeover, access-link and appliance faults, relay link-down, under numbered traffic | T1, T2, T3, T6, T11, T12 | T2 ping from on-prem; T3 multicast, unknown unicast, both-active; T11 LACP loss, uplink alone, silent MACs; T12 relay kill, ECMP, kernel routes; T23 DF series (7763) | PR 2 |
 | **PR 7** [pr-dx-ipsec-next] (`lab/restack-pr7-v2`) | `a17b7613` | 3 | One IPsec tunnel lost, orderly and silent; policy rules checked after deploy and teardown (the Direct Connect MTU and carrier-loss commit, which needs #57, is not yet on the restacked branch) | T17, T22 | T12 and T13 on `ipsec`/`dx`; T16 and T18 (the Direct Connect commit); T17 rekey, NAT, blocked UDP, unencrypted egress; T18 VIF BGP fault; T19; T23 tunnel series (7764); T25 blocked UDP | #57, PR 3 |
 
@@ -50,12 +52,14 @@ the load timeout in `check-ansible-ipsec`, and only one PR 1 commit has passed).
 
 - MAC pin (`e2e/rs-mac-pin`, `f64c8e41`)
 - Untagged trunk (`e2e/rs-pvid`, `bfa1b7b6`)
-- PR 1 (`e2e/rs-pr1`, `abaee617`)
-- PR 2 (`e2e/rs-pr2-v2`, `884c2814`)
-- PR 3 (`e2e/rs-pr3-v2`, `460f9697`)
-- BFD hold timers (`fix/bfd-hold-timers-v2`, `1784d0eb`) and silent appliance loss (`e2e/rs-bfd-test-v3`, `e9164e03`, on PR 3)
-- PR 4 (`e2e/rs-pr4-v2`, `79272897`; the commit that tested a standalone relay's peers is cut, since #85 removed that path)
-- PR 5 (`e2e/rs-pr5-v2`, `234864c3`)
+- FRR teardown (`e2e/rs-frr-teardown-fix-v3`, `96d897a7`)
+- PR 1 (`e2e/rs-pr1-v3b`, `bc01adcf`)
+- PR 2 (`e2e/rs-pr2-v3e`, `ceb9ac33`)
+- PR 3 (`e2e/rs-pr3-v3f`, `40260197`)
+- Internet MTU (`e2e/rs-mtu-pr2-v5`, `e12f9069`, on PR 2)
+- BFD hold timers (`fix/bfd-hold-timers-v3`, `c17c791e`) and silent appliance loss (`e2e/rs-bfd-test-v10`, `c0389f3e`, on PR 3)
+- PR 4 (`e2e/rs-pr4-v3b`, `07706665`; the commit that tested a standalone relay's peers is cut, since #85 removed that path)
+- PR 5 (`e2e/rs-pr5-v3f`, `2552350f`)
 - PR 6 (`lab/restack-pr6-v2`, `433c5e52`)
 - PR 7 (`lab/restack-pr7-v2`, `a17b7613`; the Direct Connect and #57 commits are not yet on this head)
 
@@ -505,12 +509,14 @@ owner, date and link.
 [vpn-offline]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/e2e/vpn-offline
 [mac-pin]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/f64c8e41
 [pvid]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/bfa1b7b6
-[pr-teardown]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/abaee617
-[pr-l2]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/884c2814
-[pr-restarts]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/460f9697
-[bfd-fix]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/1784d0eb
-[bfd-test]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/e9164e03
-[pr-ops]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/79272897
-[pr-kind-next]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/234864c3
+[frr-teardown]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/96d897a7
+[mtu]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/e12f9069
+[pr-teardown]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/bc01adcf
+[pr-l2]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/ceb9ac33
+[pr-restarts]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/40260197
+[bfd-fix]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/c17c791e
+[bfd-test]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/c0389f3e
+[pr-ops]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/07706665
+[pr-kind-next]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/2552350f
 [pr-multihoming-next]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/433c5e52
 [pr-dx-ipsec-next]: https://github.com/dfarrell07/evpn-gateway-appliance/tree/a17b7613
