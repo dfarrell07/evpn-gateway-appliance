@@ -59,7 +59,8 @@ evpn_ingress_ssh_sources:
 | BGP (TCP 179) | Exact neighbor and local address from FRR inventory; tunnel peers must arrive on wg0 |
 | VXLAN (UDP 4789) | From the opposite VTEP to the local VTEP only; on-prem requires wg0. The relay forwards VXLAN without a local VXLAN listener |
 | WireGuard | The relay admits its configured on-prem source on the WireGuard UDP port. The client initiates the tunnel |
-| FRR VTY, BFD and exporters | Remote access to the protected ports is blocked; local tools can use loopback and FRR sockets |
+| FRR VTY and BFD | Remote access to the protected ports is blocked; local tools can use loopback and FRR sockets |
+| Exporters (7573, 9100) | Not touched here: they listen on loopback, and `evpn_monitoring` limits any other listener to its allowed sources in its own table. An accept in this table could not override that table's reject, and a drop here would block the allowed sources |
 | Tenant bridge | Allows IPv4 echo to that stretch's local gateway and replies to host-originated traffic. All other IP traffic to the host is dropped, including IPv6 link-local traffic |
 
 The on-prem trunk bridge has neither IPv4 nor IPv6 enabled. Each VNI bridge intentionally

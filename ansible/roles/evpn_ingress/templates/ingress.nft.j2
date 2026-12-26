@@ -32,7 +32,7 @@ table inet ega_ingress {
         iifname "wg0" ip saddr {{ workload_ip }} ip daddr {{ tunnel.onprem_ip }} udp dport 4789 accept
 {% endfor %}
 {% endif %}
-        tcp dport { 179, 2600-2620, 7573, 9100, 9342 } drop
+        tcp dport { 179, 2600-2620, 9342 } drop
         udp dport { 3784, 3785, 4784, 4789 } drop
 {% if _evpn_ingress_ssh_sources %}
 {% for cidr in _evpn_ingress_ssh_sources %}
