@@ -11,8 +11,8 @@ argument_specs:
       evpn_aws_vpn_tunnels:
         # The automatic role validation action prints type errors without censoring no_log values.
         # Check the schema with secret-safe assertions in tasks/validate.yml and validate_ipsec_handoff.yml.
+        # No no_log here: ansible-core before 2.19 then rejects inline !vault keys, and a raw option's value is never printed.
         type: raw
-        no_log: true
         description: >-
           Exactly two tunnel records with inside_cidr, outside_ip and secret_preshared_key.
           deploy.yml fetches missing endpoints and keys from AWS by inside_cidr; explicit Ansible Vault records
