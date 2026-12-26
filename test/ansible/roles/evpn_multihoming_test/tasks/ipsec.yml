@@ -98,6 +98,9 @@
 
     - name: Verify convergence and traffic through the surviving appliance
       ansible.builtin.include_tasks: multihoming_failover.yml
+      vars:
+        # Appliance A has no access link or tunnels here, so only the survivor can hold anycast FDB entries.
+        appliance_outage: true
   always:
     - name: Restore the appliance access link
       ansible.builtin.command: ip link set dev {{ access_link }} up

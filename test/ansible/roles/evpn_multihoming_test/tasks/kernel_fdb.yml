@@ -1,0 +1,10 @@
+---
+# Print the VTEPs the workload's VXLAN FDB entry actually uses (see playbooks/files/kernel_fdb.py).
+- name: Wait for the edge MAC to use exactly the expected kernel next hops on the workload
+  ansible.builtin.script: >-
+    kernel_fdb.py {{ edge_mac }} 10100 {{ edge_ip }}
+  register: evpn_multihoming_test_kernel_fdb
+  changed_when: false
+  retries: 20
+  delay: 2
+  until: evpn_multihoming_test_kernel_fdb.rc == 0 and evpn_multihoming_test_kernel_fdb.stdout_lines | sort == expected_vteps | sort

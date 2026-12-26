@@ -7,6 +7,11 @@
     ha_relay: "{{ hostvars[groups['cloud_infra'] | first] }}"
     l2_stretch: "{{ ha_relay.evpn_stretches[0] }}"
   tasks:
+    - name: Remove any probe pod left by a previous run
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_kind_workload
+        tasks_from: delete_pod
+
     - name: Create the probe pod on the production stretch
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_kind_workload
@@ -18,6 +23,17 @@
         kind: Node
       register: ha_nodes
 
+    - name: Wait for the frr-k8s speaker DaemonSet to be ready
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: DaemonSet
+        namespace: "{{ ha_relay.evpn_bgp_workload_namespace }}"
+        name: frr-k8s-daemon
+        wait: true
+        wait_timeout: 180
+      register: ha_speaker_daemonset
+      failed_when: ha_speaker_daemonset.resources | default([]) | length != 1
+
     # One per node: the checks below expect a VTEP and a BFD session from each.
     - name: Read the running frr-k8s pods
       kubernetes.core.k8s_info:
@@ -28,12 +44,18 @@
         field_selectors: [status.phase=Running]
       register: ha_speakers
       until:
+        - ha_speakers.resources | default([]) | length > 0
         - ha_speakers.resources | rejectattr('metadata.deletionTimestamp', 'defined') | list
           | length == ha_speakers.resources | length
         - ha_speakers.resources | map(attribute='spec.nodeName') | sort
           == ha_nodes.resources | map(attribute='metadata.name') | sort
       retries: 36
       delay: 5
+
+    - name: Resolve the pod's address on the stretch before measuring traffic
+      ansible.builtin.command: arping -f -w 225 -I edge-br.100 {{ evpn_kind_workload_pods.production.ip }}
+      delegate_to: edge-host
+      changed_when: false
 
     - name: Wait for baseline traffic across VXLAN
       ansible.builtin.command:
@@ -44,6 +66,10 @@
       retries: 12
       delay: 5
       changed_when: false
+
+# The speakers are ready by now, so their routes should be too.
+- name: Check per-VNI EVPN routes
+  ansible.builtin.import_playbook: evpn_routes.yml
 
 - name: Verify the edge LACP bundle has both appliances in one aggregator
   hosts: edge_hosts
@@ -92,12 +118,12 @@
   any_errors_fatal: true
   gather_facts: false
   vars:
-    edge_ip: 10.42.1.10
+    edge_ip: "{{ multihoming_probes[0].edge_ip }}"
     workload_ip: "{{ evpn_kind_workload_pods.production.ip }}"
     workload_speaker: >-
       {{ ha_speakers.resources | selectattr('spec.nodeName', 'equalto', evpn_kind_workload_pods.production.node) | first }}
-    edge_mac: '02:00:5e:00:10:10'
-    esi: '03:02:65:67:61:00:01:00:00:01'
+    edge_mac: "{{ multihoming_probes[0].edge_mac }}"
+    esi: "{{ multihoming_esi }}"
     failed_vtep: "{{ hostvars['appliance-a'].evpn_bgp_ip }}"
     surviving_vtep: "{{ hostvars['appliance-b'].evpn_bgp_ip }}"
     access_link: "{{ hostvars['appliance-a'].evpn_trunk_interface }}"
@@ -110,6 +136,10 @@
     - name: Record the required result
       ansible.builtin.debug:
         msg: EGA_RESULT=multihoming
+
+# The per-fault checks follow one edge MAC; this covers every stretch again.
+- name: Check per-VNI EVPN routes after recovery
+  ansible.builtin.import_playbook: evpn_routes.yml
 
 - name: Exercise relay outages after both appliances have recovered
   ansible.builtin.import_playbook: relay_ha.yml

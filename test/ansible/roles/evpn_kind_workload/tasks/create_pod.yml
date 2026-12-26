@@ -63,6 +63,7 @@
     _l2_pod: "{{ evpn_kind_workload_pods[l2_stretch.name] }}"
   ansible.builtin.assert:
     that:
+      - _l2_pod_pod.resources | length == 1
       - _l2_pod.ip | length > 0
       - _l2_pod.ip is ansible.utils.in_network(l2_stretch.subnet)
       - _l2_pod.mac | length > 0
