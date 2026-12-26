@@ -307,48 +307,6 @@
       }
     },
     {
-      "id": 8,
-      "type": "timeseries",
-      "title": "UPDATE messages",
-      "description": "Route churn: each peer's UPDATE message rate, which counts messages, not route changes.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 26
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "min": 0,
-          "custom": {
-            "showPoints": "never"
-          }
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "rate(frrk8s_bgp_updates_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])",
-          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}} sent"
-        },
-        {
-          "refId": "B",
-          "expr": "rate(frrk8s_bgp_updates_total_received{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])",
-          "legendFormat": "{{job}}/{{instance}} {{vrf}} {{peer}} received"
-        }
-      ],
-      "options": {
-        "tooltip": {
-          "mode": "multi"
-        }
-      }
-    },
-    {
       "id": 17,
       "type": "timeseries",
       "title": "OPEN messages sent per interval",
@@ -359,8 +317,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
+        "w": 24,
+        "x": 0,
         "y": 26
       },
       "fieldConfig": {
