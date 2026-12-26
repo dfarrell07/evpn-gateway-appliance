@@ -1,8 +1,8 @@
 ---
 # Test EE *definition* (ansible-builder build recipe) — distinct from the collection's
 # shipped dependency metadata at ansible/meta/execution-environment.yml, which this build
-# pulls in automatically when it installs the collection (requirements.txt -> boto3/botocore,
-# bindep.txt -> wireguard-tools, and ansible.utils -> netaddr).
+# pulls in automatically when it installs the collection (requirements.txt -> boto3/botocore and
+# kubernetes, which kubernetes.core also lists, bindep.txt -> wireguard-tools, and ansible.utils -> netaddr).
 #
 # Purpose: prove the collection's EE metadata actually *builds* into a working EE (deps
 # resolve, wireguard-tools installs on the base, collection importable) — the step beyond
