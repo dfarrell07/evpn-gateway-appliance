@@ -1,0 +1,9 @@
+{
+  "02:00:5e:00:00:01": {
+    "type": "local",
+    "intf": "trunk.100",
+    "isDuplicate": false,
+    "localSequence": 0,
+    "remoteSequence": 0
+  }
+}
