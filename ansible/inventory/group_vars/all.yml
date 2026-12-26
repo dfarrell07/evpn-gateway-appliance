@@ -8,8 +8,9 @@
 #
 # MTU modes:
 #   safe           — underlay MTU ≥ 1550, no clamping (default)
-#   unsafe         — underlay MTU < 1550; MSS clamping and DF handling are
-#                    not yet implemented, UDP > MTU is dropped, live migration will not work
+#   unsafe         — underlay MTU < 1550; the appliance sets the workload MTU (1370
+#                    WireGuard, 1388 aws_vpn), clamps TCP MSS and sets DF on the VXLAN
+#                    packets. UDP > MTU is dropped, live migration will not work
 evpn_transport_type: wireguard          # or 'aws_vpn'
 evpn_transport_mtu_mode: unsafe         # safe requires underlay MTU ≥ 1550
 evpn_wireguard_port: 51820              # WG only

@@ -13,8 +13,9 @@ spec:
     topology: Layer2
     layer2:
       role: Primary
-      # Within WireGuard's 1370-byte budget; the kind inventory declares it (evpn_preflight_workload_mtu).
-      mtu: 1300
+      # WireGuard's 1370-byte budget, the MTU the appliance sets on trunk-br with evpn_transport_mtu_mode unsafe; the kind
+      # inventory declares it (evpn_preflight_workload_mtu).
+      mtu: 1370
       # 10.42.1.1 belongs to the appliance. OVN keeps its gateway in .240/28.
       subnets:
         - 10.42.1.0/24
