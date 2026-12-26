@@ -1,4 +1,7 @@
 ---
+- name: Stop following the uplink state on the access link
+  ansible.builtin.include_tasks: es_uplink_absent.yml
+
 # Remove the hook before FRR teardown, which can start FRR.
 - name: Remove the ES FDB flush
   ansible.builtin.file:

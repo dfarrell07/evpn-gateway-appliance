@@ -108,6 +108,45 @@
     mode: "0644"
   when: _evpn_onprem_appliance_multihoming
 
+# FRR asks the kernel to hold the access NIC down while every uplink is down, but Ethernet drivers reject protodown.
+- name: Install the access link follower
+  ansible.builtin.copy:
+    src: ega-es-uplink.sh
+    dest: /etc/ega/es-uplink.sh
+    mode: "0755"
+  register: _evpn_onprem_appliance_es_uplink_script
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Install the access link follower service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ega-es-uplink.service
+    content: |
+      [Unit]
+      Description=Follow the EVPN uplink state on the access link
+
+      [Service]
+      ExecStart=/bin/sh /etc/ega/es-uplink.sh {{ evpn_trunk_interface }} {{ _evpn_onprem_appliance_uplinks | join(' ') }}
+      ExecStopPost=/bin/sh /etc/ega/es-uplink.sh {{ evpn_trunk_interface }} --release
+      Restart=always
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  register: _evpn_onprem_appliance_es_uplink_unit
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Follow the EVPN uplink state on the access link
+  ansible.builtin.systemd:
+    name: ega-es-uplink.service
+    daemon_reload: true
+    state: "{{ 'restarted' if _evpn_onprem_appliance_es_uplink_script is changed or _evpn_onprem_appliance_es_uplink_unit is changed else 'started' }}"
+    enabled: true
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Stop following the uplink state without multihoming
+  ansible.builtin.include_tasks: es_uplink_absent.yml
+  when: not _evpn_onprem_appliance_multihoming
+
 - name: Remove the ES FDB flush without multihoming
   ansible.builtin.file:
     path: "{{ item }}"

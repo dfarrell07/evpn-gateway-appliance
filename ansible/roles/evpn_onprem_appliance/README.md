@@ -80,7 +80,9 @@ The role's Libreswan Child SA up/down hook changes the corresponding XFRM link s
 XFRM interface alone does not track SA liveness. Before every pluto start, including crash recovery,
 the service lowers any existing reserved links; new links start down and only the Child SA up hook raises them.
 After Libreswan detects peer loss (DPD), loss
-of both SAs makes FRR protodown the access Ethernet Segment; one surviving tunnel keeps it up.
+of both SAs takes the access NIC down within seconds, so the switch uses the other appliance; one surviving tunnel
+keeps it up. FRR asks for this with protodown, which Ethernet drivers reject, so `ega-es-uplink.service` does it on
+every pair. If both appliances lose all uplinks, the stretch gateways are unreachable from the site until one returns.
 This does not detect a forwarding failure while both SAs remain established.
 A connection or key change replaces the tunnels one at a time, a down one first, and fails if a tunnel or its
 BGP session is not back within 90 s; later deploys retry until a replacement succeeds. If
