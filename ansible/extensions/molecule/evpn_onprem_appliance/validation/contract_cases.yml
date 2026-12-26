@@ -101,6 +101,19 @@ _contract_cases:
     vars:
       evpn_transport_mtu_mode: invalid
     expect: 'value of evpn_transport_mtu_mode must be one of: safe, unsafe, got: invalid'
+  - description: the MTU controls on Direct Connect
+    vars:
+      evpn_transport_type: direct-connect
+      evpn_transport_mtu_mode: unsafe
+    expect: 'direct-connect keeps the safe mode'
+    action: ansible.builtin.assert
+  - description: a workload MTU above the transport's budget in unsafe mode
+    vars:
+      evpn_transport_type: wireguard
+      evpn_transport_mtu_mode: unsafe
+      evpn_preflight_workload_mtu: 1371
+    expect: 'above the wireguard budget of 1370'
+    action: ansible.builtin.assert
   - description: a configured VNI rather than a derived VNI
     vars:
       evpn_stretches:

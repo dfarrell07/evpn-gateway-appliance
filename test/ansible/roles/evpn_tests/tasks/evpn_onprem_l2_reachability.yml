@@ -309,6 +309,9 @@
       ansible.builtin.set_fact:
         evpn_tests_l2_endpoints: "{{ evpn_tests_l2_endpoints | default({}) | combine({l2_stretch.name: _l2_endpoint}) }}"
 
+    - name: "L2POD [onprem]: the MTU controls hold for the pod"
+      ansible.builtin.include_tasks: evpn_l2_mtu.yml
+
     - name: "L2POD: report"
       ansible.builtin.debug:
         msg: >-
