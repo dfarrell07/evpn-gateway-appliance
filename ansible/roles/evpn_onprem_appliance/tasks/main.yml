@@ -61,14 +61,11 @@
     enabled: true
   when: evpn_transport_type == 'wireguard'
 
-# A host switched from WireGuard would otherwise keep wg0 and its routes, which shadow the new transport.
-- name: Stop and disable WireGuard for other transports
-  ansible.builtin.systemd:
-    name: wg-quick@wg0
-    state: stopped
-    enabled: false
-  register: _evpn_onprem_appliance_wg_off
-  failed_when: _evpn_onprem_appliance_wg_off.failed and 'Could not find' not in (_evpn_onprem_appliance_wg_off.msg | default(''))
+# A host switched from WireGuard would otherwise keep its private key, wg0 and its routes, which shadow the new transport.
+- name: Remove WireGuard for other transports
+  ansible.builtin.include_role:
+    name: evpn_cloud_infra
+    tasks_from: wireguard_teardown
   when: evpn_transport_type != 'wireguard'
 
 # ── On-prem networking (nmstate) ────────────────────────────────
