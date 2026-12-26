@@ -10,6 +10,7 @@
         name: "{{ item }}"
         groups: onprem
       loop: ["{{ inventory_hostname }}", appliance-peer]
+      changed_when: false
 
 - name: Apply the multihoming networking configuration
   hosts: ega-molecule
