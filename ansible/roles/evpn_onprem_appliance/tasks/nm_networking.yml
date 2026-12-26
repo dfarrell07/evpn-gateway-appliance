@@ -60,10 +60,12 @@
   loop_control:
     label: "{{ item.name }}"
 
+# The reads run in check mode too: later tasks parse their output, and --check would otherwise fail on the empty result.
 - name: Read the current network state
   ansible.builtin.command: nmstatectl show
   register: _evpn_onprem_appliance_state
   changed_when: false
+  check_mode: false
 
 # Release unused trunks that still exist so settings such as MTU survive.
 - name: Identify existing trunk profiles to release
@@ -133,6 +135,7 @@
   ansible.builtin.command: nmcli --escape no --get-values UUID,NAME connection show
   register: _evpn_onprem_appliance_saved_conns
   changed_when: false
+  check_mode: false
 
 - name: Remove saved profiles for trunks that no longer exist
   vars:
