@@ -7,7 +7,9 @@
 # desired set: add missing VIDs and remove stale ones (a modify that drops a stretch must drop its self
 # VID; the default PVID 1 is left alone). It is fired by NM when trunk-br comes up (boot/deploy) AND run
 # directly by the role after nmstatectl apply — a modify reconciles in place without flapping trunk-br,
-# so the up hook alone would miss both the add and the remove.
+# so the up hook alone would miss both the add and the remove. The role's run fails the deploy if a read or
+# change fails; NM only logs it.
+set -eo pipefail
 iface="$1"
 action="$2"
 
