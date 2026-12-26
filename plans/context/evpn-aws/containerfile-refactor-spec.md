@@ -243,11 +243,9 @@ run enforcing and check
 for AVC denials from FRR, the metrics binary and any container-run payload. Verify each
 binary's architecture per platform.
 
-Merged #6 embeds FRR and node-exporter; FRR uses `frr-container.service` and the metrics
-unit is unused, which #53 changes ([source baseline](frr-metrics-details.md#source-baseline-and-repository-boundaries)).
-The [runtime proposal](frr-metrics-details.md#runtime-shape-of-frr-metrics) covers
-`frr-metrics` as a second container from the embedded FRR image and [proposed units](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks)
-cover its e2e checks; decision 10 remains open.
+The merged image embeds FRR and node-exporter (#6) and runs `frr-metrics` as a second
+container from the embedded FRR image (#53; [runtime shape](frr-metrics-details.md#runtime-shape-of-frr-metrics),
+[e2e checks](frr-metrics-details.md#proposed-units-ownership-and-e2e-checks)); decision 10 remains open.
 
 Keep image references in the native input that actually consumes them: Containerfile
 `FROM`/`ARG` for build payloads, BIB's wrapper for its builder/source/origin, and the
