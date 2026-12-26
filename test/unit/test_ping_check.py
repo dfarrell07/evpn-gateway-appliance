@@ -84,7 +84,7 @@ class SampleProgress(unittest.TestCase):
                 result = ping_check.sample(directory, 0, ["ping"])
             probe.send_signal.assert_called_once_with(signal.SIGINT)
             self.baseline = Path(directory, "ready").exists()
-            return result[:2]
+            return result[:3]
 
     def test_a_late_reply_does_not_let_the_fault_begin(self):
         for time_ms, baseline in ((1500, False), (12, True)):
@@ -94,7 +94,7 @@ class SampleProgress(unittest.TestCase):
             self.assertEqual(self.baseline, baseline)
 
     def test_an_in_flight_reply_cannot_end_the_sample(self):
-        lines, last = self.run_events(iter([
+        lines, broken, last = self.run_events(iter([
             (100.01, "[100.01] " + replies(1)[0]),
             (100.20, None),
             (100.21, "[100.21] " + replies(2, time_ms=12)[0]),
@@ -102,11 +102,11 @@ class SampleProgress(unittest.TestCase):
             (101.42, "[101.42] " + replies(4)[0]),
             (101.43, ""),
         ]))
-        self.assertEqual(last, 3, lines)
+        self.assertEqual((broken, last), (None, 3), lines)
         self.assertIsNone(ping_check.judge_sample(lines, last, 0))
 
     def test_a_stalled_transmitter_fails_even_if_it_recovers_after_stop(self):
-        lines, last = self.run_events(iter([
+        lines, broken, last = self.run_events(iter([
             (100.01, "[100.01] " + replies(1)[0]),
             (103.00, None),
             (103.01, "[103.01] " + replies(2)[0]),
@@ -114,10 +114,10 @@ class SampleProgress(unittest.TestCase):
             (104.03, ""),
         ]))
         self.assertIsNone(last, lines)
-        self.assertTrue(any("transmit progress stalled" in line for line in lines), lines)
+        self.assertIn("ping sent nothing for 3.0 s", broken)
 
     def test_the_sampler_gives_echoes_in_flight_their_full_reply_window(self):
-        lines, last = self.run_events(iter([
+        lines, broken, last = self.run_events(iter([
             (100.01, "[100.01] " + replies(1)[0]),
             (100.30, None),
             (100.41, "[100.41] no answer yet for icmp_seq=2"),
@@ -126,7 +126,7 @@ class SampleProgress(unittest.TestCase):
             (101.42, "summary"),
             (101.43, ""),
         ]))
-        self.assertEqual(last, 3, lines)
+        self.assertEqual((broken, last), (None, 3), lines)
         self.assertIsNone(ping_check.judge_sample(lines, last, 0))
 
 
