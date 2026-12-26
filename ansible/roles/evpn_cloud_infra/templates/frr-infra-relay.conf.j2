@@ -19,7 +19,9 @@ router bgp {{ evpn_bgp_asn }}
  neighbor {{ hostvars[host].evpn_bgp_ip }} description {{ host }}
  neighbor {{ hostvars[host].evpn_bgp_ip }} ebgp-multihop 4
 {% if groups.get('cloud_infra', []) | length == 2 %}
+{# BFD down must reset the session. FRR 10.4.3 without a per-neighbor timers line holds a BFD-down peer's session and routes for 30 s more (fixed upstream); these are FRR's default timers. #}
  neighbor {{ hostvars[host].evpn_bgp_ip }} bfd
+ neighbor {{ hostvars[host].evpn_bgp_ip }} timers 60 180
 {% endif %}
 {% endfor %}
  !
@@ -30,7 +32,9 @@ router bgp {{ evpn_bgp_asn }}
  neighbor {{ peer.ip }} ebgp-multihop 4
 {% endif %}
 {% if peer.bfd %}
+{# BFD down must reset the session. FRR 10.4.3 without a per-neighbor timers line holds a BFD-down peer's session and routes for 30 s more (fixed upstream); these are FRR's default timers. #}
  neighbor {{ peer.ip }} bfd
+ neighbor {{ peer.ip }} timers 60 180
 {% endif %}
 {% endfor %}
  !
