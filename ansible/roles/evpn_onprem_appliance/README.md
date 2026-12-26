@@ -23,6 +23,8 @@ Define one relay or a routed relay pair in `cloud_infra`.
 - WireGuard requires `evpn_wireguard_tunnel_ip` with an IPv4 interface prefix; its address must equal
   `evpn_bgp_ip`. Set the relay's distinct `evpn_wireguard_tunnel_ip`, explicit outer
   `evpn_wireguard_endpoint_ip`, and shared `evpn_wireguard_port` in 1-65535. `ansible_host` is management only.
+- `evpn_aws_infra_vpc_cidr` and `evpn_aws_workload_vpc_cidr` must be canonical IPv4 networks other
+  than the default route.
 
 ## Preflight checks
 

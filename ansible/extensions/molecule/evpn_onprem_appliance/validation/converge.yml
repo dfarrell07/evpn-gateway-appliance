@@ -166,6 +166,18 @@
           evpn_transport_type: wireguard
           evpn_wireguard_port: 51820
           evpn_wireguard_tunnel_ip: 10.44.44.1
+      - description: an infra VPC CIDR that is the default route
+        expect: evpn_aws_infra_vpc_cidr must be a canonical IPv4 network other than the default route
+        vars:
+          evpn_aws_infra_vpc_cidr: 0.0.0.0/0
+      - description: a workload VPC CIDR without a prefix
+        expect: evpn_aws_workload_vpc_cidr must be a canonical IPv4 network
+        vars:
+          evpn_aws_workload_vpc_cidr: 10.200.0.0
+      - description: an IPv6 workload VPC CIDR
+        expect: evpn_aws_workload_vpc_cidr must be a canonical IPv4 network
+        vars:
+          evpn_aws_workload_vpc_cidr: fd00::/48
       - description: WireGuard port zero
         expect: UDP port between 1 and 65535
         vars:

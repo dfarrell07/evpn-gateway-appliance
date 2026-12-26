@@ -151,6 +151,24 @@
       evpn_bgp_max_prefix must be between 1 and 4294967295
       (got {{ _evpn_onprem_appliance_max_prefix | to_json }}).
 
+# The IPsec policy rules, FRR prefix list and WireGuard AllowedIPs render these values as they are. A default route
+# makes nmstate fail or sends all host traffic into wg0, and an address without a prefix covers only itself.
+- name: Require canonical, non-default IPv4 cloud networks
+  ansible.builtin.assert:
+    that:
+      - item.value | ansible.utils.ipv4('network/prefix') == item.value
+      - item.value | ansible.utils.ipv4('prefix') | int > 0
+    fail_msg: >-
+      {{ item.key }} must be a canonical IPv4 network other than the default route, such as 10.100.0.0/16
+      (got {{ item.value | to_json }}).
+  loop: "{{ _networks | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    _networks:
+      evpn_aws_infra_vpc_cidr: "{{ evpn_aws_infra_vpc_cidr | default('10.100.0.0/16') | string }}"
+      evpn_aws_workload_vpc_cidr: "{{ evpn_aws_workload_vpc_cidr | default('10.200.0.0/16') | string }}"
+
 - name: Validate each relay peer in a relay pair
   ansible.builtin.assert:
     that:
