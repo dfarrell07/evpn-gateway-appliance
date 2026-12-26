@@ -11,15 +11,17 @@
     assert p['state']=='Established', f'state={p[\"state\"]}'"
   changed_when: false
 
-- name: "HEALTH [workload]: remote VTEP present per VNI"
-  ansible.builtin.shell: >
-    set -o pipefail;
-    podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}" |
-    grep -A1 "Remote VTEPs" | grep -oP '\d+\.\d+\.\d+\.\d+'
+# FRR also lists VTEPs it knows only from type-2 routes and cannot flood to, with flood "-"; a type-3 route sets "HER".
+- name: "HEALTH [workload]: remote VTEPs per VNI include every appliance"
+  ansible.builtin.command: podman exec frr vtysh -c "show evpn vni {{ 10000 + item.vlan }}"
   register: _evpn_cloud_workload_remote_vtep
   changed_when: false
-  failed_when: _evpn_cloud_workload_remote_vtep.stdout == ""
   loop: "{{ evpn_stretches }}"
+  until: >-
+    groups['onprem'] | map('extract', hostvars, 'evpn_bgp_ip')
+    is subset(_evpn_cloud_workload_remote_vtep.stdout | regex_findall('(\S+) flood: HER'))
+  retries: 6
+  delay: 5
   loop_control:
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
 

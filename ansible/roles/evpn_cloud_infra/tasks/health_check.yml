@@ -59,7 +59,8 @@
     _evpn_cloud_infra_health_evpn_summary.stdout | default('', true) is match('^\s*\{')
     and ((_evpn_cloud_infra_health_evpn_summary.stdout | from_json).get('peers', {})) | dict2items
     | selectattr('key', 'in', _evpn_cloud_infra_health_peers)
-    | selectattr('value.pfxRcd', 'defined') | map(attribute='value.pfxRcd') | map('int') | select('>', 0) | list | length
+    | selectattr('value.state', 'defined') | selectattr('value.state', 'equalto', 'Established')
+    | map(attribute='value.pfxRcd', default=0) | map('int') | select('>=', _evpn_cloud_infra_health_min_prefixes | int) | list | length
     == _evpn_cloud_infra_health_peers | length
   retries: 18
   delay: 10
@@ -73,7 +74,9 @@
         (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(hostvars[item].evpn_bgp_ip, {}).get('state', 'not found')
         == 'Established'
       - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].evpn_bgp_ip, {}).get('state', 'not found') == 'Established'
-      - ((_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].evpn_bgp_ip, {}).get('pfxRcd', 0) | int) > 0
+      - >-
+        (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(hostvars[item].evpn_bgp_ip, {}).get('pfxRcd', 0) | int
+        >= _evpn_cloud_infra_health_min_prefixes | int
     fail_msg: >-
       Workload peer {{ item }} ({{ hostvars[item].evpn_bgp_ip }}) is not established
       or has advertised no EVPN prefixes.
@@ -89,7 +92,7 @@
         evpn_transport_type != 'wireguard' or
         (_evpn_cloud_infra_health_bgp_summary.stdout | from_json).ipv4Unicast.peers.get(item.ip, {}).get('state') == 'Established'
       - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('state') == 'Established'
-      - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('pfxRcd', 0) | int > 0
+      - (_evpn_cloud_infra_health_evpn_summary.stdout | from_json).peers.get(item.ip, {}).get('pfxRcd', 0) | int >= _evpn_cloud_infra_health_min_prefixes | int
     fail_msg: "On-prem peer {{ item.name }} ({{ item.ip }}) is down or has advertised no EVPN prefixes."
   loop: "{{ _evpn_cloud_infra_onprem_peers }}"
   loop_control:
