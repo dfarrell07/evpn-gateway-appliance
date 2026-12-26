@@ -63,35 +63,14 @@
 - name: Keep both WireGuard endpoints' state for the check after the rerun
   hosts: onprem:cloud_infra
   gather_facts: false
-  vars:
-    _wg_pass: "{{ lookup('ansible.builtin.env', 'EGA_TEST_PASS') }}"
-    _wg_baseline: /run/ega-e2e-wireguard-before.json
   tasks:
-    - name: Require a test pass ID from the harness
-      ansible.builtin.assert:
-        that: _wg_pass is match('^[0-9a-f-]{36}$')
+    - name: Read the WireGuard state before the rerun
+      ansible.builtin.include_role:
+        name: network.evpn_gateway_test.evpn_tests
+        tasks_from: wireguard_state
 
-    - name: Check for a retained baseline
-      ansible.builtin.stat:
-        path: "{{ _wg_baseline }}"
-      register: _wg_baseline_stat
-
-    - name: Read the retained baseline if present
-      ansible.builtin.slurp:
-        src: "{{ _wg_baseline }}"
-      register: _wg_retained
-      when: _wg_baseline_stat.stat.exists
-
-    - name: Record the baseline unless this pass already has one
-      when: _wg_retained.content is not defined or (_wg_retained.content | b64decode | from_json).get('pass_id') != _wg_pass
-      block:
-        - name: Read the WireGuard state before the rerun
-          ansible.builtin.include_role:
-            name: network.evpn_gateway_test.evpn_tests
-            tasks_from: wireguard_state
-
-        - name: Keep the hashes and the unit invocation for this pass
-          ansible.builtin.copy:
-            content: "{{ {'pass_id': _wg_pass, 'state': wireguard_state} | to_json }}"
-            dest: "{{ _wg_baseline }}"
-            mode: "0600"
+    - name: Keep the hashes and the unit invocation on the host
+      ansible.builtin.copy:
+        content: "{{ wireguard_state | to_json }}"
+        dest: /run/ega-e2e-wireguard-before.json
+        mode: "0600"

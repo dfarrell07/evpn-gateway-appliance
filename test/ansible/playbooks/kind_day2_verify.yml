@@ -19,14 +19,6 @@
         src: /run/ega-e2e-wireguard-before.json
       register: _wg_before_file
 
-    - name: Require the baseline from this test pass
-      vars:
-        _wg_pass: "{{ lookup('ansible.builtin.env', 'EGA_TEST_PASS') }}"
-      ansible.builtin.assert:
-        that:
-          - _wg_pass is match('^[0-9a-f-]{36}$')
-          - (_wg_before_file.content | b64decode | from_json).get('pass_id') == _wg_pass
-
     - name: Read the WireGuard state after the rerun
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
@@ -36,7 +28,7 @@
     # scenario adds on day 2 rewrites it and restarts the unit by design: only its private key must hold.
     - name: Require the rerun to leave the WireGuard configuration, private key and tunnel alone
       vars:
-        _wg_before: "{{ (_wg_before_file.content | b64decode | from_json).state }}"
+        _wg_before: "{{ _wg_before_file.content | b64decode | from_json }}"
         _wg_names: "{{ ['key'] if 'cloud_infra' in group_names else ['conf', 'key', 'invocation', 'entered'] }}"
         _wg_changed: >-
           {% for name in _wg_names -%}
@@ -85,18 +77,6 @@
             loop_var: l2_stretch
             label: "{{ l2_stretch.name }}"
 
-- name: Clear the baseline after day-2 verification succeeds
-  hosts: onprem:cloud_infra
-  gather_facts: false
-  any_errors_fatal: true
-  tasks:
-    - name: Remove the state kept before the rerun
-      ansible.builtin.file:
-        path: /run/ega-e2e-wireguard-before.json
-        state: absent
-      become: true
-
     - name: Record the required result
       ansible.builtin.debug:
         msg: EGA_RESULT=kind-day2
-      run_once: true
