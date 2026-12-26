@@ -1,0 +1,69 @@
+---
+# Shared by the default and modify scenarios: the interfaces, addresses, bridge VLANs and saved profiles are those
+# evpn_stretches asks for and no others.
+- name: Read the interfaces and their addresses
+  ansible.builtin.command: ip -j address show
+  register: _addresses
+  changed_when: false
+
+- name: Read the bridge port flags
+  ansible.builtin.command: bridge -d -j link show
+  register: _ports
+  changed_when: false
+
+- name: Read the VLANs of trunk-br and its ports
+  ansible.builtin.command: bridge -j vlan show
+  register: _bridge_vlans
+  changed_when: false
+
+- name: Read the saved NetworkManager profiles
+  ansible.builtin.command: nmcli -t -f NAME connection show
+  register: _profiles
+  changed_when: false
+
+- name: Read the trunk NIC's active profile
+  ansible.builtin.command: nmcli --get-values GENERAL.CONNECTION device show {{ evpn_trunk_interface }}
+  register: _trunk_profile
+  changed_when: false
+
+- name: The trunk NIC is up in trunk-br under the role's profile name
+  vars:
+    _trunk: "{{ _addresses.stdout | from_json | selectattr('ifname', 'equalto', evpn_trunk_interface) | first }}"
+  ansible.builtin.assert:
+    that:
+      - _trunk.master | default('') == 'trunk-br'
+      - "['UP', 'LOWER_UP'] is subset(_trunk.flags)"
+      - _trunk_profile.stdout == 'ega-trunk-' ~ evpn_trunk_interface
+      - "'squatter' not in _profiles.stdout_lines"
+    fail_msg: "{{ _trunk }}, active profile {{ _trunk_profile.stdout }}, saved {{ _profiles.stdout_lines }}"
+
+- name: Each stretch has its gateway address, VXLAN bridge port and profiles
+  vars:
+    _svi: "{{ _addresses.stdout | from_json | selectattr('ifname', 'equalto', 'trunk.' ~ item.vlan) | first }}"
+    _vxlan: "{{ _ports.stdout | from_json | selectattr('ifname', 'equalto', 'vxlan' ~ (10000 + item.vlan)) | first }}"
+    _vlans: "{{ _bridge_vlans.stdout | from_json | items2dict(key_name='ifname', value_name='vlans') }}"
+  ansible.builtin.assert:
+    that:
+      - _svi.addr_info | map(attribute='local') | list == [item.onprem_gateway]
+      - _svi.addr_info | map(attribute='prefixlen') | list == [item.subnet | ansible.utils.ipaddr('prefix') | int]
+      - _vxlan.master | default('') == 'trunk-br'
+      - _vxlan.neigh_suppress
+      - _vlans[_vxlan.ifname] | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'PVID') | map(attribute='vlan') | list == [item.vlan]
+      - item.vlan in _vlans[evpn_trunk_interface] | map(attribute='vlan')
+      - "['ega-vlan-' ~ item.vlan, 'ega-vxlan-' ~ (10000 + item.vlan)] is subset(_profiles.stdout_lines)"
+    fail_msg: "{{ _svi }}, {{ _vxlan }}, VLANs {{ _vlans }}, saved {{ _profiles.stdout_lines }}"
+  loop: "{{ evpn_stretches }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Nothing else of the role's is left
+  vars:
+    _names: "{{ _addresses.stdout | from_json | map(attribute='ifname') | list }}"
+    _vlans: "{{ (_bridge_vlans.stdout | from_json | selectattr('ifname', 'equalto', 'trunk-br') | first).vlans | map(attribute='vlan') | list }}"
+  ansible.builtin.assert:
+    that:
+      - _names | select('match', '(trunk\\.|vxlan|br-vni)') | length == 2 * evpn_stretches | length
+      - _vlans | sort == ([1] + evpn_stretches | map(attribute='vlan') | list) | sort
+      # Two per stretch, the bridge and the trunk.
+      - _profiles.stdout_lines | select('match', 'ega-') | length == 2 * evpn_stretches | length + 2
+    fail_msg: "interfaces {{ _names }}, trunk-br VLANs {{ _vlans }}, saved profiles {{ _profiles.stdout_lines }}"
