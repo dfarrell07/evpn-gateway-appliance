@@ -10,7 +10,7 @@ The posted [CORENET-7500](https://redhat.atlassian.net/browse/CORENET-7500) acce
 - AC4: document the MTU budget as a limit (controls are CORENET-7709).
 - AC5: health checks for both Child SAs, both underlay sessions, the EVPN session (asserted through each appliance's relayed EVPN prefixes) and AWS tunnel telemetry.
 - AC6: a credential-free emulated IPsec scenario in the e2e lane, enabled in the shared job once CI owners agree. The AWS canary is outside 7500 ([decision 20](kickoff-decisions.md#decisions-at-a-glance)).
-- AC7: README and role docs for `tunnel.type: ipsec` inputs, limits and teardown; WireGuard is development/test only.
+- AC7: README and role docs for `evpn_transport_type: aws_vpn` inputs, limits and teardown; WireGuard is development/test only.
 
 [Provisioning](../../../ansible/roles/evpn_aws_infra/tasks/main.yml) creates a Transit Gateway (TGW).
 
@@ -39,7 +39,7 @@ The posted [CORENET-7500](https://redhat.atlassian.net/browse/CORENET-7500) acce
 
 ### Implementation order
 
-[#52](https://github.com/openshift/evpn-gateway-appliance/pull/52) implements AC1–AC5, AC7 and AC6's emulated scenario on the TGW; the AWS canary, outside 7500, follows Test Platform approval and, with the [spikes](#ranked-evidence-spikes), checks it.
+[#52](https://github.com/openshift/evpn-gateway-appliance/pull/52) (merged 2026-12-10) implements AC1–AC5, AC7 and AC6's emulated scenario on the TGW; the AWS canary, outside 7500, follows Test Platform approval and, with the [spikes](#ranked-evidence-spikes), checks it.
 Provisioning runs the VPN tasks once (AC1), so adding or removing an appliance needs `teardown-aws.yml` and a new provisioning run; converging against an existing VPN would need an adopt-on-rerun path outside 7500 (unassigned).
 
 At 9bdb92e, Prow ran the IPsec scenario with kernel IPsec on its root-privileged e2e runner ([e2e run](https://prow.ci.openshift.org/view/gs/test-platform-results-public/pr-logs/pull/openshift_evpn-gateway-appliance/52/pull-ci-openshift-evpn-gateway-appliance-main-e2e/2125628476990951424)).
@@ -63,10 +63,10 @@ Target 4.22 (7498's minimum) and 5.x ([OCPSTRAT-3413](https://redhat.atlassian.n
 [Virtualization excludes public-cloud EVPN](https://github.com/openshift/openshift-docs/blob/4cca8fa1a141991f9252a10765fd7c297fcb6cb8/modules/conditional-virt-choose-a-vm-networking-topology.adoc). AWS `.metal` uses [platform AWS](https://github.com/openshift/installer/blob/0b8b4f3205a7a7d0101e7e41595363f2ab2730f4/pkg/asset/manifests/infrastructure.go).
 The [prototype](https://gitlab.cee.redhat.com/datucker/evpn-on-cloud/-/blob/1c8e88873af80ea66f6b111638ca1453275cc4e2/docs/design.md) expects migration failure at reduced MTU ([CNV-98581](https://redhat.atlassian.net/browse/CNV-98581)/7709).
 A customer gateway is identified by its outside IP address and ASN, and each appliance has its own on-premises public IP, so each appliance gets its own customer gateway, VPN connection (two tunnels), underlay BGP and key handoff; teardown removes every appliance's VPN and customer gateway.
-All appliances share `tunnel.type`. Two appliances form one Ethernet Segment pair with distinct
-`bgp.onprem_asn` and VTEP addresses, a shared ESI, shared anycast stretch gateways and one LACP edge.
+All appliances share `evpn_transport_type`. Two appliances form one Ethernet Segment pair with distinct
+`evpn_bgp_asn` and VTEP addresses, a shared ESI, shared anycast stretch gateways and one LACP edge.
 The relay peers with every appliance and preserves EVPN next hops; the workload imports every appliance ASN.
-Each appliance advertises its own VTEP network within the shared `tunnel.network_cidr`, so the TGW has a distinct
+Each appliance advertises its own `evpn_bgp_ip/32`, so the TGW has a distinct
 route per appliance rather than same-prefix ECMP. The IPsec lab exercises this pair with one two-tunnel VPN per
 appliance. Active-active forwarding and designated-forwarder failover over real AWS remain qualification work.
 
@@ -104,7 +104,7 @@ return paths and source/destination checks.
 
 Peer EVPN from an advertised on-premises address (`update-source`, `ebgp-multihop`),
 separate from per-tunnel underlay BGP.
-The implementation assumes one relay (relay HA is CORENET-7503): IPv4 unicast only on the two AWS inside peers, L2VPN EVPN only on the relay.
+The appliance runs IPv4 unicast only with the two AWS inside peers and L2VPN EVPN only with the relay, or with both relays of a pair (CORENET-7503).
 Consult 7515 on per-cluster discovery, autonomous system numbers, route targets and peering.
 
 ### BGP Cloud Connector
@@ -136,7 +136,7 @@ IPv4 VXLAN costs 50 bytes: workload MTU 1388; inner TCP MSS 1348 (IPv4), 1328 (I
 Provisioning in #52 reads back both tunnels' [TunnelOptionSet via DescribeVpnConnections](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpnConnectionOptions.html) and asserts the pinned fields;
 the AWS canary reads negotiated algorithms via [GetActiveVpnTunnelStatus](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_GetActiveVpnTunnelStatus.html) and checks the negotiated SHA2-256 PRF on the CGW (the API has no PRF field; record what `phase1IntegrityAlgorithm` reports for AES-GCM).
 Deploy in #52 hands off both tunnels' outside addresses, inside /30s, ASNs and PSKs in memory under `no_log`, and its IPsec e2e run fails if a test key appears in playbook output (AC2).
-Health checks assert both Child SAs, both underlay BGP sessions, relayed EVPN prefixes, and, when `evpn_onprem_appliance_vpn_telemetry` is true (only against AWS, not in emulation), `VgwTelemetry` Status `UP` for both tunnels (AC5); assert VXLAN reachability between appliance and cloud VTEPs (AC3).
+Health checks assert both Child SAs, both underlay BGP sessions, relayed EVPN prefixes, and, when `evpn_aws_vpn_health_check` is true (only against AWS, not in emulation), `VgwTelemetry` Status `UP` for both tunnels (AC5); assert VXLAN reachability between appliance and cloud VTEPs (AC3).
 Pin appliance, kernel, IPsec and FRR payloads; test reboot. FIPS validation belongs to 7708/7511.
 
 ### AWS test approvals

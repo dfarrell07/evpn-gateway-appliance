@@ -102,8 +102,7 @@ changes in place (`evpn_frr`); a new AWS inside address or ASN resets that tunne
 removes only the role's connections, keys and rules, plus any XFRM policies, states and interfaces (`ipsec1`,
 `ipsec2`) left with the reserved if_id 1 or 2, even when pluto is stopped; it removes `ega-aws.conf` last, so a
 rerun retries a failed removal, and leaves if_ids 1 and 2 alone on a host without that file. It leaves other Libreswan connections
-running and the Libreswan service enabled; with no appliance connections it carries no traffic, so disable it if nothing else uses it. IPsec
-assumes one relay.
+running and the Libreswan service enabled; with no appliance connections it carries no traffic, so disable it if nothing else uses it.
 
 The host needs reachability to both AWS endpoints on UDP 500 and 4500 (or ESP without NAT); the role
 configures no host firewall. While AWS maintenance has one endpoint down, deploy's health checks fail until it
