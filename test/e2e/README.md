@@ -162,7 +162,9 @@ ansible/
 Everything runs on a host with a real kernel (veth, netns, VXLAN, netfilter), under rootful
 podman. The CI image (`Dockerfile.ci`) carries the toolchain — containerlab, Ansible,
 pytest, testinfra — so the same image runs the static checks and this lane, the host
-installs nothing, and tool versions are pinned in one place. containerlab runs from that
+installs no tools, and tool versions are pinned in one place. The kind scenarios need three
+host kernel modules (`br_netfilter`, `openvswitch`, `xt_comment`): `run.sh` loads them before every e2e run and, if
+either of the last two is missing, installs `kernel-modules-core` and `kernel-modules-extra` with `dnf`. containerlab runs from that
 image against the host's podman socket, so the node containers are siblings on the host
 runtime and get the host kernel.
 
@@ -226,7 +228,7 @@ The images above use the default tags, so no image env is needed; override any o
 The toolchain image bakes the repo (`COPY . /src` in `Dockerfile.ci`), so by default the lane
 runs exactly what the image carries. For a faster dev loop, set `EGA_E2E_SRC="$PWD"` to bind
 your live checkout over the baked `/src` and pick up harness edits (`test/e2e/` — topology,
-inventory, `entrypoint.sh`, tests) without rebuilding the toolchain image (`sudo
+inventory, `entrypoint_e2e.sh`) without rebuilding the toolchain image (`sudo
 EGA_E2E_SRC="$PWD" test/e2e/run.sh`). It does **not** affect the collection: `deploy.yml` runs
 from `EGA_EE_IMAGE`, so collection edits need `make ee-image`.
 
@@ -314,8 +316,8 @@ REGISTRY_AUTH_FILE="$HOME/.docker/config.json" \
 test/e2e/run_remote.sh
 ```
 
-The remote must be provisioned with `podman`, `skopeo` and `make`, `podman.socket` enabled, and
-passwordless `sudo`; the script installs nothing on it.
+The remote must be provisioned with `podman`, `skopeo`, `make` and `curl`, `podman.socket` enabled, and
+passwordless `sudo`; apart from the kernel modules above, the lane installs nothing on it.
 
 For convenience and testing it can also run with **no target** (`SSH_REMOTE` unset), doing the
 same export/build/run entirely on this host. That path is rootful, so build into the rootful
