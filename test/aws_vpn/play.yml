@@ -3,6 +3,8 @@
 - name: Choose the appliances
   hosts: appliance_candidates
   gather_facts: false
+  # In inventory order: otherwise group_by lists a pair in the order its hosts finish.
+  serial: 1
   tasks:
     - name: Put the case's appliances in the onprem group
       ansible.builtin.group_by:

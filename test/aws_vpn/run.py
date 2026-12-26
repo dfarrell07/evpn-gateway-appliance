@@ -110,11 +110,11 @@ PINNED = dict(
     DPDTimeoutSeconds=40, DPDTimeoutAction="clear", StartupAction="add")
 
 
-def readback(state="available", count=2, **second):
-    """The first appliance's VPN as AWS created it, with `count` tunnels and the `second` options on the last one."""
+def readback(state="available", count=2, tunnel=-1, **options_):
+    """The first appliance's VPN as AWS created it, with `count` tunnels and the given options on one of them."""
     options = [dict(PINNED, TunnelInsideCidr=c, OutsideIpAddress="203.0.113.%d" % n)
                for n, c in enumerate(APPLIANCES["first"][2][:count], 1)]
-    options[-1].update(second)
+    options[tunnel].update(options_)
     return {"State": state, "TunnelOptions": options}
 
 
@@ -223,6 +223,8 @@ CASES = [
     case("preflight, the Amazon ASN 64512 passes", "vpn_preflight", None, first_aws_asn=64512),
     case("preflight, two equal inside CIDRs", "vpn_preflight", [INVENTORY, cond('item.tunnel_inside_cidrs | unique')], first_tunnels=tunnels(CIDRS[0], CIDRS[0])),
     case("preflight, one inside CIDR", "vpn_preflight", [INVENTORY, cond('item.tunnel_inside_cidrs | unique')], first_tunnels=tunnels(CIDRS[0])),
+    case("preflight, a non-canonical first inside CIDR", "vpn_preflight", [INVENTORY, cond("item.tunnel_inside_cidrs | map('ansible.utils.ipv4', 'network/prefix')")], first_tunnels=tunnels("169.254.10.1/30", CIDRS[1])),
+    case("preflight, the second appliance's private IP", "vpn_preflight", [INVENTORY, cond("item.customer_gateway_ip | ansible.utils.ipv4('public')")], PAIR, second_ip="10.0.0.5"),
     case("preflight, a non-canonical inside CIDR", "vpn_preflight", [INVENTORY, cond("item.tunnel_inside_cidrs | map('ansible.utils.ipv4', 'network/prefix')")], first_tunnels=tunnels(CIDRS[0], "169.254.10.5/30")),
     case("preflight, a /29 inside CIDR", "vpn_preflight", [INVENTORY, cond("item.tunnel_inside_cidrs | map('ansible.utils.ipv4', 'prefix')")], first_tunnels=tunnels(CIDRS[0], "169.254.10.8/29")),
     case("preflight, an inside CIDR outside 169.254.0.0/16", "vpn_preflight", [INVENTORY, cond("item.tunnel_inside_cidrs | map('ansible.utils.ipv4', '169.254.0.0/16')")],
@@ -235,8 +237,10 @@ CASES = [
     case("preflight, a duplicate customer gateway IP", "vpn_preflight", [PAIR_MSG, cond("_evpn_aws_infra_vpn_appliances | map(attribute='customer_gateway_ip')")], PAIR, second_ip=APPLIANCES["first"][0]),
     case("preflight, duplicate inside CIDRs across the pair", "vpn_preflight", [PAIR_MSG, cond('_cidrs | unique')], PAIR,
          second_tunnels=tunnels(CIDRS[0], "169.254.20.4/30")),
+    case("preflight, a second inside CIDR shared across the pair", "vpn_preflight", [PAIR_MSG, cond('_cidrs | unique')], PAIR,
+         second_tunnels=tunnels("169.254.20.0/30", CIDRS[1])),
     case("preflight, an existing project VPN", "vpn_preflight", EXISTS, vpns=[vpn()]),
-    case("preflight, a pending project VPN", "vpn_preflight", EXISTS, vpns=[vpn(state="pending")]),
+    *[case("preflight, a %s project VPN" % s, "vpn_preflight", EXISTS, vpns=[vpn(state=s)]) for s in ("pending", "deleting")],
     case("preflight, a failed VPN lookup", "vpn_preflight", LOOKUP, vpns=NO_AWS),
     case("handoff, one appliance", "vpn_handoff", None),
     case("handoff, a pair", "vpn_handoff", None, PAIR),
@@ -249,15 +253,21 @@ CASES = [
          cgws=[cgw(extended=4200000001)]),
     case("handoff, a numeric project name", "vpn_handoff", [PROJECT_MSG, cond("evpn_aws_project_name is string")],
          evpn_aws_project_name=123),
-    case("handoff, a project name with a wildcard", "vpn_handoff", PROJECT_MSG, evpn_aws_project_name="evpn-*"),
+    # Each would make the tag filters match other projects' resources, or none.
+    *[case("handoff, project name %r" % n, "vpn_handoff", PROJECT_MSG, evpn_aws_project_name=n) for n in ("evpn-*", "evpn-?", "evpn-poc,other", "evpn-poc\n", "")],
     case("handoff, a failed VPN lookup", "vpn_handoff", "failed in eu-west-1", vpns=NO_AWS),
     case("handoff, a missing VPN", "vpn_handoff", NAMES, PAIR, vpns=[vpn("first")]),
     case("handoff, an extra VPN", "vpn_handoff", NAMES, vpns=[vpn("first"), vpn("second")]),
+    # Its endpoints and keys may be a leftover VPN's.
+    case("handoff, two VPNs with one name", "vpn_handoff", NAMES, vpns=[vpn("first"), vpn("first")]),
     case("handoff, a VPN named for another IP", "vpn_handoff", NAMES, vpns=[vpn(name=vpn("third")["tags"]["Name"])]),
     case("handoff, a different customer gateway IP", "vpn_handoff", CGW_MSG, cgws=[cgw(ip=APPLIANCES["third"][0])]),
     case("handoff, a different customer gateway ASN", "vpn_handoff", CGW_MSG, cgws=[cgw(asn=65099)]),
+    case("handoff, the second appliance's customer gateway ASN", "vpn_handoff", CGW_MSG, PAIR, cgws=[cgw("first"), cgw("second", asn=65099)]),
     case("handoff, different tunnel inside CIDRs", "vpn_handoff", TUNNELS,
          vpns=[vpn(cidrs=["169.254.10.0/30", "169.254.11.0/30"])]),
+    case("handoff, the second appliance's tunnel inside CIDRs", "vpn_handoff", TUNNELS, PAIR,
+         vpns=[vpn("first"), vpn("second", cidrs=["169.254.20.0/30", "169.254.21.0/30"])]),
     case("handoff, a different Amazon ASN", "vpn_handoff", TUNNELS, first_aws_asn=64513),
     case("handoff, two TGWs with different ASNs", "vpn_handoff", TUNNELS, PAIR,
          vpns=[vpn("first"), vpn("second", tgw="tgw-2")], tgw={"tgw-1": 64512, "tgw-2": 64513}),
@@ -271,6 +281,7 @@ CASES = [
     case("status, no VPN", "vpn_status", [UP, "found 0 of 1"], vpns=[]),
     case("status, a failed VPN lookup", "vpn_status", [UP, "found 0 of 1"], vpns=NO_AWS),
     case("status, a missing VPN", "vpn_status", [UP, "found 1 of 2"], PAIR, vpns=[vpn("first")]),
+    case("status, a stray VPN beside a down one", "vpn_status", [UP, "found 2 of 1"], vpns=[vpn("first", status="DOWN"), vpn("third")]),
     # A stray VPN's four UP tunnels would satisfy the count alone.
     case("status, a stray VPN in place of a missing one", "vpn_status", [UP, "found 2 of 2"], PAIR,
          vpns=[vpn("first"), vpn("third")]),
@@ -280,6 +291,10 @@ CASES = [
     provision("one tunnel", BOTH, vpn=[readback(count=1)]),
     provision("a weaker cipher also allowed", [PINS, cond("item | dict2items")],
               vpn=[readback(Phase2EncryptionAlgorithms=[{"Value": "AES256-GCM-16"}, {"Value": "AES128"}])]),
+    provision("a weaker cipher also allowed on the first tunnel", [PINS, cond("item | dict2items")],
+              vpn=[readback(tunnel=0, Phase2EncryptionAlgorithms=[{"Value": "AES256-GCM-16"}, {"Value": "AES128"}])]),
+    # AWS omits an option left at its defaults, which allow SHA1 and DH group 2.
+    provision("an option AWS does not report", [PINS, cond("item | dict2items")], vpn=[readback(Phase1DHGroupNumbers=None)]),
     provision("a tunnel without an outside address", [PINS, cond("item.OutsideIpAddress")], vpn=[readback(OutsideIpAddress="")]),
     provision("a refused VTEP route", "UnauthorizedOperation", route=DENIED),
     case("teardown, slow VPN and customer gateway deletes", "teardown_vpn", None, vpns=[vpn("first"), vpn("second", state="deleting")],
