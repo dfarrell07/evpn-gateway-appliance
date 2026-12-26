@@ -36,7 +36,7 @@ Both tunnels pin the IKEv2 AES256-GCM-16/SHA2-256/DH14 profile and the lifetimes
 Each host in `onprem` gets its own customer gateway and VPN connection,
 tagged `Project: <project>` and `Name: <project>-cgw-<ip>` or `<project>-vpn-<ip>`, where
 `<ip>` is its customer gateway IP. The `onprem` group and each host's VPN inputs are required;
-preflight requires distinct customer gateway IPs and inside networks across appliances
+preflight requires distinct `evpn_bgp_ip` values, customer gateway IPs and inside networks across appliances
 (AWS requires inside networks unique per TGW). Each customer gateway uses a project-specific device name to prevent AWS deduplicating gateways across
 projects with the same IP and ASN ([CLI behavior](https://docs.aws.amazon.com/cli/latest/reference/ec2/create-customer-gateway.html)).
 Rerunning IPsec provisioning with any project VPN present fails at preflight before anything is created.

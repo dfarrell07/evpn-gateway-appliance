@@ -113,7 +113,7 @@ PAIR = ("first", "second")
 # VPN names, customer gateways, and tunnel networks and ASN. "Action failed" tells a guard's message from the same text
 # in the source excerpt that Ansible prints when a neighbouring task fails.
 INVENTORY = "to its static public IPv4 address"
-PAIR_MSG = "Define one appliance or a multihoming pair with distinct evpn_bgp_asn values"
+PAIR_MSG = "Define one appliance or a multihoming pair with distinct evpn_bgp_ip and evpn_bgp_asn values"
 EXISTS = "A project VPN already exists"
 LOOKUP = "The project VPN lookup failed in eu-west-1"
 NO_APPLIANCES = "Action failed: Define the appliances and their VPN inputs in onprem inventory"
@@ -158,6 +158,7 @@ CASES = [
     case("preflight, the reserved 169.254.169.252/30", "vpn_preflight", [INVENTORY, cond('item.tunnel_inside_cidrs | intersect(')],
          first_tunnels=tunnels(CIDRS[0], "169.254.169.252/30")),
     case("preflight, three appliances", "vpn_preflight", [PAIR_MSG, cond('_evpn_aws_infra_vpn_appliances | length <= 2')], ("first", "second", "third")),
+    case("preflight, a duplicate VTEP address", "vpn_preflight", [PAIR_MSG, cond("groups['onprem'] | map('extract', hostvars, 'evpn_bgp_ip')")], PAIR, second_vtep="10.44.44.1"),
     case("preflight, a duplicate customer gateway ASN", "vpn_preflight", [PAIR_MSG, cond("_evpn_aws_infra_vpn_appliances | map(attribute='customer_gateway_asn')")], PAIR, second_asn=65001),
     case("preflight, a duplicate customer gateway IP", "vpn_preflight", [PAIR_MSG, cond("_evpn_aws_infra_vpn_appliances | map(attribute='customer_gateway_ip')")], PAIR, second_ip=APPLIANCES["first"][0]),
     case("preflight, duplicate inside CIDRs across the pair", "vpn_preflight", [PAIR_MSG, cond('_cidrs | unique')], PAIR,
