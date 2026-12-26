@@ -19,13 +19,10 @@ Release build, from the repository root. Auth defaults to `$HOME/.docker/config.
 make appliance-image FRR_IMAGE=<frr image>@sha256:<digest>
 ```
 
-CI build. The base is `bootcImageCi` in `streams.yaml`.
+CI build, tagged `localhost/evpn-appliance-rhel10:ci`. The base is `bootcImageCi` in `streams.yaml`.
 
 ```bash
-make appliance-image \
-  APPLIANCE_TAG=localhost/evpn-appliance-rhel10:ci \
-  BOOTC_BASE=quay.io/centos-bootc/centos-bootc:stream10 \
-  FRR_IMAGE=<frr image>@sha256:<digest>
+make ci-appliance-image FRR_IMAGE=<frr image>@sha256:<digest>
 ```
 
 The release build pulls the RHEL bootc base and the node-exporter payload from `registry.redhat.io`. The CentOS base still pulls the node-exporter payload from `registry.redhat.io`.

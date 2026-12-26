@@ -377,7 +377,6 @@ Neither build mounts a secret. The appliance build pulls FRR and node-exporter a
 `FROM` stages and rebuilds each as a one-layer image from its rootfs, so their
 embedded digests differ from the source digests; the build's parent-image record
 names the sources. Make and CI choose them with build arguments; ART lists them
-in `from.builder`. `image/tools/smoke-nested.py` does not bind-mount the drop-in.
-`image/tools/verify-nested.py` runs the two Make targets and then checks the
-vfs line. A nested smoke pass does not prove `bootc install`, upgrade,
-rollback, or a virtual-machine boot.
+in `from.builder`. `image/tools/smoke-nested.py` does not bind-mount the drop-in;
+it fails unless the image's Podman uses vfs. A nested smoke pass does not prove
+`bootc install`, upgrade, rollback, or a virtual-machine boot.
