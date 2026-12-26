@@ -43,13 +43,31 @@ def main():
         for limit in ("relay-valid", "appliance-valid"):
             for address, want in (("10.44.44.5", "UNREACHABLE!"),
                                   ("10.55.55.5", "UNREACHABLE!"),
-                                  ("10.44.44.1", "distinct")):
+                                  ("10.44.44.1", "with distinct")):
                 peer["evpn_bgp_ip"] = address
                 inv.write_text(yaml.safe_dump(inventory))
                 check("per-appliance VTEP validation under --limit " + limit + ": " + address,
                       ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", limit], want)
         # Inventory checks must not need endpoints, keys, workload discovery or target access.
         fixture = root / "ansible/extensions/molecule/deploy/validation/inventory-ipsec.yml"
+        # Under --limit appliance-valid the peer's and the relay's own checks cannot refuse the pair first. The WireGuard
+        # inputs are valid for one appliance.
+        wireguard = {"evpn_transport_type": "wireguard", "evpn_wireguard_port": 51820, "evpn_wireguard_endpoint_ip": "192.0.2.20",
+                     "evpn_wireguard_tunnel_ip": "{{ '10.44.44.2/24' if 'cloud_infra' in group_names else evpn_bgp_ip ~ '/24' }}"}
+        for name, shared, host, values, want in (
+                ("a third appliance", {}, "appliance-third", {}, "Define at most two appliances in onprem"),
+                ("WireGuard", wireguard, "appliance-peer", {}, "evpn_transport_type != 'wireguard'"),
+                ("a shared ASN", {}, "appliance-peer", {"evpn_bgp_asn": 65044}, "_peer.evpn_bgp_asn | int not in"),
+                ("a peer without a stretch", {}, "appliance-peer", {"evpn_stretches": [
+                    {"vlan": 200, "name": "other", "subnet": "10.42.2.0/24", "onprem_gateway": "10.42.2.1"}]},
+                 "| symmetric_difference(hostvars[inventory_hostname].evpn_stretches")):
+            inventory = yaml.safe_load(fixture.read_text())
+            inventory["all"]["vars"].update(shared)
+            hosts = inventory["all"]["children"]["onprem"]["hosts"]
+            hosts[host] = {**hosts["appliance-peer"], **values}
+            inv.write_text(yaml.safe_dump(inventory))
+            check("appliance pair rejects " + name,
+                  ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "--limit", "appliance-valid"], want)
         inventory = yaml.safe_load(fixture.read_text())
         inventory["all"]["children"]["cloud_workload"]["hosts"] = {}
         for appliance in inventory["all"]["children"]["onprem"]["hosts"].values():

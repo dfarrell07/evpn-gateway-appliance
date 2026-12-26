@@ -233,6 +233,11 @@
     that:
       - evpn_transport_type != 'wireguard'
       - evpn_stretches | length > 0
+      # The edge's LAG sends each flow to either appliance, so a stretch that one lacks loses part of its traffic.
+      # Compare inventory values: hostvars cannot see play vars, which apply to both.
+      - >-
+        _evpn_onprem_appliance_peer.evpn_stretches is undefined or _evpn_onprem_appliance_peer.evpn_stretches
+        | symmetric_difference(hostvars[inventory_hostname].evpn_stretches | default([])) | length == 0
       - evpn_trunk_interface != _evpn_onprem_appliance_trunk_port
       - _evpn_onprem_appliance_peer.evpn_bgp_ip | default('') | ansible.utils.ipv4('address') is truthy
       - _evpn_onprem_appliance_peer.evpn_bgp_ip != evpn_bgp_ip
@@ -244,7 +249,7 @@
          (_evpn_onprem_appliance_relays | map(attribute='evpn_bgp_asn') | map('int') | list))
     fail_msg: >-
       Multihoming requires two appliances with distinct VTEP addresses and ASNs, a routed transport,
-      at least one stretch, and a physical access port.
+      the same evpn_stretches (at least one), and a physical access port.
 
 - name: Validate IPsec inventory
   when: evpn_transport_type == 'aws_vpn'

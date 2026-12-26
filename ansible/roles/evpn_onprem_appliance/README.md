@@ -162,8 +162,8 @@ against `onprem` and the relay checks against `cloud_infra`.
   lists described above. See the comment at the top of
   `templates/frr-onprem-appliance.conf.j2`.
 - One appliance in `onprem` uses single-link mode. Two appliances
-  use all-active multihoming and require an upstream LACP-capable Ethernet
-  Segment. The role creates a persistent NetworkManager bond profile.
+  use all-active multihoming and require the same `evpn_stretches` and an upstream
+  LACP-capable Ethernet Segment. The role creates a persistent NetworkManager bond profile.
 - The fixed ESI allows one multihomed appliance pair per EVPN domain. A second
   pair would advertise the same ESI.
 
