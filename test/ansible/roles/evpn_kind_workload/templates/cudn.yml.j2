@@ -21,6 +21,9 @@ spec:
       reservedSubnets:
         - {{ l2_stretch.onprem_gateway }}/32
         - {{ l2_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(evpn_onprem_appliance_sim_vm_host | default(10) | int) }}/32
+{% if l2_stretch.name == 'production' and ha_probe_subnet is defined %}
+        - {{ ha_probe_subnet }}
+{% endif %}
       infrastructureSubnets:
         - {{ l2_stretch.subnet | ansible.utils.ipaddr('network') | ansible.utils.ipmath(240) }}/28
       defaultGatewayIPs:
