@@ -1,0 +1,7 @@
+frr defaults traditional
+!
+{% for name in evpn_frr_teardown_interfaces | default([]) %}
+interface {{ name }}
+!
+{% endfor %}
+end
