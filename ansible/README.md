@@ -74,7 +74,8 @@ The machine running these playbooks needs:
 - **Python** — 3.12 is the current CI-tested controller baseline. A supported
   ansible-core/Python/AAP matrix remains to be defined. Install `boto3`/`botocore`
   for the amazon.aws modules, `awscli` for `evpn_aws_infra`'s `aws ec2` calls and
-  `netaddr` for the ansible.utils IP filters: `pip install -r requirements.txt`.
+  `netaddr` for the ansible.utils IP filters and `kubernetes` for kubernetes.core:
+  `pip install -r requirements.txt`.
 - **System** — `wireguard-tools` (the WireGuard key pair is generated on the
   control node); see `bindep.txt`.
 - **AWS** — credentials available in your environment for
