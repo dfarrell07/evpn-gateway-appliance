@@ -1,0 +1,317 @@
+---
+# The MTU controls an Internet transport needs (CORENET-7514): frames over the workload MTU are dropped, never
+# fragmented, and TCP is told the MSS that fits, so a workload that does not know the path MTU still works. Each probe
+# runs from the first simulated VM to its cloud gateway, over the real tunnel and the workload VTEP:
+#   - UDP at the budget and one byte over, DF set and DF clear (a DF-clear one is the case the kernel's DF handling
+#     alone misses: the VXLAN device fragments the outer packet instead of refusing it);
+#   - a TCP transfer, whose MSS both ends must have clamped to what fits;
+#   - the appliance's own devices: the trunk bridge and every VXLAN device carry the budget as their MTU, and the VXLAN
+#     devices set DF on the outer packet.
+# The budget is the transport's workload MTU (defaults/main.yml). Fragment counters, as in frame_budget.yml, catch
+# fragmentation anywhere along the path: a reassembly on the receiving side counts too.
+# The probes always run. With evpn_onprem_appliance_sim_mtu_controls off they only report what they measured, which is
+# how the behaviour without the controls was recorded; on, any missing control fails the play.
+- name: "HEALTH [onprem-sim]: the MTU controls hold"
+  run_once: true
+  when: evpn_transport_type | default('wireguard') != 'direct-connect'
+  vars:
+    _budget: "{{ evpn_onprem_appliance_sim_mtu_budget | int }}"
+    _edge: "{{ groups.get('edge_hosts', []) | first | default(inventory_hostname) }}"
+    _workload: "{{ groups['cloud_workload'] | first }}"
+    _vm: "{{ evpn_stretches | first }}"
+    _dst: "{{ evpn_test_workload_gateway_ips[_vm.name] }}"
+    _probe: /var/tmp/ega-mtu-probe.py
+    _fabric: >-
+      {{ groups['onprem'] + groups.get('cloud_infra', []) + groups.get('cloud_workload', []) }}
+    _count_fragments:
+      - python3
+      - -c
+      - >-
+        k, v = [line.split()[1:] for line in open("/proc/net/snmp") if line.startswith("Ip:")];
+        s = dict(zip(k, v)); print(s["FragCreates"], s["ReasmReqds"], s["FragFails"])
+    # DF clear first: an oversized DF-set datagram can teach the VM a smaller path MTU (a router on the path answers
+    # with ICMP; a bridge cannot), and a VM that knows the path MTU fragments its own DF-clear datagrams to fit.
+    _udp_cases:
+      - {port: 5702, df: clear}
+      - {port: 5701, df: set}
+  block:
+    - name: Install the probe helper
+      delegate_to: "{{ item }}"
+      ansible.builtin.copy:
+        src: mtu_probe.py
+        dest: "{{ _probe }}"
+        mode: "0755"
+      loop: "{{ [_edge, _workload] | unique }}"
+
+    # The outer packets' DF bit on the wire: a count of the VXLAN packets each appliance sends with and without it, from
+    # a table of its own that is removed again below. A device that reports DF set but sends without it fails here. Only
+    # with the controls on: an appliance image of the safe mode may not carry nft. The counters match IPv4 outer packets,
+    # which is what the labs' underlay is.
+    - name: Count the appliances' outer VXLAN packets by DF bit
+      when: evpn_onprem_appliance_sim_mtu_controls | bool
+      delegate_to: "{{ item }}"
+      ansible.builtin.command: nft -f -
+      args:
+        stdin: |
+          table ip ega_dfprobe
+          delete table ip ega_dfprobe
+          table ip ega_dfprobe {
+            counter df { }
+            counter nodf { }
+            chain out {
+              type filter hook output priority 0; policy accept;
+              udp dport 4789 ip frag-off & 0x4000 != 0 counter name "df"
+              udp dport 4789 ip frag-off & 0x4000 == 0 counter name "nodf"
+            }
+          }
+      changed_when: false
+      loop: "{{ groups['onprem'] }}"
+
+    - name: Count IPv4 fragments before the TCP transfer
+      delegate_to: "{{ item }}"
+      ansible.builtin.command:
+        argv: "{{ _count_fragments }}"
+      changed_when: false
+      loop: "{{ _fabric }}"
+      register: _frags_0
+
+    # A path MTU the VM has already learned makes its TCP stack pick a small MSS by itself: the clamp is for the
+    # connection that comes first, so forget what earlier probes taught it and run TCP before any oversized UDP.
+    - name: Forget the path MTUs the simulated VM has learned
+      delegate_to: "{{ _edge }}"
+      ansible.builtin.command: ip netns exec vm-{{ _vm.name }} ip route flush cache
+      changed_when: false
+
+    - name: Serve a TCP transfer on the workload side
+      delegate_to: "{{ _workload }}"
+      ansible.builtin.command: python3 {{ _probe }} tcp-serve --bind {{ _dst }} --port 5703 --seconds 15
+      async: 30
+      poll: 0
+      changed_when: false
+      register: _tcp_server
+
+    - name: Let the server bind
+      ansible.builtin.wait_for:
+        timeout: 1
+      delegate_to: localhost
+      become: false
+
+    - name: Send 200000 bytes over TCP from the simulated VM
+      delegate_to: "{{ _edge }}"
+      ansible.builtin.command: >-
+        ip netns exec vm-{{ _vm.name }} python3 {{ _probe }} tcp-send --dst {{ _dst }} --port 5703 --bytes 200000
+      changed_when: false
+      register: _tcp_client
+
+    - name: Collect what the TCP server saw
+      delegate_to: "{{ _workload }}"
+      ansible.builtin.async_status:
+        jid: "{{ _tcp_server.ansible_job_id }}"
+      register: _tcp_served
+      until: _tcp_served.finished
+      retries: 20
+      delay: 1
+
+    - name: Count IPv4 fragments after the TCP transfer
+      delegate_to: "{{ item }}"
+      ansible.builtin.command:
+        argv: "{{ _count_fragments }}"
+      changed_when: false
+      loop: "{{ _fabric }}"
+      register: _frags_1
+
+    - name: Forget the path MTUs again before the UDP probes
+      delegate_to: "{{ _edge }}"
+      ansible.builtin.command: ip netns exec vm-{{ _vm.name }} ip route flush cache
+      changed_when: false
+
+    - name: Count the simulated VM's own fragments before the UDP probes
+      delegate_to: "{{ _edge }}"
+      ansible.builtin.command:
+        argv: "{{ ['ip', 'netns', 'exec', 'vm-' ~ _vm.name] + _count_fragments }}"
+      changed_when: false
+      register: _vm_frags_1
+
+    - name: Listen for the UDP probes on the workload side
+      delegate_to: "{{ _workload }}"
+      ansible.builtin.command: python3 {{ _probe }} udp-listen --bind {{ _dst }} --port {{ item.port }} --seconds 8
+      async: 30
+      poll: 0
+      changed_when: false
+      loop: "{{ _udp_cases }}"
+      register: _udp_listeners
+
+    - name: Let the listeners bind
+      ansible.builtin.wait_for:
+        timeout: 1
+      delegate_to: localhost
+      become: false
+
+    # Each datagram is sent whole by the VM (its own MTU is 1500), so a missing datagram was dropped on the path and
+    # not refused by the sender: the helper reports a send the VM itself refused (EMSGSIZE).
+    - name: Send the UDP probes from the simulated VM
+      delegate_to: "{{ _edge }}"
+      ansible.builtin.command: >-
+        ip netns exec vm-{{ _vm.name }} python3 {{ _probe }} udp-send --dst {{ _dst }} --port {{ item.port }}
+        --df {{ item.df }} --ip-bytes {{ _budget }} {{ _budget | int + 1 }}
+      changed_when: false
+      loop: "{{ _udp_cases }}"
+      register: _udp_sent
+
+    - name: Require every UDP probe to have left the simulated VM
+      ansible.builtin.assert:
+        that:
+          - (item.stdout | from_json).sends | length == 2
+          - (item.stdout | from_json).sends | map(attribute='sent') | min
+        fail_msg: >-
+          The simulated VM refused to send ({{ item.item.df }} DF, {{ item.stdout }}), so the transport was not probed.
+        quiet: true
+      loop: "{{ _udp_sent.results }}"
+      loop_control:
+        label: "{{ item.item.df }}"
+
+    - name: Collect what the listeners received
+      delegate_to: "{{ _workload }}"
+      ansible.builtin.async_status:
+        jid: "{{ item.ansible_job_id }}"
+      register: _udp_received
+      until: _udp_received.finished
+      retries: 20
+      delay: 1
+      loop: "{{ _udp_listeners.results }}"
+
+    - name: Count the simulated VM's own fragments after the UDP probes
+      delegate_to: "{{ _edge }}"
+      ansible.builtin.command:
+        argv: "{{ ['ip', 'netns', 'exec', 'vm-' ~ _vm.name] + _count_fragments }}"
+      changed_when: false
+      register: _vm_frags_2
+
+    - name: Count IPv4 fragments after the UDP probes
+      delegate_to: "{{ item }}"
+      ansible.builtin.command:
+        argv: "{{ _count_fragments }}"
+      changed_when: false
+      loop: "{{ _fabric }}"
+      register: _frags_2
+
+    - name: Read the appliances' outer VXLAN packet counts
+      when: evpn_onprem_appliance_sim_mtu_controls | bool
+      delegate_to: "{{ item }}"
+      ansible.builtin.command: nft list counters table ip ega_dfprobe
+      changed_when: false
+      loop: "{{ groups['onprem'] }}"
+      register: _outer_df
+
+    - name: Read the appliances' devices
+      delegate_to: "{{ item }}"
+      ansible.builtin.command: ip -j -d link show
+      changed_when: false
+      loop: "{{ groups['onprem'] }}"
+      register: _links
+
+    - name: Compare what was measured with what the controls promise
+      vars:
+        # 20 bytes of IPv4 and 20 of TCP header leave the MSS. The kernel reports it less the 12 bytes of timestamp
+        # option when timestamps are on, which they are by default.
+        _mss: "{{ _budget | int - 40 }}"
+        _udp: >-
+          {{ dict(_udp_cases | map(attribute='df') | zip(_udp_received.results | map(attribute='stdout') | map('from_json')
+          | map(attribute='received_ip_bytes'))) }}
+        _tcp_srv: "{{ _tcp_served.stdout | from_json }}"
+        _tcp_cli: "{{ _tcp_client.stdout | from_json }}"
+        _fr0: "{{ _frags_0.results | map(attribute='stdout') | list }}"
+        _fr1: "{{ _frags_1.results | map(attribute='stdout') | list }}"
+        _fr2: "{{ _frags_2.results | map(attribute='stdout') | list }}"
+      ansible.builtin.set_fact:
+        _evpn_mtu_findings: >-
+          {%- set out = [] -%}
+          {%- for df in ['set', 'clear'] -%}
+          {%- if _budget | int not in _udp[df] -%}
+          {%- set _ = out.append('a DF-' ~ df ~ ' UDP datagram of ' ~ _budget ~ ' bytes (the budget) did not arrive') -%}
+          {%- endif -%}
+          {%- if (_budget | int + 1) in _udp[df] -%}
+          {%- set _ = out.append('a DF-' ~ df ~ ' UDP datagram one byte over the budget (' ~ (_budget | int + 1) ~ ') arrived') -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- if _vm_frags_1.stdout != _vm_frags_2.stdout -%}
+          {%- set _ = out.append('the simulated VM fragmented its own datagram, so it was not the transport that was probed (' ~ _vm_frags_1.stdout ~ ' then ' ~ _vm_frags_2.stdout ~ ')') -%}
+          {%- endif -%}
+          {%- if _fr1 != _fr2 -%}
+          {%- set _ = out.append('the UDP probes moved the IPv4 fragmentation counters (fragments created, reassemblies requested, fragmentation failures per host: ' ~ _fr1 ~ ' then ' ~ _fr2 ~ ')') -%}
+          {%- endif -%}
+          {%- for side, mss in {'client': _tcp_cli.mss | default(0), 'server': _tcp_srv.mss | default(0)}.items() -%}
+          {%- if not (_mss | int - 12 <= mss | int <= _mss | int) -%}
+          {%- set _ = out.append('the TCP ' ~ side ~ ' settled on MSS ' ~ mss ~ ', not ' ~ _mss ~ ' (' ~ (_mss | int - 12) ~ ' with timestamps)') -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- if _tcp_srv.received_bytes | default(0) != 200000 -%}
+          {%- set _ = out.append('the TCP server received ' ~ _tcp_srv.received_bytes | default(0) ~ ' of 200000 bytes') -%}
+          {%- endif -%}
+          {%- if _fr0 != _fr1 -%}
+          {%- set _ = out.append('the TCP transfer moved the IPv4 fragmentation counters (' ~ _fr0 ~ ' then ' ~ _fr1 ~ ')') -%}
+          {%- endif -%}
+          {%- set sent = namespace(df=0, nodf=0) -%}
+          {%- for res in _outer_df.results | rejectattr('skipped', 'defined') -%}
+          {%- set sent.df = sent.df + (res.stdout | regex_search('counter df \\{[^}]*packets (\\d+)', '\\1') | first | int) -%}
+          {%- set sent.nodf = sent.nodf + (res.stdout | regex_search('counter nodf \\{[^}]*packets (\\d+)', '\\1') | first | int) -%}
+          {%- endfor -%}
+          {%- if evpn_onprem_appliance_sim_mtu_controls | bool and (sent.nodf > 0 or sent.df == 0) -%}
+          {%- set _ = out.append('the appliances sent ' ~ sent.nodf ~ ' VXLAN packets without DF set and ' ~ sent.df ~ ' with it (every outer packet needs it)') -%}
+          {%- endif -%}
+          {%- for res in _links.results -%}
+          {%- if not (res.stdout | from_json | selectattr('ifname', 'eq', 'trunk-br') | list) or not (res.stdout | from_json | selectattr('linkinfo.info_kind', 'defined') | selectattr('linkinfo.info_kind', 'eq', 'vxlan') | list) -%}
+          {%- set _ = out.append(res.item ~ ' has no trunk-br or no VXLAN device to check') -%}
+          {%- endif -%}
+          {%- for link in res.stdout | from_json -%}
+          {%- set kind = (link.linkinfo | default({})).info_kind | default('') -%}
+          {%- if link.ifname == 'trunk-br' or link.ifname.startswith('trunk.') or kind == 'vxlan' -%}
+          {%- if link.mtu != _budget | int -%}
+          {%- set _ = out.append(res.item ~ ' ' ~ link.ifname ~ ' has MTU ' ~ link.mtu ~ ', not ' ~ _budget) -%}
+          {%- endif -%}
+          {%- endif -%}
+          {%- if kind == 'vxlan' and (link.linkinfo.info_data | default({})).df | default('unset') != 'set' -%}
+          {%- set _ = out.append(res.item ~ ' ' ~ link.ifname ~ ' does not set DF on the outer packet') -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {%- endfor -%}
+          {{ out | to_json }}
+        _evpn_mtu_measured:
+          budget: "{{ _budget }}"
+          udp_received_ip_bytes: "{{ _udp }}"
+          tcp_client: "{{ _tcp_cli }}"
+          tcp_server: "{{ _tcp_srv }}"
+          fragment_counters_before_tcp: "{{ _fr0 }}"
+          fragment_counters_after_tcp: "{{ _fr1 }}"
+          fragment_counters_after_udp: "{{ _fr2 }}"
+
+    - name: Report the MTU controls' findings
+      ansible.builtin.debug:
+        msg:
+          controls_required: "{{ evpn_onprem_appliance_sim_mtu_controls | bool }}"
+          findings: "{{ _evpn_mtu_findings | from_json if _evpn_mtu_findings is string else _evpn_mtu_findings }}"
+          measured: "{{ _evpn_mtu_measured }}"
+
+    - name: Require the MTU controls
+      when: evpn_onprem_appliance_sim_mtu_controls | bool
+      ansible.builtin.assert:
+        that: (_evpn_mtu_findings | from_json if _evpn_mtu_findings is string else _evpn_mtu_findings) | length == 0
+        fail_msg: >-
+          A missing MTU control: {{ _evpn_mtu_findings }}
+
+  always:
+    - name: Remove the probe helper
+      delegate_to: "{{ item }}"
+      ansible.builtin.file:
+        path: "{{ _probe }}"
+        state: absent
+      loop: "{{ [_edge, _workload] | unique }}"
+
+    - name: Remove the outer packet counters
+      when: evpn_onprem_appliance_sim_mtu_controls | bool
+      delegate_to: "{{ item }}"
+      ansible.builtin.command: nft delete table ip ega_dfprobe
+      register: _dfprobe_removed
+      changed_when: false
+      failed_when: _dfprobe_removed.rc != 0 and 'No such file or directory' not in _dfprobe_removed.stderr
+      loop: "{{ groups['onprem'] }}"
