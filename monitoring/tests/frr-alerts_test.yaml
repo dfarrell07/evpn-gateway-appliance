@@ -177,7 +177,7 @@ tests:
               summary: No remote VTEPs on edge-a for VNI 10100
               runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnvninoremotevteps
               netobserv_io_network_health: '{}'
-              description: 'frr/edge-a: L2 VNI 10100 in VRF blue has zero known remote VTEPs for 15m.'
+              description: 'frr/edge-a: L2 VNI 10100 in VRF blue has no known remote VTEP other than the VNI''s other scraped VTEPs for 15m.'
     promql_expr_test:
       - expr: ALERTS{alertstate="firing"}
         eval_time: 18m
@@ -596,4 +596,83 @@ tests:
             value: 1
       - expr: ALERTS{alertname="EGABfdPeerFlapping",instance="df"}
         eval_time: 25m
+        exp_samples: []
+  # On a pair each appliance counts its peer as a remote VTEP of the VNI (the appliances import
+  # each other's route targets), so a pair cut off from the cloud side still reports one remote
+  # VTEP. The alert compares the count with the other VTEPs this Prometheus scrapes for the VNI.
+  - name: A pair that lost every VTEP but its peer fires on both appliances
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x5 1+0x25
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x5 1+0x25
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{instance="appliance-a"}'
+            value: 1
+          - labels: '{instance="appliance-b"}'
+            value: 1
+  - name: Healthy pairs and standalone appliances do not fire
+    input_series:
+      # A pair that also sees the cloud side.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x30
+      # A standalone appliance that sees the cloud side.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="solo",vni="10200",vrf="blue"}
+        values: 1+0x30
+      # Two appliances that carry different VNIs do not count as each other's peers.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="split-a",vni="10300",vrf="blue"}
+        values: 1+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="split-b",vni="10400",vrf="blue"}
+        values: 1+0x30
+    promql_expr_test:
+      - expr: ALERTS{alertname="EGAEvpnVniNoRemoteVteps"}
+        eval_time: 28m
+        exp_samples: []
+  - name: A standalone appliance and a pair with a vanished peer still fire at zero
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="solo",vni="10200",vrf="blue"}
+        values: 1+0x5 0+0x25
+      # The peer's series vanishes (its scrape went stale), and the survivor loses its VTEPs.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x5 0+0x25
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x5 stale
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{instance="appliance-a"}'
+            value: 1
+          - labels: '{instance="solo"}'
+            value: 1
+  - name: Only the pair member that lost the cloud side fires
+    input_series:
+      # appliance-b's sessions to the cloud side fail, appliance-a still sees the cloud VTEP.
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 2+0x5 1+0x25
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 2+0x5 0+0x25
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - labels: '{instance="appliance-b"}'
+            value: 1
+  - name: Two series of one VNI on one appliance do not count as a second VTEP
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 1+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="red"}
+        values: 1+0x30
+    promql_expr_test:
+      - expr: ALERTS{alertname="EGAEvpnVniNoRemoteVteps"}
+        eval_time: 28m
         exp_samples: []
