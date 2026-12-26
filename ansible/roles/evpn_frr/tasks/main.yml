@@ -43,6 +43,23 @@
   delay: 1
   changed_when: false
 
+# frr-reload only removes interface lines (such as EVPN multihoming) when the
+# desired file names the interface, so teardown lists the configured ones.
+- name: Read the running FRR configuration
+  ansible.builtin.command:
+    argv: [podman, exec, frr, vtysh, -c, show running-config]
+  register: _evpn_frr_running
+  changed_when: false
+  check_mode: false
+  # In check mode the service is not started, so the query may fail; the dry run then lists no interfaces.
+  failed_when: _evpn_frr_running.rc != 0 and not ansible_check_mode
+  when: evpn_frr_clear_interfaces | default(false)
+
+- name: List the interfaces that carry FRR configuration
+  ansible.builtin.set_fact:
+    evpn_frr_teardown_interfaces: "{{ (_evpn_frr_running.stdout | default('')) | regex_findall('(?m)^interface (\\S+(?: vrf \\S+)?)\\s*$') | unique }}"
+  when: evpn_frr_clear_interfaces | default(false)
+
 - name: Render the desired FRR configuration
   ansible.builtin.template:
     src: "{{ [ansible_parent_role_paths[0] | default(role_path), 'templates', evpn_frr_config_template] | path_join }}"
