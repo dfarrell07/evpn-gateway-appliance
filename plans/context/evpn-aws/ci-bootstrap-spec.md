@@ -247,9 +247,8 @@ explain the native entry point. Keep fixtures with the selected scenario and any
 glue in the [source budget](ci-source.md#custom-code-budget).
 
 Reuse reviewed product health assertions across role, topology, boot and upgrade tests.
-The merged
-[`evpn_health_check` role](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/roles/evpn_health_check/tasks/main.yml)
-and [health playbook](https://github.com/openshift/evpn-gateway-appliance/blob/31cfdbb94c680a5107d8fc5ccd246a30b25860f6/ansible/playbooks/health-check.yml)
+The relay and appliance roles' `health_check` entry points, which the
+[health playbook](../../../ansible/playbooks/health_check.yml) calls,
 already define Ansible assertions, conditional on inventory groups; they are not yet
 qualified product behavior. Each lane must prove its expected assertions ran; an omitted
 host group or skipped topology branch is not health evidence. A single-host boot lane cannot

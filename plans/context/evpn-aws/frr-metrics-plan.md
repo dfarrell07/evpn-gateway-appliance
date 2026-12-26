@@ -7,9 +7,9 @@ and alerts. Refreshed 2026-11-25; [details](frr-metrics-details.md) hold source 
 
 | 7504 criterion | Delivered by |
 | --- | --- |
-| 1. Replace the legacy FRR exporter with the frr-k8s metrics binary | Chunk A (EGA #53) |
+| 1. Replace the legacy FRR exporter with the frr-k8s metrics binary | Chunk A (EGA #53, merged 2026-12-03), on an FRR image that carries openshift/frr#149 |
 | 2. Expose required EVPN metrics in the frr-k8s metrics binary | frr-k8s #528 (merged); DF and Ethernet-segment metrics: CORENET-7502 per Jira (chunk E) |
-| 3. Appliance, VLAN and tunnel status views | EGA #44 (interfaces, AWS VPN tunnel state); the 7504 description moves appliance-side per-tunnel IPsec status to CORENET-7500, whose criteria don't include it; proposed, pending the Jira edit: its own optional story ([review](https://github.com/openshift/evpn-gateway-appliance/pull/45#discussion_r4694118382)). #44's dashboard does not match the `ipsecN` devices open [#52](https://github.com/openshift/evpn-gateway-appliance/pull/52) adds; a 7504 follow-up adds them once #52 merges |
+| 3. Appliance, VLAN and tunnel status views | EGA #44 (interfaces, AWS VPN tunnel state); the 7504 description moves appliance-side per-tunnel IPsec status to CORENET-7500, whose criteria don't include it; proposed, pending the Jira edit: its own optional story ([review](https://github.com/openshift/evpn-gateway-appliance/pull/45#discussion_r4694118382)). #44's dashboard does not match the `ipsecN` devices [#52](https://github.com/openshift/evpn-gateway-appliance/pull/52) added (merged 2026-12-10); a 7504 follow-up still has to add them |
 | 4. BGP sessions, prefix counts and route churn | #528 (per-family prefixes, merged) and EGA #44 (sessions, prefixes, churn) |
 | 5. VNI and MAC learning behavior | #528 (VNI series, merged) and EGA #44 (learning) |
 | 6. DX, VPN, BFD, latency and bandwidth health | EGA #44 (BFD, interface bandwidth, DX and VPN state and throughput) and [#48](https://github.com/openshift/evpn-gateway-appliance/pull/48) (RTT to one overlay target, which no alert reads; AWS publishes no DX or VPN latency metric) |
@@ -69,8 +69,8 @@ E is CORENET-7502's per Jira (S: days; M: one to three weeks).
 ### E. Ethernet segment and DF (M)
 
 The [CORENET-7504](https://redhat.atlassian.net/browse/CORENET-7504) description (2026-11-17) moves this to CORENET-7502, which delivers EVPN multihoming
-([networking spec](networking-spec.md) item 6) and proposes Ethernet segment configuration in open
-[#43](https://github.com/openshift/evpn-gateway-appliance/pull/43); 7502's criteria do not include it and 7502 has not accepted it. Proposed, pending the Jira edit: a new
+([networking spec](networking-spec.md) item 6) and configures Ethernet segments since
+[#43](https://github.com/openshift/evpn-gateway-appliance/pull/43) (merged 2026-12-03); 7502's criteria do not include it and 7502 has not accepted it. Proposed, pending the Jira edit: a new
 multihoming observability story, which needs 7502's Ethernet segments, takes it ([review](https://github.com/openshift/evpn-gateway-appliance/pull/45#discussion_r4694286753)).
 The proposed source is EGA's own: frr-k8s generates no Ethernet segments, and its maintainer said a
 standalone implementation might make sense for metrics frr-k8s can't produce

@@ -53,7 +53,7 @@ under the rule above. Reviewer identity alone does not supply that owner.
 | Azure and GCP implementations are out of scope for this epic | CORENET-7498 scope |
 | FRR and `frr-metrics` come from the Red Hat–built `frr-rhel9` image ([option A](pipeline-spec.md#runtime-payload-corenet-7505); the review wrote "openshift/frr image", read here as the image built from `openshift/frr`), and `frr-metrics` must be changed to need no Kubernetes cluster and to export EVPN metrics (decision 10, in part) | Review of pull request #2 by the Networking maintainers, 2026-10-01 (comment by `jcaamano`) |
 | A Direct Connect gateway attached to a TGW uses a transit VIF, not a private VIF (7501's "private VIF" is read that way) | Same review |
-| The collection's namespace and name are `network.evpn_gateway` (7499 also uses this name as of 2026-11-02); the collection's issue tracker is to move to a Jira project not yet chosen, recorded in its README | Review comments on pull request #3, 2026-10-02 (`jcaamano`) |
+| The collection's namespace and name are `network.evpn_gateway` (7499 also uses this name as of 2026-11-02); its bugs go to OCPBUGS, component `Networking / evpn-gateway-appliance` | Review comments on pull request #3, 2026-10-02 (`jcaamano`); the project in [#54](https://github.com/openshift/evpn-gateway-appliance/pull/54#discussion_r4643220111) |
 | Source CI runs as Prow tests that call scripts or Make targets, with no test logic in the test definition; GitHub Actions is not assumed | Review comment on pull request #3, 2026-10-02 (`jcaamano`) |
 | 7504's VNI/MAC views and 7505's "approved upstream" images follow decision 10 | Same review |
 | The emulated CORENET-7508 integration lane is containerlab + a test execution environment running the collection's `deploy.yml` + pytest/testinfra/vtysh JSON, behind a runner-agnostic `test/e2e/run.sh` (kind/real OVN-K reserved for later OCP interop lanes); distinct from the still-open AWS/lab test backend (decision 11) | `test/e2e/` lane in the CORENET-7508 PR; **accountable decision owner and date pending — TODO confirm** |
@@ -172,8 +172,8 @@ item for decisions 7, 8 and 13 to `@knobunc`.
   rootful MPC hosts. *Owner: Engineering / Konflux platform.*
 - **Payload.** The 2026-10-01 review directs FRR and `frr-metrics` to [option
   A](pipeline-spec.md#runtime-payload-corenet-7505), the Red Hat–built `frr-rhel9` image
-  (2026-10-01). Merged #6 embeds the OCP 4.22 image under `frr-container.service`,
-  leaving its metrics unit unused; #16 is closed ([source audit](source-audit.md)). #53 runs
+  (2026-10-01). Merged #6 embeds the OCP 4.22 image under `frr-container.service`;
+  #16 is closed ([source audit](source-audit.md)). #53 (merged 2026-12-03) runs
   `frr-metrics` confined with FRR's SELinux label by joining its IPC namespace, not with
   `label=disable` ([runtime shape](frr-metrics-details.md#runtime-shape-of-frr-metrics)).
   Merged source does not approve the payload. Record owner/date approval

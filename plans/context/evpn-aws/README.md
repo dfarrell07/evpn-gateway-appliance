@@ -4,20 +4,18 @@ EVPN Gateway Appliance (EGA) enables the use of EVPN with OpenShift in public cl
 
 This directory is the CI/CD, release-engineering and delivery plan for EGA: how the
 appliance image, its disk images and AMI, and the Ansible collection are built, tested,
-published and supported. It is not the product design (the prototype's own `docs/` hold
-that; [#17](https://github.com/openshift/evpn-gateway-appliance/pull/17) proposes importing its
-design document) and it makes no support promise.
+published and supported. It is not the product design, which is
+[`docs/design.md`](../../../docs/design.md), and it makes no support promise.
 
 **Status: proposed delivery design.** The Networking maintainers reviewed the artifact graph
 on 2026-10-01 and recorded a payload direction; accountable decision owners, release responsibilities
 and support remain open
 ([decisions](kickoff-decisions.md#already-settled), [source confidence](source-evidence.md#scope-and-confidence)).
 
-Source CI, rechecked 2026-10-16: Prow's `verify` runs planning, public-safety, YAML,
-Markdown and Ansible collection checks in the PR-built `Dockerfile.ci` image
-([current state](ci-source.md#where-things-stand)). Markdown lint
-[#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) has merged; the
-[source-CI queue](ci-source.md#queue) tracks the open Ruff, ShellCheck and Hadolint PRs.
+Source CI: Prow's `verify` runs planning, public-safety, YAML, Markdown, Python, shell,
+Dockerfile, Ansible collection and monitoring checks in the PR-built `Dockerfile.ci` image
+([current state](ci-source.md#where-things-stand)); the [source-CI queue](ci-source.md#queue)
+tracks what is left.
 
 These documents define implementation work and acceptance evidence; they do not establish
 product support, assigned ownership or a completed release.
@@ -87,7 +85,7 @@ parallel. Record accepted decisions in the decision list.
 | [BIB and delivery](bib-configuration-spec.md) | Disk task wiring, AWS tests and customer publication |
 | [Source findings](source-audit.md) | Public-import blockers and open defects at the inspected prototype revision |
 | [Ansible validated content](ansible-validated-content-plan.md) | Checklist gaps for the `network.evpn_gateway` validated-content candidacy and the fixes |
-| [Ansible inventory schema](ansible-inventory-schema.md) | Target scope/new-name/prototype-name mapping, concise rationale and compact example inventory; not implemented |
+| [Ansible inventory schema](ansible-inventory-schema.md) | Every inventory variable, its scope and prototype name, rationale and an example inventory; the collection uses these names since #85 |
 | [Networking handoff](networking-spec.md) | Source gaps and interfaces to networking/QE qualification |
 | [FRR metrics and observability](frr-metrics-plan.md) | CORENET-7504 exporter choice, status, implementation chunks and asks; [details](frr-metrics-details.md) hold the evidence behind it |
 | [Site-to-Site VPN](site-to-site-vpn-plan.md) | CORENET-7500 transport plan, owner questions and implementation sequence |

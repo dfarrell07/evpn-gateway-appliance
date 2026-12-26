@@ -7,16 +7,13 @@ release lanes are [later CI](ci-bootstrap-spec.md#later-sequence).
 
 ## Where things stand
 
-Rechecked on 2026-10-16 against main `7d7b39c`, after collection
-[#7](https://github.com/openshift/evpn-gateway-appliance/pull/7) and Markdown lint
-[#15](https://github.com/openshift/evpn-gateway-appliance/pull/15) merged.
+Rechecked on 2026-12-26 against main `c9185f88`.
 
 | Piece | State |
 | --- | --- |
-| Gate | Prow runs `make verify OFFLINE=1`; `verify: check`. `check` runs `check-corpus` (`tools/check-all.sh`: planning links and anchors; revision pins only without `OFFLINE`), `check-public` (public-safety scan), `check-yaml`, `check-markdown` and `check-ansible` (collection lint, playbook syntax, build with tarball allowlist, clean install, Builder introspection and role discovery) |
+| Gate | Prow runs `make verify OFFLINE=1`; `verify: check`. `check` runs `check-corpus` (`tools/check-all.sh`: planning links and anchors; revision pins only without `OFFLINE`), `check-public` (public-safety scan), `check-yaml`, `check-markdown`, `check-python` (Ruff and `test/unit`), `check-shell` (ShellCheck), `check-dockerfiles` (Hadolint), `check-ansible` (collection lint, playbook syntax, build with tarball allowlist, clean install, Builder introspection, role discovery, IPsec and preflight cases, and `ansible-test sanity` in the CI image) and `check-monitoring` (rules, dashboards and their tests) |
 | Runner | The merged [release config](https://github.com/openshift/release/blob/fbf3035dcf9869169a86a3658d74085119487570/ci-operator/config/openshift/evpn-gateway-appliance/openshift-evpn-gateway-appliance-main.yaml) builds `ansible-test-runner` from the PR's `Dockerfile.ci`, overriding its base image, and reports required `ci/prow/images` and `ci/prow/verify` (since [release#86670](https://github.com/openshift/release/pull/86670), 2026-10-13) |
-| Tools | `Dockerfile.ci` pins ansible-core, ansible-lint, yamllint, ansible-builder and the four Galaxy dependencies, installs markdownlint-cli2 from `ci/markdownlint/package-lock.json`, and installs Git from the base repositories. Local `make` builds and runs the same image; `USE_IMAGE=0` uses host tools. `Dockerfile.root` is unused (#13 removes it); do not pin tools there |
-| Open | Ruff [#18](https://github.com/openshift/evpn-gateway-appliance/pull/18), ShellCheck [#19](https://github.com/openshift/evpn-gateway-appliance/pull/19) and Hadolint [#20](https://github.com/openshift/evpn-gateway-appliance/pull/20) (drafts), image sources [#16](https://github.com/openshift/evpn-gateway-appliance/pull/16) (opened 2026-10-15; [#6](https://github.com/openshift/evpn-gateway-appliance/pull/6) is on hold), `Dockerfile.root` removal [#13](https://github.com/openshift/evpn-gateway-appliance/pull/13) |
+| Tools | `Dockerfile.ci` pins the Python lint tools, promtool and the Galaxy dependencies, installs markdownlint-cli2 from `ci/markdownlint/package-lock.json`, and installs Git from the base repositories. Local `make` builds and runs the same image; `USE_IMAGE=0` uses host tools |
 
 Known limits of the current checks:
 
@@ -65,21 +62,17 @@ privilege or scheduling reason.
 
 ## Queue
 
-Each row is independent; take whichever has ready inputs.
+The standard linters are all in `verify`; this is what remains.
 
 | Check | Inputs | Notes |
 | --- | --- | --- |
-| Python and shell: Ruff, ShellCheck | Git-tracked and new unignored `*.py`, `*.sh` | Draft [#18](https://github.com/openshift/evpn-gateway-appliance/pull/18) and [#19](https://github.com/openshift/evpn-gateway-appliance/pull/19); basic rule sets (Ruff `E4,E7,E9,F`) |
-| Dockerfile: hadolint | Git-tracked and new unignored `Dockerfile*` and `Containerfile*` | [#20](https://github.com/openshift/evpn-gateway-appliance/pull/20) pins Hadolint 2.15.1 via `hadolint-py`, fixes DL3059/SC2155 and records reviewed exceptions for DL3007/DL3041 in `Dockerfile.ci` and DL3041 in `image/rhel10/Containerfile`. Lint does not replace the native image build |
-| Ansible lint findings | `ansible/` | Main runs the `production` profile with no skips. Validated-content work: [plan](ansible-validated-content-plan.md) |
 | Role-discovery smoke | `check-ansible-install` | Set `ANSIBLE_COLLECTIONS_SCAN_SYS_PATH=false` for `ansible-doc` so a collection on the Python path cannot satisfy the role count ([tool notes](#tool-notes)) |
 
-Later work belongs to [later CI](ci-bootstrap-spec.md#later-sequence): a native image build
-of the image sources (#16 proposes one, with a nested CI derivative), and Molecule role scenarios (pin Molecule in `Dockerfile.ci`; start with one
-role's controller-only negative cases, [test placement](ci-bootstrap-spec.md#test-placement)).
+Later work belongs to [later CI](ci-bootstrap-spec.md#later-sequence), including Molecule
+scenarios for the roles that have none ([test placement](ci-bootstrap-spec.md#test-placement)).
 
-Finding, 2026-10-22. `make nested-ci-appliance-image` builds that derivative on the host.
-The record is
+Finding, 2026-10-22. `make nested-ci-appliance-image` builds a nested CI derivative of the
+appliance image on the host. The record is
 [Finding 2026-10-22 nested CI vfs image](containerfile-refactor-spec.md#finding-2026-10-22-nested-ci-vfs-image).
 
 `ansible-test sanity` is the standard collection check for publication. The CI image primes
