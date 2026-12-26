@@ -1,0 +1,73 @@
+rule_files:
+  - ../rules/frr-alerts.yaml
+evaluation_interval: 15s
+# What a person gets paged for during planned work. A restart of FRR that reconverges within a minute pages
+# nobody; a reboot, or a restart that takes longer to reconverge, pages as the runbook's silence paragraph says.
+# Series are scraped every 15s; `stale` is what Prometheus writes for a target that stops answering.
+tests:
+  - name: An FRR restart that reconverges in under a minute pages nobody
+    interval: 15s
+    input_series:
+      - series: up{job="frr",instance="edge-a"}
+        values: 1+0x7 0 0 1+0x90
+      - series: frrk8s_scrape_success{job="frr",instance="edge-a",collector="bgp"}
+        values: 1+0x7 stale stale 1+0x90
+      - series: frrk8s_scrape_success{job="frr",instance="edge-a",collector="bfd"}
+        values: 1+0x7 stale stale 1+0x90
+      - series: frrk8s_scrape_success{job="frr",instance="edge-a",collector="evpn"}
+        values: 1+0x7 stale stale 1+0x90
+      - series: frrk8s_bgp_session_up{job="frr",instance="edge-a",peer="relay",vrf="default"}
+        values: 1+0x7 stale stale 0 0 1+0x88
+      - series: frrk8s_bfd_session_up{job="frr",instance="edge-a",peer="relay",vrf="default"}
+        values: 1+0x7 stale stale 0 1+0x89
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="edge-a",vni="10100",vrf="default"}
+        values: 2+0x7 stale stale 0+0x4 2+0x86
+      - series: frrk8s_bgp_family_received_prefixes{job="frr",instance="edge-a",peer="relay",vrf="default",afi="l2vpn",safi="evpn"}
+        values: 3+0x7 stale stale 0+0x4 3+0x86
+      - series: frrk8s_bgp_family_announced_prefixes{job="frr",instance="edge-a",peer="relay",vrf="default",afi="l2vpn",safi="evpn"}
+        values: 3+0x7 stale stale 0+0x4 3+0x86
+      # FRR's counters restart at zero, and the reconnect sends a few OPENs and one BFD down event.
+      - series: frrk8s_bgp_opens_sent{job="frr",instance="edge-a",peer="relay",vrf="default"}
+        values: 5+0x7 stale stale 0 1+0x89
+      - series: frrk8s_bfd_session_down_events{job="frr",instance="edge-a",peer="relay",vrf="default"}
+        values: 2+0x7 stale stale 0 1+0x89
+      - series: promhttp_metric_handler_errors_total{job="frr",instance="edge-a",cause="gathering"}
+        values: 0+0x7 stale stale 0+0x90
+    promql_expr_test:
+      - expr: max_over_time(ALERTS{alertstate="firing"}[24m])
+        eval_time: 24m
+        exp_samples: []
+
+  - name: A reboot pages once, EGAFrrMetricsDown, which the runbook's silence covers
+    interval: 15s
+    input_series:
+      - series: up{job="frr",instance="edge-a"}
+        values: 1+0x7 0+0x19 1+0x13
+      - series: frrk8s_scrape_success{job="frr",instance="edge-a",collector="bgp"}
+        values: 1+0x7 stale+0x19 1+0x13
+      - series: frrk8s_bgp_session_up{job="frr",instance="edge-a",peer="relay",vrf="default"}
+        values: 1+0x7 stale+0x19 1+0x13
+      - series: frrk8s_bgp_opens_sent{job="frr",instance="edge-a",peer="relay",vrf="default"}
+        values: 5+0x7 stale+0x19 0 1+0x12
+    promql_expr_test:
+      - expr: max by (alertname) (max_over_time(ALERTS{alertstate="firing"}[10m]))
+        eval_time: 10m
+        exp_samples:
+          - labels: '{alertname="EGAFrrMetricsDown"}'
+            value: 1
+
+  - name: A restart that takes 90s to re-establish BGP pages for the session, so it needs the silence
+    interval: 15s
+    input_series:
+      - series: up{job="frr",instance="edge-a"}
+        values: 1+0x7 0 0 1+0x30
+      - series: frrk8s_scrape_success{job="frr",instance="edge-a",collector="bgp"}
+        values: 1+0x7 stale stale 1+0x30
+      - series: frrk8s_bgp_session_up{job="frr",instance="edge-a",peer="relay",vrf="default"}
+        values: 1+0x7 stale stale 0+0x6 1+0x24
+    promql_expr_test:
+      - expr: max by (alertname) (max_over_time(ALERTS{alertstate="firing"}[10m]))
+        eval_time: 10m
+        exp_samples:
+          - labels: '{alertname="EGABgpSessionDown"}'
+            value: 1
