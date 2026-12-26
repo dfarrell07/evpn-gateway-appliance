@@ -213,10 +213,10 @@
       failed_when: false
       ignore_unreachable: true
       ansible.builtin.file:
-        path: "{{ ping_sample.dir }}"
+        path: "{{ item.dir }}"
         state: absent
-      delegate_to: edge-host
-      when: ping_sample | default(none) is not none
+      delegate_to: "{{ item.host }}"
+      loop: "{{ ping_samples | default([]) }}"
 
     - name: Restore the appliance access link
       ansible.builtin.command: ip link set dev {{ access_link }} up

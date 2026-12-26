@@ -40,27 +40,28 @@
         evpn_tests_session_state: down
 
   always:
-    # The command prints the relay's clock the moment the neighbor is re-enabled, so the grace runs from that event.
-    - name: Re-enable this VTEP's neighbor on the relay
-      ansible.builtin.shell: >-
-        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
-        -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown' && date +%s.%N
-      register: evpn_tests_reenabled
-      changed_when: true
-
-    # The fault ends here. Marking it only after the sessions and routes are back would leave nothing for the grace to
-    # judge: forwarding has returned by then and the check could not fail. The marker records how long after the
-    # re-enable it is written, so a slow task does not start the grace late.
-    - name: Mark the fault over
-      ansible.builtin.command: >-
-        python3 {{ ping_sample.dir }}/ping_check.py --mark {{ ping_sample.dir }}
-        {{ evpn_tests_reenabled.stdout_lines | last }}
-      delegate_to: "{{ ping_sample.host | default(inventory_hostname) }}"
-      changed_when: false
-      when: ping_sample | default(none) is not none and evpn_tests_reenabled.stdout_lines | default([]) | length > 0
-
-    - name: Wait for the sessions, then judge the numbered echoes sent through the reset
+    # One block, so that the samplers are removed even when re-enabling or marking fails.
+    - name: Restore the neighbor, then judge the numbered echoes sent through the reset
       block:
+        # The command prints the relay's clock the moment the neighbor is re-enabled, so the grace runs from that event.
+        - name: Re-enable this VTEP's neighbor on the relay
+          ansible.builtin.shell: >-
+            podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
+            -c 'no neighbor {{ evpn_tests_reset.vtep }} shutdown' && date +%s.%N
+          register: evpn_tests_reenabled
+          changed_when: true
+
+        # The fault ends here. Marking it only after the sessions and routes are back would leave nothing for the
+        # grace to judge: forwarding has returned by then and the check could not fail. The marker records how long
+        # after the re-enable it is written, so a slow task does not start the grace late.
+        - name: Mark the fault over
+          ansible.builtin.command: >-
+            python3 {{ item.dir }}/ping_check.py --mark {{ item.dir }} {{ evpn_tests_reenabled.stdout_lines | last }}
+          delegate_to: "{{ item.host }}"
+          loop: "{{ ping_samples | default([]) }}"
+          changed_when: false
+          when: evpn_tests_reenabled.stdout_lines | default([]) | length > 0
+
         - name: Wait for both families to negotiate again and remote routes to return
           ansible.builtin.import_tasks: session_state.yml
           vars:
@@ -73,10 +74,10 @@
       always:
         - name: End a ping sample that a failed step left running
           ansible.builtin.file:
-            path: "{{ ping_sample.dir }}"
+            path: "{{ item.dir }}"
             state: absent
-          delegate_to: "{{ ping_sample.host | default(inventory_hostname) }}"
-          when: ping_sample | default(none) is not none
+          delegate_to: "{{ item.host }}"
+          loop: "{{ ping_samples | default([]) }}"
 
     - name: Check traffic from the simulated host after recovery
       ansible.builtin.import_tasks: ping_stretch.yml
