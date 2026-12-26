@@ -33,6 +33,7 @@
         expect: must be 2-4094
         vars:
           evpn_stretches:
+            - {vlan: 200, name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.1}
             - {vlan: 4095, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
       - description: two evpn_stretches on the same VLAN (same derived VNI, bridge and sub-interface)
         expect: must be unique
@@ -67,6 +68,7 @@
         expect: canonical IPv4 network
         vars:
           evpn_stretches:
+            - {vlan: 200, name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.2.1}
             - {vlan: 100, name: production, subnet: 10.42.1.5/24, onprem_gateway: 10.42.1.1}
       - description: an IPv6 stretch subnet
         expect: canonical IPv4 network
@@ -105,6 +107,10 @@
         expect: integers between 1 and 4294967295
         vars:
           evpn_bgp_asn: 4294967296
+      - description: a workload ASN above the four-byte range
+        expect: integers between 1 and 4294967295
+        vars:
+          evpn_bgp_workload_asn: 4294967296
       - description: a relay ASN above the four-byte range
         expect: integers between 1 and 4294967295
         peer_host: relay-asn-large
@@ -126,6 +132,12 @@
         vars:
           evpn_stretches:
             - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.43.1.1}
+      - description: a second stretch with a gateway in the first one's subnet
+        expect: must be a usable host inside its stretch subnet
+        vars:
+          evpn_stretches:
+            - {vlan: 100, name: production, subnet: 10.42.1.0/24, onprem_gateway: 10.42.1.1}
+            - {vlan: 200, name: staging, subnet: 10.42.2.0/24, onprem_gateway: 10.42.1.2}
       - description: a gateway equal to its network address
         expect: must be a usable host inside its stretch subnet
         vars:

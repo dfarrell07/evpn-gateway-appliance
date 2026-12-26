@@ -118,7 +118,8 @@ def main():
                    "-e", "evpn_aws_admin_cidr=192.0.2.200/32"],
                   "Define the appliances in onprem before provisioning AWS infrastructure.",
                   forbidden=("Look up CentOS Stream 10 AMI", "Create Infra VPC", "TEST_ONLY_EGA_IPSEC"))
-        for address in (None, "not-an-address"):
+        # AWS would refuse the prefix's route only after the VPCs exist.
+        for address in (None, "not-an-address", "10.44.44.5/24"):
             inventory = yaml.safe_load(fixture.read_text())
             inventory["all"]["hosts"] = {"localhost": {"ansible_connection": "local"}}
             peer = inventory["all"]["children"]["onprem"]["hosts"]["appliance-peer"]
@@ -152,7 +153,9 @@ def main():
         for field, value, want in (
                 ("evpn_aws_vpn_bgp_asn", 0, "distinct canonical link-local /30 inside networks"),
                 ("evpn_aws_vpn_bgp_asn", 65044, "distinct canonical link-local /30 inside networks"),
+                ("evpn_bgp_asn", "64512", "distinct canonical link-local /30 inside networks"),
                 ("evpn_aws_vpn_customer_gateway_ip", "not-an-address", "Validate the IPsec customer gateway and tunnel count"),
+                ("evpn_aws_vpn_customer_gateway_ip", "192.0.2.1/32", "Validate the IPsec customer gateway and tunnel count"),
                 ("evpn_aws_vpn_tunnels", [{"inside_cidr": "169.254.10.0/30"}], "Validate the IPsec customer gateway and tunnel count"),
                 ("evpn_aws_vpn_tunnels", [{"inside_cidr": "10.0.0.0/30"}, {"inside_cidr": "169.254.11.0/30"}],
                  "distinct canonical link-local /30 inside networks"),
@@ -164,9 +167,12 @@ def main():
                  "distinct canonical link-local /30 inside networks"),
                 # These conditions share one message, so match the failed condition printed beside it.
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], inside_cidr="169.254.10.1/30"), complete[1]], "'network/prefix') | list == _cidrs"),
+                ("evpn_aws_vpn_tunnels", [complete[0], dict(complete[1], inside_cidr="169.254.11.1/30")], "'network/prefix') | list == _cidrs"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], inside_cidr="169.254.10.0/29"), complete[1]], "'prefix') | unique == [30]"),
                 ("evpn_aws_vpn_tunnels", [complete[0], dict(complete[1], inside_cidr=complete[0]["inside_cidr"])], "_cidrs | unique | length == 2"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], outside_ip="not-an-address"), complete[1]],
+                 "valid, distinct tunnel IPv4 outside addresses"),
+                ("evpn_aws_vpn_tunnels", [complete[0], dict(complete[1], outside_ip="192.0.2.12/32")],
                  "valid, distinct tunnel IPv4 outside addresses"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], outside_ip={"invalid": "BAD_TEST_ONLY_PSK!"}), complete[1]],
                  "valid, distinct tunnel IPv4 outside addresses"),
@@ -175,7 +181,10 @@ def main():
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], secret_preshared_key="BAD_TEST_ONLY_PSK!"), complete[1]],
                  "Validate each IPsec tunnel's key"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], secret_preshared_key={"invalid": "BAD_TEST_ONLY_PSK!"}), complete[1]],
-                 "Validate each IPsec tunnel's key")):
+                 "Validate each IPsec tunnel's key"),
+                # The second tunnel's: 15 characters, 65, a leading 0, and the newline a YAML block scalar leaves.
+                *[("evpn_aws_vpn_tunnels", [complete[0], dict(complete[1], secret_preshared_key=key)], "Validate each IPsec tunnel's key")
+                  for key in ("BAD_TEST_ONLY_P", "BAD_TEST_ONLY_PSK" + "x" * 48, "0BAD_TEST_ONLY_PSK", "BAD_TEST_ONLY_PSK\n")]):
             inventory = yaml.safe_load(fixture.read_text())
             inventory["all"]["children"]["onprem"]["hosts"]["appliance-valid"][field] = value
             inv.write_text(yaml.safe_dump(inventory))
@@ -185,9 +194,10 @@ def main():
         # Routes to an address outside the VPC prefixes would bypass the tunnels.
         for group, host, address, want in (
                 ("cloud_infra", "relay-valid", "10.250.0.1", "item.evpn_bgp_ip | ansible.utils.ipv4(evpn_aws_infra_vpc_cidr"),
-                ("cloud_workload", "workload", "10.250.0.1", "reject('ansible.utils.in_network', evpn_aws_workload_vpc_cidr")):
+                ("cloud_workload", "workload", "10.250.0.1", "reject('ansible.utils.in_network', evpn_aws_workload_vpc_cidr"),
+                ("cloud_workload", "workload-second", "10.250.0.1", "reject('ansible.utils.in_network', evpn_aws_workload_vpc_cidr")):
             inventory = yaml.safe_load(fixture.read_text())
-            inventory["all"]["children"][group]["hosts"][host]["evpn_bgp_ip"] = address
+            inventory["all"]["children"][group]["hosts"].setdefault(host, {})["evpn_bgp_ip"] = address
             inv.write_text(yaml.safe_dump(inventory))
             check("IPsec inventory rejects a " + host + " address outside its VPC",
                   ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "--limit", "onprem"], want)
