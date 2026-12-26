@@ -56,14 +56,26 @@
   loop_control:
     label: "{{ item.name }}"
 
+# The scenarios' evpn_bgp_ip is 10.44.44.1.
+- name: The bridge and gateways share the MAC derived from evpn_bgp_ip
+  ansible.builtin.assert:
+    that: item.address == '02:ea:0a:2c:2c:01'
+    fail_msg: "{{ item.address }}"
+  loop: "{{ _addresses.stdout | from_json | selectattr('ifname', 'match', 'trunk(-br$|\\.)') }}"
+  loop_control:
+    label: "{{ item.ifname }}"
+
 - name: Nothing else of the role's is left
   vars:
     _names: "{{ _addresses.stdout | from_json | map(attribute='ifname') | list }}"
-    _vlans: "{{ (_bridge_vlans.stdout | from_json | selectattr('ifname', 'equalto', 'trunk-br') | first).vlans | map(attribute='vlan') | list }}"
+    _vlans: "{{ _bridge_vlans.stdout | from_json | items2dict(key_name='ifname', value_name='vlans') }}"
+    _expected: "{{ evpn_stretches | map(attribute='vlan') | sort }}"
   ansible.builtin.assert:
     that:
       - _names | select('match', '(trunk\\.|vxlan|br-vni)') | length == 2 * evpn_stretches | length
-      - _vlans | sort == ([1] + evpn_stretches | map(attribute='vlan') | list) | sort
+      - _vlans['trunk-br'] | map(attribute='vlan') | sort == _expected
+      # On any port, VLAN 1 would let untagged trunk frames into a stretch.
+      - _vlans.values() | flatten | map(attribute='vlan') | unique | sort == _expected
       # Two per stretch, the bridge and the trunk.
       - _profiles.stdout_lines | select('match', 'ega-') | length == 2 * evpn_stretches | length + 2
-    fail_msg: "interfaces {{ _names }}, trunk-br VLANs {{ _vlans }}, saved profiles {{ _profiles.stdout_lines }}"
+    fail_msg: "interfaces {{ _names }}, VLANs {{ _vlans }}, saved profiles {{ _profiles.stdout_lines }}"

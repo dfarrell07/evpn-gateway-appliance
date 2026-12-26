@@ -32,3 +32,5 @@
           - _bond['link-aggregation'].port == [evpn_trunk_interface]
           - "'ad_actor_system=02:65:67:61:00:01' in (_bond_options.stdout | lower).split(',')"
           - _svi['mac-address'] | lower == '02:00:5e:00:00:01'
+          # From evpn_bgp_ip, so the two appliances' bridges differ.
+          - (_interfaces | selectattr('name', 'equalto', 'trunk-br') | first)['mac-address'] | lower == '02:ea:0a:2c:2c:01'
