@@ -1,0 +1,64 @@
+---
+# Run after the appliances were deployed in evpn_transport_mtu_mode unsafe (the emulated scenario's inventory): deploy
+# again in safe mode, and the MTU controls must be gone, not left behind. The MTU probes cover unsafe; this covers the way
+# back, so a control the role sets but never removes turns this red. The play-level variable outranks the inventory's.
+- name: Deploy again in safe mode
+  ansible.builtin.import_playbook: network.evpn_gateway.deploy
+  vars:
+    evpn_transport_mtu_mode: safe
+
+- name: The unsafe-mode MTU controls are gone after a deploy in safe mode
+  hosts: onprem
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Read the devices
+      ansible.builtin.command: ip -j -d link show
+      changed_when: false
+      register: _links
+
+    - name: Look for the MSS clamp
+      ansible.builtin.command: nft list table bridge ega_mss
+      changed_when: false
+      failed_when: false
+      register: _table
+
+    - name: Look for the MSS clamp unit and rules file
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/systemd/system/ega-mss-clamp.service
+        - /etc/ega/mss-clamp.nft
+      register: _files
+
+    - name: Ask systemd about the MSS clamp unit
+      ansible.builtin.command: systemctl is-enabled ega-mss-clamp.service
+      changed_when: false
+      failed_when: false
+      register: _enabled
+
+    - name: Require the controls to be gone
+      vars:
+        _svis: "{{ _links.stdout | from_json | selectattr('ifname', 'match', '^trunk\\.') | list }}"
+        _bridge: "{{ _links.stdout | from_json | selectattr('ifname', 'eq', 'trunk-br') | list }}"
+        _mtu_links: "{{ _bridge + _svis + _vxlans }}"
+        _vxlans: >-
+          {{ _links.stdout | from_json
+             | selectattr('linkinfo.info_kind', 'defined') | selectattr('linkinfo.info_kind', 'eq', 'vxlan') | list }}
+      ansible.builtin.assert:
+        that:
+          - _bridge | length == 1
+          - _svis | length > 0
+          - _vxlans | length == _svis | length
+          - _mtu_links | map(attribute='mtu') | unique | list == [1500]
+          - _vxlans | map(attribute='linkinfo.info_data.df') | unique | list == ['unset']
+          - _table.rc != 0
+          - "'No such file or directory' in _table.stderr"
+          - not (_files.results | map(attribute='stat.exists') | select | list)
+          - _enabled.rc != 0
+        fail_msg: >-
+          Safe mode left a control behind. MTUs (trunk bridge, SVIs, VXLAN) {{ _mtu_links | map(attribute='mtu') | list }},
+          VXLAN df {{ _vxlans | map(attribute='linkinfo.info_data.df') | list }},
+          MSS table present: {{ _table.rc == 0 }},
+          unit files {{ _files.results | map(attribute='stat.exists') | list }}, unit state {{ _enabled.stdout }}.
+        quiet: true

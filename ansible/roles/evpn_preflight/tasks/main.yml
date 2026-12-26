@@ -1,13 +1,14 @@
 ---
-# Internet-mode transports leave a smaller inner MTU, and no MTU/MSS controls exist yet.
+# Internet-mode transports leave a smaller inner MTU, and the appliance enforces the smaller MTU only with evpn_transport_mtu_mode unsafe.
 - name: "PREFLIGHT: Require acknowledgment of internet-mode limits"
   ansible.builtin.assert:
     # The argument spec's bool also takes y and t, which the bool filter reads as false.
     that: evpn_preflight_accept_internet_mode_limits is ansible.builtin.truthy(convert_bool=true)
     fail_msg: >-
       evpn_transport_type {{ evpn_transport_type }} crosses the internet: workload packets above
-      {{ _evpn_preflight_workload_mtu_budget[evpn_transport_type] }} bytes are not supported (dropped or fragmented, untested;
-      no MSS clamping yet), and latency and loss follow the internet path.
+      {{ _evpn_preflight_workload_mtu_budget[evpn_transport_type] }} bytes are not supported (fragmented or lost on the path unless
+      evpn_transport_mtu_mode is unsafe, which sets the MTU, clamps TCP's MSS and drops oversized non-TCP packets on the
+      appliance), and latency and loss follow the internet path.
       {{ 'WireGuard is for development and test only. ' if evpn_transport_type == 'wireguard' else '' }}Set
       evpn_preflight_accept_internet_mode_limits to true to accept these limits.
   when: evpn_transport_type in ['wireguard', 'aws_vpn']
