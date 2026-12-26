@@ -1,7 +1,8 @@
 ---
-# After network.evpn_gateway.teardown: the appliance keeps no IPsec kernel objects of the role's (XFRM states and
-# policies with if_id 1 or 2, and the ipsec1 and ipsec2 interfaces). Then, with Libreswan stopped, the role's IPsec
-# removal retries an if_id 1 leftover while its configuration remains, and leaves one alone once it is gone.
+# After network.evpn_gateway.teardown: the appliance keeps none of the role's IPsec configuration, keys or kernel
+# objects (XFRM states and policies with if_id 1 or 2, and the ipsec1 and ipsec2 interfaces). Then, with Libreswan
+# stopped, the role's IPsec removal retries an if_id 1 leftover while its configuration remains, and leaves one alone
+# once it is gone.
 - name: Check the appliance teardown
   vars:
     # `ip xfrm state` prints keys, so only the count leaves the host.
@@ -18,23 +19,28 @@
       changed_when: false
       no_log: true
 
-    - name: "TEARDOWN [onprem]: Look for leftover IPsec interfaces"
+    - name: "TEARDOWN [onprem]: Look for leftover IPsec interfaces and files"
       ansible.builtin.stat:
-        path: "/sys/class/net/{{ item }}"
+        path: "{{ item }}"
         get_attributes: false
         get_checksum: false
         get_mime: false
       loop:
-        - ipsec1
-        - ipsec2
-      register: _ipsec_links
+        - /sys/class/net/ipsec1
+        - /sys/class/net/ipsec2
+        - /etc/ipsec.d/ega-aws.conf
+        - /etc/ipsec.d/ega-aws.secrets
+        - /etc/ipsec.d/ega-aws.applied
+        - /etc/ipsec.d/ega-aws-link
+        - /etc/systemd/system/ipsec.service.d/ega-aws.conf
+      register: _ipsec_paths
 
-    - name: "TEARDOWN [onprem]: No IPsec XFRM state, policy or interface remains"
+    - name: "TEARDOWN [onprem]: No IPsec XFRM state, policy, interface or file remains"
       ansible.builtin.assert:
         that:
           - _ipsec_xfrm_counts.stdout_lines | map('int') | list == [0, 0]
-          - _ipsec_links.results | selectattr('stat.exists') | list | length == 0
-        fail_msg: Appliance IPsec teardown left XFRM states, policies or interfaces behind.
+          - _ipsec_paths.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: Appliance IPsec teardown left XFRM states, policies, interfaces or files behind.
 
     - name: "TEARDOWN [onprem]: Stop Libreswan"
       ansible.builtin.systemd:

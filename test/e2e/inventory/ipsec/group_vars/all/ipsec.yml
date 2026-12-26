@@ -9,3 +9,4 @@ evpn_aws_vpn_sim_management_ip: 172.20.20.26
 evpn_aws_vpn_health_check: false
 evpn_preflight_accept_internet_mode_limits: true
 evpn_preflight_workload_mtu: 1300
+evpn_health_check_workload: true
