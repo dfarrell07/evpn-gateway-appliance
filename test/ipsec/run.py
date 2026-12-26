@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Render the real IPsec pair and exercise uplink discovery without target or AWS access."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -59,6 +60,17 @@ def main():
         check("CIDR-only IPsec inventory validates without workload hosts",
               ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml")],
               "failed=0", success=True)
+        # The VPC CIDRs become WireGuard AllowedIPs, routes and prefix lists, so only canonical networks may pass.
+        for variable, value in (("evpn_aws_infra_vpc_cidr", "10.100.0.0/33"),
+                                ("evpn_aws_workload_vpc_cidr", "not-a-cidr"),
+                                ("evpn_aws_infra_vpc_cidr", "10.200.0.5/16"),
+                                ("evpn_aws_workload_vpc_cidr", "10.100.0.0/16,0.0.0.0/0")):
+            check("inventory validation rejects VPC CIDR " + variable + "=" + value,
+                  ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "-e",
+                   json.dumps({variable: value})], "must be canonical IPv4 networks")
+        check("inventory validation accepts a canonical non-default VPC CIDR",
+              ["-i", str(inv), str(root / "ansible/playbooks/validate_inventory.yml"), "-e",
+               json.dumps({"evpn_aws_infra_vpc_cidr": "10.100.0.0/24"})], "failed=0", success=True)
         inventory["all"]["children"]["onprem"]["vars"]["evpn_aws_vpn_bgp_asn"] = 64599
         inv.write_text(yaml.safe_dump(inventory))
         check("deployment validation accepts a custom TGW ASN",
