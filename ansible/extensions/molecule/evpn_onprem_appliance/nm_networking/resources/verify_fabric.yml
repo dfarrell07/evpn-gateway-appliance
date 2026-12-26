@@ -56,6 +56,15 @@
   loop_control:
     label: "{{ item.name }}"
 
+# The scenarios' evpn_bgp_ip is 10.44.44.1.
+- name: The bridge and gateways share the MAC derived from evpn_bgp_ip
+  ansible.builtin.assert:
+    that: item.address == '02:ea:0a:2c:2c:01'
+    fail_msg: "{{ item.address }}"
+  loop: "{{ _addresses.stdout | from_json | selectattr('ifname', 'match', 'trunk(-br$|\\.)') }}"
+  loop_control:
+    label: "{{ item.ifname }}"
+
 - name: Nothing else of the role's is left
   vars:
     _names: "{{ _addresses.stdout | from_json | map(attribute='ifname') | list }}"

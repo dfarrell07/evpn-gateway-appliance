@@ -54,9 +54,12 @@ interfaces: []
       port:
         - {{ evpn_trunk_interface }}
 {% endif %}
+{# Without a set MAC, a bridge takes its lowest port MAC, so adding a VNI can change it. The gateways follow it, and FRR
+   advertises the new one without withdrawing the old. #}
   - name: trunk-br
     type: linux-bridge
     state: up
+    mac-address: {{ '02:ea:%02x:%02x:%02x:%02x' | format(*(evpn_bgp_ip.split('.') | map('int'))) }}
     profile-name: ega-bridge-trunk
     ipv4: {enabled: false}
     ipv6: {enabled: false}
