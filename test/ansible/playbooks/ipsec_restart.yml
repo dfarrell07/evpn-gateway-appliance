@@ -84,7 +84,7 @@
             - "'operUp' in segment.flags | default([])"
             - segment.vteps | default([]) | length == 1
 
-        # One attempt each: recovery was already waited for above.
+        # One attempt: the tunnels were already waited for above.
         - name: Read the Child SAs after the restart
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_onprem_appliance_sim
@@ -95,17 +95,18 @@
             that: ipsec_child_sas | intersect(ipsec_before) | length == 0
             fail_msg: "Child SAs before {{ ipsec_before }}, after {{ ipsec_child_sas }}."
 
-        - name: Read the AWS BGP sessions
+        # The segment can be back on one session, or never leave it, while the other session waits for FRR's next connect.
+        - name: Require both AWS BGP sessions established
           ansible.builtin.command: podman exec frr vtysh -c "show bgp ipv4 unicast summary json"
           register: _ipsec_bgp
           changed_when: false
-
-        - name: Require both AWS BGP sessions established
-          ansible.builtin.assert:
-            that: >-
+          retries: 45
+          delay: 5
+          until:
+            - _ipsec_bgp.rc == 0
+            - >-
               (_ipsec_bgp.stdout | from_json).peers.values() | map(attribute='state')
               | select('equalto', 'Established') | list | length == 2
-            fail_msg: "{{ _ipsec_bgp.stdout }}"
 
         # The data plane must follow the control plane: forwarding that resumes more than the grace after this mark
         # fails, so a late route, xfrm or FDB state is not hidden inside the 200 s bound.
