@@ -19,7 +19,7 @@
 - name: Install packages (skipped on bootc images)
   ansible.builtin.dnf:
     name: >-
-      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate']
+      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate', 'nftables']
          + (['wireguard-tools'] if evpn_transport_type == 'wireguard' else [])
          + (['libreswan'] if evpn_transport_type == 'aws_vpn' else []) }}
     state: present
@@ -51,13 +51,14 @@
     src: wg-client.conf.j2
     dest: /etc/wireguard/wg0.conf
     mode: "0600"
-  notify: Restart WireGuard
+  register: _evpn_onprem_appliance_wg_config
   when: evpn_transport_type == 'wireguard'
 
 - name: Enable and start WireGuard
   ansible.builtin.systemd:
     name: wg-quick@wg0
-    state: started
+    # Restarted here, not by a handler: the MTU check below must see the tunnel this run leaves up.
+    state: "{{ 'restarted' if _evpn_onprem_appliance_wg_config.changed else 'started' }}"
     enabled: true
   when: evpn_transport_type == 'wireguard'
 
@@ -74,6 +75,9 @@
 # ── On-prem networking (nmstate) ────────────────────────────────
 - name: Configure on-prem networking
   ansible.builtin.include_tasks: nm_networking.yml
+
+- name: Configure the MTU controls
+  ansible.builtin.include_tasks: mtu_controls.yml
 
 # ── FRR ────────────────────────────────────────────────────────
 - name: Reconcile FRR configuration

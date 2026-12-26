@@ -1,6 +1,6 @@
 ---
 # Included by evpn_onprem_l2_reachability.yml, with that file's block variables, after its small-packet traffic.
-# The DF probe uses the smaller of the pod MTU and path budget (1300 bytes in the shipped kind inventory).
+# The DF probe uses the smaller of the pod MTU and path budget (1370 bytes in the shipped kind inventory).
 # The largest frame the pod may send is its own MTU, read from the pod at run time. It must cross the tunnel
 # whole. Known gap, CORENET-7514: where the pod's MTU exceeds the path budget, the tunnel fragments a larger
 # packet instead of dropping it, so the frame is capped at the budget and no size above it is checked. The
@@ -78,14 +78,6 @@
         ping_pod_target: -t 1 -W 5 -s {{ _l2_budget - 28 }} -I {{ _l2_pod.ip }} {{ _l2_host_ip }}
         ping_pod_warmup: false
 
-    - name: "L2POD [onprem]: read the tunnel packet counts"
-      ansible.builtin.command: nft list table ip ega_l2_frag
-      loop: "{{ _l2_tunnel_ends }}"
-      delegate_to: "{{ item }}"
-      register: _l2_frag
-      changed_when: false
-      become: true
-
     # Bridge netfilter reassembles a datagram the pod split and drops it on the node's EVPN bridge, so the nodes
     # run this exercise with it off. The sysctl is per network namespace and the ovnkube-node pods share each
     # node's, so it is read there, cleared for the exercise and put back as it was afterwards. The lab host's own
@@ -118,6 +110,7 @@
           changed_when: true
 
         # Replies are not required: the VM splits them at its own MTU of 1500, more than the pod accepts.
+        # The tunnel counts below include them: the appliance's drop rule must stop them before VXLAN.
         - name: "L2POD [k8s]: ping from the pod with a datagram larger than its MTU"
           kubernetes.core.k8s_exec:
             namespace: "{{ kind_workloads[l2_stretch.name].namespace }}"
@@ -142,6 +135,14 @@
           register: _l2_nf_restored
           failed_when: (_l2_nf_restored.rc | default(1)) != 0
           changed_when: true
+
+    - name: "L2POD [onprem]: read the tunnel packet counts"
+      ansible.builtin.command: nft list table ip ega_l2_frag
+      loop: "{{ _l2_tunnel_ends }}"
+      delegate_to: "{{ item }}"
+      register: _l2_frag
+      changed_when: false
+      become: true
 
     - name: "L2POD [onprem]: read the VM's echo request counts"
       ansible.builtin.command: ip netns exec {{ _l2_host_ns }} nft list table ip ega_l2_df
