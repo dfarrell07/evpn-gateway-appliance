@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -70,6 +71,20 @@ class CheckDashboardsTest(unittest.TestCase):
         dashboard["panels"][0]["panels"][0]["targets"] = [{"namespace": "AWS/DX", "statistic": "Minimum", "period": "300"}]
         with self.assertRaisesRegex(ValueError, "metricName"):
             self.check(dashboard)
+
+
+class ApplianceDeviceFilterTest(unittest.TestCase):
+    def test_every_transport_device_filter_covers_the_ipsec_interfaces(self):
+        # An appliance's tunnel is wg0 (WireGuard) or ipsec1 and ipsec2 (IPsec); a filter that names one
+        # tunnel but not the others hides the other transport's traffic.
+        with open(os.path.join(check_dashboards.HERE, "dashboards", "appliance.json")) as f:
+            text = f.read()
+        filters = {m for m in re.findall(r'device=~\\"((?:[^"\\]|\\.)*?)\\"', text) if "wg0" in m}
+        self.assertTrue(filters)
+        for regex in filters:
+            for device in ("wg0", "ipsec1", "ipsec2"):
+                with self.subTest(regex=regex, device=device):
+                    self.assertRegex(device, f"^(?:{regex.replace('${trunk_port:regex}', 'eno1')})$")
 
 
 class CheckAlertsTest(unittest.TestCase):

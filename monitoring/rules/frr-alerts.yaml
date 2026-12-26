@@ -98,8 +98,24 @@ groups:
           description: >-
             {{ $labels.job }}/{{ $labels.instance }}: 3 or more BGP OPENs sent to {{ $labels.peer }} in VRF
             {{ $labels.vrf }} in 10m, held for 5m.
+      # An appliance of a pair counts its peer as a remote VTEP, so a pair cut off from the cloud
+      # side still reports 1. Compare the count with the other VTEPs this Prometheus scrapes for the
+      # VNI (instances that still see one), so that only VTEPs it does not scrape keep the alert
+      # quiet. The runbook has the two limits this leaves.
       - alert: EGAEvpnVniNoRemoteVteps
-        expr: last_over_time(frrk8s_evpn_l2_remote_vteps[4m]) == 0
+        expr: >-
+          last_over_time(frrk8s_evpn_l2_remote_vteps[4m]) == 0
+          or
+          (
+            (
+              last_over_time(frrk8s_evpn_l2_remote_vteps[4m])
+              + (last_over_time(frrk8s_evpn_l2_remote_vteps[4m]) > bool 0)
+            )
+            <= on (job, vni) group_left ()
+            count by (job, vni) (
+              count by (job, vni, instance) (last_over_time(frrk8s_evpn_l2_remote_vteps[4m]) > 0)
+            )
+          )
         for: 15m
         labels:
           severity: warning
@@ -110,7 +126,7 @@ groups:
           netobserv_io_network_health: '{}'
           description: >-
             {{ $labels.job }}/{{ $labels.instance }}: L2 VNI {{ $labels.vni }} in VRF {{ $labels.vrf }}
-            has zero known remote VTEPs for 15m.
+            has no known remote VTEP other than the VNI's other scraped VTEPs for 15m.
       - alert: EGABfdSessionDown
         expr: last_over_time(frrk8s_bfd_session_up[4m]) == 0
         for: 30s

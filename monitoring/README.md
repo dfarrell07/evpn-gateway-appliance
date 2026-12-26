@@ -36,7 +36,7 @@ activate the family has no series, so they stay silent (see the table), and that
 prefix and VTEP alerts read each series' last value within 4m (`last_over_time`). Names start with `EGA` to show where
 an alert comes from when both sets are loaded, use `Bgp`/`Bfd` casing and add `Evpn` to the
 prefix alerts, whose `NoPrefixesAccepted` reflects FRR's accepted, post-policy count. EGA adds the collector,
-gather-error and remote-VTEP alerts. Like BGP Cloud Connector's, every alert carries
+target-down, gather-error and remote-VTEP alerts. Like BGP Cloud Connector's, every alert carries
 `netobserv: "true"` and a `netobserv_io_network_health: '{}'` annotation, so NetObserv's Network
 Health shows them under Global. NetObserv reads rules only through its FlowCollector's
 `spec.prometheus.querier`, so load them where that querier sees them, in a Prometheus that
@@ -68,11 +68,11 @@ To use them:
 | EGABgpEvpnNoPrefixesAccepted | warning | An Established peer accepts zero l2vpn/evpn prefixes for 5m | Nonzero, absent for 4m, or session not up |
 | EGABgpEvpnNoPrefixesAnnounced | warning | An Established peer is sent zero l2vpn/evpn prefixes for 5m | Nonzero, absent for 4m, or session not up |
 | EGABgpPeerFlapping | warning | 3 or more OPENs sent to a peer in 10m, for 5m | Fewer, or counter absent |
-| EGAEvpnVniNoRemoteVteps | warning | An L2 VNI has zero remote VTEPs for 15m | Nonzero, or absent for 4m |
+| EGAEvpnVniNoRemoteVteps | warning | An L2 VNI has no remote VTEP other than the other VTEPs this Prometheus scrapes for it (a pair's peer does not count) for 15m | More remote VTEPs than that, or absent for 4m |
 | EGABfdSessionDown | critical | A BFD session is down for 30s | Up, or absent for 4m |
 | EGABfdPeerFlapping | warning | 3 or more BFD down events for a peer in 10m, for 5m | Fewer, or counter absent |
 
-The base appliance configuration has no BFD peers, so there its BFD panels stay empty and the
+BFD runs only with a multihoming pair or two relays; otherwise the BFD panels stay empty and the
 BFD alerts stay quiet. A failed collector emits none of its series, so its other alerts cannot
 fire; EGAFrrCollectorFailed is critical for that reason. Because those alerts read each series'
 last value within 4m, a failed scrape or collector neither resets a hold nor clears a firing
@@ -100,7 +100,7 @@ These alerts do not detect:
 ## Appliance, VLANs and tunnels
 
 `dashboards/appliance.json` shows node-exporter scrape status, device state and carrier,
-and traffic, drops and errors for the appliance's VLAN, VXLAN and WireGuard interfaces.
+and traffic, drops and errors for the appliance's VLAN, VXLAN, WireGuard and IPsec (`ipsec1`, `ipsec2`) interfaces.
 The link-state panels also show the appliance's bridge, multihoming bond and optional physical trunk.
 
 The data comes from node-exporter. The bootc image runs it on `127.0.0.1:9100`, so scraping it
@@ -110,7 +110,7 @@ the image's `node-exporter.service` and skips hosts without that unit.
 To use it:
 
 1. Scrape node-exporter with any job name. The dashboard lists the jobs and instances that
-   report a `vxlanN` or `wg0` device, so it does not list an appliance with no stretch and no
+   report a `vxlanN`, `wg0` or `ipsecN` device, so it does not list an appliance with no stretch and no
    tunnel, or a target that was down for the whole time range.
 2. Import `dashboards/appliance.json` and select the Prometheus data source, jobs and
    instances. Set **Physical trunk** to the interface name from `evpn_trunk_interface` to
@@ -129,7 +129,8 @@ Use the FRR and EVPN panels to diagnose remote path or peer loss.
 - `grafana/aws-transport-alerts.yaml`: three Grafana-managed alerts, one per state panel.
 
 A Direct Connect connection can end on a customer router and a VPN backup can keep EVPN BGP up,
-so FRR metrics cannot see these failures.
+so FRR metrics cannot see these failures. With `evpn_transport_type: aws_vpn` the appliance peers with
+AWS over each tunnel, so there EGABgpSessionDown, which is critical, also fires when one tunnel is down.
 
 To use them:
 

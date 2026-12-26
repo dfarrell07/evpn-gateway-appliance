@@ -6,8 +6,7 @@ dimension labels, in the rule's region.
 
 Where to run the commands:
 
-- **FRR (`vtysh`)**: on an appliance, `vtysh -c '...'` as root where FRR runs as `frr.service`,
-  or `podman exec frr vtysh -c '...'` where it runs in the `frr` container.
+- **FRR (`vtysh`)**: `podman exec frr vtysh -c '...'` as root.
 - **The `frr-metrics` exporter**: the FRR alerts read its series. On an appliance it runs as
   `frr-metrics.service`, which restarts with FRR; read its log with
   `journalctl -u frr-metrics.service`.
@@ -27,9 +26,7 @@ The exporter could not read or parse the `collector` label's FRR data for 2m, so
 collector's series are missing and its alerts, such as EGABgpSessionDown for `bgp`, cannot fire;
 BFD session states stay current when only its counter read fails.
 
-- On an appliance, check the router: `systemctl status frr.service` where FRR runs natively, or
-  `systemctl status frr-container.service` and `podman logs --tail 50 frr` where it runs in a
-  container.
+- Check the router: `systemctl status frr-container.service` and `podman logs --tail 50 frr`.
 - Run the commands the collector runs, and check that each answers with valid JSON:
   - `bgp`: `show bgp vrfs json`, then `show bgp vrf VRF neighbors json` for each VRF;
   - `bfd`: `show bgp vrfs json` to list VRFs, then `show bfd vrf VRF peers json` and
@@ -39,13 +36,11 @@ BFD session states stay current when only its counter read fails.
   from it), `evpn` alone at zebra, `bfd` alone at bfdd, all three at `vtysh` itself.
 - Read the exporter's log for the read or parse error.
 
-If `vtysh` hangs or fails, restart the router: `systemctl restart frr.service` where FRR runs
-natively, `systemctl restart frr-container.service` on a bootc image with the FRR container, or
-`podman restart frr` elsewhere. That drops every BGP session on the host, and with
-it every stretch's EVPN routes, until they re-establish. A parse error that persists while FRR
-answers means the exporter does not match this FRR version; report it with the command output.
-After a hang clears, collectors can take 2 to 3 minutes to recover (zebra is the slowest), so
-wait for that before restarting FRR again.
+If `vtysh` hangs or fails, restart the router: `systemctl restart frr-container.service`. That
+drops every BGP session on the host, and with it every stretch's EVPN routes, until they
+re-establish. A parse error that persists while FRR answers means the exporter does not match
+this FRR version; report it with the command output. After a hang clears, collectors can take 2
+to 3 minutes to recover (zebra is the slowest), so wait for that before restarting FRR again.
 
 ## EGAFrrMetricsDown
 
@@ -162,7 +157,12 @@ no OPEN has been sent for about 10m (the rule's window), so it outlasts the fix.
 ## EGAEvpnVniNoRemoteVteps
 
 An L2 VNI has had no known remote VTEP for 15m, so the stretch has no destination for BUM
-traffic and learns no remote MACs.
+traffic and learns no remote MACs. The other appliance of a pair counts as a remote VTEP of
+each VNI, so the alert counts only VTEPs beyond the ones this Prometheus scrapes for the VNI:
+a pair with only each other left fires on both appliances, and a pair whose one member lost the
+cloud side fires on that member only. A Prometheus that scrapes every VTEP of a VNI under one job
+cannot tell, and fires; scope those targets out by job. If the peer is up but not scraped, a cut-off
+appliance stays quiet; EGAFrrMetricsDown covers the missing scrape.
 
 - `show evpn vni VNI` for the VNI's state and remote VTEPs.
 - `show bgp l2vpn evpn route vni VNI type multicast`: each remote VTEP of the VNI needs an
@@ -179,8 +179,8 @@ A known VTEP does not prove that VXLAN traffic reaches it.
 
 ## EGABfdSessionDown
 
-A BFD session has been down for 30s, which can take down the BGP session that uses it. The
-appliance's FRR configuration has no BFD peers yet, so on appliances this alert stays quiet.
+A BFD session has been down for 30s, which can take down the BGP session that uses it.
+Appliances and relays run BFD only with a multihoming pair or two relays.
 
 - `show bfd vrf VRF peers` for the state and diagnostic, and `show bfd vrf VRF peers counters`
   for packet counters.
@@ -217,8 +217,14 @@ Open a case with the Direct Connect partner or AWS if the port is up on the cust
 
 AWS reports BGP down on a Direct Connect virtual interface while the connection can be up.
 
-- `aws directconnect describe-virtual-interfaces --region REGION --virtual-interface-id ID` for
-  `bgpPeers[].bgpStatus` and the expected peer addresses, ASN and VLAN.
+- Check `bgpStatus` and the expected peer addresses, ASN and VLAN. The query leaves out the
+  BGP MD5 keys, which the full output prints:
+
+  ```sh
+  aws directconnect describe-virtual-interfaces --region REGION --virtual-interface-id ID \
+    --query 'virtualInterfaces[].{state:virtualInterfaceState,vlan:vlan,amazonSideAsn:amazonSideAsn,bgpPeers:bgpPeers[].{addressFamily:addressFamily,asn:asnLong || asn,amazonAddress:amazonAddress,customerAddress:customerAddress,bgpStatus:bgpStatus,state:bgpPeerState}}'
+  ```
+
 - On the customer router, check the BGP session, MD5 key, ASN and the VLAN subinterface.
 
 If the customer side matches, open a case with the Direct Connect partner or AWS.
@@ -228,8 +234,14 @@ If the customer side matches, open a case with the Direct Connect partner or AWS
 At least one tunnel of a Site-to-Site VPN is down. A VPN built with one tunnel keeps this
 alert firing; README.md says how to alert only when every tunnel is down.
 
-- `aws ec2 describe-vpn-connections --region REGION --vpn-connection-ids ID` and read
-  `VgwTelemetry[].Status` and `StatusMessage` for each tunnel.
+- Check each tunnel's state. The query leaves out the pre-shared keys, which the full output
+  prints:
+
+  ```sh
+  aws ec2 describe-vpn-connections --region REGION --vpn-connection-ids ID \
+    --query 'VpnConnections[].VgwTelemetry[].[OutsideIpAddress,Status,StatusMessage]'
+  ```
+
 - On the customer gateway, check IKE and IPsec state, pre-shared keys and that UDP 500 and
   4500 reach the tunnel's outside address.
 
