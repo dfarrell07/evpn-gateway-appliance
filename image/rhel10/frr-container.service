@@ -3,9 +3,12 @@ Description=FRR from the embedded image
 After=payload-load.service
 Requires=payload-load.service
 ConditionPathExists=/etc/frr/frr.conf
+# Never give up on FRR: by default systemd stops retrying after 5 failed starts in 10 seconds.
+StartLimitIntervalSec=0
 
 [Service]
 Restart=always
+RestartSec=1
 RuntimeDirectory=frr
 RuntimeDirectoryMode=0777
 # --depend: frr-metrics joins this container, and podman won't remove a crashed FRR it still joins.
