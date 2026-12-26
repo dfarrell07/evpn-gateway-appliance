@@ -462,8 +462,9 @@ as new assertions land; pytest fixtures and per-scenario JUnit evidence remain f
 
 ## Deferred (tracked, not covered yet)
 
-- Internet-mode MTU enforcement and MSS clamping: the roles implement no nftables/MSS
-  tasks today; the assertions land under CORENET-7514, which implements the clamp. This
-  lane provides the internet-mode (WireGuard) topology hook.
+- Internet-mode MTU enforcement and MSS clamping: the appliance role implements the
+  nftables MSS clamp, the workload MTUs and VXLAN DF (CORENET-7709) and the lanes probe them
+  (CORENET-7514); AWS-side behaviour (TGW's own clamp, real tunnel MTU, PMTUD) stays untested
+  until the AWS tier. This lane provides the internet-mode (WireGuard) topology hook.
 - VNI isolation: the appliance currently routes between tenant subnets; the isolation
   test will be authored as `xfail` pending an isolation-model decision.

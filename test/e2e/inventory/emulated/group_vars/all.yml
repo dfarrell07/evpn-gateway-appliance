@@ -32,9 +32,9 @@ evpn_stretches:
     onprem_gateway: 10.42.3.1
 
 # The emulated lane runs WireGuard and IPsec on purpose. Its workload is a standalone VTEP with no cluster
-# to read the MTU from, so it declares one within both budgets.
+# to read the MTU from, so it declares one within both budgets: the WireGuard budget, which the IPsec budget exceeds.
 evpn_preflight_accept_internet_mode_limits: true
-evpn_preflight_workload_mtu: 1300
+evpn_preflight_workload_mtu: 1370
 # The workload side exists at deploy time, so the strict standalone health check asserts its routes.
 evpn_health_check_workload: true
 

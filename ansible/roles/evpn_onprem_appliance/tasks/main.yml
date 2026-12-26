@@ -19,7 +19,7 @@
 - name: Install packages (skipped on bootc images)
   ansible.builtin.dnf:
     name: >-
-      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate']
+      {{ ['podman', 'tcpdump', 'traceroute', 'mtr', 'bind-utils', 'nmstate', 'nftables']
          + (['wireguard-tools'] if evpn_transport_type == 'wireguard' else [])
          + (['libreswan'] if evpn_transport_type == 'aws_vpn' else []) }}
     state: present
@@ -74,6 +74,9 @@
 # ── On-prem networking (nmstate) ────────────────────────────────
 - name: Configure on-prem networking
   ansible.builtin.include_tasks: nm_networking.yml
+
+- name: Configure the MTU controls
+  ansible.builtin.include_tasks: mtu_controls.yml
 
 # ── FRR ────────────────────────────────────────────────────────
 - name: Reconcile FRR configuration

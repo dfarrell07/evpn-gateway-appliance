@@ -20,3 +20,17 @@ _evpn_onprem_appliance_trunk_profile_pattern: 'ega-trunk-'
 # nmstate omits profile-name on readback when it matches the interface name.
 _evpn_onprem_appliance_bond_profile: "ega-bond-trunk{{ _evpn_onprem_appliance_es_id }}"
 _evpn_onprem_appliance_health_workload_ips: "{{ groups['cloud_workload'] | default([]) | map('extract', hostvars, 'evpn_bgp_ip') | list }}"
+# Largest workload IP MTU each transport carries: its inner MTU less 50 bytes of IPv4 VXLAN. The same figures as
+# evpn_preflight's budget, which rejects a workload MTU above them.
+_evpn_onprem_appliance_inner_mtu:
+  wireguard: 1370
+  aws_vpn: 1388
+# evpn_transport_mtu_mode: unsafe means an underlay under 1550 bytes: the appliance enforces the transport's inner MTU
+# itself, clamping TCP's MSS and setting DF on the VXLAN packets so that nothing larger is fragmented. Safe (the
+# default) leaves 1500.
+_evpn_onprem_appliance_mtu_controls: "{{ evpn_transport_mtu_mode | default('safe') == 'unsafe' }}"
+# The workload MTU is the declared evpn_preflight_workload_mtu (the CUDN's MTU, which preflight holds to the budget), or
+# the transport's whole budget when none is declared.
+_evpn_onprem_appliance_workload_mtu: >-
+  {{ ((evpn_preflight_workload_mtu | default(0) | int) or _evpn_onprem_appliance_inner_mtu.get(evpn_transport_type, 1500))
+     if _evpn_onprem_appliance_mtu_controls | bool else 1500 }}
