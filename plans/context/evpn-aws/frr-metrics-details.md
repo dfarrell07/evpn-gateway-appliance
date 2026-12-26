@@ -6,7 +6,7 @@ evidence that the sections below link to.
 
 ## Source baseline and repository boundaries
 
-Merged EGA #6 (2026-10-23) embeds FRR and node-exporter but not
+Merged EGA #6 (2026-10-23) embeds FRR and node-exporter; #53 (merged 2026-12-03) installed
 `frr-metrics.service` ([revisions checked](https://github.com/openshift/evpn-gateway-appliance/blob/a7739d046379655fa628808ccb72d971cc0cc4c3/plans/context/evpn-aws/frr-metrics-details.md#source-baseline-and-repository-boundaries)).
 
 The prototype's relay check on EVPN `pfxRcd` maps to #528's per-family accepted-prefix gauge:
