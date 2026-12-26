@@ -116,7 +116,7 @@ ANSIBLE_SMOKE_DIR := /tmp/ega-collections
 
 .PHONY: check-ansible
 # Sanity needs the virtualenvs primed in the CI image, so host runs (USE_IMAGE=0) skip it.
-check-ansible: check-ansible-lint check-ansible-syntax check-ansible-build check-ansible-install check-ansible-ipsec check-ansible-preflight check-ansible-nm-check-mode $(if $(EGA_IN_CI_IMAGE),check-ansible-sanity)
+check-ansible: check-ansible-lint check-ansible-syntax check-ansible-build check-ansible-install check-ansible-ipsec check-ansible-preflight check-ansible-check-mode $(if $(EGA_IN_CI_IMAGE),check-ansible-sanity)
 
 # Render the real IPsec multihoming inventory without contacting targets.
 .PHONY: check-ansible-ipsec
@@ -129,10 +129,10 @@ check-ansible-preflight:
 	test/preflight/run.py
 
 
-# The on-prem network reconcile reads the host and changes nothing under `--check`.
-.PHONY: check-ansible-nm-check-mode
-check-ansible-nm-check-mode:
-	python3 test/checkmode/nm_networking.py
+# Role tasks under `--check`: the on-prem network reconcile and the WireGuard keys, against stub commands.
+.PHONY: check-ansible-check-mode
+check-ansible-check-mode:
+	python3 test/checkmode/run.py
 
 .PHONY: check-ansible-lint
 check-ansible-lint:

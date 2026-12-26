@@ -59,9 +59,21 @@
         dest: "{{ playbook_dir }}/../.wg-keys/keys.yml"
         mode: "0600"
 
+# Check mode generates and saves nothing, so a first run has no keys file to load. The configs still render, with
+# placeholders that never reach a host, and report the change a real run would make.
+- name: Use placeholder WireGuard keys until a run generates them
+  ansible.builtin.set_fact:  # noqa: var-naming[no-role-prefix]
+    wg_server_private: CHECK_MODE_PLACEHOLDER
+    wg_server_public: CHECK_MODE_PLACEHOLDER
+    wg_client_private: CHECK_MODE_PLACEHOLDER
+    wg_client_public: CHECK_MODE_PLACEHOLDER
+  when: ansible_check_mode and not _evpn_cloud_infra_wg_keys_file.stat.exists
+  no_log: true
+
 - name: Load WireGuard keys
   ansible.builtin.include_vars:
     file: "{{ playbook_dir }}/../.wg-keys/keys.yml"
   delegate_to: localhost
   run_once: true
   no_log: true
+  when: not ansible_check_mode or _evpn_cloud_infra_wg_keys_file.stat.exists
