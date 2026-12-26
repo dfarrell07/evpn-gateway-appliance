@@ -13,6 +13,9 @@ RuntimeDirectory=frr
 RuntimeDirectoryMode=0777
 # --depend: frr-metrics joins this container, and podman won't remove a crashed FRR it still joins.
 ExecStartPre=-/usr/bin/podman rm -f --depend frr
+# FRR 10.4 never removes the ARP entries of remote hosts that went away while it was down. Forwarding
+# entries stay: they carry traffic until BGP is back.
+ExecStartPre=-/usr/sbin/ip neigh flush nud noarp proto zebra
 # FRR installs its own capability set at startup and exits if that fails, so grant
 # its daemons' set plus what watchfrr needs to own the vty sockets.
 ExecStart=/usr/bin/podman run --pull=never --name frr --rm \
