@@ -55,7 +55,9 @@ router bgp {{ evpn_bgp_asn }}
  neighbor {{ relay.evpn_bgp_ip_resolved }} remote-as {{ relay.evpn_bgp_asn }}
  neighbor {{ relay.evpn_bgp_ip_resolved }} description infra-relay
 {% if _evpn_onprem_appliance_multihoming or _evpn_onprem_appliance_relays | length == 2 %}
+{# BFD down must reset the session. FRR 10.4.3 without a per-neighbor timers line holds a BFD-down peer's session and routes for 30 s more (fixed upstream); these are FRR's default timers. #}
  neighbor {{ relay.evpn_bgp_ip_resolved }} bfd
+ neighbor {{ relay.evpn_bgp_ip_resolved }} timers 60 180
 {% endif %}
 {% if evpn_transport_type in ['aws_vpn', 'direct-connect'] %}
  neighbor {{ relay.evpn_bgp_ip_resolved }} ebgp-multihop 4
