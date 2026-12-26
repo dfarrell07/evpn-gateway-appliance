@@ -628,7 +628,7 @@ remote VTEPs. The checks do not change managed-host configuration.
 - WireGuard interface up (if evpn_transport_type == wireguard)
 - BGP session to workload is Established (strict standalone only)
 - BGP session to on-prem is Established
-- EVPN prefixes relayed from on-prem (pfxRcd > 0)
+- EVPN prefixes relayed from on-prem (pfxRcd > 0, when stretches are configured)
 - EVPN prefixes relayed from workload (pfxRcd > 0; strict standalone only)
 - No VXLAN interfaces exist (confirms relay-only role)
 
