@@ -83,6 +83,27 @@
         - evpn_multihoming_test_failed_bfd.rc == 0
         - (evpn_multihoming_test_failed_bfd.stdout | from_json).status | default('absent') in expected_bfd_status
 
+    # The isolated appliance cannot send a Cease, so only BFD tells the relay. BFD reports it down within about a
+    # second and the session must follow. FRR 10.4.3 holds a BFD-down session for 30 s more unless the neighbor sets
+    # its own timers, and keeps the failed appliance's routes for that time.
+    - name: Verify BGP drops the failed appliance soon after BFD reports it down
+      vars:
+        peer: >-
+          {{ (evpn_multihoming_test_failed_bgp.stdout | from_json).get('ipv4Unicast', {}).get('peers', {})
+             .get(failed_vtep, {}) }}
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['cloud_infra'] }}"
+      register: evpn_multihoming_test_failed_bgp
+      changed_when: false
+      retries: 8
+      delay: 1
+      until:
+        - evpn_multihoming_test_failed_bgp.rc == 0
+        - evpn_multihoming_test_failed_bgp.stdout is match('^\s*\{')
+        - peer.state | default('absent') != 'Established'
+      when: appliance_outage
+
     - name: Verify the access failure withdraws appliance A's Ethernet A-D per-ES route
       vars:
         routes: "{{ evpn_multihoming_test_es_ad_routes.stdout | from_json }}"
