@@ -54,8 +54,12 @@ router bgp {{ evpn_bgp_asn }}
 {% for relay in _evpn_onprem_appliance_relays %}
  neighbor {{ relay.evpn_bgp_ip_resolved }} remote-as {{ relay.evpn_bgp_asn }}
  neighbor {{ relay.evpn_bgp_ip_resolved }} description infra-relay
+{# By default FRR waits up to 120 s between connection attempts, and all traffic waits with it after a network break. #}
+ neighbor {{ relay.evpn_bgp_ip_resolved }} timers connect 10
 {% if _evpn_onprem_appliance_multihoming or _evpn_onprem_appliance_relays | length == 2 %}
+{# FRR's default timers. Without a line of its own, FRR 10.4.3 keeps a neighbor that BFD reports down for 30 s more. #}
  neighbor {{ relay.evpn_bgp_ip_resolved }} bfd
+ neighbor {{ relay.evpn_bgp_ip_resolved }} timers 60 180
 {% endif %}
 {% if evpn_transport_type in ['aws_vpn', 'direct-connect'] %}
  neighbor {{ relay.evpn_bgp_ip_resolved }} ebgp-multihop 4
