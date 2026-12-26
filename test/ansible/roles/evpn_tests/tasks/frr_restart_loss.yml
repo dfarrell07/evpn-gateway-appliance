@@ -24,10 +24,6 @@
         ping_sample_args: -I {{ evpn_test_workload_gateway_ips[frr_restart_loss_stretch.name] }} {{ _frr_restart_loss_vm_ip }}
         ping_sample_bound: "{{ frr_restart_loss_bound }}"
 
-    - name: Keep the workload-to-on-prem sample
-      ansible.builtin.set_fact:
-        frr_restart_loss_to_onprem: "{{ ping_sample }}"
-
     - name: Sample the on-prem host to the workload VTEP
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
@@ -38,10 +34,6 @@
         ping_sample_netns: vm-{{ frr_restart_loss_stretch.name }}
         ping_sample_args: -I {{ _frr_restart_loss_vm_ip }} {{ evpn_test_workload_gateway_ips[frr_restart_loss_stretch.name] }}
         ping_sample_bound: "{{ frr_restart_loss_bound }}"
-
-    - name: Keep the on-prem-to-workload sample
-      ansible.builtin.set_fact:
-        frr_restart_loss_to_workload: "{{ ping_sample }}"
 
     - name: Record the FRR service instance before the restart
       ansible.builtin.command: systemctl show -p InvocationID --value frr-container.service
@@ -66,7 +58,7 @@
       ansible.builtin.command: >-
         python3 {{ item.dir }}/ping_check.py --mark {{ item.dir }} {{ _frr_restart_loss_returned.stdout | trim }}
       delegate_to: "{{ item.host }}"
-      loop: "{{ [frr_restart_loss_to_onprem, frr_restart_loss_to_workload] }}"
+      loop: "{{ ping_samples }}"
       loop_control:
         label: "{{ item.host }}"
       changed_when: false
@@ -101,26 +93,17 @@
         timeout: "{{ frr_restart_loss_window }}"
       delegate_to: "{{ frr_restart_loss_node }}"
 
-    - name: Require the workload-to-on-prem echoes back within {{ frr_restart_loss_bound }} s and none lost after
+    - name: Require the echoes of both directions back within {{ frr_restart_loss_bound }} s and none lost after
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
         tasks_from: ping_sample_check
-      vars:
-        ping_sample: "{{ frr_restart_loss_to_onprem }}"
-
-    - name: Require the on-prem-to-workload echoes back within {{ frr_restart_loss_bound }} s and none lost after
-      ansible.builtin.include_role:
-        name: network.evpn_gateway_test.evpn_tests
-        tasks_from: ping_sample_check
-      vars:
-        ping_sample: "{{ frr_restart_loss_to_workload }}"
   always:
     - name: End a ping sample that a failed step left running
       ansible.builtin.file:
         path: "{{ item.dir }}"
         state: absent
       delegate_to: "{{ item.host }}"
-      loop: "{{ [frr_restart_loss_to_onprem | default(None), frr_restart_loss_to_workload | default(None)] | select | list }}"
+      loop: "{{ ping_samples | default([]) }}"
       loop_control:
         label: "{{ item.host }}"
 
