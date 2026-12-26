@@ -1,14 +1,23 @@
 ---
-- name: Require lossless traffic from the pod to the edge
+# Each stretch's probe pod and edge address, recorded by the multihoming playbook's discovery play.
+- name: Require lossless traffic from each stretch's pod to the edge
   ansible.builtin.include_role:
     name: network.evpn_gateway_test.evpn_tests
     tasks_from: ping_pod
   vars:
-    ping_pod_namespace: ega-evpn
-    ping_pod_name: ha-probe
-    ping_pod_target: "{{ edge_ip }}"
+    ping_pod_namespace: "{{ probe.namespace }}"
+    ping_pod_name: "{{ probe.pod }}"
+    ping_pod_target: "{{ probe.edge_ip }}"
+  loop: "{{ hostvars['localhost'].ha_probe_targets }}"
+  loop_control:
+    loop_var: probe
+    label: "VLAN {{ probe.vlan }}"
 
-- name: Require lossless traffic from the edge to the pod
-  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I edge-br.100 {{ workload_ip }}"
+- name: Require lossless traffic from the edge to each stretch's pod
+  ansible.builtin.script: "{{ role_path }}/../../playbooks/files/ping_check.py -W 1 -I edge-br.{{ probe.vlan }} {{ probe.workload_ip }}"
   delegate_to: edge-host
   changed_when: false
+  loop: "{{ hostvars['localhost'].ha_probe_targets }}"
+  loop_control:
+    loop_var: probe
+    label: "VLAN {{ probe.vlan }}"
