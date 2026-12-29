@@ -1,0 +1,34 @@
+---
+# The AWS provisioning role must refuse a WireGuard listen port outside 1-65535 before any AWS call, because it
+# discards the errors of the security group call that would otherwise carry the port.
+- name: Check the WireGuard port range in the AWS provisioning inputs
+  hosts: aws-inputs
+  gather_facts: false
+  vars:
+    _accepted_ports: [1, 51820, 65535, '51820']
+    _rejected_ports: [0, -1, 65536, 70000]
+  tasks:
+    - name: Accept a WireGuard port inside the range
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_aws_infra
+        tasks_from: validate
+      vars:
+        evpn_transport_type: wireguard
+        evpn_wireguard_port: "{{ item }}"
+        evpn_aws_allow_open_admin_cidr: true
+      loop: "{{ _accepted_ports }}"
+
+    - name: Ignore the WireGuard port for an IPsec deployment
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_aws_infra
+        tasks_from: validate
+      vars:
+        evpn_transport_type: aws_vpn
+        evpn_wireguard_port: 0
+        evpn_aws_allow_open_admin_cidr: true
+
+    - name: Reject a WireGuard port outside the range
+      ansible.builtin.include_tasks: reject_port.yml
+      vars:
+        _port: "{{ item }}"
+      loop: "{{ _rejected_ports }}"

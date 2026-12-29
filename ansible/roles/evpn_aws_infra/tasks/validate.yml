@@ -7,6 +7,14 @@
     that: evpn_wireguard_port is defined
     fail_msg: WireGuard requires evpn_wireguard_port.
 
+# The port goes into an authorize-security-group-ingress call whose errors the provisioning discards, so a port out of
+# range would leave the relay without its WireGuard rule and no error.
+- name: Require a valid WireGuard listen port
+  when: evpn_transport_type == 'wireguard'
+  ansible.builtin.assert:
+    that: "evpn_wireguard_port | int >= 1 and evpn_wireguard_port | int <= 65535"
+    fail_msg: "evpn_wireguard_port must be a UDP port between 1 and 65535 (got {{ evpn_wireguard_port }})."
+
 - name: Validate the project name
   ansible.builtin.include_tasks: project_name.yml
 

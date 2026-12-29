@@ -1,0 +1,20 @@
+---
+# Controller-only input checks. The host supplies variable context only; no AWS call is made.
+driver:
+  name: default
+  options:
+    managed: false
+platforms:
+  - name: aws-inputs
+    groups: [infra]
+provisioner:
+  inventory:
+    links:
+      hosts: inventory.yml
+  playbooks:
+    converge: converge.yml
+scenario:
+  test_sequence:
+    - dependency
+    - syntax
+    - converge

@@ -1,0 +1,21 @@
+---
+- name: "Reject WireGuard port {{ _port }}"
+  block:
+    - name: "Validate with WireGuard port {{ _port }}"
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_aws_infra
+        tasks_from: validate
+      vars:
+        evpn_transport_type: wireguard
+        evpn_wireguard_port: "{{ _port }}"
+        evpn_aws_allow_open_admin_cidr: true
+    - name: "Fail when WireGuard port {{ _port }} was accepted"
+      ansible.builtin.fail:
+        msg: "The AWS role accepted WireGuard port {{ _port }} instead of failing before any AWS call."
+  rescue:
+    - name: "Require the documented rejection of WireGuard port {{ _port }}"
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task.action == 'ansible.builtin.assert'
+          - ansible_failed_result.msg is search('UDP port between 1 and 65535')
+        fail_msg: "Expected the port range rejection for {{ _port }}, got: {{ ansible_failed_result.msg | default('') }}"
