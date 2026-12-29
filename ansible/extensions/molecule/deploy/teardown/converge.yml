@@ -43,6 +43,35 @@
   roles:
     - network.evpn_gateway.evpn_onprem_appliance
 
+- name: Switch the on-prem appliance to another transport and back
+  hosts: onprem
+  tasks:
+    - name: Deploy the appliance without WireGuard
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+      vars:
+        evpn_transport_type: direct-connect
+
+    - name: Look for the previous transport's interface and configuration
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /sys/class/net/wg0
+        - /etc/wireguard/wg0.conf
+      register: _appliance_switched
+
+    - name: The switch removed the WireGuard tunnel and its private key
+      ansible.builtin.assert:
+        that: not item.stat.exists
+        fail_msg: "{{ item.item }} is still on the appliance after it changed transport"
+      loop: "{{ _appliance_switched.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Deploy the appliance with WireGuard again
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+
 - name: Verify the teardown starting state
   hosts: onprem:cloud_infra
   gather_facts: false
