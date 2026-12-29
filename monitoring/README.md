@@ -81,8 +81,8 @@ last value within 4m, a failed scrape or collector neither resets a hold nor cle
 alert, and a down session keeps firing until EGAFrrCollectorFailed or EGAFrrMetricsDown does.
 BFD reports sessions even when its counter read fails, so `EGABfdSessionDown` still fires for a
 down session after 30s. Prefix and MAC or ARP/ND counts are gauges of occupancy. The dashboard
-shows route churn as each peer's BGP UPDATE message rate, which counts messages, not individual
-route changes, and MAC learning as each VNI's MAC and ARP/ND count over time. Panels that count
+shows session churn as each peer's BGP OPEN messages per interval, and MAC learning as each
+VNI's MAC and ARP/ND count over time. Panels that count
 events per interval (`x - x offset $__interval`) count each event once only when the Grafana
 data source's scrape interval is a whole number of one unit, such as `15s` or `1m`.
 
