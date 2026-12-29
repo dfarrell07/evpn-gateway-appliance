@@ -34,7 +34,9 @@ def recorded_text(playbook):
             if role not in roles:
                 roles.add(role)
                 queue += sorted((TEST / "ansible/roles" / role / "tasks").glob("*.yml"))
-    return "\n".join(texts)
+    # A comment that names a marker records nothing. The entrypoint records live-alerts itself after replaying its capture.
+    entrypoint = [line for line in (TEST / "e2e/entrypoint_e2e.sh").read_text().splitlines() if 'echo "EGA_RESULT=' in line]
+    return "\n".join(re.sub(r"^\s*#.*$", "", text, flags=re.M) for text in texts + entrypoint)
 
 
 class RequiredResults(unittest.TestCase):
