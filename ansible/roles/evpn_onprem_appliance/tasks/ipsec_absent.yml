@@ -4,31 +4,31 @@
     path: /run/pluto/pluto.ctl
   register: _evpn_onprem_appliance_ipsec_socket
 
-- name: Read loaded IPsec connections
-  ansible.builtin.command: ipsec connectionstatus
-  register: _evpn_onprem_appliance_ipsec_connections
-  changed_when: false
-  check_mode: false
-  # whack waits forever on a stopped pluto; fail instead of hanging teardown.
-  timeout: 60
-  # A socket left by a crashed pluto has no loaded connections to remove.
-  failed_when: >-
-    _evpn_onprem_appliance_ipsec_connections.rc != 0 and
-    'connect(pluto_ctl) failed' not in (_evpn_onprem_appliance_ipsec_connections.stderr | default(''))
-  when: _evpn_onprem_appliance_ipsec_socket.stat.exists
-
 # Drop the applied record first, so a deploy after an interrupted removal loads the connections again.
 - name: Forget the applied appliance IPsec connections
   ansible.builtin.file:
     path: /etc/ipsec.d/ega-aws.applied
     state: absent
 
-# Before unloading. A hook run in flight finishes first (the delete below waits for its lock), and one waiting for the
+# Before unloading. A hook run in flight finishes first (the status check below waits for its lock), and one waiting for the
 # lock finds the hook gone and stops, so none loads a connection again.
 - name: Remove the late uplink address hook
   ansible.builtin.file:
     path: /etc/NetworkManager/dispatcher.d/90-ega-ipsec
     state: absent
+
+- name: Read loaded IPsec connections
+  ansible.builtin.command: flock -w 300 /etc/ipsec.d/ega-aws.lock timeout 60 ipsec connectionstatus
+  register: _evpn_onprem_appliance_ipsec_connections
+  changed_when: false
+  check_mode: false
+  # Allow the hook to finish before querying pluto, but bound whack's own wait.
+  timeout: 400
+  # A socket left by a crashed pluto has no loaded connections to remove.
+  failed_when: >-
+    _evpn_onprem_appliance_ipsec_connections.rc != 0 and
+    'connect(pluto_ctl) failed' not in (_evpn_onprem_appliance_ipsec_connections.stderr | default(''))
+  when: _evpn_onprem_appliance_ipsec_socket.stat.exists
 
 # Unload our connections without stopping unrelated Libreswan connections.
 - name: Stop and unload appliance IPsec connections

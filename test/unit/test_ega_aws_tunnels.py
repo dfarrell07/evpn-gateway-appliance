@@ -18,6 +18,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 
 PROGRAM = (Path(__file__).resolve().parents[2] / "ansible" / "roles"
            / "evpn_onprem_appliance" / "files" / "ega_aws_tunnels.py")
@@ -34,6 +36,18 @@ FIXTURES = Path(__file__).parent / "fixtures" / "ega_aws_tunnels"
 TRAFFICSTATUS = (FIXTURES / "trafficstatus.txt").read_text()
 ESTABLISHED = (FIXTURES / "established.json").read_text()
 RETRY = "Rerun deploy to retry."
+
+
+class TeardownTaskOrder(unittest.TestCase):
+    def test_connection_snapshot_waits_for_the_removed_dispatcher(self):
+        tasks = yaml.safe_load((PROGRAM.parents[1] / "tasks/ipsec_absent.yml").read_text())
+        unlink = next(i for i, task in enumerate(tasks)
+                      if task.get("ansible.builtin.file", {}).get("path") == "/etc/NetworkManager/dispatcher.d/90-ega-ipsec")
+        snapshot, command = next((i, task["ansible.builtin.command"]) for i, task in enumerate(tasks)
+                                 if task.get("register") == "_evpn_onprem_appliance_ipsec_connections")
+        self.assertLess(unlink, snapshot)
+        self.assertTrue(command.startswith("flock "))
+        self.assertIn("/etc/ipsec.d/ega-aws.lock", command)
 
 
 class FakeHost:
