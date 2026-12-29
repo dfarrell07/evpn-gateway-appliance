@@ -23,10 +23,18 @@
     path: /etc/ipsec.d/ega-aws.applied
     state: absent
 
+# Before unloading. A hook run in flight finishes first (the delete below waits for its lock), and one waiting for the
+# lock finds the hook gone and stops, so none loads a connection again.
+- name: Remove the late uplink address hook
+  ansible.builtin.file:
+    path: /etc/NetworkManager/dispatcher.d/90-ega-ipsec
+    state: absent
+
 # Unload our connections without stopping unrelated Libreswan connections.
 - name: Stop and unload appliance IPsec connections
-  ansible.builtin.command: "ipsec delete {{ item }}"
-  timeout: 60
+  ansible.builtin.command: "flock -w 300 /etc/ipsec.d/ega-aws.lock ipsec delete {{ item }}"
+  # The wait for a hook run holding the lock, then the delete.
+  timeout: 400
   loop:
     - ega-aws-1
     - ega-aws-2
@@ -64,7 +72,6 @@
     - /etc/ipsec.d/ega-aws.secrets
     - /etc/ipsec.d/ega-aws-link
     - /etc/systemd/system/ipsec.service.d/ega-aws.conf
-    - /etc/NetworkManager/dispatcher.d/90-ega-ipsec
 
 - name: Reload systemd after removing the IPsec startup override
   ansible.builtin.systemd:
