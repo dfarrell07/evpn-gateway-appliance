@@ -123,6 +123,8 @@ CASES = [
     ("a stale entry on the second stretch", PAIR_UP, {FDB % 10200: fdb(GONE)}, STALE),
     ("a stale entry when FRR lists no MAC", PAIR_UP, {FDB % 10100: fdb(GONE), MACS % 10100: {}}, STALE),
     ("bridge fails", PAIR_UP, {FDB % 10100: "FAIL", MACS % 10100: {}}, STALE),
+    ("the Type-4 route of another VTEP", PAIR_UP, {ES: [{"flags": ["local", "operUp"], "vteps": [{"vtep": "192.0.2.3", "dfPreference": 50000}]}]}, SHARED),
+    ("only an unrelated VTEP floods", WG_UP, {VTEPS % 10100: "\n".join(["Remote VTEPs for this VNI:", "  192.0.2.3 flood: HER"]), VTEPS % 10200: vteps()}, "remote VTEPs per VNI", True),
     ("second relay down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY2])}, SESSION),
     # The peer's routes go with the relays, and the failure must still name the relays.
     ("both relays down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY, RELAY2]), ES: segment("local", "operUp")}, SESSION),
