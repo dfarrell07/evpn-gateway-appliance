@@ -23,6 +23,7 @@ IP = """#!/bin/sh
 case "$*" in
 "-4 route show default table main") echo "$ROUTES" ;;
 "-4 -o route get 192.0.2.1") echo "192.0.2.1 dev eth0 $TABLE src 192.0.2.10 uid 0" ;;
+"-4 -o route get 10.9.9.1") echo "10.9.9.1 dev eth1 src 10.9.9.5 uid 0" ;;
 "-4 -o route get 169.254.0.1") echo "169.254.0.1 dev ipsec1 src 169.254.0.2 uid 0" ;;
 "-4 route get $ROUTED") echo "203.0.113.1 via 10.9.9.1 dev eth1 src 10.9.9.5" ;;
 "-4 route get "*) exit 2 ;;
@@ -81,8 +82,12 @@ class IpsecDispatch(unittest.TestCase):
         self.assertEqual(dispatch(CURRENT, routes=routes), [])
 
     def test_the_first_default_route_decides(self):
-        # The second default route's gateway is on another interface; only the first counts.
+        # The second default route's gateway is on another interface and answers with another source address (10.9.9.5):
+        # only the first route counts, so the address 192.0.2.10 loaded now is the right one. The second route decides
+        # nothing, and the reverse order takes the second route's source and reloads.
         self.assertEqual(dispatch(CURRENT), [])
+        second_first = "\n".join(reversed(DEFAULT.split("\n")))
+        self.assertEqual(dispatch(CURRENT, routes=second_first), reload("ega-aws-1") + reload("ega-aws-2"))
 
     def test_a_connection_that_is_unoriented_is_reloaded(self):
         self.assertEqual(dispatch(CURRENT + " host: unoriented;"), reload("ega-aws-1") + reload("ega-aws-2"))
