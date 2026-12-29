@@ -11,6 +11,9 @@ SCRIPT = Path(__file__).resolve().parents[2] / "ansible/roles/evpn_onprem_applia
 IP = """#!/bin/sh
 case "$*" in
 "-o link show dev nic up") cat "$D/admin" ;;
+"link set dev gone "*|"link set dev bad "*) echo "$*" >> "$D/calls"; exit 1 ;;
+"link show dev gone") exit 1 ;;
+"link show dev "*) ;;
 "link set dev nic "*) echo "$5" >> "$D/calls"; [ "$5" = up ] && echo up > "$D/admin" || : > "$D/admin" ;;
 *) echo "$*" >> "$D/calls" ;;
 esac
@@ -22,8 +25,10 @@ echo "${step%?}" > "$D/net/up1/carrier"; echo "${step#?}" > "$D/net/up2/carrier"
 """
 
 
-def follow(steps, admin="up", args=("nic", "up1", "up2", "gone"), held=()):
-    """Run the script through the steps, each the two uplinks' carriers; return its changes to the access link."""
+def follow(steps, admin="up", args=("nic", "up1", "up2", "gone"), held=(), full=False):
+    """Run the script through the steps, each the two uplinks' carriers; return its changes to the access link.
+
+    With full, return the exit status, those changes and the markers left."""
     with tempfile.TemporaryDirectory() as d:
         for name in ("net/up1", "net/up2", "run"):
             Path(d, name).mkdir(parents=True)
@@ -32,9 +37,11 @@ def follow(steps, admin="up", args=("nic", "up1", "up2", "gone"), held=()):
             Path(d, name).write_text(text)
             Path(d, name).chmod(0o755)
         script = SCRIPT.read_text().replace("/sys/class/net", d + "/net").replace("/run/", d + "/run/")
-        subprocess.run(["timeout", "30", "sh", "-c", script, "es-uplink.sh", *args], check=False,
-                       stdout=subprocess.DEVNULL, env=dict(os.environ, PATH=f"{d}:{os.environ['PATH']}", D=d))
-        return Path(d, "calls").read_text().splitlines()
+        run = subprocess.run(["timeout", "30", "sh", "-c", script, "es-uplink.sh", *args], check=False,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env=dict(os.environ, PATH=f"{d}:{os.environ['PATH']}", D=d))
+        calls = Path(d, "calls").read_text().splitlines()
+        return (run.returncode, calls, sorted(p.name for p in Path(d, "run").iterdir())) if full else calls
 
 
 class EsUplink(unittest.TestCase):
@@ -48,3 +55,13 @@ class EsUplink(unittest.TestCase):
     def test_stop_raises_every_held_link(self):
         self.assertEqual(follow([], args=("new", "--release"), held=("nic", "old"), admin="down"), ["up", "link set dev old up"])
         self.assertEqual(follow([], args=("nic", "--release"), admin="down"), [])
+
+    def test_stop_forgets_a_link_that_is_gone(self):
+        """A NIC removed or renamed while held cannot be raised; failing here would fail every later stop."""
+        self.assertEqual(follow([], args=("new", "--release"), held=("gone",), admin="down", full=True),
+                         (0, ["link set dev gone up"], []))
+
+    def test_stop_reports_a_link_it_could_not_raise(self):
+        """The link exists but will not come up: keep its marker, still raise the next one, and exit non-zero."""
+        self.assertEqual(follow([], args=("new", "--release"), held=("bad", "old"), admin="down", full=True),
+                         (1, ["link set dev bad up", "link set dev old up"], ["ega-es-uplink.bad"]))

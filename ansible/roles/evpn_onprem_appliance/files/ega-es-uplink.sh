@@ -6,15 +6,25 @@ nic=$1
 shift
 held=/run/ega-es-uplink.$nic
 release() {
-    [ ! -e "$held" ] || { ip link set dev "$nic" up && rm "$held" && echo "ES_UPLINK access link $nic set up"; }
+    [ ! -e "$held" ] || {
+        if ip link set dev "$nic" up; then
+            rm "$held" && echo "ES_UPLINK access link $nic set up"
+        elif ! ip link show dev "$nic" > /dev/null 2>&1; then
+            # A NIC that was removed or renamed while held has nothing left to raise; keeping the marker would fail every stop.
+            rm -f "$held"
+        else
+            return 1
+        fi
+    }
 }
 if [ "${1:-}" = --release ]; then
     # Every held NIC: a deploy that changes the NIC stops the old service with the new unit's command.
+    status=0
     for held in /run/ega-es-uplink.*; do
         nic=${held#/run/ega-es-uplink.}
-        release
+        release || status=1
     done
-    exit
+    exit "$status"
 fi
 while :; do
     uplink_up=
