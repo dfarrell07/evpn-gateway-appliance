@@ -85,6 +85,9 @@ takes over.
   last error (the alert's `vrf` label; `default` on the appliance).
 - Administrative shutdown also reads 0: look for `neighbor PEER shutdown` in
   `show running-config`.
+- With multihoming, when every uplink is down `ega-es-uplink.service` holds the trunk NIC down on purpose
+  (journal line `ES_UPLINK access link NIC set down`). Do not raise the NIC by hand: it is put down again within
+  about 5s. Fix the uplinks and the NIC comes back by itself.
 - A last error naming the maximum-prefix limit (`evpn_bgp_max_prefix`, default 1000) means the peer
   sent too many EVPN routes. EGA sets no restart timer, so the session stays down: fix the
   advertisements or raise the limit, then `clear bgp vrf VRF PEER`.
@@ -137,6 +140,9 @@ host's VNIs or MACs.
   Check carrier on the configured physical trunk and, for multihoming, the `trunk-bond1`
   bond. On a standalone workload VTEP, check `vxlanN` and `br-vniN`.
   Use `ip -d link show` to inspect these interfaces, and rerun `deploy.yml` if configuration is missing.
+- With multihoming, when every uplink is down `ega-es-uplink.service` holds the trunk NIC down on purpose
+  (journal line `ES_UPLINK access link NIC set down`). Do not raise the NIC by hand: it is put down again within
+  about 5s. Fix the uplinks and the NIC comes back by itself.
 - Check outbound policy toward the peer (`show running-config`, route maps on the neighbor).
 
 ## EGABgpPeerFlapping
