@@ -1,11 +1,11 @@
 rule_files:
   - ../rules/frr-alerts.yaml
 evaluation_interval: 15s
-# What a person gets paged for during planned work. A restart of FRR that reconverges within a minute pages
-# nobody; a reboot, or a restart that takes longer to reconverge, pages as the runbook's silence paragraph says.
+# What a person gets paged for during planned work. A restart of FRR that reconverges within about 30s pages
+# nobody (BFD pages once a session has been down for 30s); a reboot, or a restart that takes longer to reconverge, pages as the runbook's silence paragraph says.
 # Series are scraped every 15s; `stale` is what Prometheus writes for a target that stops answering.
 tests:
-  - name: An FRR restart that reconverges in under a minute pages nobody
+  - name: An FRR restart that reconverges in under 30s pages nobody
     interval: 15s
     input_series:
       - series: up{job="frr",instance="edge-a"}
@@ -38,7 +38,7 @@ tests:
         eval_time: 24m
         exp_samples: []
 
-  - name: A reboot pages once, EGAFrrMetricsDown, which the runbook's silence covers
+  - name: A reboot pages only EGAFrrMetricsDown, which the runbook's silence covers
     interval: 15s
     input_series:
       - series: up{job="frr",instance="edge-a"}
@@ -56,7 +56,7 @@ tests:
           - labels: '{alertname="EGAFrrMetricsDown"}'
             value: 1
 
-  - name: A restart that takes 90s to re-establish BGP pages for the session, so it needs the silence
+  - name: A restart that keeps BGP down past 1m pages for the session, so it needs the silence
     interval: 15s
     input_series:
       - series: up{job="frr",instance="edge-a"}

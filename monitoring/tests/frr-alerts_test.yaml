@@ -334,7 +334,22 @@ tests:
               description: 'frr/edge-a: 3 or more BFD down events for peer-flap in VRF default in 10m, held for 5m.'
 
   # increase() extrapolates to the window edges, so on a counter with earlier samples exactly
-  # 3 events read as about 3.3 at 1m scrapes and pass `> 3`, and 2 read as about 2.2.
+  # 3 events read as about 3.3 at 1m scrapes and pass `>= 3`, and 2 read as about 2.2.
+  # A counter that first appears at 0 and reaches 3 inside the window reads exactly 3, which `> 3` misses.
+  - name: 'Flapping alerts: 3 events on a counter that starts at zero still fire'
+    input_series:
+      - series: frrk8s_bgp_opens_sent{job="frr",instance="edge-a",peer="fresh",vrf="default"}
+        values: 0+0x10 1 2 3+0x10
+      - series: frrk8s_bfd_session_down_events{job="frr",instance="edge-a",peer="fresh",vrf="default"}
+        values: 0+0x10 1 2 3+0x10
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertname=~"EGABgpPeerFlapping|EGABfdPeerFlapping",alertstate="firing"})
+        eval_time: 18m
+        exp_samples:
+          - labels: '{alertname="EGABfdPeerFlapping"}'
+            value: 1
+          - labels: '{alertname="EGABgpPeerFlapping"}'
+            value: 1
   - name: 'Flapping alerts: 3 events on an existing counter fire, 2 do not'
     input_series:
       - series: frrk8s_bgp_opens_sent{job="frr",instance="edge-a",peer="peer-three",vrf="default"}
@@ -636,6 +651,39 @@ tests:
       - expr: ALERTS{alertname="EGAEvpnVniNoRemoteVteps"}
         eval_time: 28m
         exp_samples: []
+  # The alert counts the other VTEPs scraped under the same job and VNI, so two independent deployments
+  # need separate jobs. Under one job the second pair's members inflate the count and a healthy
+  # member fires; the README and runbook say to give each deployment its own job.
+  - name: Independent pairs under separate jobs stay quiet
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="site-a",instance="a1",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="site-a",instance="a2",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="site-b",instance="b1",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="site-b",instance="b2",vni="10100",vrf="blue"}
+        values: 2+0x30
+    promql_expr_test:
+      - expr: ALERTS{alertname="EGAEvpnVniNoRemoteVteps"}
+        eval_time: 28m
+        exp_samples: []
+  - name: Independent pairs under one job conflate, so a healthy member fires
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="a1",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="a2",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="b1",vni="10100",vrf="blue"}
+        values: 2+0x30
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="b2",vni="10100",vrf="blue"}
+        values: 2+0x30
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 28m
+        exp_samples:
+          - labels: '{}'
+            value: 4
   - name: A standalone appliance and a pair with a vanished peer still fire at zero
     input_series:
       - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="solo",vni="10200",vrf="blue"}

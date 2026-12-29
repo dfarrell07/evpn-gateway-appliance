@@ -16,7 +16,7 @@ Where to run the commands:
   recovery plus CloudWatch's publishing delay.
 
 The critical alerts do not tell planned work from failure; `tests/frr-restart_test.yaml` shows what pages. An FRR restart that
-reconverges within about a minute pages nobody; a reboot pages EGAFrrMetricsDown after 2m, and a restart that keeps a BGP session down
+reconverges within about 30 seconds pages nobody (a BFD session down for 30s pages EGABfdSessionDown); a reboot pages EGAFrrMetricsDown after 2m, and a restart that keeps a BGP session down
 for 1m pages EGABgpSessionDown. Before planned work that restarts
 FRR or WireGuard, such as a reboot or bootc upgrade, add an expiring Alertmanager silence for
 the affected `job` and `instance` (or `peer` and `vrf`) here and on each neighbor that monitors
@@ -169,7 +169,8 @@ traffic and learns no remote MACs. The other appliance of a pair counts as a rem
 each VNI, so the alert counts only VTEPs beyond the ones this Prometheus scrapes for the VNI:
 a pair with only each other left fires on both appliances, and a pair whose one member lost the
 cloud side fires on that member only. A Prometheus that scrapes every VTEP of a VNI under one job
-cannot tell, and fires; scope those targets out by job. If the peer is up but not scraped, a cut-off
+cannot tell, and fires; scope those targets out by job. Two independent deployments that use the same VNI
+need separate jobs too, or a healthy appliance fires. If the peer is up but not scraped, a cut-off
 appliance stays quiet; EGAFrrMetricsDown covers the missing scrape.
 
 - `show evpn vni VNI` for the VNI's state and remote VTEPs.

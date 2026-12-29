@@ -55,7 +55,8 @@ To use them:
    host, set `evpn_monitoring_listen_address` and `evpn_monitoring_allowed_sources`
    ([`evpn_monitoring`](../ansible/roles/evpn_monitoring/README.md#scraping-from-another-host)) and target
    that address; that scrape is unauthenticated. Any job name works; keep the scrape-added `job` and `instance` labels
-   unique per exporter within the Prometheus that evaluates the rules.
+   unique per exporter within the Prometheus that evaluates the rules, and give each independent
+   deployment (a pair and its cloud side) its own job, because EGAEvpnVniNoRemoteVteps compares the VTEPs it scrapes for a VNI within one job.
 2. Add `rules/frr-alerts.yaml` to Prometheus's `rule_files`. Do not load `tests/`. With the
    Prometheus Operator or OpenShift monitoring, put its `groups` under a `PrometheusRule`'s
    `spec.groups`.
