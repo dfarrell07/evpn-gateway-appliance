@@ -311,6 +311,7 @@
 
     - name: "L2POD [onprem]: the MTU controls hold for the pod"
       ansible.builtin.include_tasks: evpn_l2_mtu.yml
+      when: not _l2_recovery
 
     - name: "L2POD: report"
       ansible.builtin.debug:

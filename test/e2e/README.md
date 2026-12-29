@@ -220,7 +220,9 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
   `deploy` and `destroy` require `EGA_SCENARIOS` to name exactly one scenario explicitly,
-  even if discovery would find only one definition. Other combinations fail before any lab changes.
+  even if discovery would find only one definition. Other combinations fail before any lab changes. In the emulated
+  scenario `mtu_revert` redeploys in safe mode before the teardown, so a lab left up by `deploy` is in safe mode while its
+  inventory says unsafe: a `health_check` run by hand there fails the MTU enforcement check.
 - `EGA_REPEAT` — run each scenario's playbook sequence this many times in the same lab
   (an integer from 1 to 999, default 1, `full` only). The `emulated` sequence ends in teardown
   and its checks, so `EGA_REPEAT=5` deploys and tears down five times; each pass must report

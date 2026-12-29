@@ -62,3 +62,8 @@
           MSS table present: {{ _table.rc == 0 }},
           unit files {{ _files.results | map(attribute='stat.exists') | list }}, unit state {{ _enabled.stdout }}.
         quiet: true
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=mtu-revert
+      run_once: true
