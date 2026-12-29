@@ -38,10 +38,11 @@
 # FRR 10.4.3 and 10.5 keep the kernel's forwarding entries for hosts that left while FRR was down (10.6 removes them):
 # traffic to such a host still goes to the old VTEP. zebra installs every extern_learn entry itself, so one it cannot
 # list is stale. After a restart zebra lists the entries again as routes arrive, hence the retries. The first line of
-# output is the kernel's entries, the second zebra's MACs for the VNI.
+# output is the kernel's entries (one line), the rest zebra's MACs for the VNI (vtysh prints JSON over many lines).
+# A failing command fails the task: set -e, or a failed bridge would leave zebra's JSON to be read as the kernel's.
 - name: "HEALTH [onprem]: No forwarding entry for a host FRR does not know"
   ansible.builtin.shell: >
-    set -o pipefail;
+    set -eo pipefail;
     bridge -j fdb show dev vxlan{{ 10000 + item.vlan }};
     podman exec frr vtysh -c "show evpn mac vni {{ 10000 + item.vlan }} json"
   register: _evpn_onprem_appliance_health_fdb
@@ -54,7 +55,7 @@
          | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'extern_learn') | map(attribute='mac')
          | unique | list }}
     _evpn_onprem_appliance_health_fdb_known: >-
-      {{ (_evpn_onprem_appliance_health_fdb.stdout_lines[1] | default('{}', true) | from_json).macs | default({}) | list }}
+      {{ (_evpn_onprem_appliance_health_fdb.stdout_lines[1:] | join(' ') | default('{}', true) | from_json).macs | default({}) | list }}
   until:
     - _evpn_onprem_appliance_health_fdb.rc == 0
     - _evpn_onprem_appliance_health_fdb_kernel | difference(_evpn_onprem_appliance_health_fdb_known) | length == 0
@@ -88,12 +89,14 @@
   when: evpn_transport_type == 'aws_vpn'
 
 # After the relay checks, because the peer's routes arrive through the relays. FRR prints a VTEP's dfPreference only once
-# the peer appliance's Type-4 route is there; without it each appliance can elect itself DF.
+# the peer appliance's Type-4 route is there; without it each appliance can elect itself DF. Only the peer's own entry counts.
 - name: "HEALTH [onprem]: Ethernet Segment is up and shared with the peer appliance"
   vars:
     _evpn_onprem_appliance_health_local_segments: >-
       {{ (_evpn_onprem_appliance_health_es.stdout | from_json)
          | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'local') | list }}
+    _evpn_onprem_appliance_health_es_peers: >-
+      {{ groups.get('onprem', []) | map('extract', hostvars, 'evpn_bgp_ip') | difference([evpn_bgp_ip]) }}
   ansible.builtin.command: podman exec frr vtysh -c "show evpn es detail json"
   register: _evpn_onprem_appliance_health_es
   changed_when: false
@@ -105,7 +108,8 @@
     _evpn_onprem_appliance_health_local_segments | length > 0 and
     (_evpn_onprem_appliance_health_local_segments | rejectattr('flags', 'contains', 'operUp') | list | length == 0) and
     (_evpn_onprem_appliance_health_local_segments | map(attribute='vteps', default=[])
-     | map('selectattr', 'dfPreference', 'defined') | map('list') | select('equalto', []) | list | length == 0)
+     | map('selectattr', 'dfPreference', 'defined') | map('map', attribute='vtep') | map('intersect', _evpn_onprem_appliance_health_es_peers)
+     | map('length') | select('ne', _evpn_onprem_appliance_health_es_peers | length) | list | length == 0)
   when: groups.get('onprem', []) | length == 2
 
 # FRR also lists VTEPs it knows only from type-2 routes and cannot flood to, with flood "-"; a type-3 route sets "HER".
@@ -121,7 +125,7 @@
   loop: "{{ evpn_stretches }}"
   until:
     - _evpn_onprem_appliance_health_peers is subset(_evpn_onprem_appliance_health_vteps)
-    - _evpn_onprem_appliance_health_vteps | difference(_evpn_onprem_appliance_health_peers) | length > 0
+    - _evpn_onprem_appliance_health_vteps | intersect(_evpn_onprem_appliance_health_workload_ips) | length > 0
   retries: 6
   delay: 5
   loop_control:
