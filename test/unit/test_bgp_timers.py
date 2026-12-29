@@ -20,8 +20,12 @@ class BgpTimers(unittest.TestCase):
             self.assertEqual(re.findall(rf"^ neighbor (\S+) {option}$", config, re.M), expected)
 
     def test_appliance(self):
-        self.check(APPLIANCE, ["192.0.2.1"], _evpn_onprem_appliance_multihoming=True,
-                   _evpn_onprem_appliance_relays=[{"evpn_bgp_ip_resolved": "192.0.2.1"}])
+        relays = [{"evpn_bgp_ip_resolved": "192.0.2.1"}]
+        self.check(APPLIANCE, ["192.0.2.1"], _evpn_onprem_appliance_multihoming=True, _evpn_onprem_appliance_relays=relays)
+        # Two relays are protected by BFD without multihoming; one relay is not.
+        self.check(APPLIANCE, ["192.0.2.1", "192.0.2.2"], _evpn_onprem_appliance_multihoming=False,
+                   _evpn_onprem_appliance_relays=[*relays, {"evpn_bgp_ip_resolved": "192.0.2.2"}])
+        self.check(APPLIANCE, [], ["192.0.2.1"], _evpn_onprem_appliance_multihoming=False, _evpn_onprem_appliance_relays=relays)
 
     def test_relay(self):
         self.check(RELAY, ["192.0.2.3", "192.0.2.1"], ["192.0.2.2"], groups={"cloud_workload": ["workload"], "cloud_infra": ["relay", "relay2"]},
