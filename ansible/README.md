@@ -91,7 +91,9 @@ The machine running these playbooks needs:
 - **Kubernetes** — a kubeconfig on the controller, plus
   `evpn_bgp_workload_namespace` and `evpn_bgp_workload_label`: when the
   `cloud_workload` inventory group is empty, the cloud infra role reads
-  running frr-k8s pods from the cluster to populate it.
+  running frr-k8s pods from the cluster to populate it. With the `wireguard` or `aws_vpn` transport and
+  `evpn_preflight_workload_mtu` unset (0), the preflight also reads the cluster `Network` and the
+  `ClusterUserDefinedNetwork` objects to check the workload MTU.
 
 (When building an execution environment, ansible-builder reads the Python and
 system dependencies from `requirements.txt`, `bindep.txt` and

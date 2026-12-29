@@ -110,7 +110,7 @@ the image's `node-exporter.service` and skips hosts without that unit.
 To use it:
 
 1. Scrape node-exporter with any job name. The dashboard lists the jobs and instances that
-   report a `vxlanN`, `wg0` or `ipsecN` device, so it does not list an appliance with no stretch and no
+   report a `vxlanN`, `wg0` or `ipsec1` or `ipsec2` device, so it does not list an appliance with no stretch and no
    tunnel, or a target that was down for the whole time range.
 2. Import `dashboards/appliance.json` and select the Prometheus data source, jobs and
    instances. Set **Physical trunk** to the interface name from `evpn_trunk_interface` to
