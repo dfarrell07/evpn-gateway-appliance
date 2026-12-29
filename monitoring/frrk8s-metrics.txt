@@ -1,5 +1,5 @@
 # Series that frr-k8s frr-metrics exports, read from metallb/frr-k8s#528 at
-# 5a4123372afe3b732f99fa7dc8f8cb6692c71b39 (cmd/metrics/collector). check_dashboards.py fails
+# f2469b1 (the merge of #528; cmd/metrics/collector). check_dashboards.py fails
 # when a rule or dashboard names an frrk8s_* series that is not listed here; update this list
 # with the frr-k8s revision EGA ships.
 frrk8s_bfd_control_packet_input

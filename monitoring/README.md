@@ -12,7 +12,7 @@ The dashboards were import-tested, and the Grafana alerts provisioning-tested, w
 
 The data comes from frr-k8s `frr-metrics`, the FRR metrics exporter, with the per-family BGP,
 EVPN and per-collector `frrk8s_scrape_success` (`bgp`, `bfd`, `evpn`) series that
-metallb/frr-k8s#528 adds. `frrk8s-metrics.txt` lists the series as of #528 at `5a41233`;
+metallb/frr-k8s#528 adds. `frrk8s-metrics.txt` lists the series as of #528's merge commit `f2469b1`;
 `make check-monitoring` fails if a rule or panel names any other `frrk8s_*` series. On appliances,
 the image's `frr-metrics.service` serves them over HTTPS with a self-signed certificate it
 generates at start (see the [role](../ansible/roles/evpn_monitoring/README.md)). The unit passes
