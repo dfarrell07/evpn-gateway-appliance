@@ -69,26 +69,29 @@ def sas(*conns):
 
 
 def relay(transport, *appliances):
-    return {FRR: "frr", WG: "latest handshake: 5 seconds ago", VXLAN: "",
+    return {FRR: "frr", **(HANDSHAKE if transport == WIREGUARD else {}), VXLAN: "",
             BGP: sessions(*([] if transport == IPSEC else appliances), WORKLOAD, WORKLOAD2), EVPN: sessions(*appliances, WORKLOAD, WORKLOAD2)}
 
 
 def appliance(*peers):
-    return {FRR: "frr", WG: "latest handshake: 5 seconds ago", BGP: sessions(*peers), SAS: sas(*zip(("ega-aws-1", "ega-aws-2"), OUTSIDE)),
-            ES: segment("local", "remote", "operUp", dfPreference=32767),
+    return {FRR: "frr", BGP: sessions(*peers), SAS: sas(*zip(("ega-aws-1", "ega-aws-2"), OUTSIDE)),
             **{VNI % n: vni(n) for n in (10100, 10200)},
             **{VTEPS % n: vteps() for n in (10100, 10200)},
-            FDB % 10100: fdb(HOST), MACS % 10100: macs(HOST), FDB % 10200: fdb(), MACS % 10200: macs(),
-            **{PING % w: "20 packets transmitted, 20 received, 0% packet loss, time 1ms" for w in (WORKLOAD, WORKLOAD2)}}
+            FDB % 10100: fdb(HOST), MACS % 10100: macs(HOST), FDB % 10200: fdb(), MACS % 10200: macs()}
 
+
+# Only a WireGuard appliance or relay has wg0, only a pair has an Ethernet Segment, and only WireGuard and IPsec measure loss:
+# a check that runs anywhere else meets an unexpected command.
+HANDSHAKE = {WG: "latest handshake: 5 seconds ago"}
+PINGS = {PING % w: "20 packets transmitted, 20 received, 0% packet loss, time 1ms" for w in (WORKLOAD, WORKLOAD2)}
 
 # Role, transport, appliances and relays, and the answers of a healthy fabric.
 WG_RELAY_UP = "evpn_cloud_infra", WIREGUARD, 1, relay(WIREGUARD, APPLIANCE)
 DX_RELAY_UP = "evpn_cloud_infra", DX, 2, relay(DX, APPLIANCE, PEER)
 IPSEC_RELAY_UP = "evpn_cloud_infra", IPSEC, 1, relay(IPSEC, APPLIANCE)
-WG_UP = "evpn_onprem_appliance", WIREGUARD, 1, appliance(WG_RELAY)
-PAIR_UP = "evpn_onprem_appliance", DX, 2, appliance(RELAY, RELAY2)
-IPSEC_UP = "evpn_onprem_appliance", IPSEC, 1, appliance(*AWS)
+WG_UP = "evpn_onprem_appliance", WIREGUARD, 1, {**appliance(WG_RELAY), **HANDSHAKE, **PINGS}
+PAIR_UP = "evpn_onprem_appliance", DX, 2, {**appliance(RELAY, RELAY2), ES: segment("local", "remote", "operUp", dfPreference=32767)}
+IPSEC_UP = "evpn_onprem_appliance", IPSEC, 1, {**appliance(*AWS), **PINGS}
 
 NO_FRR, NO_HANDSHAKE = "FRR container is running", "WireGuard interface is up"
 ONPREM, CLOUD = "Every on-prem peer is established", "Every workload peer is established"
@@ -119,6 +122,8 @@ CASES = [
     ("missing VNI", PAIR_UP, {VNI % 10100: {}}, DEAD_VNI),
     ("second VXLAN port down or off its bridge", PAIR_UP, {VNI % 10200: vni(10200, inKernel="False")}, DEAD_VNI),
     ("second stretch's gateway interface down", PAIR_UP, {VNI % 10200: vni(10200, sviInterface="unknown")}, DEAD_VNI),
+    ("second stretch's VNI on the first stretch's gateway", PAIR_UP, {VNI % 10200: vni(10200, sviInterface="trunk.100")}, DEAD_VNI),
+    ("workload routes not required outside strict mode", PAIR_UP, {VTEPS % n: vteps(workload="-") for n in (10100, 10200)}, None),
     ("a host's entry FRR does not know", PAIR_UP, {FDB % 10100: fdb(HOST, GONE)}, STALE),
     ("a stale entry on the second stretch", PAIR_UP, {FDB % 10200: fdb(GONE)}, STALE),
     ("a stale entry when FRR lists no MAC", PAIR_UP, {FDB % 10100: fdb(GONE), MACS % 10100: {}}, STALE),

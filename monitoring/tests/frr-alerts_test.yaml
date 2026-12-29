@@ -14,7 +14,10 @@ tests:
         values: 0+0.05x20
       - series: promhttp_metric_handler_errors_total{job="frr",instance="edge-b",cause="gathering"}
         values: 1+0x20
-      # One burst never fires; an error every 5m keeps the 10m window increasing.
+      # A target of the same job without FRR collector status is not an FRR target.
+      - series: promhttp_metric_handler_errors_total{job="frr",instance="not-frr",cause="gathering"}
+        values: 0+0.05x20
+      # One burst never fires.
       - series: frrk8s_scrape_success{job="frr",instance="edge-c",collector="bgp"}
         values: 1+0x20
       - series: promhttp_metric_handler_errors_total{job="frr",instance="edge-c",cause="gathering"}
@@ -406,8 +409,9 @@ tests:
         values: 1+0x2 stale
       - series: up{job="frr",instance="never-frr"}
         values: 0+0x22
+      # Another job's target down on the same instance is not the FRR target.
       - series: up{job="node",instance="edge-a"}
-        values: 1+0x22
+        values: 0+0x22
     alert_rule_test:
       - eval_time: 4m
         alertname: EGAFrrMetricsDown
@@ -431,6 +435,65 @@ tests:
         alertname: EGAFrrMetricsDown
         exp_alerts:
           - *metrics_down
+  - name: A target that last reported collector status 23h ago still fires
+    input_series:
+      - series: up{job="frr",instance="edge-a"}
+        values: 1 0x1380
+      - series: frrk8s_scrape_success{job="frr",instance="edge-a",collector="bgp"}
+        values: 1 stale
+    alert_rule_test:
+      - eval_time: 23h
+        alertname: EGAFrrMetricsDown
+        exp_alerts:
+          - *metrics_down
+  - name: Gather errors every 7 or 8m keep the 10m window increasing and fire
+    input_series:
+      - series: frrk8s_scrape_success{job="frr",instance="edge-e",collector="bgp"}
+        values: 1+0x20
+      - series: promhttp_metric_handler_errors_total{job="frr",instance="edge-e",cause="gathering"}
+        values: 0 1x7 2x7 3x5
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="EGAFrrMetricsGatherErrors",alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - value: 1
+  # increase() counts across the counter reset of an FRR restart; delta() would read it as negative.
+  # An event every 6m never puts 3 in one 10m window, so slow flapping never even goes pending.
+  - name: 'Flapping alerts: count across a counter reset, and ignore 2 events per 10m'
+    input_series:
+      - series: frrk8s_bgp_opens_sent{job="frr",instance="edge-a",peer="reset",vrf="default"}
+        values: 10+0x5 11 12 0 1 2 3+0x15
+      - series: frrk8s_bfd_session_down_events{job="frr",instance="edge-a",peer="reset",vrf="default"}
+        values: 10+0x5 11 12 0 1 2 3+0x15
+      - series: frrk8s_bgp_opens_sent{job="frr",instance="edge-a",peer="slow",vrf="default"}
+        values: 0+0x5 1+0x5 2+0x5 3+0x5 4+0x5 5+0x5 6+0x5 7+0x5 8+0x5 9+0x5
+      - series: frrk8s_bfd_session_down_events{job="frr",instance="edge-a",peer="slow",vrf="default"}
+        values: 0+0x5 1+0x5 2+0x5 3+0x5 4+0x5 5+0x5 6+0x5 7+0x5 8+0x5 9+0x5
+    promql_expr_test:
+      - expr: count by (alertname, peer) (ALERTS{alertname=~"EGABgpPeerFlapping|EGABfdPeerFlapping",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{alertname="EGABfdPeerFlapping",peer="reset"}'
+            value: 1
+          - labels: '{alertname="EGABgpPeerFlapping",peer="reset"}'
+            value: 1
+      - expr: max_over_time(ALERTS{alertname=~"EGABgpPeerFlapping|EGABfdPeerFlapping",peer="slow"}[59m])
+        eval_time: 59m
+        exp_samples: []
+  - name: Failed scrapes on a pair cut off from the cloud side neither reset nor clear its alerts
+    input_series:
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-a",vni="10100",vrf="blue"}
+        values: 1x3 stale _x2 1x3 stale _x2 1x3 stale _x2 1x3 stale _x2 1x3
+      - series: frrk8s_evpn_l2_remote_vteps{job="frr",instance="appliance-b",vni="10100",vrf="blue"}
+        values: 1x3 stale _x2 1x3 stale _x2 1x3 stale _x2 1x3 stale _x2 1x3
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="EGAEvpnVniNoRemoteVteps",alertstate="firing"})
+        eval_time: 27m
+        exp_samples:
+          - labels: '{instance="appliance-a"}'
+            value: 1
+          - labels: '{instance="appliance-b"}'
+            value: 1
   - name: Failed scrapes neither reset nor clear an alert
     input_series:
       # Three missed scrapes in every 7m reset no hold and clear nothing.

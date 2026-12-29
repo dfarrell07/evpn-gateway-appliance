@@ -27,3 +27,17 @@ tests:
               runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egabfdsessiondown
               netobserv_io_network_health: '{}'
               description: 'frr/edge-a: peer peer-down in VRF blue reports BFD down for 30s.'
+  # Likewise BGP is not firing at 45s and fires at its 1m hold.
+  - name: BGP session down fires at its 1m hold time
+    interval: 15s
+    input_series:
+      - series: frrk8s_bgp_session_up{job="frr",instance="edge-a",peer="peer-down",vrf="blue"}
+        values: 0+0x8
+    promql_expr_test:
+      - expr: ALERTS{alertname="EGABgpSessionDown",alertstate="firing"}
+        eval_time: 45s
+        exp_samples: []
+      - expr: count(ALERTS{alertname="EGABgpSessionDown",alertstate="firing"})
+        eval_time: 1m
+        exp_samples:
+          - value: 1
