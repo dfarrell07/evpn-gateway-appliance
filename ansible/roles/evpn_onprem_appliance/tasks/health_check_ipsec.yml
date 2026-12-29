@@ -3,6 +3,7 @@
 # Names match evpn_onprem_appliance's ega-aws.conf.j2. Each Child SA must be with the conn's current AWS endpoint
 # (right=), so one left from before a renumbering does not count.
 - name: "HEALTH [onprem]: Both AWS VPN tunnels have an established Child SA"
+  check_mode: false
   ansible.builtin.shell: |
     traffic=$(ipsec trafficstatus) || exit 1
     rc=0
@@ -22,6 +23,7 @@
   timeout: 30
 
 - name: "HEALTH [onprem]: Both AWS underlay BGP peers are Established"
+  check_mode: false
   ansible.builtin.shell: |
     set -o pipefail
     podman exec frr vtysh -c "show bgp summary json" | python3 -c '

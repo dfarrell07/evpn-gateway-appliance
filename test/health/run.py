@@ -99,17 +99,25 @@ SESSION, DEAD_VNI, SHARED = "BGP session to infra", "Every stretch's VNI is up",
 STALE = "No forwarding entry for a host FRR does not know"
 CHILD_SAS, UNDERLAY, LOSS = "Both AWS VPN tunnels", "Both AWS underlay BGP peers", "Record loss and RTT"
 
-# Name, healthy fabric, the fault's answers, the check that must fail, strict mode, stretches.
+# Name, healthy fabric, the fault's answers, the check that must fail, strict mode, stretches, ansible-playbook --check.
 CASES = [
     ("WireGuard relay", WG_RELAY_UP, {}, None),
     ("relay of a pair, strict", DX_RELAY_UP, {}, None, True),
     ("IPsec relay", IPSEC_RELAY_UP, {}, None),
     ("relay without stretches", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, empty=[APPLIANCE, PEER])}, None, False, 0),
+    # A dry run must still read the fabric: the checks change nothing.
+    ("relay under --check", DX_RELAY_UP, {}, None, True, 2, True),
+    ("relay under --check, a session down", DX_RELAY_UP, {BGP: sessions(WORKLOAD, WORKLOAD2, down=[WORKLOAD2])}, CLOUD, True, 2, True),
+    ("pair under --check", PAIR_UP, {}, None, True, 2, True),
+    ("WireGuard appliance under --check", WG_UP, {}, None, True, 2, True),
+    ("IPsec appliance under --check", IPSEC_UP, {}, None, False, 2, True),
+    ("IPsec appliance under --check, a tunnel to a former endpoint", IPSEC_UP, {SAS: sas(("ega-aws-1", OUTSIDE[0]), ("ega-aws-2", "203.0.113.9"))}, CHILD_SAS, False, 2, True),
     ("relay FRR stopped", DX_RELAY_UP, {FRR: ""}, NO_FRR),
     ("relay without a handshake", WG_RELAY_UP, {WG: "peer: x"}, NO_HANDSHAKE),
     ("appliance BGP down", WG_RELAY_UP, {BGP: sessions(APPLIANCE, down=[APPLIANCE])}, ONPREM),
     ("second appliance down", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, down=[PEER])}, ONPREM),
     ("no routes from the appliance", IPSEC_RELAY_UP, {EVPN: sessions(APPLIANCE, empty=[APPLIANCE])}, ONPREM),
+    ("second workload down, not strict", DX_RELAY_UP, {BGP: sessions(WORKLOAD, WORKLOAD2, down=[WORKLOAD2])}, None),
     ("second workload down", DX_RELAY_UP, {BGP: sessions(WORKLOAD, WORKLOAD2, down=[WORKLOAD2])}, CLOUD, True),
     ("no routes from the second workload", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, WORKLOAD, WORKLOAD2, empty=[WORKLOAD2])}, CLOUD, True),
     ("second workload's EVPN session down", DX_RELAY_UP, {EVPN: sessions(APPLIANCE, PEER, WORKLOAD, WORKLOAD2, down=[WORKLOAD2])}, CLOUD, True),
@@ -130,6 +138,9 @@ CASES = [
     ("bridge fails", PAIR_UP, {FDB % 10100: "FAIL", MACS % 10100: {}}, STALE),
     ("the Type-4 route of another VTEP", PAIR_UP, {ES: [{"flags": ["local", "operUp"], "vteps": [{"vtep": "192.0.2.3", "dfPreference": 50000}]}]}, SHARED),
     ("only an unrelated VTEP floods", WG_UP, {VTEPS % 10100: "\n".join(["Remote VTEPs for this VNI:", "  192.0.2.3 flood: HER"]), VTEPS % 10200: vteps()}, "remote VTEPs per VNI", True),
+    # The polls run once more in this harness (retries: 1), so a fault that clears on the second try must pass.
+    ("a relay session that comes up late", PAIR_UP, {BGP: {"then": [sessions(RELAY, RELAY2, down=[RELAY]), sessions(RELAY, RELAY2)]}}, None),
+    ("a handshake that comes late", WG_UP, {WG: {"then": ["peer: x", HANDSHAKE[WG]]}}, None, True),
     ("second relay down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY2])}, SESSION),
     # The peer's routes go with the relays, and the failure must still name the relays.
     ("both relays down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY, RELAY2]), ES: segment("local", "operUp")}, SESSION),
@@ -144,7 +155,7 @@ CASES = [
 ]
 
 
-def play(tmp, _name, fabric, fault, want, strict=False, stretches=2):
+def play(tmp, _name, fabric, fault, want, strict=False, stretches=2, check=False):
     """Run one case; return its output if it did not end as wanted."""
     role, transport, count, healthy = fabric
     groups = {"onprem": [("appliance", APPLIANCE), ("appliance2", PEER)][:count], "cloud_infra": [("relay", RELAY), ("relay2", RELAY2)][:count],
@@ -160,7 +171,7 @@ def play(tmp, _name, fabric, fault, want, strict=False, stretches=2):
     case = Path(tempfile.mkdtemp(dir=tmp))
     Path(case, "hosts.json").write_text(json.dumps(inventory))
     Path(case, "answers.json").write_text(json.dumps({**healthy, **fault}))
-    result = subprocess.run(["ansible-playbook", "-i", str(case / "hosts.json"), str(HERE / "play.yml")], capture_output=True, text=True, check=False, env=dict(
+    result = subprocess.run(["ansible-playbook", *(["--check"] if check else []), "-i", str(case / "hosts.json"), str(HERE / "play.yml")], capture_output=True, text=True, check=False, env=dict(
         os.environ, PATH=f"{tmp}/bin{os.pathsep}{os.environ['PATH']}", ANSIBLE_ROLES_PATH=f"{tmp}/roles", ANSIBLE_NOCOLOR="1",
         # ANSIBLE_HOME moves the default collection path, so name it.
         ANSIBLE_COLLECTIONS_PATH=os.pathsep.join([os.path.expanduser("~/.ansible/collections"), "/usr/share/ansible/collections",
@@ -195,6 +206,13 @@ if __name__ == "__main__":
         sys.exit(main())
     line = " ".join([os.path.basename(sys.argv[0]), *sys.argv[1:]])
     answer = json.loads(Path(os.environ["ANSWERS"]).read_text()).get(line)
+    if isinstance(answer, dict) and "then" in answer:
+        # A fault that clears: the answers in "then", one per call, the last one for every call after.
+        calls = Path(os.environ["ANSWERS"] + ".calls")
+        seen = json.loads(calls.read_text()) if calls.exists() else {}
+        number = seen.get(line, 0)
+        calls.write_text(json.dumps({**seen, line: number + 1}))
+        answer = answer["then"][min(number, len(answer["then"]) - 1)]
     if answer is None:
         sys.exit("unexpected command: " + line)
     if answer == "FAIL":

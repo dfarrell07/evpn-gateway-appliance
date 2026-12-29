@@ -11,12 +11,14 @@
   when: groups['cloud_workload'] | default([]) | length == 0
 
 - name: "HEALTH: FRR container is running"
+  check_mode: false
   ansible.builtin.command: podman ps --format '{{ '{{' }}.Names{{ '}}' }}' --filter name=^frr$
   register: _evpn_cloud_infra_health_frr_ps
   changed_when: false
   failed_when: "'frr' not in _evpn_cloud_infra_health_frr_ps.stdout_lines"
 
 - name: "HEALTH [infra]: WireGuard interface is up"
+  check_mode: false
   ansible.builtin.command: wg show wg0
   register: _evpn_cloud_infra_health_wg_show
   changed_when: false
@@ -29,6 +31,7 @@
 # EVPN-only, so they are not in the IPv4 unicast summary. Workload peers join
 # both polls only in strict mode (evpn_health_check_workload).
 - name: "HEALTH [infra]: BGP sessions are Established"
+  check_mode: false
   vars:
     _evpn_cloud_infra_health_peers: >-
       {{ ((_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list) if evpn_transport_type == 'wireguard' else [])
@@ -48,6 +51,7 @@
   failed_when: false
 
 - name: "HEALTH [infra]: EVPN prefixes are received"
+  check_mode: false
   vars:
     _evpn_cloud_infra_health_peers: >-
       {{ (_evpn_cloud_infra_onprem_peers | map(attribute='ip') | list)
@@ -99,6 +103,7 @@
     label: "{{ item.name }}"
 
 - name: "HEALTH [infra]: No VXLAN interfaces on relay"
+  check_mode: false
   ansible.builtin.command: ip -o link show type vxlan
   register: _evpn_cloud_infra_health_vxlan_ifaces
   changed_when: false

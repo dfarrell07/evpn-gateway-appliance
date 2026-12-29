@@ -10,6 +10,7 @@
     - groups['cloud_workload'] | default([]) | length == 0
 
 - name: "HEALTH: FRR container is running"
+  check_mode: false
   ansible.builtin.command: podman ps --format '{{ '{{' }}.Names{{ '}}' }}' --filter name=^frr$
   register: _evpn_onprem_appliance_health_frr_ps
   changed_when: false
@@ -65,19 +66,27 @@
     label: "VNI {{ 10000 + item.vlan }} ({{ item.name }})"
 
 - name: "HEALTH [onprem]: WireGuard interface is up"
+  check_mode: false
   ansible.builtin.command: wg show wg0
   register: _evpn_onprem_appliance_health_wg_show
   changed_when: false
-  failed_when: "'latest handshake' not in _evpn_onprem_appliance_health_wg_show.stdout"
+  until: "'latest handshake' in _evpn_onprem_appliance_health_wg_show.stdout"
+  retries: 6
+  delay: 5
   when: evpn_transport_type == 'wireguard'
 
 - name: "HEALTH [onprem]: BGP session to infra is Established"
+  check_mode: false
   ansible.builtin.shell: >
     set -o pipefail;
     podman exec frr vtysh -c "show bgp summary json" |
     python3 -c "import sys,json; d=json.load(sys.stdin);
     p=d['ipv4Unicast']['peers']['{{ item.evpn_bgp_ip_resolved }}'];
     assert p['state']=='Established', f'state={p[\"state\"]}'"
+  register: _evpn_onprem_appliance_health_relay_bgp
+  until: _evpn_onprem_appliance_health_relay_bgp.rc == 0
+  retries: 6
+  delay: 5
   changed_when: false
   loop: "{{ _evpn_onprem_appliance_relays }}"
   loop_control:
