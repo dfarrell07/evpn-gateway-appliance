@@ -12,6 +12,7 @@ import yaml  # PyYAML; Dockerfile.ci gets it with ansible-core and yamllint
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FRRK8S = re.compile(r"\bfrrk8s_\w+")
+VARIABLE = re.compile(r"\$\{?(\w+)")
 RUNBOOKS = "https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#"
 CLOUDWATCH_FIELDS = ("namespace", "metricName", "statistic", "period")
 
@@ -53,8 +54,12 @@ def check_dashboard(path):
     with open(path) as f:
         dashboard = json.load(f)
     rules = []
+    defined = {variable["name"] for variable in dashboard.get("templating", {}).get("list", [])}
     for index, expr in enumerate(expressions(dashboard)):
         check_names(expr, f"query {index}")
+        # Grafana leaves an undefined $name in a matcher as literal text, so the panel silently shows no data.
+        if undefined := sorted({n for n in VARIABLE.findall(expr) if not n.startswith("__")} - defined):
+            raise ValueError(f"query {index}: undefined variable {', '.join(undefined)}")
         for name, value in (("job", ".*"), ("instance", ".*"), ("__rate_interval", "1m"), ("__interval", "1m")):
             expr = expr.replace(f"${name}", value).replace(f"${{{name}}}", value)
         rules.append({"record": f"query_{index}", "expr": expr})

@@ -43,8 +43,9 @@ See [`meta/argument_specs.yml`](meta/argument_specs.yml) for the input schema.
 - The firewall is IPv4 only (allowed sources cannot be IPv6), covers ports 7573 and 9100 on the host, and
   sits in its own nftables table (`ega_metrics`); it does not replace the host firewall CORENET-7511 still
   owes. The image does not enable `nftables.service` or firewalld, and nothing here handles a host firewall
-  an operator adds. With `nftables.service`: a stop or restart takes the firewall unit down through its
+  an operator adds. With `nftables.service`: a stop takes the firewall unit down through its
   `PartOf=` (the exporters stop with it, and come back only when the role runs again or the host reboots), a
+  restart restarts the firewall unit and, through `Requires=`, the exporters, which come back, a
   reload restores the table through `ReloadPropagatedFrom=` but leaves the exporters unfiltered for a moment, and
   starting it while inactive, `nft flush ruleset` or loading its config by hand removes the table until
   `ega-metrics-firewall.service` restarts. firewalld chains can still drop what this table accepts, so the

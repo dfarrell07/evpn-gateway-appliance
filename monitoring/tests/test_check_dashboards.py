@@ -33,6 +33,15 @@ class CheckDashboardsTest(unittest.TestCase):
             f.flush()
             return check_dashboards.check_dashboard(f.name)
 
+    def test_undefined_variable_fails(self):
+        # Grafana leaves an unknown $name in a matcher as literal text, so the panel reads "No data".
+        for expr in ('frrk8s_bgp_session_up{instance=~"$instnace"}', 'frrk8s_bgp_session_up{job=~"${jobb}"}'):
+            with self.subTest(expr=expr):
+                dashboard = copy.deepcopy(DASHBOARD)
+                dashboard["panels"][0]["panels"][0]["targets"][0]["expr"] = expr
+                with self.assertRaisesRegex(ValueError, "undefined variable"):
+                    self.check(dashboard)
+
     def test_nested_panels_and_variables_pass(self):
         self.assertEqual(self.check(DASHBOARD), "4 PromQL expressions OK")
 
@@ -79,7 +88,9 @@ class ApplianceDeviceFilterTest(unittest.TestCase):
         # tunnel but not the others hides the other transport's traffic.
         with open(os.path.join(check_dashboards.HERE, "dashboards", "appliance.json")) as f:
             text = f.read()
-        filters = {m for m in re.findall(r'device=~\\"((?:[^"\\]|\\.)*?)\\"', text) if "wg0" in m}
+        # Select every filter that names any tunnel device, so one that drops wg0 is still checked.
+        filters = {m for m in re.findall(r'device=~\\"((?:[^"\\]|\\.)*?)\\"', text)
+                   if "wg0" in m or "ipsec" in m}
         self.assertTrue(filters)
         for regex in filters:
             for device in ("wg0", "ipsec1", "ipsec2"):
