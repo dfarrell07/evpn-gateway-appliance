@@ -57,7 +57,8 @@ To use them:
    that address; that scrape is unauthenticated. Any job name works; keep the scrape-added `job` and `instance` labels
    unique per exporter within the Prometheus that evaluates the rules, and give each independent
    deployment (a pair and its cloud side) its own job, because EGAEvpnVniNoRemoteVteps compares the VTEPs it scrapes for a VNI within one job.
-2. Add `rules/frr-alerts.yaml` to Prometheus's `rule_files`. Do not load `tests/`. With the
+2. Add `rules/frr-alerts.yaml` to Prometheus's `rule_files`. Evaluate the rules every 15s or faster for
+   EGABfdSessionDown's 30s hold to be 30s; at Prometheus's default 1m it pages after about 1m. Do not load `tests/`. With the
    Prometheus Operator or OpenShift monitoring, put its `groups` under a `PrometheusRule`'s
    `spec.groups`.
 3. Import `dashboards/frr-evpn.json` and select the Prometheus data source, jobs and instances.
@@ -76,8 +77,8 @@ To use them:
 | EGABfdPeerFlapping | warning | 3 or more BFD down events for a peer in 10m, for 5m | Fewer, or counter absent |
 
 BFD runs only with a multihoming pair or two relays; otherwise the BFD panels stay empty and the
-BFD alerts stay quiet. A failed collector emits none of its series, so its other alerts cannot
-fire; EGAFrrCollectorFailed is critical for that reason. Because those alerts read each series'
+BFD alerts stay quiet. A failed collector emits none of its series, so the alerts that read them
+cannot fire (BFD session state is the exception, below); EGAFrrCollectorFailed is critical for that reason. Because those alerts read each series'
 last value within 4m, a failed scrape or collector neither resets a hold nor clears a firing
 alert, and a down session keeps firing until EGAFrrCollectorFailed or EGAFrrMetricsDown does.
 BFD reports sessions even when its counter read fails, so `EGABfdSessionDown` still fires for a

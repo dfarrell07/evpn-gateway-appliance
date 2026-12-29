@@ -13,7 +13,7 @@ groups:
           netobserv_io_network_health: '{}'
           description: >-
             {{ $labels.job }}/{{ $labels.instance }}: {{ $labels.collector }} reads or parses failed for 2m, so
-            its alerts cannot fire.
+            the alerts that read its series may not fire.
       - alert: EGAFrrMetricsDown
         expr: up == 0 and on(job, instance) last_over_time(frrk8s_scrape_success[1d])
         for: 2m

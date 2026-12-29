@@ -5,7 +5,7 @@ evaluation_interval: 15s
 # nobody (BFD pages once a session has been down for 30s); a reboot, or a restart that takes longer to reconverge, pages as the runbook's silence paragraph says.
 # Series are scraped every 15s; `stale` is what Prometheus writes for a target that stops answering.
 tests:
-  - name: An FRR restart that reconverges in under 30s pages nobody
+  - name: An FRR restart whose BGP and BFD sessions return within 30s pages nobody
     interval: 15s
     input_series:
       - series: up{job="frr",instance="edge-a"}
@@ -44,11 +44,11 @@ tests:
       - series: up{job="frr",instance="edge-a"}
         values: 1+0x7 0+0x19 1+0x13
       - series: frrk8s_scrape_success{job="frr",instance="edge-a",collector="bgp"}
-        values: 1+0x7 stale+0x19 1+0x13
+        values: 1+0x7 stale _x18 1+0x13
       - series: frrk8s_bgp_session_up{job="frr",instance="edge-a",peer="relay",vrf="default"}
-        values: 1+0x7 stale+0x19 1+0x13
+        values: 1+0x7 stale _x18 1+0x13
       - series: frrk8s_bgp_opens_sent{job="frr",instance="edge-a",peer="relay",vrf="default"}
-        values: 5+0x7 stale+0x19 0 1+0x12
+        values: 5+0x7 stale _x18 0 1+0x12
     promql_expr_test:
       - expr: max by (alertname) (max_over_time(ALERTS{alertstate="firing"}[10m]))
         eval_time: 10m
