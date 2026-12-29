@@ -14,7 +14,6 @@
     _probe: /var/tmp/ega-mtu-probe.py
     _controls: "{{ evpn_transport_mtu_mode | default('safe') == 'unsafe' }}"
     _pod_mtu: "{{ (_l2_pod_link.stdout | from_json | first).mtu | int }}"
-    _ping_ok: '(?:^|\s)0(?:\.0+)?% packet loss(?:[,\s]|$)'
     _ping_lost: '(?:^|\s)100(?:\.0+)?% packet loss(?:[,\s]|$)'
   block:
     - name: "L2MTU [onprem]: read the appliance's devices"
@@ -89,6 +88,19 @@
       failed_when: false
       changed_when: false
 
+    - name: Require three replies without duplicates in each successful-size batch
+      ansible.builtin.command: python3 {{ role_path }}/../../playbooks/files/ping_check.py --judge 3
+      args:
+        stdin: "{{ item.stdout | default('') }}"
+      delegate_to: localhost
+      become: false
+      loop: "{{ (_l2_mtu_pings.results | selectattr('item.1', 'equalto', 0) | list) + [_l2_mtu_pod_ping] }}"
+      loop_control:
+        label: "{{ item.item | default('pod') }}"
+      register: _l2_mtu_judged
+      changed_when: false
+      failed_when: false
+
     - name: "L2MTU: compare what was measured with what the controls promise"
       vars:
         _devs: "{{ _l2_mtu_links.stdout | from_json }}"
@@ -120,18 +132,18 @@
           {%- set _ = out.append('the MSS clamp saw no SYN from the VM (counter ' ~ _clamp_0 ~ ' then ' ~ _clamp_1 ~ ')') -%}
           {%- endif -%}
           {%- for res in _l2_mtu_pings.results -%}
-          {%- if res.item[1] == 0 and res.stdout is not search(_ping_ok) -%}
-          {%- set _ = out.append('a ' ~ _pod_mtu ~ '-byte ping with DF ' ~ res.item[0] ~ ' did not reach the pod: ' ~ res.stdout | default('') | truncate(200)) -%}
-          {%- elif res.item[1] == 1 and res.stdout is not search(_ping_lost) -%}
+          {%- if res.item[1] == 1 and res.stdout is not search(_ping_lost) -%}
           {%- set _ = out.append('a ' ~ (_pod_mtu | int + 1) ~ '-byte ping with DF ' ~ res.item[0] ~ ' got through: ' ~ res.stdout | default('') | truncate(200)) -%}
           {%- endif -%}
           {%- endfor -%}
           {%- if _drops_2 | int - _drops_0 | int < 6 -%}
           {%- set _ = out.append('the appliance dropped ' ~ (_drops_2 | int - _drops_0 | int) ~ ' of the 6 oversized pings') -%}
           {%- endif -%}
-          {%- if _l2_mtu_pod_ping.stdout is not defined or _l2_mtu_pod_ping.stdout is not search(_ping_ok) -%}
-          {%- set _ = out.append('the pod\'s ' ~ _pod_mtu ~ '-byte pings did not all come back: ' ~ _l2_mtu_pod_ping.stdout | default(_l2_mtu_pod_ping.msg | default('')) | truncate(200)) -%}
+          {%- for batch in _l2_mtu_judged.results -%}
+          {%- if batch.item.rc | default(1) != 0 or batch.rc | default(1) != 0 -%}
+          {%- set _ = out.append('ping at pod MTU failed: ' ~ batch.item.stdout | default(batch.item.msg | default('')) | truncate(200)) -%}
           {%- endif -%}
+          {%- endfor -%}
           {{ out | to_json }}
 
     - name: "L2MTU: report"

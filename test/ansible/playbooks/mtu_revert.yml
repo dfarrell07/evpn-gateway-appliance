@@ -41,6 +41,15 @@
       vars:
         _svis: "{{ _links.stdout | from_json | selectattr('ifname', 'match', '^trunk\\.') | list }}"
         _bridge: "{{ _links.stdout | from_json | selectattr('ifname', 'eq', 'trunk-br') | list }}"
+        _vlans: "{{ evpn_stretches | map(attribute='vlan') | map('int') | list }}"
+        _expected_svis: >-
+          {%- set names = [] -%}
+          {% for vlan in _vlans %}{% set _ = names.append('trunk.' ~ vlan) %}{% endfor -%}
+          {{ names }}
+        _expected_vxlans: >-
+          {%- set names = [] -%}
+          {% for vlan in _vlans %}{% set _ = names.append('vxlan' ~ (10000 + vlan)) %}{% endfor -%}
+          {{ names }}
         _mtu_links: "{{ _bridge + _svis + _vxlans }}"
         _vxlans: >-
           {{ _links.stdout | from_json
@@ -49,7 +58,9 @@
         that:
           - _bridge | length == 1
           - _svis | length > 0
+          - _svis | map(attribute='ifname') | sort == _expected_svis | sort
           - _vxlans | length == _svis | length
+          - _vxlans | map(attribute='ifname') | sort == _expected_vxlans | sort
           - _mtu_links | map(attribute='mtu') | unique | list == [1500]
           - _vxlans | map(attribute='linkinfo.info_data.df') | unique | list == ['unset']
           - _table.rc != 0
@@ -62,3 +73,8 @@
           MSS table present: {{ _table.rc == 0 }},
           unit files {{ _files.results | map(attribute='stat.exists') | list }}, unit state {{ _enabled.stdout }}.
         quiet: true
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=mtu-revert
+      run_once: true

@@ -220,7 +220,9 @@ of its own and builds nothing. `run_remote.sh` is what builds and stages those i
 - `EGA_STAGE` — `full` (deploy + validate + tear down), `deploy` (same but leave the lab up
   for inspection), or `destroy` (tear down a lab left up by `deploy`). Default `full`.
   `deploy` and `destroy` require `EGA_SCENARIOS` to name exactly one scenario explicitly,
-  even if discovery would find only one definition. Other combinations fail before any lab changes.
+  even if discovery would find only one definition. Other combinations fail before any lab changes. In the emulated
+  scenario `mtu_revert` redeploys in safe mode before the teardown, so a lab left up by `deploy` is in safe mode while its
+  inventory says unsafe: a `health_check` run by hand there fails the MTU enforcement check.
 - `EGA_E2E_SRC` — bind a repo checkout over the image's baked `/src` for live dev (default
   unset → use the baked `/src`; the image is the artifact under test in CI).
 - `EGA_RUNTIME_SOCK` — host podman socket (default `/run/podman/podman.sock`).
