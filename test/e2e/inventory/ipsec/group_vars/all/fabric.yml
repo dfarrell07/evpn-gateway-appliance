@@ -2,6 +2,9 @@
 # Shared fabric settings for the IPsec scenario. Per-appliance addresses and ASNs are in hosts.yml.
 evpn_bgp_workload_asn: 65200
 
+# The scenario deploys the workload side first, so the standalone health check asserts its peers and routes.
+evpn_health_check_workload: true
+
 evpn_stretches:
   - vlan: 100
     name: production
