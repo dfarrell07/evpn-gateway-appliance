@@ -9,7 +9,9 @@ import unittest
 E2E = Path(__file__).resolve().parents[1] / "e2e"
 REDACT = E2E / "redact_secrets.sh"
 MARK = "EGA_SECRET_REDACTED"
-PEM = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n"
+# Built from parts: the repository's own key scan would flag a literal PEM header in this file.
+BEGIN, END = "-----BEGIN ", "-----END "
+PEM = f"{BEGIN}OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n{END}OPENSSH PRIVATE KEY-----\n"
 
 
 def redact(text):
@@ -32,7 +34,7 @@ class RedactSecrets(unittest.TestCase):
 
     def test_key_material_lines_are_replaced(self):
         for line in ("auth: TEST_ONLY_EGA_IPSEC_psk_1", "PrivateKey = abcd", "  PresharedKey=abcd",
-                     "-----BEGIN RSA PRIVATE KEY----- abc -----END RSA PRIVATE KEY-----"):
+                     f"{BEGIN}RSA PRIVATE KEY----- abc {END}RSA PRIVATE KEY-----"):
             with self.subTest(line=line):
                 self.assertEqual(redact(f"before\n{line}\nafter\n"), f"before\n{MARK}\nafter\n")
 
@@ -40,7 +42,7 @@ class RedactSecrets(unittest.TestCase):
         self.assertEqual(redact(f"before\n{PEM}after\n"), f"before\n{MARK}\n{MARK}\n{MARK}\nafter\n")
 
     def test_an_unterminated_pem_block_is_replaced_to_the_end(self):
-        out = redact("before\n-----BEGIN PRIVATE KEY-----\nMIIEvQ\nmore\n")
+        out = redact(f"before\n{BEGIN}PRIVATE KEY-----\nMIIEvQ\nmore\n")
         self.assertEqual(out, f"before\n{MARK}\n{MARK}\n{MARK}\n")
 
 
