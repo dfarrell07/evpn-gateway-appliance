@@ -102,7 +102,7 @@ These alerts do not detect:
 ## Appliance, VLANs and tunnels
 
 `dashboards/appliance.json` shows node-exporter scrape status, device state and carrier,
-and traffic, drops and errors for the appliance's VLAN, VXLAN and WireGuard interfaces.
+and traffic, drops and errors for the appliance's VLAN, VXLAN, WireGuard and IPsec (`ipsec1`, `ipsec2`) interfaces.
 The link-state panels also show the appliance's bridge, multihoming bond and optional physical trunk.
 
 The data comes from node-exporter. The bootc image runs it on `127.0.0.1:9100`; scraping it
@@ -114,7 +114,7 @@ the image's `node-exporter.service` and skips hosts without that unit.
 To use it:
 
 1. Scrape node-exporter with any job name. The dashboard lists the jobs and instances that
-   report a `vxlanN` or `wg0` device, so it does not list an appliance with no stretch and no
+   report a `vxlanN`, `wg0` or `ipsecN` device, so it does not list an appliance with no stretch and no
    tunnel, or a target that was down for the whole time range.
 2. Import `dashboards/appliance.json` and select the Prometheus data source, jobs and
    instances. Set **Physical trunk** to the interface name from `evpn_trunk_interface` to
