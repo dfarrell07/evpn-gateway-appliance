@@ -6,7 +6,7 @@ The dashboards were import-tested, and the Grafana alerts provisioning-tested, w
 
 ## FRR and EVPN
 
-- `rules/frr-alerts.yaml`: ten alerts, tested by `tests/frr-alerts_test.yaml` and, for the BFD
+- `rules/frr-alerts.yaml`: eleven alerts, tested by `tests/frr-alerts_test.yaml` and, for the BFD
   hold time at 15s evaluation, `tests/frr-alerts-15s_test.yaml`.
 - `dashboards/frr-evpn.json`: health, BGP, EVPN and BFD rows.
 
@@ -92,7 +92,6 @@ These alerts do not detect:
   between scrapes; the flapping alerts and the dashboard's OPEN and BFD down-event panels catch
   repeated ones;
 - a target that never reported FRR collector status, or none in the last day;
-- Ethernet-segment designated-forwarder state;
 - WireGuard peer liveness: node-exporter has no WireGuard collector, and `wg0` carrier does
   not show it; BGP to the relay gives indirect evidence;
 - path latency; AWS publishes no DX or VPN latency metric.
