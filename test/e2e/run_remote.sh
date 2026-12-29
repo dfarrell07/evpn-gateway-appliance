@@ -90,8 +90,9 @@ WORK="$(mktemp -d)"
 readonly WORK
 # A remote lane writes to a directory only this run uses, so a copy-back carries none of an earlier
 # run's logs and none from scenarios this run did not select.
-# A failed copy-back keeps the remote directory, which is then the only copy.
-copyback_failed=0
+# The remote directory is the only copy until the copy-back succeeds, so an interrupted run or a failed
+# copy-back keeps it.
+copyback_failed=1
 if [[ -n "${SSH_REMOTE:-}" ]]; then
     readonly lane_artifacts="/tmp/ega/artifact-${WORK##*/}"
 else
@@ -247,8 +248,7 @@ if [[ -n "${SSH_REMOTE:-}" ]]; then
     mkdir -p "${lane_dest}"
     # shellcheck disable=SC2029 # client-side expansion is intended; the remote shell gets the final path
     if ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "tar -C '${lane_artifacts}' -cf - . 2>/dev/null" \
-        | tar -C "${lane_dest}" -xf - 2>/dev/null; then :; else
-        copyback_failed=1
+        | tar -C "${lane_dest}" -xf - 2>/dev/null; then copyback_failed=0; else
         echo "run_remote: artifact copy-back failed or nothing to collect (continuing); the target keeps ${lane_artifacts}" >&2
     fi
 fi
