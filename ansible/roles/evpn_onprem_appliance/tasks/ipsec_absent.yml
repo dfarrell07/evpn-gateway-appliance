@@ -14,7 +14,7 @@
 # lock finds the hook gone and stops, so none loads a connection again.
 - name: Remove the late uplink address hook
   ansible.builtin.file:
-    path: /etc/NetworkManager/dispatcher.d/90-ega-ipsec
+    path: /etc/NetworkManager/dispatcher.d/95-ega-ipsec
     state: absent
 
 - name: Read loaded IPsec connections

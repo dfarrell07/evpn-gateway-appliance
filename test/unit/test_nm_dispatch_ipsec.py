@@ -2,6 +2,7 @@
 
 import fcntl
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -68,6 +69,14 @@ class IpsecDispatch(unittest.TestCase):
             for action in ("up", "down", "dhcp4-change", "reapply"):
                 with self.subTest(loaded=loaded, action=action):
                     self.assertEqual(dispatch(loaded, action), reload("ega-aws-1") + reload("ega-aws-2"))
+
+    def test_the_hook_runs_after_the_hooks_that_set_up_the_overlay(self):
+        # NetworkManager runs these one at a time by name, and this one can wait on pluto for over a minute.
+        tasks = SCRIPT.parents[1] / "tasks"
+        names = re.findall(r"dispatcher\.d/(\d\d-\S+)", (tasks / "nm_networking.yml").read_text())
+        hook = re.search(r"dispatcher\.d/(\S+ipsec)", (tasks / "ipsec.yml").read_text()).group(1)
+        self.assertTrue(names)
+        self.assertGreater(hook, max(names))
 
     def test_only_a_connection_with_a_route_to_its_endpoint_is_reloaded(self):
         self.assertEqual(dispatch(NONE, routed="203.0.113.2"), reload("ega-aws-2"))

@@ -42,7 +42,7 @@ class TeardownTaskOrder(unittest.TestCase):
     def test_connection_snapshot_waits_for_the_removed_dispatcher(self):
         tasks = yaml.safe_load((PROGRAM.parents[1] / "tasks/ipsec_absent.yml").read_text())
         unlink = next(i for i, task in enumerate(tasks)
-                      if task.get("ansible.builtin.file", {}).get("path") == "/etc/NetworkManager/dispatcher.d/90-ega-ipsec")
+                      if task.get("ansible.builtin.file", {}).get("path") == "/etc/NetworkManager/dispatcher.d/95-ega-ipsec")
         snapshot, command = next((i, task["ansible.builtin.command"]) for i, task in enumerate(tasks)
                                  if task.get("register") == "_evpn_onprem_appliance_ipsec_connections")
         self.assertLess(unlink, snapshot)

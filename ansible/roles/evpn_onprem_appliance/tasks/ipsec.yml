@@ -70,7 +70,7 @@
 - name: Follow a late or changed uplink address
   ansible.builtin.copy:
     src: nm-dispatch-ipsec.sh
-    dest: /etc/NetworkManager/dispatcher.d/90-ega-ipsec
+    dest: /etc/NetworkManager/dispatcher.d/95-ega-ipsec
     owner: root
     group: root
     mode: "0755"

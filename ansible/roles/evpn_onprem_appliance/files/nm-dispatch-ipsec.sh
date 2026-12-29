@@ -12,7 +12,7 @@ esac
 # The deploy replacing the tunnels and the teardown take this lock too, so this run and they never overlap. Everything
 # below is decided under it: a teardown that removed this hook while we waited is noticed, and so is a changed address.
 # The wait is short: NetworkManager runs its dispatcher scripts one at a time, so a long one holds back the others
-# (90-ega-neigh-suppress, 90-ega-trunk-vlans). A deploy holding the lock resolves the address itself.
+# (so this one sorts after 90-ega-neigh-suppress and 90-ega-trunk-vlans). A deploy holding the lock resolves the address itself.
 lock=/etc/ipsec.d/ega-aws.lock
 exec 9>>"$lock" || exit 0
 if ! flock -w 10 9; then
