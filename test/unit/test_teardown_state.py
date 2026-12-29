@@ -40,7 +40,7 @@ BGP = "router bgp 65001\n bgp router-id 192.0.2.1\n"
 
 def probe(running=EMPTY, saved=EMPTY, systemctl_rc=0, active="inactive", unit_file="disabled",
           appliance=False, rules4="0:\tfrom all lookup local\n", rules6="0:\tfrom all lookup local\n",
-          ipv6=True, ip6_rc=0, profiles="", grep_error=False):
+          ipv6=True, ip6_rc=0, profiles="", grep_error=False, files=(), links=(), trunk=True, enslaved=False):
     task = yaml.safe_load(TASKS.read_text())[0]
     env = jinja2.Environment()
     env.filters["quote"] = shlex.quote
@@ -50,7 +50,17 @@ def probe(running=EMPTY, saved=EMPTY, systemctl_rc=0, active="inactive", unit_fi
             (root / sub).mkdir(parents=True)
         if ipv6:
             (root / "proc/net/if_inet6").write_text("")
-        (root / "etc/frr/frr.conf").write_text(saved)
+        if saved is not None:
+            (root / "etc/frr/frr.conf").write_text(saved)
+        if not trunk:
+            (root / "sys/class/net/eth1").rmdir()
+        if enslaved:
+            (root / "sys/class/net/eth1/master").write_text("")
+        for link in links:
+            (root / "sys/class/net" / link).mkdir()
+        for name in files:
+            (root / name.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
+            (root / name.lstrip("/")).write_text("")
         for name, content in (("running", running), ("profiles", profiles), ("rules4", rules4), ("rules6", rules6)):
             Path(d, name).write_text(content)
         for name, body in (("systemctl", SYSTEMCTL), ("podman", PODMAN), ("nmcli", NMCLI), ("ip", IP)):
@@ -69,7 +79,7 @@ def probe(running=EMPTY, saved=EMPTY, systemctl_rc=0, active="inactive", unit_fi
                        IP6_RC=str(ip6_rc))
         result = subprocess.run(["timeout", "30s", "bash", "-c", script], capture_output=True,
                                 text=True, env=run_env, check=False)
-        return result.returncode, result.stdout.splitlines()
+        return result.returncode, [line.replace(str(root), "") for line in result.stdout.splitlines()]
 
 
 class TeardownState(unittest.TestCase):
@@ -128,3 +138,40 @@ class ApplianceTeardownState(unittest.TestCase):
     def test_a_failed_ipv6_rule_query_with_ipv6_on_is_not_a_clean_teardown(self):
         rc, _ = probe(appliance=True, ip6_rc=2)
         self.assertNotEqual(rc, 0)
+
+    def test_leftover_files_and_links_are_reported(self):
+        # Every path the probe lists is one the teardown must remove; a probe line that went missing fails here.
+        paths = ["/var/lib/ega", "/etc/ega/es-fdb-flush.sh",
+                 "/etc/systemd/system/frr-container.service.d/50-ega-es-flush.conf",
+                 "/etc/NetworkManager/dispatcher.d/90-ega-neigh-suppress",
+                 "/etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans", "/etc/ipsec.d/ega-aws.conf",
+                 "/etc/ipsec.d/ega-aws.secrets", "/etc/ipsec.d/ega-aws.applied", "/etc/ipsec.d/ega-aws-link",
+                 "/etc/systemd/system/ipsec.service.d/ega-aws.conf"]
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(probe(appliance=True, files=[path]), (0, [f"file {path}"]))
+        for link in ("ega-trunk", "trunk-br", "trunk-bond0", "trunk.100", "vxlan10"):
+            with self.subTest(link=link):
+                self.assertEqual(probe(appliance=True, links=[link]), (0, [f"link {link}"]))
+        # An unrelated interface is not a leftover.
+        self.assertEqual(probe(appliance=True, links=["eth2"]), (0, []))
+
+    def test_the_trunk_interface_must_remain_and_be_free(self):
+        self.assertEqual(probe(appliance=True, trunk=False), (0, ["trunk interface eth1 is gone"]))
+        self.assertEqual(probe(appliance=True, enslaved=True), (0, ["eth1 still enslaved"]))
+
+
+class EveryTransportState(unittest.TestCase):
+    def test_a_leftover_wireguard_file_or_link_is_reported(self):
+        self.assertEqual(probe(files=["/etc/wireguard/wg0.conf"]), (0, ["file /etc/wireguard/wg0.conf"]))
+        self.assertEqual(probe(links=["wg0"]), (0, ["link wg0"]))
+
+    def test_a_missing_saved_frr_config_is_reported(self):
+        self.assertEqual(probe(saved=None), (0, ["file /etc/frr/frr.conf is missing"]))
+
+    def test_the_assertion_fails_on_any_leftover(self):
+        assertion = yaml.safe_load(TASKS.read_text())[1]["ansible.builtin.assert"]["that"]
+        env = jinja2.Environment()
+        for lines, ok in (([], True), (["frr router bgp 65001"], False)):
+            with self.subTest(lines=lines):
+                self.assertEqual(env.compile_expression(assertion)(_teardown_leftovers={"stdout_lines": lines}), ok)
