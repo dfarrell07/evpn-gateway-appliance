@@ -122,6 +122,7 @@ CASES = [
     ("a host's entry FRR does not know", PAIR_UP, {FDB % 10100: fdb(HOST, GONE)}, STALE),
     ("a stale entry on the second stretch", PAIR_UP, {FDB % 10200: fdb(GONE)}, STALE),
     ("a stale entry when FRR lists no MAC", PAIR_UP, {FDB % 10100: fdb(GONE), MACS % 10100: {}}, STALE),
+    ("bridge fails", PAIR_UP, {FDB % 10100: "FAIL", MACS % 10100: {}}, STALE),
     ("second relay down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY2])}, SESSION),
     # The peer's routes go with the relays, and the failure must still name the relays.
     ("both relays down", PAIR_UP, {BGP: sessions(RELAY, RELAY2, down=[RELAY, RELAY2]), ES: segment("local", "operUp")}, SESSION),
@@ -189,4 +190,6 @@ if __name__ == "__main__":
     answer = json.loads(Path(os.environ["ANSWERS"]).read_text()).get(line)
     if answer is None:
         sys.exit("unexpected command: " + line)
-    print(answer if isinstance(answer, str) else json.dumps(answer))
+    if answer == "FAIL":
+        sys.exit(1)
+    print(answer if isinstance(answer, str) else json.dumps(answer, indent=2 if isinstance(answer, dict) else None))

@@ -38,10 +38,11 @@
 # FRR 10.4.3 and 10.5 keep the kernel's forwarding entries for hosts that left while FRR was down (10.6 removes them):
 # traffic to such a host still goes to the old VTEP. zebra installs every extern_learn entry itself, so one it cannot
 # list is stale. After a restart zebra lists the entries again as routes arrive, hence the retries. The first line of
-# output is the kernel's entries, the second zebra's MACs for the VNI.
+# output is the kernel's entries (one line), the rest zebra's MACs for the VNI (vtysh prints JSON over many lines).
+# A failing command fails the task: set -e, or a failed bridge would leave zebra's JSON to be read as the kernel's.
 - name: "HEALTH [onprem]: No forwarding entry for a host FRR does not know"
   ansible.builtin.shell: >
-    set -o pipefail;
+    set -eo pipefail;
     bridge -j fdb show dev vxlan{{ 10000 + item.vlan }};
     podman exec frr vtysh -c "show evpn mac vni {{ 10000 + item.vlan }} json"
   register: _evpn_onprem_appliance_health_fdb
@@ -54,7 +55,7 @@
          | selectattr('flags', 'defined') | selectattr('flags', 'contains', 'extern_learn') | map(attribute='mac')
          | unique | list }}
     _evpn_onprem_appliance_health_fdb_known: >-
-      {{ (_evpn_onprem_appliance_health_fdb.stdout_lines[1] | default('{}', true) | from_json).macs | default({}) | list }}
+      {{ (_evpn_onprem_appliance_health_fdb.stdout_lines[1:] | join(' ') | default('{}', true) | from_json).macs | default({}) | list }}
   until:
     - _evpn_onprem_appliance_health_fdb.rc == 0
     - _evpn_onprem_appliance_health_fdb_kernel | difference(_evpn_onprem_appliance_health_fdb_known) | length == 0
