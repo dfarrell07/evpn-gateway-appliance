@@ -87,8 +87,8 @@ and check the sessions in FRR by their local address and interface. Other series
 
 ## EGABgpSessionDown
 
-A BGP peer has not been Established for 1m. On the appliance the relay peer runs over the
-WireGuard tunnel; losing it withdraws every stretch's EVPN routes. The alert clears once the
+A BGP peer has not been Established for 1m. With `evpn_transport_type: wireguard` the
+appliance's relay peer runs over the WireGuard tunnel; losing it withdraws every stretch's EVPN routes. The alert clears once the
 session is back, or 4m after its series stops, when EGAFrrCollectorFailed or EGAFrrMetricsDown
 takes over.
 
@@ -99,12 +99,12 @@ takes over.
 - A last error naming the maximum-prefix limit (`evpn_bgp_max_prefix`, default 1000) means the peer
   sent too many EVPN routes. EGA sets no restart timer, so the session stays down: fix the
   advertisements or raise the limit, then `clear bgp vrf VRF PEER`.
-- For the appliance's relay peer, `wg show wg0`: a `latest handshake` older than about 3
+- With `evpn_transport_type: wireguard`, for the appliance's relay peer, `wg show wg0`: a `latest handshake` older than about 3
   minutes means the tunnel is down. Check the underlay route and UDP reachability to the
   WireGuard endpoint, then `ping` the peer address over the tunnel. With `evpn_transport_type: aws_vpn`,
   check `ipsec trafficstatus` for both `ega-aws-1` and `ega-aws-2`, that both AWS underlay
   peers are Established (`show bgp summary`), then ping the peer from the VTEP address
-  (`ping -I TUNNEL_ONPREM_IP PEER`; other sources get no reply over the VPN).
+  (`ping -I EVPN_BGP_IP PEER`, where EVPN_BGP_IP is the appliance's `evpn_bgp_ip`; other sources get no reply over the VPN).
 - With IPsec, a 169.254.x.1 peer is an AWS underlay session over `ega-aws-1` or `ega-aws-2`
   (`ipsec trafficstatus`); check the tunnel's AWS telemetry. When one tunnel goes down, such as
   during AWS endpoint maintenance, its flows stop until BGP notices, up to the 30 s hold time, and
@@ -131,7 +131,7 @@ host learns no remote MACs or VTEPs from that peer.
   `ovnkube_clustermanager_vtep_condition` series (see the [README](README.md#frr-and-evpn)) for a
   network, route advertisement or VTEP that is not ready, then the cluster's frr-k8s. In the
   emulated lab, the cloud workload's VNIs and `advertise-all-vni` instead.
-- The appliance applies no inbound route policy; its `maximum-prefix` limit tears the session
+- The appliance applies no inbound route policy to its EVPN peers (the AWS underlay neighbors have `EGA-AWS-IN`); its `maximum-prefix` limit tears the session
   down rather than leaving it Established with zero routes.
 
 Zero can be intentional on a peer that carries no EVPN; silence the alert for that peer.
@@ -147,13 +147,13 @@ host's VNIs or MACs.
   `vxlanN` is attached to `trunk-br` and that its `trunk.<vlan>` SVI is up.
   Check carrier on the configured physical trunk and, for multihoming, the `trunk-bond1`
   bond. On a standalone workload VTEP, check `vxlanN` and `br-vniN`.
-  Use `ip -d link show` to inspect these interfaces, and rerun `deploy.yml` if configuration is missing.
+  Use `ip -d link show` to inspect these interfaces, and rerun `ansible-playbook playbooks/deploy.yml` from the control host if configuration is missing.
 - Check outbound policy toward the peer (`show running-config`, route maps on the neighbor).
 
 ## EGABgpPeerFlapping
 
 3 or more BGP OPENs were sent to a peer in 10m, so the session keeps resetting. It clears once
-no OPEN has been sent for about 10m (the rule's window), so it outlasts the fix.
+fewer than 3 OPENs fall in the last 10m (the rule's window), so it outlasts the fix by up to 10m.
 
 - `show bgp vrf VRF neighbors PEER` for the last reset reason and error.
 - For the appliance's relay peer, the transport (`wg show wg0`, or `ipsec trafficstatus` with
@@ -207,7 +207,7 @@ Peer and VRF can be the same for distinct sessions; confirm which session from t
 ## EGABfdPeerFlapping
 
 3 or more BFD down events for a peer in 10m, so the session keeps failing and recovering. It
-clears once there has been no down event for about 10m (the rule's window).
+clears once fewer than 3 down events fall in the last 10m (the rule's window).
 
 - `show bfd vrf VRF peers counters` for the down events and packet counts.
 - Check loss and jitter on the path to the peer, as for EGABfdSessionDown, and compare the BFD
