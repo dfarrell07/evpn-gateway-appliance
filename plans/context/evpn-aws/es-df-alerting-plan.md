@@ -45,9 +45,10 @@ reports a down segment as non-DF and a bypassed or not-ready one as DF
 pinned FRR in the multihoming lab during implementation (`show evpn es detail json` flags:
 `local`, `df`, `nonDF`, `operUp`, `readyForBgp`, `esBypass`).
 
-A failed or empty read writes `ega_evpn_es_probe_success 0` and leaves the previous series
-stale (staleness, not false zero), mirroring #48's probe: the alert below treats a stale member
-as absent rather than as a non-DF vote.
+A failed or unparseable read replaces the file with `ega_evpn_es_probe_success 0` alone, so the
+df and eligible series disappear (absence, not a false zero), mirroring #48's probe: the alert
+below treats such a member as absent rather than as a non-DF vote. The `probe_success` gate in
+the alert also covers a producer that stops writing, which leaves its last series in place.
 
 ### Alert
 

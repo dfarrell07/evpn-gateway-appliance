@@ -249,7 +249,7 @@ all went away does not fire.
   `bypass` flags plus `dfPreference`.
 - Check the producer on each appliance: `systemctl status ega-es-df.timer` and
   `cat /var/lib/node_exporter/textfile/ega_es_df.prom`; a failed or unreadable producer
-  leaves its series stale (`ega_evpn_es_probe_success 0`).
+  leaves only `ega_evpn_es_probe_success 0` in the file.
 - A split-brain (two DFs) usually means the VTEPs cannot see each other's Type-4 routes:
   check the BGP sessions to the relays and the relay health.
 - No DF with eligible members usually means the election did not converge after a

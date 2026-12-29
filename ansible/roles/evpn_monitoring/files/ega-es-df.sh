@@ -3,9 +3,10 @@
 # forwarder role and DF eligibility through node-exporter's textfile collector.
 # Eligibility is computed here because zebra reports a down segment as non-DF
 # and a bypassed or not-ready one as DF; the DF alert counts only members that
-# are oper up, ready for BGP and not in bypass. A failed or empty read keeps
-# the previous series and reports probe_success 0, so the alert sees staleness
-# rather than a false non-DF vote.
+# are oper up, ready for BGP and not in bypass. A failed or unparseable read
+# replaces the file with probe_success 0 alone, dropping the df and eligible
+# series, so the alert sees a member that is absent rather than a false non-DF
+# vote.
 set -eu
 
 prom_file="${EGA_ES_DF_PROM:-/var/lib/node_exporter/textfile/ega_es_df.prom}"

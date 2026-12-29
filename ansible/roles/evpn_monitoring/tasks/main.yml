@@ -155,7 +155,7 @@
             return_content: true
             timeout: 10
           register: _evpn_monitoring_es_df
-          until: _evpn_monitoring_es_df.status == 200 and _evpn_monitoring_es_df.content is search('ega_evpn_es_df\\{')
+          until: _evpn_monitoring_es_df.status == 200 and _evpn_monitoring_es_df.content is search('(?m)^ega_evpn_es_probe_success [01]$')
           retries: 24
           delay: 5
       rescue:

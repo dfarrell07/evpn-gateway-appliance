@@ -727,3 +727,25 @@ tests:
       - eval_time: 10m
         alertname: EGAEvpnEsDfNotUnique
         exp_alerts: []
+
+  - name: A stale member's old DF vote does not count
+    interval: 1m
+    input_series:
+      # appliance-a's producer stopped after it wrote df 1; appliance-b took over as DF.
+      # Without the probe gate on the vote, the sum is 2 and the alert fires.
+      - series: ega_evpn_es_df{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-a",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-a"}
+        values: '0+0x10'
+      - series: ega_evpn_es_df{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_eligible{job="node",instance="appliance-b",esi="03:02:65:67:61:00:01:00:00:01"}
+        values: '1+0x10'
+      - series: ega_evpn_es_probe_success{job="node",instance="appliance-b"}
+        values: '1+0x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EGAEvpnEsDfNotUnique
+        exp_alerts: []
