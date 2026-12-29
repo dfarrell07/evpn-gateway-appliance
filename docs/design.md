@@ -632,7 +632,7 @@ remote VTEPs. The checks do not change managed-host configuration.
 - WireGuard interface up (if evpn_transport_type == wireguard)
 - BGP session to workload is Established (strict standalone only)
 - BGP session to on-prem is Established
-- EVPN prefixes relayed from on-prem (pfxRcd > 0)
+- EVPN prefixes relayed from on-prem (pfxRcd > 0, when stretches are configured)
 - EVPN prefixes relayed from workload (pfxRcd > 0; strict standalone only)
 - No VXLAN interfaces exist (confirms relay-only role)
 
@@ -640,9 +640,13 @@ remote VTEPs. The checks do not change managed-host configuration.
 
 - FRR container running
 - WireGuard interface up (if evpn_transport_type == wireguard)
-- BGP session to infra is Established
-- Each VNI has ≥ 1 remote VTEP (strict standalone only)
-- Local Ethernet Segment operationally up (when two appliances are configured)
+- Both IPsec tunnels, their AWS BGP sessions and AWS's tunnel telemetry up (if evpn_transport_type == aws_vpn)
+- BGP session to infra is Established (otherwise)
+- Each workload VTEP answers ping from the appliance's VTEP address; none known also fails (WireGuard and IPsec)
+- Each stretch's VNI up in FRR
+- No kernel forwarding entry on a stretch's VXLAN device that FRR does not list (FRR 10.4.3 and 10.5 keep the entries of hosts that left while FRR was down)
+- Each VNI has the peer appliance and at least one workload as remote VTEPs (strict standalone only)
+- Local Ethernet Segment operationally up and shared with the peer appliance (when two appliances are configured)
 
 Production workload peers are OCP-native and are not SSH-managed by these
 checks. The test collection owns standalone workload-VTEP health checks and

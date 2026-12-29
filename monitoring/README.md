@@ -95,6 +95,11 @@ These alerts do not detect:
   repeated ones;
 - a target that never reported FRR collector status, or none in the last day;
 - Ethernet-segment designated-forwarder state;
+- kernel forwarding entries that FRR no longer lists, which FRR 10.4.3 and 10.5 leave behind for hosts that left while
+  FRR was down: node-exporter has no bridge FDB collector and frr-k8s does not export kernel state, so only the appliance
+  health check compares them;
+- a VNI whose VXLAN port is down while its bridge and SVI stay up: no exported metric covers it, so only the appliance
+  health check (VNI in the kernel, SVI up) sees it;
 - WireGuard peer liveness: node-exporter has no WireGuard collector, and `wg0` carrier does
   not show it; BGP to the relay gives indirect evidence;
 - path latency; AWS publishes no DX or VPN latency metric.
