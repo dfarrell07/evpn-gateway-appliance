@@ -15,7 +15,9 @@ Where to run the commands:
   the first evaluation after a whole healthy 5-minute period, about 5 to 15 minutes after
   recovery plus CloudWatch's publishing delay.
 
-The critical alerts do not tell planned work from failure. Before planned work that restarts
+The critical alerts do not tell planned work from failure; `tests/frr-restart_test.yaml` shows what pages. An FRR restart that
+reconverges within about a minute pages nobody; a reboot pages EGAFrrMetricsDown after 2m, and a restart that keeps a BGP session down
+for 1m pages EGABgpSessionDown. Before planned work that restarts
 FRR or WireGuard, such as a reboot or bootc upgrade, add an expiring Alertmanager silence for
 the affected `job` and `instance` (or `peer` and `vrf`) here and on each neighbor that monitors
 the session, and afterwards check that the sessions are back. Reconnecting sends BGP OPENs, so
