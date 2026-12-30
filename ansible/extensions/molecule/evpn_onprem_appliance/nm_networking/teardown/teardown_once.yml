@@ -1,0 +1,47 @@
+---
+- name: Tear down and verify the released profile and saved state
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - ../resources/deploy_vars.yml
+  tasks:
+    - name: Tear down the on-prem appliance
+      ansible.builtin.include_role:
+        name: network.evpn_gateway.evpn_onprem_appliance
+        tasks_from: teardown
+      vars:
+        evpn_transport_type: aws_vpn
+        evpn_bgp_ip: 10.44.44.1
+
+    - name: Read the released trunk profile's UUID and MTU
+      ansible.builtin.command: >-
+        nmcli --get-values connection.uuid,802-3-ethernet.mtu connection show id {{ evpn_trunk_interface }}
+      register: _trunk_after_teardown
+      changed_when: false
+
+    - name: Verify teardown preserves the same profile and MTU
+      ansible.builtin.assert:
+        that: _trunk_after_teardown.stdout_lines == _trunk_before_teardown.stdout_lines
+
+    - name: Verify cleanup leaves unrelated saved profiles alone
+      ansible.builtin.command: nmcli connection show id foreign-missing
+      changed_when: false
+
+    - name: Check dispatcher and saved state cleanup
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/NetworkManager/dispatcher.d/90-ega-neigh-suppress
+        - /etc/NetworkManager/dispatcher.d/90-ega-trunk-vlans
+        - /var/lib/ega
+      register: _teardown_files
+
+    - name: Verify teardown does not recreate dispatcher or state files
+      ansible.builtin.assert:
+        that: not item.stat.exists
+      loop: "{{ _teardown_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+- name: Verify the network after this teardown
+  ansible.builtin.import_playbook: verify.yml
