@@ -1,0 +1,21 @@
+---
+- name: Query each per-stretch VLAN SVI address
+  ansible.builtin.command: ip -j -4 addr show dev trunk.{{ item.vlan }}
+  loop: "{{ evpn_stretches }}"
+  loop_control:
+    label: "trunk.{{ item.vlan }}"
+  register: _svi
+  changed_when: false
+
+- name: Each SVI has exactly its configured global IPv4 gateway and prefix
+  vars:
+    _addresses: "{{ (item.stdout | from_json)[0].addr_info | selectattr('scope', 'equalto', 'global') | list }}"
+  ansible.builtin.assert:
+    that:
+      - _addresses | length == 1
+      - _addresses[0].local == item.item.onprem_gateway
+      - _addresses[0].prefixlen == item.item.subnet.split('/')[1] | int
+    fail_msg: "Unexpected addresses on trunk.{{ item.item.vlan }}: {{ _addresses }}"
+  loop: "{{ _svi.results }}"
+  loop_control:
+    label: "trunk.{{ item.item.vlan }}"

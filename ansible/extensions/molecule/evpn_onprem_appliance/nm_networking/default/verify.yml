@@ -22,22 +22,8 @@
         fail_msg: "{{ evpn_trunk_interface }} is not enslaved to trunk-br: {{ _trunk.stdout or _trunk.stderr }}"
         success_msg: "{{ evpn_trunk_interface }} is enslaved to trunk-br"
 
-    - name: Query each per-stretch VLAN SVI address
-      ansible.builtin.command: ip -4 -o addr show trunk.{{ item.vlan }}
-      loop: "{{ evpn_stretches }}"
-      loop_control:
-        label: "trunk.{{ item.vlan }}"
-      register: _svi
-      changed_when: false
-      failed_when: false
-
-    - name: Each VLAN interface carries its SVI gateway
-      ansible.builtin.assert:
-        that: "item.item.onprem_gateway in item.stdout"
-        fail_msg: "trunk.{{ item.item.vlan }} missing SVI {{ item.item.onprem_gateway }}: {{ item.stdout or item.stderr }}"
-      loop: "{{ _svi.results }}"
-      loop_control:
-        label: "trunk.{{ item.item.vlan }}"
+    - name: Verify the SVI gateways
+      ansible.builtin.import_tasks: ../resources/verify_svis.yml
 
     - name: Query trunk-br self VLAN membership
       ansible.builtin.command: bridge vlan show dev trunk-br
