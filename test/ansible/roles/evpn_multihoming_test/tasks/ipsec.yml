@@ -7,6 +7,20 @@
 - name: Require both appliances in the segment before injecting the fault
   ansible.builtin.include_tasks: multihoming_recovery.yml
 
+- name: Require IPsec uplink reconciliation to be enabled at boot
+  ansible.builtin.command: systemctl is-enabled ega-ipsec-reconcile.timer
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_timer_enabled
+  changed_when: false
+  failed_when: evpn_multihoming_test_timer_enabled.stdout != 'enabled'
+
+- name: Save appliance A's default route for a late-uplink boot
+  ansible.builtin.command: ip -4 route show default table main
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_default_route
+  changed_when: false
+  failed_when: evpn_multihoming_test_default_route.rc != 0 or evpn_multihoming_test_default_route.stdout_lines | length != 1
+
 - name: Remove only appliance A's two tunnels at the AWS endpoint
   block:
     # The simulator numbers connections in inventory order: A has 1/2, B has 3/4.
@@ -81,6 +95,13 @@
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkConfigCount == 2
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 2
 
+    # SSH and the AWS simulator share eth0's connected subnet, so removing the default
+    # route only prevents Libreswan from determining its local address at startup.
+    - name: Withdraw the default route before starting pluto
+      ansible.builtin.command: ip -4 route del {{ evpn_multihoming_test_default_route.stdout }}
+      delegate_to: appliance-a
+      changed_when: true
+
     - name: Start appliance A's pluto with stale UP links while AWS is unreachable
       ansible.builtin.systemd:
         name: ipsec.service
@@ -117,31 +138,50 @@
     - name: Verify convergence and traffic through the surviving appliance
       ansible.builtin.include_tasks: multihoming_failover.yml
   always:
-    - name: Restore the appliance access link
-      ansible.builtin.command: ip link set dev {{ access_link }} up
-      delegate_to: appliance-a
-      changed_when: true
+    - name: Recover appliance A after the fault
+      block:
+        - name: Restore the appliance access link
+          ansible.builtin.command: ip link set dev {{ access_link }} up
+          delegate_to: appliance-a
+          changed_when: true
 
-    - name: Restore both Libreswan responders even if a fault assertion fails
-      ansible.builtin.command: timeout 15 ipsec auto --replace ega-aws-sim-{{ item }}
-      delegate_to: tgw
-      loop: [1, 2]
-      changed_when: true
+        - name: Restore both Libreswan responders even if a fault assertion fails
+          ansible.builtin.command: timeout 15 ipsec auto --replace ega-aws-sim-{{ item }}
+          delegate_to: tgw
+          loop: [1, 2]
+          register: evpn_multihoming_test_responder_restore
+          ignore_unreachable: true
+          changed_when: true
 
-    - name: Ensure appliance A's pluto is started even if stale-link setup fails
-      ansible.builtin.systemd:
-        name: ipsec.service
-        state: started
-      delegate_to: appliance-a
+        - name: Ensure appliance A's pluto is started even if stale-link setup fails
+          ansible.builtin.systemd:
+            name: ipsec.service
+            state: started
+          delegate_to: appliance-a
+      always:
+        - name: Restore the default route even if recovery fails
+          ansible.builtin.command: ip -4 route replace {{ evpn_multihoming_test_default_route.stdout }}
+          delegate_to: appliance-a
+          changed_when: true
 
-    - name: Reinitiate both appliance tunnels after restoring the responders
-      ansible.builtin.command: timeout 60 ipsec auto --up ega-aws-{{ item }}
-      delegate_to: appliance-a
-      loop: [1, 2]
-      changed_when: true
+        - name: Report an unreachable simulated TGW after restoring the route
+          ansible.builtin.fail:
+            msg: Could not reach the simulated TGW to restore the IPsec responders.
+          when: (evpn_multihoming_test_responder_restore | default({})) is unreachable
 
-- name: Require the restored appliance, both active next hops and bidirectional traffic
-  ansible.builtin.include_tasks: multihoming_recovery.yml
+# ip route does not emit an NM event. Allow the periodic pass to recover both tunnels.
+- name: Wait for the reconciliation timer to recover both Child SAs without an uplink event
+  ansible.builtin.command: ipsec trafficstatus
+  delegate_to: appliance-a
+  register: evpn_multihoming_test_reconciled
+  changed_when: false
+  retries: 24
+  delay: 5
+  timeout: 10
+  until:
+    - evpn_multihoming_test_reconciled.rc == 0
+    - evpn_multihoming_test_reconciled.stdout is search('"ega-aws-1"')
+    - evpn_multihoming_test_reconciled.stdout is search('"ega-aws-2"')
 
 - name: Require both restored tunnels to have Child SAs and established underlay BGP
   ansible.builtin.include_role:
@@ -149,3 +189,6 @@
     tasks_from: health_check_ipsec
     apply:
       delegate_to: appliance-a
+
+- name: Require the restored appliance, both active next hops and bidirectional traffic
+  ansible.builtin.include_tasks: multihoming_recovery.yml

@@ -25,6 +25,10 @@
     state: present
   when: ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']
 
+- name: Pause IPsec uplink reconciliation before staging configuration
+  ansible.builtin.include_tasks: ipsec_reconcile_stop.yml
+  when: evpn_transport_type == 'aws_vpn'
+
 - name: Configure AWS IPsec tunnels
   ansible.builtin.include_tasks: ipsec.yml
   when: evpn_transport_type == 'aws_vpn'
@@ -132,3 +136,27 @@
 
 - name: Flush handlers
   ansible.builtin.meta: flush_handlers
+
+# FRR already peers with the desired inside addresses and ASN. Always reload so a redeploy
+# repairs incomplete loads and rereads keys even when the files have stayed the same.
+- name: Apply AWS IPsec configuration and resume uplink reconciliation
+  when: evpn_transport_type == 'aws_vpn'
+  block:
+    - name: Replace AWS IPsec connections
+      ansible.builtin.script:
+        cmd: >-
+          ega_aws_tunnels.py
+          --tunnel 1 {{ _evpn_onprem_appliance_ipsec_peers[0].aws_inside_ip | quote }} {{ _evpn_onprem_appliance_ipsec_peers[0].outside_ip | quote }}
+          --tunnel 2 {{ _evpn_onprem_appliance_ipsec_peers[1].aws_inside_ip | quote }} {{ _evpn_onprem_appliance_ipsec_peers[1].outside_ip | quote }}
+        executable: /usr/bin/python3
+      changed_when: true
+      # Worst case: 300 s mutations + (45 + 3*90) s wait deadlines + 80 s final polls
+      # + 65 s status/order polls + 10 s failure diagnostic = 770 s, including timeout cleanup.
+      timeout: 900
+  always:
+    - name: Start IPsec uplink reconciliation
+      ansible.builtin.systemd:
+        name: ega-ipsec-reconcile.timer
+        daemon_reload: true
+        enabled: true
+        state: started

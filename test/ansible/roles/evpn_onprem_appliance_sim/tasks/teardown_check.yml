@@ -10,6 +10,21 @@
       ip xfrm $kind | awk '/^[[:space:]]*if_id 0x[12]([[:space:]]|$)/ {n++} END {print n+0}'; done
     leftover: src 192.0.2.10/32 dst 198.51.100.0/24 dir out if_id 1
   block:
+    - name: "TEARDOWN [onprem]: Find any remaining IPsec reconciliation files"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/ipsec.d/ega_aws_tunnels.py
+        - /etc/NetworkManager/dispatcher.d/90-ega-ipsec
+        - /etc/systemd/system/ega-ipsec-reconcile.service
+        - /etc/systemd/system/ega-ipsec-reconcile.timer
+        - /etc/systemd/system/timers.target.wants/ega-ipsec-reconcile.timer
+      register: _ipsec_reconcile_files
+
+    - name: "TEARDOWN [onprem]: Require reconciliation files and boot enablement to be gone"
+      ansible.builtin.assert:
+        that: _ipsec_reconcile_files.results | selectattr('stat.exists') | list | length == 0
+
     - name: "TEARDOWN [onprem]: Count leftover IPsec XFRM states and policies"
       ansible.builtin.shell: "{{ count_owned }}"
       args:

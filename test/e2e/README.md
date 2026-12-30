@@ -264,9 +264,14 @@ recovery checks; every wait is bounded. The lane does not prove IKE/ESP proposal
 the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or route
 limits, and its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
 after a tunnel is replaced or torn down. It ends with the product teardown and a check that the appliance's
-XFRM policies, states and interfaces are gone, that a rerun retries a failed removal with Libreswan stopped, and
+XFRM policies, states, interfaces, reconciliation units and timer enablement are gone. It also checks that
+a rerun retries a failed removal with Libreswan stopped and
 that the removal leaves if_id 1 alone without the role's configuration. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
 playbooks so the lab stays deployed for inspection.
+
+The IPsec recovery check starts pluto with the default route withdrawn and restores the route in cleanup.
+It requires the periodic reconciliation service to recover both Child SAs without a NetworkManager event,
+then checks underlay BGP and appliance recovery.
 
 ## run_remote.sh — remote target (or local, no target)
 

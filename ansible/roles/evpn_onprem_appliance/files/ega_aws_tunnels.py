@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from enum import Enum
 import fcntl
 from functools import partial
-import hashlib
 import ipaddress
 import json
 import os
@@ -15,7 +14,6 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 
 
@@ -24,6 +22,7 @@ Sleep = Callable[[float], None]
 Clock = Callable[[], float]
 COMMAND_TIMEOUT = 60
 POLL_TIMEOUT = 5
+RC_ORIENT = 22  # Libreswan: cannot initiate an unoriented connection.
 RETRY = "Rerun deploy to retry."
 NO_REPLACE = ("ipsec trafficstatus or vtysh did not return usable status within 5 s, so no connection "
               "was replaced. Rerun deploy.")
@@ -61,6 +60,10 @@ class Tunnel:
 class CommandError(RuntimeError):
     """An external command failed with only safe diagnostics."""
 
+    def __init__(self, message: str, returncode: int | None = None) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+
 
 def run_command(args: list[str], *, lock_fd: int | None = None) -> str:
     """Bound polls to 5 s and mutations to 60 s; expose only replace/up stderr."""
@@ -70,6 +73,7 @@ def run_command(args: list[str], *, lock_fd: int | None = None) -> str:
     elif args[:3] == ["ip", "link", "del"]:
         command = "ip link del"
     polling = (args == ["ipsec", "trafficstatus"]
+               or args[:2] in (["ip", "-4"], ["ipsec", "connectionstatus"])
                or args[:4] == ["podman", "exec", "frr", "vtysh"])
     listing = args in (["ip", "-s", "xfrm", "policy"], ["ip", "xfrm", "state"],
                        ["ip", "-d", "link", "show", "type", "xfrm"])
@@ -109,7 +113,7 @@ def run_command(args: list[str], *, lock_fd: int | None = None) -> str:
                 detail = detail.decode(errors="replace")
             if detail.strip():
                 message += f": {detail.strip()[:400]}"
-        raise CommandError(message) from error
+        raise CommandError(message, getattr(error, "returncode", None)) from error
     except OSError as error:
         raise CommandError(f"{command} could not run: {error.strerror}") from error
 
@@ -132,48 +136,15 @@ def parse_tunnels(argv: list[str] | None) -> list[Tunnel]:
     return sorted(peers, key=lambda peer: peer.number)
 
 
-def record_lines(directory: Path) -> list[str]:
-    """Return sha256sum-compatible lines for the connection and key files."""
-    lines = []
-    for name in ("ega-aws.conf", "ega-aws.secrets"):
-        path = directory / name
-        with path.open("rb") as source:
-            digest = hashlib.file_digest(source, "sha256").hexdigest()
-        lines.append(f"{digest}  {path}\n")
-    return lines
-
-
-def write_record(directory: Path, loaded: list[str]) -> None:
-    """Atomically publish the loaded files' hashes with mode 0600, unless the files changed since."""
-    if record_lines(directory) != loaded:
-        # Another deploy rewrote them meanwhile; pluto may hold neither version, so leave no record.
-        raise RuntimeError("ega-aws.conf or ega-aws.secrets changed while the tunnels were being replaced, "
-                           "so they are not recorded as applied. Rerun deploy.")
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=directory,
-                                         prefix=".ega-aws.applied.", delete=False) as record:
-            temporary = Path(record.name)
-            record.writelines(loaded)
-            record.flush()
-            os.fsync(record.fileno())
-        os.replace(temporary, directory / "ega-aws.applied")
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
 class Replacer:
     """Coordinate replacement with injectable commands, clock and sleep."""
 
     def __init__(self, peers: list[Tunnel], *, runner: Runner = run_command,
-                 sleep: Sleep = time.sleep, monotonic: Clock = time.monotonic,
-                 directory: Path = Path("/etc/ipsec.d")) -> None:
+                 sleep: Sleep = time.sleep, monotonic: Clock = time.monotonic) -> None:
         self.peers = peers
         self.runner = runner
         self.sleep = sleep
         self.monotonic = monotonic
-        self.directory = directory
 
     def query(self, args: list[str]) -> str | None:
         """Treat failed or timed-out readiness commands as unavailable status."""
@@ -232,16 +203,16 @@ class Replacer:
             self.sleep(min(5, remaining))
 
     def load(self, peer: Tunnel) -> None:
-        """Replace and initiate one connection, stopping on either failure."""
+        """Replace one connection and initiate it if the uplink is ready."""
         self.runner(["ipsec", "replace", peer.name])
-        self.runner(["ipsec", "up", "--asynchronous", peer.name])
+        try:
+            self.runner(["ipsec", "up", "--asynchronous", peer.name])
+        except CommandError as error:
+            if error.returncode != RC_ORIENT:
+                raise
 
     def apply(self) -> None:
-        """Invalidate first; record only after both tunnels have recovered."""
-        # From here pluto may hold keys or connections no file matches.
-        (self.directory / "ega-aws.applied").unlink(missing_ok=True)
-        # The files as loaded; the record must describe these, not whatever is on disk at the end.
-        loaded_files = record_lines(self.directory)
+        """Reread keys and replace both connections while preserving an available path."""
         self.runner(["ipsec", "rereadsecrets"])
         # A bad key, loaded for both by rereadsecrets, still reaches the other
         # tunnel at its next re-authentication.
@@ -262,8 +233,7 @@ class Replacer:
             # Nothing is up to protect. Load both so one failed AWS endpoint
             # cannot prevent the other from starting. Libreswan keeps retrying
             # the other (auto=start), which the loop below waits for without
-            # loading it again. The record needs both, so a deploy that changes
-            # the connections fails until both AWS endpoints are up.
+            # loading it again.
             for peer in self.peers:
                 self.load(peer)
             if self.wait_ready(self.peers, 90) is not Readiness.READY:
@@ -288,8 +258,6 @@ class Replacer:
                         else f"its Child SA with {peer.outside_ip}")
                 raise RuntimeError(f"{peer.name}: {what} did not come up within 90 s; "
                                    f"stopped before any further tunnel. {RETRY}")
-        # Deploy replaces the tunnels again until this record matches (tasks/ipsec.yml).
-        write_record(self.directory, loaded_files)
 
 
 def lookup_mark(record: str) -> tuple[str, str] | None:
@@ -420,11 +388,88 @@ def remove(runner: Runner, sleep: Sleep = time.sleep, monotonic: Clock = time.mo
     return 1 if errors else 0
 
 
+def default_source(runner: Runner) -> str | None:
+    """Use the first main-table default over a non-IPsec link, as Libreswan does."""
+    routes = runner(["ip", "-4", "route", "show", "default", "table", "main"])
+    for route in routes.splitlines():
+        if re.search(r"\bdev (?:ipsec|mast)\S*", route):
+            continue
+        gateway = re.search(r"\bvia (\S+)", route)
+        if " nexthop " in route:
+            return None
+        if not gateway:
+            # A point-to-point link: Libreswan uses the interface's peer as the gateway.
+            device = re.search(r"\bdev (\S+)", route)
+            address = runner(["ip", "-4", "-o", "addr", "show", "dev", device[1]]) if device else ""
+            gateway = re.search(r"\bpeer ([0-9.]+)", address)
+        if not gateway:
+            return None
+        path = runner(["ip", "-4", "-o", "route", "get", gateway[1]])
+        source = re.search(r"\bsrc ([0-9.]+)", path)
+        return source[1] if source and " table " not in path else None
+    return None
+
+
+def reconcile(directory: Path, runner: Runner) -> None:
+    """Load missing connections or replace ones with stale uplink addresses."""
+    source = default_source(runner)
+    if source is None:
+        return
+    config = (directory / "ega-aws.conf").read_text()
+    peers = []
+    for number in (1, 2):
+        section = config.partition(f"conn ega-aws-{number}\n")[2].partition("\nconn ")[0]
+        fields = dict(line.strip().split("=", 1) for line in section.splitlines() if "=" in line)
+        # AWS uses host 1 of each /30, the appliance host 2.
+        inside = ipaddress.IPv4Interface(fields["leftinterface-ip"]).network[1]
+        peers.append(Tunnel(number, str(inside), str(ipaddress.IPv4Address(fields["right"]))))
+
+    replacer = Replacer(peers, runner=runner)
+    listing = replacer.query(["ipsec", "connectionstatus"])
+    # Only a complete listing confirms absence. A failed or truncated query proves nothing.
+    if listing is None or not re.search(r"^(?:000 )?Total IPsec connections: loaded ", listing, re.MULTILINE):
+        return
+    errors = []
+    for peer, other in (peers, peers[::-1]):
+        redacted = False
+        details = re.findall(rf'^(?:000 )?"{peer.name}": *(.+)$', listing, re.MULTILINE)
+        if details:
+            host = next((line for line in details if line.startswith("host: ")), "")
+            address = re.match(r"host: oriented; local: ([0-9.]+)", host)
+            # With logip=no the address is hidden, so only a tunnel without a Child SA is retried.
+            redacted = host.startswith("host: oriented; local: <")
+            if not (redacted or host.startswith("host: unoriented;")) and (address is None or address[1] == source):
+                continue
+        if replacer.query(["ip", "-4", "route", "get", peer.outside_ip]) is None:
+            continue
+        # A Child SA may still carry traffic when its BGP status is missing.
+        # Only replace it once the other tunnel has both a Child SA and BGP.
+        child = replacer.child_up(peer, match_endpoint=False)
+        if child is Readiness.UNKNOWN or (child is Readiness.READY
+                                          and (redacted or replacer.ready(other) is not Readiness.READY)):
+            continue
+        try:
+            runner(["ipsec", "listen"])
+            replacer.load(peer)
+        except CommandError as error:
+            errors.append(str(error))
+    if errors:
+        raise RuntimeError("; ".join(errors))
+
+
 def main(argv: list[str] | None = None, *, runner: Runner | None = None,
          sleep: Sleep = time.sleep, monotonic: Clock = time.monotonic,
          directory: Path = Path("/etc/ipsec.d")) -> int:
     """Validate arguments and report failures to stderr."""
-    removing = (sys.argv[1:] if argv is None else argv) == ["--remove"]
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--reconcile"]:
+        try:
+            reconcile(directory, runner or run_command)
+        except (RuntimeError, OSError, ValueError, KeyError) as error:
+            print(error, file=sys.stderr)
+            return 1
+        return 0
+    removing = argv == ["--remove"]
     if not removing:
         try:
             peers = parse_tunnels(argv)
@@ -448,8 +493,7 @@ def main(argv: list[str] | None = None, *, runner: Runner | None = None,
                 runner = partial(run_command, lock_fd=lock.fileno())
             if removing:
                 return remove(runner, sleep, monotonic)
-            Replacer(peers, runner=runner, sleep=sleep, monotonic=monotonic,
-                     directory=directory).apply()
+            Replacer(peers, runner=runner, sleep=sleep, monotonic=monotonic).apply()
     except (RuntimeError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
@@ -457,4 +501,7 @@ def main(argv: list[str] | None = None, *, runner: Runner | None = None,
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--reconcile"]:
+        # A systemd stop waits for this bounded pass to finish, including replace + up.
+        signal.signal(signal.SIGTERM, lambda *_: None)
     sys.exit(main())

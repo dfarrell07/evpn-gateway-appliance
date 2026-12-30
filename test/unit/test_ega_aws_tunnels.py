@@ -3,14 +3,12 @@
 import contextlib
 import ctypes
 import fcntl
-import hashlib
 import importlib.util
 import io
 import json
 import os
 from pathlib import Path
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -39,9 +37,8 @@ RETRY = "Rerun deploy to retry."
 class FakeHost:
     """Model Child SAs and BGP independently, recording every command and sleep."""
 
-    def __init__(self, case, directory):
+    def __init__(self, case):
         self.case = case
-        self.directory = directory
         self.children = {peer.number: peer.outside_ip for peer in PEERS}
         self.bgp = {peer.number: "Established" for peer in PEERS}
         self.events = []
@@ -49,10 +46,8 @@ class FakeHost:
         self.failures = {}
         self.on_up = lambda number: None
         self.on_sleep = lambda: None
-        self.on_reread = lambda: None
 
     def run(self, args):
-        self.case.assertFalse((self.directory / "ega-aws.applied").exists())
         command = tuple(args)
         self.events.append(command)
         if command in self.failures:
@@ -84,7 +79,6 @@ class FakeHost:
             self.on_up(number)
             return ""
         self.case.assertEqual(args, ["ipsec", "rereadsecrets"])
-        self.on_reread()
         return ""
 
     def sleep(self, seconds):
@@ -124,11 +118,7 @@ class ReplacementTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
-        self.record = self.directory / "ega-aws.applied"
-        self.record.write_text("old record\n")
-        (self.directory / "ega-aws.conf").write_bytes(b"test configuration\n")
-        (self.directory / "ega-aws.secrets").write_bytes(b"TEST_ONLY\n")
-        self.host = FakeHost(self, self.directory)
+        self.host = FakeHost(self)
 
     def deploy(self):
         output = io.StringIO()
@@ -139,42 +129,7 @@ class ReplacementTests(unittest.TestCase):
                                   directory=self.directory)
         self.assertEqual(output.getvalue(), "")
         self.assertNotIn("TEST_ONLY", errors.getvalue())
-        if result:
-            self.assertFalse(self.record.exists())
         return result, errors.getvalue()
-
-    def test_files_rewritten_during_replacement_are_not_recorded(self):
-        # A concurrent deploy rewrites the keys after this one loaded its own: neither is recorded as applied.
-        for name in ("ega-aws.secrets", "ega-aws.conf"):
-            with self.subTest(name=name):
-                self.host = FakeHost(self, self.directory)
-                (self.directory / name).write_bytes(b"TEST_ONLY before\n")
-                self.host.on_up = lambda number, name=name: (
-                    (self.directory / name).write_bytes(b"TEST_ONLY rewritten\n") if number == 2 else None)
-                result, errors = self.deploy()
-                self.assertEqual(result, 1)
-                self.assertEqual(errors, "ega-aws.conf or ega-aws.secrets changed while the tunnels were being "
-                                 "replaced, so they are not recorded as applied. Rerun deploy.\n")
-                self.assertEqual(self.host.mutations()[:2], load_events(1))
-
-    def test_files_rewritten_during_rereadsecrets_are_not_recorded(self):
-        # The hashes are taken before rereadsecrets, so a rewrite while it reads cannot publish keys it never loaded.
-        for name in ("ega-aws.secrets", "ega-aws.conf"):
-            with self.subTest(name=name):
-                self.host = FakeHost(self, self.directory)
-                (self.directory / name).write_bytes(b"TEST_ONLY before\n")
-                self.host.on_reread = lambda name=name: (self.directory / name).write_bytes(b"TEST_ONLY rewritten\n")
-                result, errors = self.deploy()
-                self.assertEqual(result, 1)
-                self.assertEqual(errors, "ega-aws.conf or ega-aws.secrets changed while the tunnels were being "
-                                 "replaced, so they are not recorded as applied. Rerun deploy.\n")
-
-    def test_unchanged_files_are_recorded_as_loaded(self):
-        self.assertEqual(self.deploy(), (0, ""))
-        expected = "".join(
-            f"{hashlib.sha256((self.directory / name).read_bytes()).hexdigest()}  {self.directory / name}\n"
-            for name in ("ega-aws.conf", "ega-aws.secrets"))
-        self.assertEqual(self.record.read_text(), expected)
 
     def test_first_deploy_loads_both_then_waits_without_reloading(self):
         polls = {
@@ -185,7 +140,7 @@ class ReplacementTests(unittest.TestCase):
         }
         for first_ready, last_ready_at in ((1, 10), (2, 10), (1, 95), (2, 95)):
             with self.subTest(first_ready=first_ready, last_ready_at=last_ready_at):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.children.clear()
                 self.host.bgp = {1: "Idle", 2: "Idle"}
 
@@ -209,7 +164,6 @@ class ReplacementTests(unittest.TestCase):
                                  + polls[1] + polls[2]
                                  + (polls[3 - first_ready] + [("sleep", 5)])
                                  * (last_ready_at // 5 - 1) + polls[3 - first_ready])
-                self.assertTrue(self.record.exists())
 
     def test_both_up_replace_one_then_wait_before_touching_two(self):
         def on_up(number):
@@ -223,7 +177,6 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(self.deploy(), (0, ""))
         self.assertEqual(self.host.mutations(), load_events(1) + [("sleep", 5)]
                          + load_events(2) + [("sleep", 5)])
-        self.assertTrue(self.record.exists())
 
     def test_old_endpoints_protect_rolling_replacement_until_new_endpoint_recovers(self):
         self.host.children = {1: "192.0.2.91", 2: "192.0.2.92"}
@@ -242,7 +195,6 @@ class ReplacementTests(unittest.TestCase):
         self.assertEqual(self.deploy(), (0, ""))
         self.assertEqual(self.host.mutations(), load_events(1) + [("sleep", 5)]
                          + load_events(2) + [("sleep", 5)])
-        self.assertTrue(self.record.exists())
 
     def test_tunnel_two_down_is_replaced_first(self):
         self.host.children.pop(2)
@@ -273,7 +225,7 @@ class ReplacementTests(unittest.TestCase):
     def test_pre_wait_allows_bgp_to_recover_before_replacement(self):
         for recovery_time in (10, 45):
             with self.subTest(recovery_time=recovery_time):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.bgp = {1: "Idle", 2: "Idle"}
 
                 def on_sleep():
@@ -322,7 +274,7 @@ class ReplacementTests(unittest.TestCase):
         for child_present, poll_fails in ((child, fails) for child in (True, False)
                                           for fails in (True, False)):
             with self.subTest(child_present=child_present, poll_fails=poll_fails):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
 
                 def on_up(number):
                     self.host.bgp[number] = "Idle"
@@ -344,7 +296,7 @@ class ReplacementTests(unittest.TestCase):
     def test_neither_ready_after_loading_both_fails(self):
         for poll_fails in (True, False):
             with self.subTest(poll_fails=poll_fails):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.children.clear()
 
                 def on_up(number):
@@ -359,7 +311,7 @@ class ReplacementTests(unittest.TestCase):
                 self.assertEqual(self.host.mutations(), load_events(1) + load_events(2)
                                  + [("sleep", 5)] * 18)
 
-    def test_second_tunnel_timeout_after_first_recovers_leaves_no_record(self):
+    def test_second_tunnel_timeout_after_first_recovers_reports_the_second(self):
         def on_up(number):
             if number == 2:
                 self.host.bgp[number] = "Connect"
@@ -370,12 +322,11 @@ class ReplacementTests(unittest.TestCase):
                          f"{RETRY}\n"))
         self.assertEqual(self.host.mutations(), load_events(1) + load_events(2)
                          + [("sleep", 5)] * 18)
-        self.assertFalse(self.record.exists())
 
-    def test_first_deploy_one_tunnel_never_recovers_leaves_no_record(self):
+    def test_first_deploy_waits_for_both_tunnels(self):
         for first_ready in (1, 2):
             with self.subTest(first_ready=first_ready):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.children.clear()
 
                 def on_up(number):
@@ -388,9 +339,8 @@ class ReplacementTests(unittest.TestCase):
                 self.assertTrue(error.startswith(f"ega-aws-{3 - first_ready}: "))
                 self.assertEqual(self.host.mutations(), load_events(1) + load_events(2)
                                  + [("sleep", 5)] * 18)
-                self.assertFalse(self.record.exists())
 
-    def test_held_lock_preserves_record_and_runs_no_commands(self):
+    def test_held_lock_runs_no_commands(self):
         real_flock = fcntl.flock
 
         def nonblocking(fd, operation):
@@ -408,25 +358,13 @@ class ReplacementTests(unittest.TestCase):
                              "is still running (or an ipsec command it started is stuck); "
                              "rerun deploy after it finishes, or see the evpn_onprem_appliance "
                              "README if it persists\n")
-            self.assertEqual(self.record.read_text(), "old record\n")
             self.assertEqual(self.host.events, [])
-        self.assertEqual(self.deploy(), (0, ""))
-
-    def test_lock_is_held_through_record_publication_and_released_on_failure(self):
-        def replace(source, destination):
-            with (self.directory / "ega-aws.lock").open("a") as lock:
-                with self.assertRaises(BlockingIOError):
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            raise OSError("rename failed")
-
-        with patch.object(tunnels.os, "replace", side_effect=replace):
-            self.assertEqual(self.deploy(), (1, "rename failed\n"))
         self.assertEqual(self.deploy(), (0, ""))
 
     def test_required_command_failure_stops_immediately(self):
         for command in (("ipsec", "rereadsecrets"), *load_events(1)):
             with self.subTest(command=command):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.failures[command] = tunnels.CommandError("command failed")
                 self.assertEqual(self.deploy(), (1, "command failed\n"))
                 self.assertEqual(self.host.events[-1], command)
@@ -466,7 +404,7 @@ class ReplacementTests(unittest.TestCase):
         for number, occurrence, first_bgp in ((1, 2, "Established"), (1, 3, "Established"),
                                               (2, 1, "Established"), (2, 2, "Idle")):
             with self.subTest(number=number, occurrence=occurrence, first_bgp=first_bgp):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.bgp[1] = first_bgp
                 command = ["podman", "exec", "frr", "vtysh", "-c",
                            f"show bgp neighbors {PEERS[number - 1].inside_ip} json"]
@@ -494,7 +432,7 @@ class ReplacementTests(unittest.TestCase):
         for command, unknown_polls in ((command, polls) for command in ("ipsec", "podman")
                                        for polls in ((1,), (2,), (1, 2))):
             with self.subTest(command=command, unknown_polls=unknown_polls):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.bgp = {1: "Idle", 2: "Idle"}
                 run = self.host.run
                 final_polls = 0
@@ -540,12 +478,11 @@ class ReplacementTests(unittest.TestCase):
                                      for second in range(0, 46, 5) for peer in PEERS])
         self.assertEqual(self.host.mutations(), [("sleep", 5)] * 9
                          + load_events(1) + load_events(2))
-        self.assertTrue(self.record.exists())
 
     def test_pre_wait_unknown_then_ready_repolls_answered_order_decisions(self):
         for first_bgp in ("Established", "Idle"):
             with self.subTest(first_bgp=first_bgp):
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 self.host.bgp = {1: "Idle", 2: "Idle"}
                 commands = [("podman", "exec", "frr", "vtysh", "-c",
                              f"show bgp neighbors {peer.inside_ip} json") for peer in PEERS]
@@ -583,7 +520,6 @@ class ReplacementTests(unittest.TestCase):
                 self.assertEqual(polls[-5:], commands + [commands[i] for i in decision_order])
                 self.assertEqual(self.host.mutations(), [("sleep", 5)] * 9
                                  + load_events(1) + load_events(2))
-                self.assertTrue(self.record.exists())
 
     def test_pre_wait_unknown_then_ready_repolls_unknown_order_decision_and_aborts(self):
         self.host.bgp = {1: "Idle", 2: "Idle"}
@@ -618,7 +554,7 @@ class ReplacementTests(unittest.TestCase):
                             ("podman", "exec", "frr", "vtysh", "-c",
                              "show bgp neighbors 169.254.10.1 json")):
                 with self.subTest(before_mutation=before_mutation, command=command):
-                    self.host = FakeHost(self, self.directory)
+                    self.host = FakeHost(self)
                     run = self.host.run
 
                     def runner(args):
@@ -640,7 +576,6 @@ class ReplacementTests(unittest.TestCase):
                     self.host.on_sleep = on_sleep
                     with patch.object(self.host, "run", side_effect=runner):
                         self.assertEqual(self.deploy(), (0, ""))
-                    self.assertTrue(self.record.exists())
                     pause = [("sleep", 5)]
                     self.assertEqual(self.host.mutations(),
                                      pause + load_events(1) + load_events(2) if before_mutation
@@ -663,7 +598,7 @@ class ReplacementTests(unittest.TestCase):
                         self.assertEqual(tunnels.run_command(command), stdout)
                     self.assertEqual(output.getvalue(), "")
                     self.assertEqual(errors.getvalue(), "")
-                self.host = FakeHost(self, self.directory)
+                self.host = FakeHost(self)
                 run = self.host.run
 
                 def runner(args):
@@ -726,45 +661,6 @@ class ReplacementTests(unittest.TestCase):
         self.assertLessEqual(self.host.elapsed, 770)
         self.assertEqual(result, (1, "ega-aws-2: its Child SA with 192.0.2.2 did not come up "
                          f"within 90 s; stopped before any further tunnel. {RETRY}\n"))
-        self.assertFalse(self.record.exists())
-
-    def test_record_format_mode_and_atomic_write_last(self):
-        real_replace = os.replace
-        real_fsync = os.fsync
-        events = []
-
-        def fsync(fd):
-            events.append("fsync")
-            self.assertFalse(self.record.exists())
-            return real_fsync(fd)
-
-        def replace(source, destination):
-            events.append("replace")
-            self.assertEqual(self.host.mutations(), load_events(1) + load_events(2))
-            self.assertEqual(Path(source).parent, self.directory)
-            self.assertEqual(destination, self.record)
-            self.assertEqual(stat.S_IMODE(Path(source).stat().st_mode), 0o600)
-            return real_replace(source, destination)
-
-        with patch.object(tunnels.os, "fsync", side_effect=fsync), \
-                patch.object(tunnels.os, "replace", side_effect=replace):
-            self.assertEqual(self.deploy(), (0, ""))
-        expected = "".join(
-            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path}\n"
-            for path in (self.directory / "ega-aws.conf", self.directory / "ega-aws.secrets")
-        )
-        self.assertEqual(self.record.read_text(), expected)
-        self.assertEqual(stat.S_IMODE(self.record.stat().st_mode), 0o600)
-        self.assertEqual(events, ["fsync", "replace"])
-        self.assertEqual(self.host.events[0], ("ipsec", "rereadsecrets"))
-
-    def test_failed_record_write_leaves_no_record_or_temporary_file(self):
-        with patch.object(tunnels.os, "replace", side_effect=OSError("rename failed")):
-            result, error = self.deploy()
-        self.assertEqual(result, 1)
-        self.assertIn("rename failed", error)
-        self.assertEqual(sorted(path.name for path in self.directory.iterdir()),
-                         ["ega-aws.conf", "ega-aws.lock", "ega-aws.secrets"])
 
 
 class ReadinessTests(unittest.TestCase):

@@ -1,0 +1,15 @@
+[Unit]
+Description=Reconcile AWS IPsec uplink addresses
+# Stopping the timer drains this service and prevents dispatcher starts during deployment.
+Requisite=ega-ipsec-reconcile.timer
+After=ega-ipsec-reconcile.timer ipsec.service
+PartOf=ega-ipsec-reconcile.timer
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/test -S /run/pluto/pluto.ctl
+ExecStart=/usr/bin/python3 /etc/ipsec.d/ega_aws_tunnels.py --reconcile
+KillMode=mixed
+TimeoutStartSec=8min
+TimeoutStopSec=8min

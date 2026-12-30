@@ -64,7 +64,7 @@ Never put keys in plaintext inventory, since Ansible error excerpts can print ne
 The only persistent key copy is `/etc/ipsec.d/ega-aws.secrets` (root, `0600`, no diffs); on bootc hosts,
 earlier deployments keep their own `/etc` copy until pruned.
 
-The IPsec replacement handler needs python3 3.11 or later (RHEL 10 ships 3.12).
+The IPsec replacement helper needs python3 3.11 or later (RHEL 10 ships 3.12).
 IPsec needs Libreswan 5.0 or later (RHEL 10's; 4.x lacks `leftinterface-ip`). Non-bootc hosts get it
 installed; bootc images must ship it with XFRM interface support (tested with 5.4.1), and `/etc/ipsec.conf` and
 `/etc/ipsec.secrets` must include `/etc/ipsec.d`, as RHEL's do. The role runs
@@ -82,8 +82,8 @@ the service lowers any existing reserved links; new links start down and only th
 After Libreswan detects peer loss (DPD), loss
 of both SAs makes FRR protodown the access Ethernet Segment; one surviving tunnel keeps it up.
 This does not detect a forwarding failure while both SAs remain established.
-A connection or key change replaces the tunnels one at a time, a down one first, and fails if a tunnel or its
-BGP session is not back within 90 s; later deploys retry until a replacement succeeds. If
+Every deploy rereads the keys and replaces the tunnels one at a time, a down one first. It fails if a tunnel
+or its BGP session is not back within 90 s. If
 deploy reports that another replacement is still running when none is, an `ipsec` command it started is stuck
 (for example on a stopped pluto) and holds the lock: restart `ipsec.service`, which briefly drops both tunnels,
 check that `lslocks` no longer lists `/etc/ipsec.d/ega-aws.lock`, then rerun deploy. Do not delete the lock file
@@ -107,7 +107,12 @@ assumes one relay.
 
 The host needs reachability to both AWS endpoints on UDP 500 and 4500 (or ESP without NAT); the role
 configures no host firewall. While AWS maintenance has one endpoint down, deploy's health checks fail until it
-returns, and a deploy that changes the IPsec configuration fails after 90 s until both are up.
+returns.
+NetworkManager uplink events start the same `ega-ipsec-reconcile.service` that the timer runs about once a
+minute. Each pass uses Pluto's connection listing to load missing connections or reload those with stale
+local addresses. It keeps a tunnel with a Child SA in place until the other has a Child SA and established BGP.
+Deploy drains the service before staging connections or keys and starts the timer after attempting to apply
+them, even if tunnel health times out. Teardown disables and stops the timer before removing IPsec configuration.
 
 MTU budget (a limit, not enforced): AWS VPN tunnels carry at most 1446 bytes, or 1438 with
 NAT-T and AES-GCM, and VXLAN adds 50, leaving a 1388-byte workload MTU behind NAT-T (1396

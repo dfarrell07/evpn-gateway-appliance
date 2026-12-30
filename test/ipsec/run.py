@@ -33,6 +33,28 @@ def main():
                 print((result.stdout + result.stderr)[-4000:])
                 failed += 1
 
+        fault = root / "test/ansible/roles/evpn_multihoming_test/tasks/ipsec.yml"
+        recovery = next(task["always"][0] for task in yaml.safe_load(fault.read_text()) if "always" in task)
+        # Keep the real delegation, blocks and error handling. Stub only the appliance mutations.
+        route = Path(tmp, "route-restored")
+        for task in recovery["block"] + recovery["always"]:
+            if task.get("delegate_to") == "appliance-a":
+                task.pop("ansible.builtin.systemd", None)
+                task["ansible.builtin.command"] = {"argv": ["touch", str(route)] if task in recovery["always"] else ["/bin/true"]}
+        play = Path(tmp, "cleanup.yml")
+        play.write_text(yaml.safe_dump([{"hosts": "localhost", "gather_facts": False, "tasks": [recovery]}]))
+        cleanup_inventory = Path(tmp, "cleanup-inventory.yml")
+        cleanup_inventory.write_text(yaml.safe_dump({"all": {"hosts": {
+            "localhost": {"ansible_connection": "local"},
+            "appliance-a": {"ansible_connection": "local"},
+            "tgw": {"ansible_connection": "ssh", "ansible_ssh_executable": "/bin/false"},
+        }}}))
+        check("TGW SSH loss is reported after restoring the appliance route",
+              ["-i", str(cleanup_inventory), str(play)], "Could not reach the simulated TGW")
+        if not route.exists():
+            print("FAIL appliance route restoration did not run")
+            failed += 1
+
         check("IPsec pair uses both tunnel uplinks without probing routes",
               ["-i", str(root / "test/e2e/inventory/ipsec/hosts.yml"), str(root / "test/ipsec/render.yml")],
               "failed=0", success=True)

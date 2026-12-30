@@ -38,13 +38,26 @@
       [Service]
       ExecStartPre=/bin/sh /etc/ipsec.d/ega-aws-link --reset
 
-# Start before the connections exist, so the first deploy negotiates each tunnel once, in the handler.
+# Start before the connections exist, so the first deploy negotiates each tunnel once, after FRR is configured.
 - name: Enable and start IPsec
   ansible.builtin.systemd:
     name: ipsec
     daemon_reload: true
     state: started
     enabled: true
+
+- name: Install the IPsec reconciliation helper, systemd units and dispatcher
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode | default('0644') }}"
+  loop:
+    - {src: ega_aws_tunnels.py, dest: /etc/ipsec.d/ega_aws_tunnels.py}
+    - {src: ega-ipsec-reconcile.service, dest: /etc/systemd/system/ega-ipsec-reconcile.service}
+    - {src: ega-ipsec-reconcile.timer, dest: /etc/systemd/system/ega-ipsec-reconcile.timer}
+    - {src: nm-dispatch-ipsec.sh, dest: /etc/NetworkManager/dispatcher.d/90-ega-ipsec, mode: "0755"}
 
 - name: Deploy AWS IPsec connections
   ansible.builtin.template:
@@ -54,7 +67,6 @@
     group: root
     mode: "0644"
     validate: ipsec addconn --checkconfig --config %s
-  notify: Replace AWS IPsec connections
 
 - name: Deploy AWS IPsec preshared keys
   diff: false
@@ -64,15 +76,4 @@
     owner: root
     group: root
     mode: "0600"
-  notify: Replace AWS IPsec connections
   no_log: true
-
-# Replace the tunnels in the final handler flush unless the current files are the ones last applied, so a
-# failed or interrupted deploy is retried; a reboot meanwhile loads the new files.
-- name: Check that the AWS IPsec connections are applied
-  ansible.builtin.command: sha256sum --check --status /etc/ipsec.d/ega-aws.applied
-  register: _evpn_onprem_appliance_ipsec_applied
-  changed_when: _evpn_onprem_appliance_ipsec_applied.rc != 0
-  failed_when: false
-  check_mode: false
-  notify: Replace AWS IPsec connections

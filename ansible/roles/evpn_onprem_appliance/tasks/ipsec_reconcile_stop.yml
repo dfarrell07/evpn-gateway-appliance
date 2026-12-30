@@ -1,0 +1,13 @@
+---
+- name: Check for the installed IPsec reconciliation timer
+  ansible.builtin.stat:
+    path: /etc/systemd/system/ega-ipsec-reconcile.timer
+  register: _evpn_onprem_appliance_ipsec_timer
+
+# PartOf and After stop the service before the timer's stop job completes.
+- name: Stop and drain IPsec uplink reconciliation
+  ansible.builtin.systemd:
+    name: ega-ipsec-reconcile.timer
+    state: stopped
+    enabled: "{{ false if _evpn_onprem_appliance_ipsec_disabling | default(false) else omit }}"
+  when: _evpn_onprem_appliance_ipsec_timer.stat.exists

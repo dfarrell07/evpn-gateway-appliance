@@ -1,4 +1,9 @@
 ---
+- name: Disable IPsec uplink reconciliation before appliance teardown
+  ansible.builtin.include_tasks: ipsec_reconcile_stop.yml
+  vars:
+    _evpn_onprem_appliance_ipsec_disabling: true
+
 # Remove the hook before FRR teardown, which can start FRR.
 - name: Remove the ES FDB flush
   ansible.builtin.file:

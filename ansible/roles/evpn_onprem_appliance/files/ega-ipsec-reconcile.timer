@@ -1,0 +1,10 @@
+[Unit]
+Description=Check AWS IPsec uplink addresses periodically
+
+[Timer]
+OnActiveSec=5s
+OnUnitInactiveSec=1min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
