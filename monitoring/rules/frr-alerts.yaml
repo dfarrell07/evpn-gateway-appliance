@@ -121,7 +121,7 @@ groups:
           severity: warning
           netobserv: "true"
         annotations:
-          summary: 'No remote VTEPs on {{ $labels.instance }} for VNI {{ $labels.vni }}'
+          summary: 'No remote VTEPs beyond the scraped ones on {{ $labels.instance }} for VNI {{ $labels.vni }}'
           runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnvninoremotevteps
           netobserv_io_network_health: '{}'
           description: >-

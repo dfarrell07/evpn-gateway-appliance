@@ -174,7 +174,7 @@ tests:
               severity: warning
               netobserv: 'true'
             exp_annotations:
-              summary: No remote VTEPs on edge-a for VNI 10100
+              summary: No remote VTEPs beyond the scraped ones on edge-a for VNI 10100
               runbook_url: https://github.com/openshift/evpn-gateway-appliance/blob/main/monitoring/runbooks.md#egaevpnvninoremotevteps
               netobserv_io_network_health: '{}'
               description: 'frr/edge-a: L2 VNI 10100 in VRF blue has no known remote VTEP other than the VNI''s other scraped VTEPs for 15m.'
