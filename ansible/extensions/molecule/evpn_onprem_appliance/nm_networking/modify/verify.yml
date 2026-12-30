@@ -16,22 +16,20 @@
     - name: Verify the SVI gateways
       ansible.builtin.import_tasks: ../resources/verify_svis.yml
 
-    - name: Query the removed stretch's VLAN interface
-      ansible.builtin.command: ip link show trunk.{{ removed_vlan }}
-      register: _removed_bridge
+    - name: List remaining links
+      ansible.builtin.command: ip -j link show
+      register: _links
       changed_when: false
-      failed_when: false
 
     - name: Removed stretch's VLAN interface is pruned
       ansible.builtin.assert:
-        that: _removed_bridge.rc != 0
+        that: "('trunk.' ~ removed_vlan) not in (_links.stdout | from_json | map(attribute='ifname'))"
         fail_msg: "trunk.{{ removed_vlan }} still present — removed stretch not pruned"
 
     - name: Query NetworkManager connections
       ansible.builtin.command: nmcli -t -f NAME connection show
       register: _conns
       changed_when: false
-      failed_when: false
 
     - name: Removed stretch's ega-* profiles are gone
       ansible.builtin.assert:
@@ -44,7 +42,6 @@
       ansible.builtin.command: bridge vlan show dev trunk-br
       register: _selfvlan
       changed_when: false
-      failed_when: false
 
     - name: trunk-br self-VLANs include each config-B stretch (added 400 present)
       ansible.builtin.assert:

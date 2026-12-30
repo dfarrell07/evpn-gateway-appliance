@@ -2,8 +2,7 @@
 # Verify the networking contract after converge + reboot: the fabric is up, the trunk NIC's
 # pre-existing profile uses the role-owned name while enslaved to trunk-br, the
 # stale orphan was pruned, and the dispatcher-managed flags are set.
-# Runs after the reboot side_effect, so passing here also proves persistence. Each check captures
-# state (failed_when:false) then asserts with a readable message.
+# Runs after the reboot side_effect, so passing here also proves persistence.
 - name: Verify
   hosts: all
   gather_facts: false
@@ -75,13 +74,12 @@
           - _owner.stdout == 'ega-trunk-' ~ evpn_trunk_interface
           - "'squatter' not in _conns.stdout_lines"
 
-    - name: Query the stale orphan bridge
-      ansible.builtin.command: ip link show br-vni19999
-      register: _orphan
+    - name: List remaining links
+      ansible.builtin.command: ip -j link show
+      register: _links
       changed_when: false
-      failed_when: false
 
     - name: Stale ega-* orphan was pruned
       ansible.builtin.assert:
-        that: _orphan.rc != 0
+        that: "'br-vni19999' not in (_links.stdout | from_json | map(attribute='ifname'))"
         fail_msg: "br-vni19999 is still present — the stale orphan was not pruned"
