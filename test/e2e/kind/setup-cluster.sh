@@ -60,13 +60,36 @@ teardown() {
 	rm -f "${work_dir}/kind-network"
 }
 
+# One best-effort pass over what setup changed: a restore that fails prints the command to run by hand
+# instead of failing the teardown or keeping state for a retry. What another owner has since changed stays.
+restore_host() {
+	local state="$work_dir/host-state" tool setting
+	[[ -d $state ]] || return 0
+	for tool in iptables ip6tables; do
+		if [[ -f $state/$tool-jump ]]; then
+			"$tool" -D FORWARD -j DOCKER-USER || echo "warning: could not run: $tool -D FORWARD -j DOCKER-USER" >&2
+		fi
+		if [[ -f $state/$tool-chain ]]; then
+			# -X refuses a chain that holds rules or is referenced.
+			"$tool" -X DOCKER-USER || echo "warning: could not run: $tool -X DOCKER-USER" >&2
+		fi
+	done
+	if [[ -f $state/sysctl ]]; then
+		while read -r setting; do
+			sysctl -w "$setting" || echo "warning: could not run: sysctl -w $setting" >&2
+		done < "$state/sysctl"
+	fi
+	rm -rf "$state"
+}
+
 case "$cmd" in
 	teardown)
 		case "$mode" in
 			auto | manual) ;;
 			*) echo "setup-cluster: teardown mode must be auto or manual" >&2 ; exit 2 ;;
 		esac
-		teardown "$@"
+		trap restore_host EXIT # also when deleting the cluster or network fails
+		teardown
 		exit 0
 		;;
 	setup)
@@ -85,27 +108,34 @@ esac
 # for route advertisements. These sysctls are global, so they apply from inside
 # the privileged CI image; the modules themselves are loaded on the host by
 # run.sh (their packages live in the host's own repos).
-current="$(sysctl -n fs.inotify.max_user_watches)"
-if [ "$current" -lt 524288 ]; then
-	sysctl -w fs.inotify.max_user_watches=524288
-fi
-current="$(sysctl -n fs.inotify.max_user_instances)"
-if [ "$current" -lt 512 ]; then
-	sysctl -w fs.inotify.max_user_instances=512
-fi
+state="$work_dir/host-state"
+mkdir "$state" || { echo "setup-cluster: destroy the retained lab first" >&2; exit 1; }
+tune() {
+	local current
+	current="$(sysctl -n "$1")"
+	if (( current < $2 || ($2 == 0 && current != 0) )); then
+		echo "$1=$current" >> "$state/sysctl"
+		sysctl -w "$1=$2"
+	fi
+}
+tune fs.inotify.max_user_watches 524288
+tune fs.inotify.max_user_instances 512
 if sysctl -n net.bridge.bridge-nf-call-iptables >/dev/null 2>&1; then
-	sysctl -w net.bridge.bridge-nf-call-iptables=0
-	sysctl -w net.bridge.bridge-nf-call-ip6tables=0
+	tune net.bridge.bridge-nf-call-iptables 0
+	tune net.bridge.bridge-nf-call-ip6tables 0
 fi
 
 # In RHEL/CentOS 10, podman integrates natively with nft and does not create the
 # iptables compatible rule layout that containerlab expects when adding its own rules.
 # The alternative is to use `--skip-post-deploy` or to create the rules manually as we
 # do here.
-iptables -N DOCKER-USER 2>/dev/null || true
-iptables -C FORWARD -j DOCKER-USER 2>/dev/null || iptables -I FORWARD -j DOCKER-USER
-ip6tables -N DOCKER-USER 2>/dev/null || true
-ip6tables -C FORWARD -j DOCKER-USER 2>/dev/null || ip6tables -I FORWARD -j DOCKER-USER
+for tool in iptables ip6tables; do
+	if "$tool" -N DOCKER-USER 2>/dev/null; then touch "$state/$tool-chain"; fi
+	if ! "$tool" -C FORWARD -j DOCKER-USER 2>/dev/null; then
+		"$tool" -I FORWARD -j DOCKER-USER
+		touch "$state/$tool-jump"
+	fi
+done
 
 # Mark the network as this run's, so teardown removes only what it created.
 # The bridge must exist before the clab topology's host-side veth is enslaved
@@ -161,10 +191,14 @@ api="${api/${cp_node}/${cp_ip}}"
 # rate-limits repeated anonymous pulls, so load it from the host instead.
 # kind load docker-image shells out to docker even under the podman provider;
 # the image-archive path has no such dependency.
-chart_image="ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu:master"
-podman image exists "$chart_image" || podman pull "$chart_image"
+# ovn-kube-ubuntu:master. Archive by tag because kind imports the archive's tag.
+chart_image="ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu@sha256:e75709a9d6649495d80d8eb82eff975631f470bdd5e7b37409b11da4df6679ca"
+echo ">> loading $chart_image"
+chart_tag="ega-${chart_image##*:}"
+podman pull "$chart_image"
+podman tag "$chart_image" "${chart_image%@*}:$chart_tag"
 image_tar="${work_dir}/ovn-kube-ubuntu.tar"
-podman save -o "$image_tar" "$chart_image"
+podman save -o "$image_tar" "${chart_image%@*}:$chart_tag"
 kind load image-archive --name "$cluster" "$image_tar"
 agnhost_image="registry.k8s.io/e2e-test-images/agnhost:2.43"
 podman image exists "$agnhost_image" || podman pull "$agnhost_image"
@@ -193,6 +227,7 @@ helm upgrade --install ovn-kubernetes "$chart" \
 	--kubeconfig "$kubeconfig" \
 	-f "${chart}/values-single-node-zone.yaml" \
 	--set-string "k8sAPIServer=${api}" \
+	--set-string "global.image.tag=$chart_tag" \
 	--set global.gatewayMode=local \
 	--set global.enableMultiNetwork=true \
 	--set global.enableNetworkSegmentation=true \

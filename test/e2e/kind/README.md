@@ -38,7 +38,7 @@ addresses drawn from `10.89.0.128/25` so they stay clear of the transit
 gateway at `10.89.0.2`.
 The chart, CRDs, and frr-k8s manifest are baked in the CI image under
 `/opt/ega/e2e`. The chart pulls
-`ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu:master`. The host
+`ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu` at the digest in `setup-cluster.sh`. The host
 loads the openvswitch module, raises the inotify limits, and turns bridge
 netfilter off before that chart install.
 

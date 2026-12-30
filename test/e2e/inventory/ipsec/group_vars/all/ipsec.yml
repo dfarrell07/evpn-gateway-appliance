@@ -1,4 +1,5 @@
 ---
+evpn_health_check_workload: true
 evpn_transport_type: aws_vpn
 evpn_transport_mtu_mode: unsafe
 

@@ -42,8 +42,7 @@ by `when:`. So each scenario also lists `required_results`: the last task of eac
 check prints `EGA_RESULT=<name>`, and a `full` run fails without every listed one (a name
 listed twice must be reported twice, for a check the sequence runs twice). A scenario
 that runs your own `EGA_PLAYBOOKS` in place of its default skips this (`run.sh` passes the variable
-through, checked to be space-separated playbook names; `run_remote.sh` does not); `multihoming` ignores the
-variable, so its results are still required.
+through, checked to be space-separated playbook names; `run_remote.sh` does not).
 Scenarios run sequentially with separate work/artifact subdirectories and containerlab names
 (`ega-<scenario>`). A failed scenario is cleaned up in `full` mode; later scenarios still
 run, and the lane fails if any scenario fails. Both runners forward `EGA_SCENARIOS` and
@@ -176,7 +175,7 @@ ansible/
 
 Everything runs on a host with a real kernel (veth, netns, VXLAN, netfilter), under rootful
 podman. The CI image (`Dockerfile.ci`) carries the toolchain — containerlab, Ansible,
-pytest, testinfra — so the same image runs the static checks and this lane, the host
+podman-remote — so the same image runs the static checks and this lane, the host
 installs nothing, and tool versions are pinned in one place. containerlab runs from that
 image against the host's podman socket, so the node containers are siblings on the host
 runtime and get the host kernel.
@@ -185,7 +184,7 @@ runtime and get the host kernel.
 `make ee-image`) — the same artifact AAP runs, built from the collection's own EE metadata
 so its runtime deps (`wireguard-tools`, `netaddr`, `boto3`) are derived, not hand-pinned.
 The toolchain launches it as a sibling container on the host runtime; the toolchain itself
-only drives containerlab and (later) the assertions.
+only drives containerlab and the execution environment.
 
 `run.sh` expects the CI, EE and appliance node images to be present already; it sets no env
 of its own and builds nothing. `run_remote.sh` is what builds and stages those images (below).
@@ -289,8 +288,8 @@ the appliance's), AWS telemetry, NAT-T, rekey or maintenance behavior, ECMP or r
 limits, and its Libreswan responder (`uniqueids=no`) can keep an older Child SA until it expires (an hour)
 after a tunnel is replaced or torn down. It ends with the product teardown and a check that the appliance's
 XFRM policies, states and interfaces are gone, that a rerun retries a failed removal with Libreswan stopped, and
-that the removal leaves if_id 1 alone without the role's configuration. `EGA_STAGE=deploy` skips `*.teardown` and `*.teardown_check`
-playbooks so the lab stays deployed for inspection.
+that the removal leaves if_id 1 alone without the role's configuration. `EGA_STAGE=deploy` stops before the first teardown
+so the lab stays deployed for inspection.
 
 ## run_remote.sh — remote target (or local, no target)
 
@@ -320,7 +319,7 @@ host, which is then the rootful one.
 - `REGISTRY_AUTH_FILE` — pull secret for the export, used only if present (default the local
   docker config).
 - `ARTIFACTS` — local dir the lane's artifacts are collected into, in `ega-e2e` or `ega-molecule`
-  (default `/tmp/ega/artifact`; Prow sets it). A remote lane writes to a per-run directory on the
+  (default `/tmp/ega/artifact`; Prow supplies `ARTIFACT_DIR` as a fallback). A remote lane writes to a per-run directory on the
   target, and only that run's artifacts replace the local directory (even on failure);
   `run.sh` makes the artifact dir world-readable on exit so the SSH user can collect it without
   `sudo`. A failed scenario's logs are at `$ARTIFACTS/ega-e2e/<scenario>/<node>.log`.
@@ -355,14 +354,16 @@ sudo env FRR_IMAGE=<ocp frr> NODE_EXPORTER_IMAGE=<ocp node-exporter> \
 
 ### Against a local VM, without a registry
 
-A VM on your own machine (any systemd distribution with `podman`, `skopeo` and passwordless `sudo`)
-works as the target. An image reference with an explicit skopeo transport is passed through as given,
+Use a systemd VM with rootful Podman, podman.socket enabled, skopeo, make, curl and passwordless sudo.
+Multihoming needs openvswitch and xt_comment for the running kernel and access to
+`quay.io/libpod/registry:2.8.2` and the [kind images](kind/README.md).
+An image reference with an explicit skopeo transport is passed through as given,
 so images you already hold as `docker-archive` tarballs need no registry login:
 
 ```bash
 I=docker-archive://$HOME/images
 SSH_REMOTE=vm SSH_OPTS="-F $HOME/vm/ssh_config" \
-TMPDIR=/var/tmp/ega ARTIFACTS=$PWD/artifacts EGA_SCENARIOS=multihoming \
+TMPDIR=/var/tmp ARTIFACTS=$PWD/artifacts EGA_SCENARIOS=multihoming \
 FRR_IMAGE=$I/frr.tar NODE_EXPORTER_IMAGE=$I/node-exporter.tar \
 EE_BASE_IMAGE=$I/ee-base.tar APPLIANCE_BASE_IMAGE=$I/appliance-base.tar \
 CI_IMAGE=containers-storage:localhost/evpn-gateway-appliance-ci:local \
@@ -417,40 +418,18 @@ The second teardown must leave this baseline unchanged and report only FRR's
 mandatory live reconciliation as changed. Monitoring and fabric connectivity
 qualification are outside this scenario.
 
-## Status
+## Diagnosing a scenario
 
-Deploy + the collection's health check pass end to end: three-AS eBGP, Type-2/3 exchange,
-and bidirectional L2 reachability across the fabric. Still to add: explicit pytest
-assertions (Type-2/3, BUM, isolation) and the Prow/CI job wiring (cross-repo).
+Run `EGA_SCENARIOS=emulated test/e2e/run.sh` to isolate one scenario.
+The console names the playbook and artifact directory for each attempt.
+Read `console.txt` there for the Ansible task failure and the node logs for
+the state at failure. Repeated selections use `<scenario>.attempt-2` and
+so on. Rerun with `EGA_STAGE=deploy` for inspection, then `EGA_STAGE=destroy`
+with the same scenario and work directory.
 
-## Testing plan (not yet built)
-
-**What goes where.** The production collection's `health_check.yml` playbook calls the
-relay and appliance roles' `health_check` entry points (FRR running, BGP Established,
-received EVPN prefixes on the relay, remote VTEPs per VNI on the appliance, and
-WireGuard or IPsec state when selected); it ships and runs in AAP too. Workload-side and
-simulated-host reachability checks stay in the test collection.
-`pytest` (`test/e2e/tests/`) is the CI gate for
-what shouldn't live in a shipped health check: negative/isolation tests, independent
-verification (don't grade a deploy by replaying its own health check), harness-only probes
-(tcpdump/scapy, MSS/MTU), and JUnit evidence mapped to the Jira criteria. pytest runs in the
-toolchain (not the EE), against the live fabric, via testinfra's podman backend over the
-mounted socket. A `conftest.py` reads the same inventory/`group_vars` the deploy used so
-tests and deploy can't drift.
-
-**Scenarios.** Some assertions need a different deploy config (internet vs direct underlay,
-MSS on/off, isolation model). A scenario = base `group_vars/all.yml` + a thin overlay of
-deltas (`scenarios/<name>.yml`, applied as extra-vars), plus a topology variant selected
-by its `scenarios/<name>.env` definition. The same scenario file drives both the deploy
-vars and the test expectations. A full deploy costs minutes, so tests are grouped by
-scenario: deploy once per scenario, run its tests, tear down (fresh topology each time for
-EVPN-state isolation).
-
-**Orchestration.** CI calls `run.sh` once; the runner only sets env and collects artifacts.
-`entrypoint_e2e.sh` calls `run_scenario` for every selected `scenarios/<name>.env`, with a
-fresh deploy and cleanup per scenario in `full` mode. `EGA_SCENARIOS=emulated` narrows a run
-for local iteration without a separate single-scenario interface. Add scenario definitions
-as new assertions land; pytest fixtures and per-scenario JUnit evidence remain future work.
+`make check OFFLINE=1` runs the unit tests, including the check that each
+scenario's required results have producers in playbook order. A full run
+also checks each marker in the output of its own playbook invocation.
 
 ## Deferred (tracked, not covered yet)
 

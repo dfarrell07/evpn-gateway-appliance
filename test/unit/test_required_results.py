@@ -73,6 +73,11 @@ class RequiredResults(unittest.TestCase):
                     for name in names.split(","):
                         self.assertIn(name, recorded, f"{playbook} never records {name}")
 
+    def test_multihoming_requires_a_live_redeploy_between_teardowns(self):
+        _, required = scenario_plan(TEST / "e2e/scenarios/multihoming.env")
+        teardown = PREFIX + "teardown_check=teardown-check"
+        self.assertEqual(required[-3:], [teardown, PREFIX + "redeploy=redeploy", teardown])
+
     def test_comment_is_not_a_result(self):
         task = yaml.safe_load("ansible.builtin.debug:\n  msg: monitoring  # EGA_RESULT=monitoring")
         self.assertEqual(list(messages(task, PLAYBOOKS)), ["monitoring"])

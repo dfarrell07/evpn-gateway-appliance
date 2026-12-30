@@ -1,0 +1,22 @@
+---
+- name: Deploy again after teardown
+  ansible.builtin.import_playbook: network.evpn_gateway.deploy
+
+- name: Check that the fabric came back before tearing it down again
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require the deploy health check on every appliance and relay
+      ansible.builtin.assert:
+        that:
+          - groups.onprem | length > 0
+          - groups.cloud_infra | length > 0
+          - hostvars[item][register_name].rc == 0
+      vars:
+        role: "{{ 'evpn_onprem_appliance' if item in groups.onprem else 'evpn_cloud_infra' }}"
+        register_name: "_{{ role }}_health_frr_ps"
+      loop: "{{ groups.onprem + groups.cloud_infra }}"
+
+    - name: Record the required result
+      ansible.builtin.debug:
+        msg: EGA_RESULT=redeploy

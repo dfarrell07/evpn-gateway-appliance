@@ -17,7 +17,7 @@ stage="${EGA_STAGE:-full}"
 : "${EGA_RUNTIME_SOCK:?}"
 : "${EGA_EE_IMAGE:?}"
 EGA_WORK_DIR="${EGA_WORK_DIR:-/tmp/ega/work}"
-EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR:-/tmp/ega/artifact}"
+artifact_root="${EGA_ARTIFACT_DIR:-/tmp/ega/artifact}"
 
 case "$stage" in
 	full | deploy | destroy) ;;
@@ -45,8 +45,7 @@ ee_playbook() {
 		-w "${lab_dir}" \
 		"$EGA_EE_IMAGE" \
 		ansible-playbook -i "${lab_dir}/inventory/hosts.yml" \
-			"$pb" \
-			-u root --private-key "$ssh_key" 2>&1 | "${self_dir}/redact_secrets.sh" | tee -a "${lab_dir}/ansible.log"
+			-u root --private-key "$ssh_key" -- "$pb" 2>&1 | "${self_dir}/redact_secrets.sh" | tee -a "${lab_dir}/ansible.log"
 }
 
 # Fail when key material appeared. The playbook output and the diagnostics pass through
@@ -87,6 +86,14 @@ run_scenario() (
 	: "${EGA_INVENTORY:?scenario did not define EGA_INVENTORY}"
 	: "${EGA_PLAYBOOKS:?scenario did not define EGA_PLAYBOOKS}"
 	: "${required_results[0]:?scenario did not define required_results}"
+	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
+	: "${playbooks[0]:?scenario lists no playbooks}"
+	for playbook in "${playbooks[@]}"; do
+		if [[ ! "$playbook" =~ ^[[:alnum:]_./][[:alnum:]_./-]*$ ]]; then
+			echo "error: invalid playbook name" >&2
+			exit 2
+		fi
+	done
 	# Each entry is playbook=result[,result]; a bare marker would never match its playbook, and an empty
 	# playbook or result would check nothing.
 	for entry in "${required_results[@]}"; do
@@ -98,7 +105,7 @@ run_scenario() (
 	# A scenario that sets EGA_PLAYBOOKS itself ignores the caller's, so its results stay required.
 	[ "$caller_playbooks" = "$EGA_PLAYBOOKS" ] || caller_playbooks=""
 	export EGA_WORK_DIR="${EGA_WORK_DIR}/${scenario}"
-	export EGA_ARTIFACT_DIR="${EGA_ARTIFACT_DIR}/${scenario}"
+	export EGA_ARTIFACT_DIR="$attempt_dir"
 
 	src_topo="${self_dir}/topology/${EGA_TOPOLOGY}"
 	inventory_src="${self_dir}/${EGA_INVENTORY}"
@@ -122,9 +129,11 @@ run_scenario() (
 	yq -i ".name = \"${lab_name}\"" "$topo"
 	cd "$lab_dir"
 
+	clab_started=false
+	kind_started=false
 	# Share teardown between explicit destroy and the per-scenario EXIT trap.
 	cleanup() {
-		if (( ${1:-0} != 0 )); then
+		if [[ ( $clab_started == true || $kind_started == true ) && ${1:-0} != 0 ]]; then
 			# collect_diagnostics.sh bounds each node at 45 s and visits them in turn, so the whole run
 			# gets that for every node plus the kind log read; a smaller bound starves the nodes after
 			# a hung one.
@@ -143,9 +152,11 @@ run_scenario() (
 		# created (fresh marker), not a leftover lab from an earlier run.
 		# cleanup_rc must not collide with the trap's rc (the scenario status).
 		cleanup_rc=0
-		echo ">> containerlab destroy: $topo"
-		containerlab destroy -t "$topo" --cleanup || cleanup_rc=$?
-		if [ "${needs_kind:-}" = "true" ]; then
+		if [[ $stage == destroy || $clab_started == true ]]; then
+			echo ">> containerlab destroy: $topo"
+			containerlab destroy -t "$topo" --cleanup || cleanup_rc=$?
+		fi
+		if [[ $needs_kind == true && ( $stage == destroy || $kind_started == true ) ]]; then
 			cleanup_mode="manual"
 			[ "$stage" = destroy ] || cleanup_mode=auto
 			"${self_dir}/kind/setup-cluster.sh" teardown "${EGA_WORK_DIR}" "${kind_cluster}" "$cleanup_mode" || cleanup_rc=$?
@@ -178,7 +189,7 @@ run_scenario() (
 		local rc=$?
 		cleanup "$rc" || [ "$rc" -ne 0 ] || rc=1
 		# Both paths were created above. A missing or unreadable path fails the scan.
-		scan_for_secrets "${lab_dir}/ansible.log" "$EGA_ARTIFACT_DIR" || rc=1
+		scan_for_secrets "${lab_dir}/ansible.log" || rc=1
 		exit "$rc"
 	}
 	trap on_exit EXIT
@@ -194,10 +205,14 @@ run_scenario() (
 		# Fully configured kind cluster; its kubeconfig feeds the peer discovery.
 		# FIXME: To be removed: do not overload e2e orchestration with test fixtures.
 		relay_ips="$(yq -e -r '[.all.children.cloud_infra.hosts[].evpn_bgp_ip] | join(" ")' "${inventory_src}/hosts.yml")"
+		if [[ -d $EGA_WORK_DIR/host-state ]]; then echo "destroy the retained kind lab first" >&2; exit 1; fi
+		rm -f "$EGA_WORK_DIR/kind-cluster" "$EGA_WORK_DIR/kind-network"
+		kind_started=true
 		"${self_dir}/kind/setup-cluster.sh" setup "${EGA_WORK_DIR}" "$kind_cluster" "$relay_ips"
 	fi
 
 	echo ">> containerlab deploy: $topo"
+	clab_started=true
 	EGA_NODE_IMAGE="$EGA_NODE_IMAGE" containerlab deploy -t "$topo" --reconfigure
 
 	# sshd starts only after host-key generation; wait rather than racing the boot.
@@ -215,14 +230,12 @@ run_scenario() (
 	cp -rL "$inventory_src" "${lab_dir}/inventory"
 
 	# Each scenario owns its ordered setup, deploy and validation playbooks.
-	read -r -a playbooks <<< "$EGA_PLAYBOOKS"
-	: "${playbooks[0]:?scenario lists no playbooks}"
 	next_result=0
 	for playbook in "${playbooks[@]}"; do
 		# deploy leaves the lab up for inspection, so it skips the product teardown and its checks.
-		if [ "$stage" = deploy ] && [[ "$playbook" == *.teardown || "$playbook" == *.teardown_check ]]; then
-			echo ">> stage=deploy; skipping ${playbook}"
-			continue
+		if [[ $stage == deploy && ( $playbook == *.teardown || $playbook == *.teardown_check ) ]]; then
+			echo ">> stage=deploy; stopping before ${playbook}"
+			break
 		fi
 		log_start=$(wc -l < "${lab_dir}/ansible.log")
 		ee_playbook "$playbook"
@@ -272,17 +285,23 @@ if [[ "$stage" != full && ( -z "${EGA_SCENARIOS:-}" || "${#scenarios[@]}" -ne 1 
 	exit 2
 fi
 
+declare -A attempts=()
 rc=0
 for scenario in "${scenarios[@]}"; do
-	echo "========== e2e scenario: $scenario =========="
+	attempts[$scenario]=$(( ${attempts[$scenario]:-0} + 1 ))
+	attempt_dir="$artifact_root/$scenario"
+	if (( attempts[$scenario] > 1 )); then attempt_dir+=".attempt-${attempts[$scenario]}"; fi
+	mkdir -p "$attempt_dir"
+	echo "========== e2e scenario: $scenario ($attempt_dir) =========="
 	# Do not use `if run_scenario` or `run_scenario || ...`: Bash disables errexit
 	# throughout functions in those contexts, masking failed deploys and playbooks.
 	set +e
-	run_scenario "$scenario"
+	run_scenario "$scenario" 2>&1 | "$self_dir/redact_secrets.sh" | tee "$attempt_dir/console.txt"
 	scenario_rc=$?
 	set -e
+	scan_for_secrets "$attempt_dir" || scenario_rc=1
 	if [ "$scenario_rc" -ne 0 ]; then
-		echo "error: scenario $scenario failed (exit $scenario_rc)" >&2
+		echo "error: scenario $scenario failed (exit $scenario_rc), see $attempt_dir" >&2
 		rc=1
 	fi
 done

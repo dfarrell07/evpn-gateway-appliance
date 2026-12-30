@@ -66,11 +66,11 @@ REGISTRY_AUTH_FILE="${REGISTRY_AUTH_FILE:-${HOME:-}/.docker/config.json}"
 auth=()
 [[ -f "${REGISTRY_AUTH_FILE}" ]] && auth=(--authfile "${REGISTRY_AUTH_FILE}")
 
-# Local dir the lane's artifacts are collected into; Prow sets ARTIFACTS. Each lane gets its own
+# Local dir the lane's artifacts are collected into; Prow supplies ARTIFACT_DIR. Each lane gets its own
 # subdirectory, so one lane's collection cannot mix with another's. For a remote target the lane
 # writes to a per-run path on the target and we copy it back here; for a local run the lane
 # writes straight here.
-readonly ARTIFACTS="${ARTIFACTS:-/tmp/ega/artifact}"
+readonly ARTIFACTS="${ARTIFACTS:-${ARTIFACT_DIR:-/tmp/ega/artifact}}"
 lane_name="${EGA_ENTRYPOINT#entrypoint_}"
 readonly lane_dest="${ARTIFACTS}/ega-${lane_name%.sh}"
 
@@ -83,11 +83,10 @@ else
     echo "run_remote: target is local"
 fi
 
-# Scratch staging dir (the same path is created on the target). On exit, tear down the target:
-# the scratch dir, the registry container, and the host state the steps wrote (run.sh tears down
-# its own clab topology). Runs on the VM too when remote -- best-effort, harmless if already gone.
+# Keep build inputs and ownership markers private to this invocation.
 WORK="$(mktemp -d)"
 readonly WORK
+staged=0
 # A remote lane writes to a directory only this run uses, so a copy-back carries none of an earlier
 # run's logs and none from scenarios this run did not select.
 # The remote directory is the only copy until the copy-back succeeds, so an interrupted run or a failed
@@ -99,18 +98,22 @@ else
     readonly lane_artifacts="${lane_dest}"
 fi
 cleanup() {
-    rm -rf "${WORK}"
-    # A local run keeps its artifact dir: it is the collected output. A remote one was already
-    # copied back, so its per-run dir goes with the rest under /tmp/ega, which is scratch (the
-    # extracted source and the work dir, which holds the throwaway key).
-    local teardown='podman rm -f mirror >/dev/null 2>&1 || true; rm -rf /tmp/ega/build /tmp/ega/work /tmp/ega/empty-auth.json /etc/containers/registries.conf.d/99-local.conf'
+    if (( ! staged )); then
+        rm -rf "${WORK}"
+        return
+    fi
+    local teardown="cd ${WORK} && bash cleanup.sh; rm -rf ${WORK}/build ${WORK}/*.tar"
+    if [[ "${EGA_STAGE:-full}" == destroy && "${EGA_SCENARIOS:-}" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ && "${lane_rc:-1}" -eq 0 ]]; then
+        teardown+="; rm -rf /tmp/ega/work/${EGA_SCENARIOS}"
+    fi
     if [[ -n "${SSH_REMOTE:-}" && "${copyback_failed}" -eq 0 ]]; then teardown+="; rm -rf ${lane_artifacts}"; fi
     if [[ -n "${SSH_REMOTE:-}" ]]; then
         # shellcheck disable=SC2029 # client-side expansion is intended; the remote shell gets the final path
-        ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "rm -rf '${WORK}'; sudo sh -c '${teardown}'" >/dev/null 2>&1 || true
+        ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "sudo sh -c '${teardown}'; rm -rf '${WORK}'" >/dev/null 2>&1 || true
     else
         sudo sh -c "${teardown}" >/dev/null 2>&1 || true
     fi
+    rm -rf "${WORK}"
 }
 trap cleanup EXIT
 
@@ -155,17 +158,37 @@ for p in "${pids[@]}"; do wait "${p}" || export_rc=1; done
 [ "${export_rc}" -eq 0 ] || { echo "run_remote: a base-image export failed" >&2; exit 1; }
 
 # load.sh: start a local insecure registry on the target and load the base images into it.
+cat > "${WORK}/cleanup.sh" <<'EOF'
+#!/usr/bin/env bash
+if [ -s mirror.cid ]; then podman rm -f --cidfile mirror.cid; fi
+if [ -f registry-created ]; then rm -f /etc/containers/registries.conf.d/99-local.conf; fi
+EOF
 cat > "${WORK}/load.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-for c in podman skopeo; do command -v "$c" >/dev/null || { echo "load: required tool not found: $c" >&2; exit 1; }; done
+for c in podman skopeo curl; do command -v "$c" >/dev/null || { echo "load: required tool not found: $c" >&2; exit 1; }; done
 [ -S /run/podman/podman.sock ] || { echo "load: /run/podman/podman.sock not found (provisioning must enable podman.socket)" >&2; exit 1; }
 mkdir -p /etc/containers/registries.conf.d
-printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' > /etc/containers/registries.conf.d/99-local.conf
-podman rm -f mirror >/dev/null 2>&1 || true
-podman run -d --name mirror -p 5000:5000 quay.io/libpod/registry:2.8.2 >/dev/null
-until curl -sf http://localhost:5000/v2/ >/dev/null; do sleep 2; done
+config=/etc/containers/registries.conf.d/99-local.conf
+set -C
+printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' > "$config" || {
+    echo "load: cannot create $config; check for an existing file left by an interrupted run" >&2
+    exit 1
+}
+set +C
+touch registry-created
+podman run -d --cidfile mirror.cid -p 127.0.0.1:5000:5000 quay.io/libpod/registry:2.8.2
+for attempt in {1..30}; do
+    if curl --max-time 2 -sf http://127.0.0.1:5000/v2/ >/dev/null; then break; fi
+    if (( attempt == 30 )) || ! podman container exists "$(cat mirror.cid)"; then
+        echo "load: registry did not become ready" >&2
+        podman ps -a --filter "id=$(cat mirror.cid)" >&2
+        podman logs "$(cat mirror.cid)" >&2
+        exit 1
+    fi
+    sleep 2
+done
 skopeo copy --dest-tls-verify=false docker-archive:./metallb-frr.tar              docker://localhost:5000/ocp/metallb-frr:latest
 skopeo copy --dest-tls-verify=false docker-archive:./prometheus-node-exporter.tar docker://localhost:5000/ocp/prometheus-node-exporter:latest
 skopeo copy --dest-tls-verify=false docker-archive:./ee-base.tar                  docker://localhost:5000/openshift/centos:stream10
@@ -188,9 +211,12 @@ set -euo pipefail
 reg=localhost:5000
 for c in podman make; do command -v "$c" >/dev/null || { echo "build: required tool not found: $c" >&2; exit 1; }; done
 # Source comes from the CI image (it bakes the repo at /src); the CI image is already loaded.
-rm -rf /tmp/ega/build && mkdir -p /tmp/ega/build
-podman run --rm --user 0 localhost/evpn-gateway-appliance-ci:local tar -C /src -cf - . | tar -C /tmp/ega/build -xf -
-cd /tmp/ega/build
+mkdir -p /tmp/ega
+cd "$(dirname "$0")"
+build="$PWD/build"
+mkdir "$build"
+podman run --rm --user 0 localhost/evpn-gateway-appliance-ci:local tar -C /src -cf - . | tar -C "$build" -xf -
+cd "$build"
 # Build the EE with the passed-in CI image (ee-image no longer rebuilds it) and the EE base
 # from the local registry. Only the e2e lane consumes the EE.
 if [ "$build_ee" = 1 ]; then
@@ -200,12 +226,12 @@ fi
 # the on-VM local registry, so override them to its paths; the host engine pulls them as FROM
 # stages through the insecure drop-in. The empty auth file satisfies the target's auth-file
 # check; the local registry needs no credentials.
-echo '{}' > /tmp/ega/empty-auth.json
+echo '{}' > "$build/empty-auth.json"
 make nested-ci-appliance-image \
     BOOTC_BASE="${reg}/centos-bootc/centos-bootc:stream10" \
     FRR_IMAGE="${reg}/ocp/metallb-frr:latest" \
     NODE_EXPORTER_IMAGE="${reg}/ocp/prometheus-node-exporter:latest" \
-    CONTAINER_AUTH_FILE=/tmp/ega/empty-auth.json
+    CONTAINER_AUTH_FILE="$build/empty-auth.json"
 EOF
 
 # lane.sh: run the selected lane (repo-default image tags, so no EGA_* image overrides). Pin the
@@ -214,12 +240,18 @@ EOF
 cat > "${WORK}/lane.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-cd /tmp/ega/build
-EGA_ARTIFACT_DIR="${lane_artifacts}" \
-EGA_WORK_DIR="/tmp/ega/work" \
-EGA_ENTRYPOINT="${EGA_ENTRYPOINT}" \
-EGA_SCENARIOS="${EGA_SCENARIOS:-}" \
-EGA_STAGE="${EGA_STAGE:-full}" \
+cd "${WORK}/build"
+export EGA_ARTIFACT_DIR="${lane_artifacts}"
+export EGA_ENTRYPOINT="${EGA_ENTRYPOINT}"
+export EGA_SCENARIOS="${EGA_SCENARIOS:-}"
+export EGA_STAGE="${EGA_STAGE:-full}"
+EOF
+cat >> "${WORK}/lane.sh" <<'EOF'
+export EGA_WORK_DIR=/tmp/ega/work
+if [[ "$EGA_STAGE" == full ]]; then
+    EGA_WORK_DIR="$(mktemp -d)"
+    trap 'rm -rf "$EGA_WORK_DIR"' EXIT
+fi
 bash test/e2e/run.sh
 EOF
 
@@ -230,10 +262,12 @@ if [[ -n "${SSH_REMOTE:-}" ]]; then
     banner "ship to ${SSH_REMOTE}:${WORK}"
     # shellcheck disable=SC2029 # client-side expansion is intended; the remote shell gets the final path
     ssh "${ssh_opts[@]}" "${SSH_REMOTE}" "mkdir -p ${WORK}"
+    staged=1
     scp "${ssh_opts[@]}" "${WORK}"/* "${SSH_REMOTE}:${WORK}/"
 fi
 
 # --- Run the procedure on the target --------------------------------------------------
+staged=1
 banner "load base images into the target registry"; run_step load.sh
 banner "build images on the target"; run_step build.sh
 banner "run lane (${EGA_ENTRYPOINT})"
@@ -254,8 +288,9 @@ if [[ -n "${SSH_REMOTE:-}" ]]; then
         mv "${incoming}" "${lane_dest}"
         copyback_failed=0
     else
+        if (( lane_rc == 0 )); then lane_rc=1; fi
         rm -rf "${incoming}"
-        echo "run_remote: artifact copy-back failed or nothing to collect (continuing; ${lane_dest} still holds any earlier run's); the target keeps ${lane_artifacts}" >&2
+        echo "run_remote: artifact copy-back failed or nothing to collect (${lane_dest} still holds any earlier run's); the target keeps ${lane_artifacts}" >&2
     fi
 fi
 

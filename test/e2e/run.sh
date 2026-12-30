@@ -16,8 +16,8 @@
 #                     mounted at the same path on host and in-container  [default: /tmp/ega/work]
 #   EGA_ARTIFACT_DIR  host dir for per-node failure diagnostics;
 #                     defaults to $ARTIFACTS/ega-e2e when set, otherwise /tmp/ega/artifact
-#   EGA_PLAYBOOKS     space-separated playbooks to run in place of each scenario's own list (ignored by
-#                     multihoming; skips the required-results check); passed through when set
+#   EGA_PLAYBOOKS     space-separated playbooks to run in place of each scenario's own list (skips
+#                     the required-results check); passed through when set
 #   EGA_SCENARIOS     comma-separated scenario names; entrypoint discovers all by default
 #   EGA_STAGE         full (deploy+validate+teardown) | deploy (leave up) | destroy  [default: full]
 #                     e2e deploy/destroy require one explicit EGA_SCENARIOS name
@@ -82,7 +82,7 @@ if [ "${EGA_ENTRYPOINT:-entrypoint_e2e.sh}" = entrypoint_e2e.sh ]; then
 fi
 
 # Playbook names or paths only, so nothing but a list reaches the container's environment.
-if [[ ! "${EGA_PLAYBOOKS:-a}" =~ ^[A-Za-z0-9_./\ -]+$ ]]; then
+if [[ ! "${EGA_PLAYBOOKS:-a}" =~ ^[A-Za-z0-9_./][A-Za-z0-9_./-]*(\ +[A-Za-z0-9_./][A-Za-z0-9_./-]*)*$ ]]; then
 	echo "error: EGA_PLAYBOOKS must be space-separated playbook names" >&2
 	exit 2
 fi

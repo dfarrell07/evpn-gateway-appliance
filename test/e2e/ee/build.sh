@@ -45,5 +45,9 @@ podman run --rm "$tag" sh -c '
 	set -e
 	wg --version
 	python3 -c "import netaddr, boto3; print(\"netaddr\", netaddr.__version__)"
-	ansible-galaxy collection list 2>/dev/null | grep -E "evpn_gateway|ansible\.utils"'
+	collections=$(ansible-galaxy collection list)
+	for name in network.evpn_gateway network.evpn_gateway_test ansible.utils; do
+		printf "%s\\n" "$collections" | awk -v name="$name" "\$1 == name { found=1 } END { exit !found }" ||
+			{ echo "missing collection: $name" >&2; exit 1; }
+	done'
 echo ">> EE canary OK: $tag"
