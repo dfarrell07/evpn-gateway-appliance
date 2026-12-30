@@ -96,15 +96,22 @@ def check_grafana_rule(name, rule, dashboards):
         raise ValueError(f"{name}: dashboardUid and panelId must name a panel in these dashboards")
     seen = []
     for query in rule.get("data", []):
+        ref_id = query.get("refId")
+        if not isinstance(ref_id, str) or not ref_id.strip():
+            raise ValueError(f"{name}: missing or empty refId")
+        if ref_id in seen:
+            raise ValueError(f"{name}: duplicate refId {ref_id}")
         model = query.get("model", {})
         if query.get("datasourceUid") == "__expr__":
-            refs = re.findall(r"\$\{?(\w+)", model.get("expression", "")) if model.get("type") == "math" \
-                else [model.get("expression")]
+            expression = model.get("expression")
+            if not isinstance(expression, str) or not expression.strip():
+                raise ValueError(f"{name}: {ref_id} has missing or empty expression")
+            refs = re.findall(r"\$\{?(\w+)", expression) if model.get("type") == "math" else [expression]
             if bad := [ref for ref in refs if ref not in seen]:
-                raise ValueError(f"{name}: {query.get('refId')} reads {bad}, not an earlier query")
+                raise ValueError(f"{name}: {ref_id} reads {bad}, not an earlier query")
         elif missing := [field for field in CLOUDWATCH_FIELDS if not model.get(field)]:
-            raise ValueError(f"{name}: query {query.get('refId')} has no {', '.join(missing)}")
-        seen.append(query.get("refId"))
+            raise ValueError(f"{name}: query {ref_id} has no {', '.join(missing)}")
+        seen.append(ref_id)
     expressions = [q.get("refId") for q in rule.get("data", []) if q.get("datasourceUid") == "__expr__"]
     if rule.get("condition") not in expressions:
         raise ValueError(f"{name}: condition must name an expression query")
