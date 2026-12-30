@@ -18,6 +18,10 @@ spec:
           - address: RELAY_PRIVATE_IP
             asn: 65100
             ebgpMultiHop: true
+            connectTime: 10s
+            # Nonzero timers make FRR 10.4.3 act on BFD at once, but frr-k8s drops the 60s/180s defaults.
+            keepaliveTime: 30s
+            holdTime: 90s
             toReceive:
               allowed:
                 prefixes:

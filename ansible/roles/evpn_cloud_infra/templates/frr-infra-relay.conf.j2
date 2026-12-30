@@ -17,20 +17,26 @@ router bgp {{ evpn_bgp_asn }}
 {% for host in groups['cloud_workload'] %}
  neighbor {{ hostvars[host].evpn_bgp_ip }} remote-as {{ evpn_bgp_workload_asn }}
  neighbor {{ hostvars[host].evpn_bgp_ip }} description {{ host }}
+{# By default FRR waits up to 120 s between connection attempts, so traffic can stay down long after a network break ends. #}
+ neighbor {{ hostvars[host].evpn_bgp_ip }} timers connect 10
  neighbor {{ hostvars[host].evpn_bgp_ip }} ebgp-multihop 4
 {% if groups.get('cloud_infra', []) | length == 2 %}
+{# FRR's default timers. Without a line of its own, FRR 10.4.3 keeps a neighbor that BFD reports down for 30 s more. #}
  neighbor {{ hostvars[host].evpn_bgp_ip }} bfd
+ neighbor {{ hostvars[host].evpn_bgp_ip }} timers 60 180
 {% endif %}
 {% endfor %}
  !
 {% for peer in _evpn_cloud_infra_onprem_peers %}
  neighbor {{ peer.ip }} remote-as {{ peer.asn }}
  neighbor {{ peer.ip }} description {{ peer.name }}
+ neighbor {{ peer.ip }} timers connect 10
 {% if evpn_transport_type in ['aws_vpn', 'direct-connect'] %}
  neighbor {{ peer.ip }} ebgp-multihop 4
 {% endif %}
 {% if peer.bfd %}
  neighbor {{ peer.ip }} bfd
+ neighbor {{ peer.ip }} timers 60 180
 {% endif %}
 {% endfor %}
  !
