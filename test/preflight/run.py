@@ -58,8 +58,6 @@ CASES = [
     ("undeclared MTU (0)", "play.yml", vars_(ttype="wireguard", evpn_preflight_workload_mtu=0, **ACK), "Set evpn_preflight_workload_mtu"),
     ("second host over the budget", "play.yml", vars_(ttype="aws_vpn", second_workload_mtu=1389, **ACK), "budget of"),
     ("direct-connect defers transport checks", "play.yml", vars_(ttype="direct-connect", evpn_preflight_workload_mtu=0), None),
-    # Provisioning runs the preflight on localhost, which may not see per-appliance addresses.
-    ("provisioning on localhost", "play.yml", vars_(evpn_transport_type="wireguard", **ACK), None),
     # Unset, the MTU comes from the stretches' CUDNs, else the cluster's clusterNetworkMTU.
     ("discovered CUDN MTU fits", "play.yml", vars_(ttype="aws_vpn", **STRETCH, **ACK), None, cluster(8901, (10100, 1300))),
     ("discovered CUDN MTU over the budget", "play.yml", vars_(ttype="aws_vpn", **STRETCH, **ACK), "is 1400 (from the cluster)",
@@ -138,6 +136,13 @@ def bad(rc, out, want):
     return rc == 0 or want not in out
 
 
+def read_only(rc, out, *hosts):
+    recap = out.partition("PLAY RECAP")[2]
+    passed = re.findall(r"^(\S+) +: ok=[1-9]\d* +changed=0 +unreachable=0 +failed=0\b", recap, re.M)
+    return (rc == 0 and "Gathering Facts" not in out and not re.search(r"changed=[1-9]", out)
+            and set(hosts) <= set(passed))
+
+
 def main():
     results = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -149,10 +154,15 @@ def main():
         for name, playbook, extra, want, *k8s in CASES:
             rc, out = play(tmp, playbook, extra, k8s=k8s[0] if k8s else "")
             results.append((name, bad(rc, out, want), want, rc, out))
+        # Provisioning runs the role on localhost without any appliance inventory.
+        rc, out = play(tmp, "play.yml", vars_(evpn_transport_type="wireguard", evpn_preflight_workload_mtu=1300, **ACK),
+                       inventory="localhost,")
+        results.append(("provisioning on localhost", not read_only(rc, out, "localhost"),
+                        "success on localhost", rc, out))
         rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"), "{}",
                        inventory=os.path.join(HERE, "../e2e/inventory/ipsec/hosts.yml"))
         results.append(("IPsec multihoming lab passes read-only preflight",
-                        rc != 0 or "Gathering Facts" in out or bool(re.search(r"changed=[1-9]", out)),
+                        not read_only(rc, out, "appliance-a", "appliance-b", "relay"),
                         "success, no facts, changed=0", rc, out))
         # After input validation, one host's preflight failure stops deployment for every host.
         rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "deploy.yml"),
@@ -194,7 +204,8 @@ def main():
         rc, out = play(tmp, os.path.join(ANSIBLE, "playbooks", "preflight.yml"),
                        vars_(evpn_transport_type="aws_vpn", **ACK),
                        inventory=os.path.join(ANSIBLE, "extensions/molecule/deploy/validation/inventory-ipsec.yml"))
-        results.append(("preflight.yml is read-only", rc != 0 or "Gathering Facts" in out or bool(re.search(r"changed=[1-9]", out)),
+        results.append(("preflight.yml is read-only",
+                        not read_only(rc, out, "appliance-valid", "appliance-peer", "relay-valid"),
                         "success, no facts, changed=0", rc, out))
         rc, out = play(tmp, "baseline.yml", vars_(ping_out=OK))
         results.append(("baseline changes nothing", rc != 0 or not re.search(r"\nappliance +: ok=\d+ +changed=0 ", out),
