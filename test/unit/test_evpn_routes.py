@@ -333,12 +333,6 @@ class CheckEdge(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "via 10.44.44.1"):
             self.run_check(self.mutated(lambda path: path.update(nexthops=[{"ip": "10.44.44.1"}, {"ip": "10.44.44.2"}])))
 
-    def test_removed_path_fails(self):
-        def change(cloud):
-            cloud_path(cloud, "[3]:[0]:[32]:[10.100.0.2]")["removed"] = True
-        with self.assertRaisesRegex(ValueError, "non-stale"):
-            check(mutated(change))
-
     def test_stale_path_fails(self):
         with self.assertRaisesRegex(ValueError, "expected Type-2"):
             self.run_check(self.mutated(lambda path: path.update(stale=True)))
@@ -346,6 +340,10 @@ class CheckEdge(unittest.TestCase):
     def test_invalid_path_fails(self):
         with self.assertRaisesRegex(ValueError, "expected Type-2"):
             self.run_check(self.mutated(lambda path: path.update(valid=False)))
+
+    def test_removed_edge_path_fails(self):
+        with self.assertRaisesRegex(ValueError, "expected Type-2"):
+            self.run_check(self.mutated(lambda path: path.update(removed=True)))
 
     def test_route_of_another_mac_fails(self):
         route = dict(EDGE_ROUTE, mac="02:00:5e:00:10:11")
@@ -458,6 +456,13 @@ class CheckEsRoutes(unittest.TestCase):
         def change(routes):
             routes["10.44.44.5:1"][PER_SEGMENT]["paths"][0]["stale"] = True
         with self.assertRaisesRegex(ValueError, r"per-segment Ethernet A-D in \[\]"):
+            self.run_check(self.routes(change))
+
+    def test_wrong_segment_originator_fails(self):
+        def change(routes):
+            rd = routes["10.44.44.5:1"]
+            rd[SEGMENT.replace(PEER_VTEP, "10.44.44.99")] = rd.pop(SEGMENT)
+        with self.assertRaisesRegex(ValueError, "Type-4"):
             self.run_check(self.routes(change))
 
     def test_missing_segment_route_fails(self):

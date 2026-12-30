@@ -78,7 +78,8 @@
       ansible.builtin.set_fact:
         ha_probe_targets: >-
           {{ ha_probe_targets | default([]) +
-             [item.0 | combine({'namespace': pod.namespace, 'pod': pod.name, 'workload_ip': address})] }}
+             [item.0 | combine({'namespace': pod.namespace, 'pod': pod.name, 'workload_ip': address,
+                                'node': evpn_kind_workload_pods[item.1.name].node})] }}
       loop: "{{ multihoming_probes | zip(ha_relay.evpn_stretches) | list }}"
       loop_control:
         label: "{{ item.1.name }}"

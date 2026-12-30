@@ -103,12 +103,24 @@ class PerVniDevice(unittest.TestCase):
 
 class SharedVxlanDevice(unittest.TestCase):
     TUNNELS = [{"ifname": "vxlan0", "tunnels": [{"vlan": 2, "tunid": 10100, "tunidEnd": 10300}]}]
-    ROW = {"mac": MAC, "master": "br0", "vlan": 2, "flags": [], "state": ""}
+    ROW = {"mac": MAC, "master": "br0", "vlan": 2, "flags": ["extern_learn"], "state": ""}
 
     def test_device_and_vlan_come_from_the_tunnel_mapping(self):
         result, run = hops_of([self.ROW, entry(src_vni=10100, nhid=11)], tunnels=self.TUNNELS)
         self.assertEqual(result, ["10.44.44.1", "10.44.44.2"])
         run.assert_not_called()
+
+    def test_kind_requires_externally_learned_bridge_entries(self):
+        with self.assertRaises(SystemExit):
+            hops_of([dict(self.ROW, flags=[]), entry(src_vni=10100, nhid=11)], "--shared", tunnels=self.TUNNELS)
+        result, _ = hops_of([self.ROW, entry(src_vni=10100, dst="10.44.44.1")], "--shared", tunnels=self.TUNNELS)
+        self.assertEqual(result, ["10.44.44.1"])
+        with self.assertRaises(SystemExit):
+            hops_of([BRIDGE_ROW, entry(dst="10.44.44.1")], "--shared")
+
+    def test_shared_entry_must_identify_its_vni(self):
+        with self.assertRaises(SystemExit):
+            hops_of([self.ROW, entry(nhid=11)], tunnels=self.TUNNELS)
 
     def test_entry_of_another_vni_does_not_count(self):
         with self.assertRaises(SystemExit):

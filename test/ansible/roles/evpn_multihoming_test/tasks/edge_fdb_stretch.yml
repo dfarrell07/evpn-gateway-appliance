@@ -53,4 +53,5 @@
   ansible.builtin.include_tasks: workload_fdb.yml
   vars:
     edge_mac: "{{ probe.edge_mac }}"
+    workload_speaker: "{{ ha_speakers.resources | selectattr('spec.nodeName', 'equalto', probe.node) | first }}"
     edge_vni: "{{ 10000 + probe.vlan }}"

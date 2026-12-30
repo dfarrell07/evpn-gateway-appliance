@@ -4,7 +4,7 @@
 Zebra can show the right Ethernet Segment next hops while the kernel forwards through a stale group,
 a per-MAC VTEP list, or floods because it rejected the entry. This reads what the kernel installed.
 
-Usage: kernel_fdb.py MAC VNI [PROBE_IP]
+Usage: kernel_fdb.py MAC VNI [PROBE_IP|--shared]
 
 Two layouts are read. A VTEP with one VXLAN device per VNI (`vxlan<VNI>` under `br-vni<VNI>`) is looked up
 by name; PROBE_IP then makes the script ping it from the bridge first, to stimulate learning, and require the
@@ -38,19 +38,26 @@ def vxlan_port(vni):
 def next_hops(mac, vni, probe_ip=None):
     dev, vlan = vxlan_port(vni)
     bridge = f"br-vni{vni}"
+    if probe_ip == "--shared":
+        if vlan is None:
+            sys.exit(f"Missing VLAN tunnel mapping for VNI {vni}")
+        probe_ip = None
     if probe_ip:
         # Stimulate learning on each retry, even if this probe loses its reply.
         run(["ping", "-c", "1", "-W", "1", "-I", bridge, probe_ip], stdout=DEVNULL, check=False)
     rows = [row for row in read_json("bridge", "-j", "fdb", "show", "brport", dev) if row.get("mac") == mac]
-    if not any(row.get("master") and (row.get("master") == bridge if vlan is None else row.get("vlan") == vlan)
-               and row.get("state") != "permanent" for row in rows):
+    forwarding = [row for row in rows if row.get("master") and
+                  (row["master"] == bridge if vlan is None else row.get("vlan") == vlan)]
+    if vlan is not None and any("extern_learn" not in row.get("flags", []) for row in forwarding):
+        sys.exit(f"Kernel-learned bridge FDB entry for {mac} on {dev} VLAN {vlan}: {forwarding}")
+    if not any(row.get("state") != "permanent" for row in forwarding):
         sys.exit(f"No forwarding bridge FDB entry for {mac} on {dev}"
                  f"{'' if vlan is None else f' VLAN {vlan}'}, found {rows}")
     if probe_ip:
         neigh = read_json("ip", "-j", "neigh", "show", "to", probe_ip, "dev", bridge)
         if not any(n.get("lladdr") == mac for n in neigh):
             sys.exit(f"Expected neighbour {probe_ip} at {mac} on {bridge}, found {neigh}")
-    entries = [row for row in rows if row.get("src_vni", vni) == vni and "self" in row["flags"]]
+    entries = [row for row in rows if row.get("src_vni", vni if vlan is None else None) == vni and "self" in row["flags"]]
     if len(entries) != 1:
         sys.exit(f"{len(entries)} VXLAN FDB entries on {dev} for {mac} VNI {vni}: {entries}; kernels without "
                  "upstream fix 7308ef8b4a67 reject FRR next-hop group entries")

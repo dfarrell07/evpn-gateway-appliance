@@ -130,7 +130,7 @@ def check_es_routes(vtep, esi, relay, vlans, route_json=None):
                     per_segment.append(rd)
                 else:
                     per_vni.add((rd, int(ead[1])))
-            elif re.match(rf"\[4\]:\[{re.escape(esi)}\]:", prefix):
+            elif prefix == f"[4]:[{esi}]:[32]:[{vtep}]":
                 segment.append(rd)
     expected = {(f"{vtep}:{10000 + int(vlan)}", 0) for vlan in vlans}
     if not expected or per_vni != expected or len(per_segment) != 1 or len(segment) != 1:

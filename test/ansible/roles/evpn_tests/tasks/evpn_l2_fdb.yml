@@ -40,30 +40,9 @@
     namespace: "{{ evpn_bgp_workload_namespace }}"
     pod: "{{ _l2_speaker.metadata.name }}"
     container: frr
-    command: |
-      python3 -c '
-      import json, sys
-      from subprocess import check_output
-      vni = int(sys.argv[2])
-      ports = json.loads(check_output(["bridge", "-j", "vlan", "tunnelshow"]))
-      (dev, vlan), = ((port["ifname"], tunnel["vlan"] + vni - tunnel["tunid"])
-                     for port in ports for tunnel in port["tunnels"]
-                     if tunnel["tunid"] <= vni <= tunnel.get("tunidEnd", tunnel["tunid"]))
-      fdb = json.loads(check_output(["bridge", "-j", "fdb", "show", "brport", dev]))
-      rows = [row for row in fdb if row.get("mac") == sys.argv[1]]
-      bridge = [row for row in rows if row.get("master") and row.get("vlan") == vlan]
-      if not bridge:
-          sys.exit(f"Missing bridge FDB entry for {sys.argv[1]} on {dev} VLAN {vlan}")
-      for row in bridge:
-          if "extern_learn" not in row.get("flags", []):
-              sys.exit(f"Kernel-learned bridge FDB entry for {sys.argv[1]} on {dev} VLAN {vlan}: {row}")
-      for row in rows:
-          if row.get("src_vni") == vni and "self" in row["flags"]:
-              if "extern_learn" not in row["flags"]:
-                  sys.exit(f"Kernel-learned FDB entry for {sys.argv[1]} on {dev} VNI {vni}: {row}")
-              if "dst" in row:
-                  print(row["dst"])
-      ' {{ _l2_host_mac }} {{ _l2_vni }}
+    command: >-
+      python3 -c {{ lookup('ansible.builtin.file', playbook_dir ~ '/files/kernel_fdb.py') | quote }}
+      {{ _l2_host_mac }} {{ _l2_vni }} --shared
   delegate_to: localhost
   register: _l2_node_fdb
   until: >-
