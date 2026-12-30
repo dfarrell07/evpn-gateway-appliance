@@ -143,10 +143,15 @@ check-ansible-lint:
 check-ansible-syntax:
 	# -i localhost, : syntax-check only parses structure; this avoids a noisy
 	# "can't parse inventory/hosts.yml" warning (that file is generated, gitignored).
-	cd $(ANSIBLE) && for pb in playbooks/*.yml; do \
-	  echo "syntax-check $$pb"; \
-	  ansible-playbook -i localhost, --syntax-check "$$pb" || exit 1; \
-	done
+	# Stage both source collections for companion playbooks that use collection roles.
+	set -e; tmp=$$(mktemp -d); trap 'rm -rf -- "$$tmp"' EXIT; \
+	  ns="$$tmp/ansible_collections/network"; mkdir -p "$$ns"; \
+	  ln -s "$$PWD/$(ANSIBLE)" "$$ns/evpn_gateway"; \
+	  ln -s "$$PWD/test/ansible" "$$ns/evpn_gateway_test"; \
+	  cd $(ANSIBLE); \
+	  ANSIBLE_COLLECTIONS_PATH="$$tmp:$${ANSIBLE_COLLECTIONS_PATH:-$$HOME/.ansible/collections:/usr/share/ansible/collections}" \
+	    ansible-playbook -i localhost, --syntax-check playbooks/*.yml \
+	      $(patsubst test/ansible/playbooks/%.yml,network.evpn_gateway_test.%,$(wildcard test/ansible/playbooks/*.yml))
 
 .PHONY: check-ansible-build
 check-ansible-build:
