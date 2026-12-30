@@ -28,7 +28,16 @@ pods on the Ansible controller into `cloud_workload`.
 With two relays, each relay peers with its workload peers over multihop BFD,
 sourcing the sessions from `evpn_bgp_ip` via the routed underlay. Configure BFD
 on each workload peer too, and allow UDP port 4784 between the relay and
-workload peers.
+workload peers. Also set `keepaliveTime: 30s` and `holdTime: 90s` on each frr-k8s
+neighbor: without timers FRR 10.4.0-10.4.4 and 10.5.0-10.5.4 keep a lost relay
+for 30 s after BFD reports it down, and frr-k8s drops the values `60s` and `180s`
+as defaults. Set both non-default values
+(either default alone leaves no timers) in every FRRConfiguration that names the
+neighbor, with the same `connectTime` (below), or frr-k8s rejects the merge.
+
+With one relay or two, set `connectTime: 10s` on each frr-k8s neighbor. By default frr-k8s
+accepts no BGP connections and waits up to 120 s between its own attempts, so after a
+network break the session can stay down long after the network is back.
 
 ## Health checks
 
