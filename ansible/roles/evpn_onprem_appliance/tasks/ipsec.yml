@@ -1,15 +1,6 @@
 ---
-# AWS uses host 1 of each inside /30 and the customer gateway host 2.
-- name: Build non-secret IPsec peers for FRR
-  ansible.builtin.set_fact:
-    _evpn_onprem_appliance_ipsec_peers: >-
-      {%- set peers = [] -%}
-      {%- for t in evpn_aws_vpn_tunnels | sort(attribute='inside_cidr') -%}
-      {%- set _ = peers.append({'aws_inside_ip': t.inside_cidr | ansible.utils.ipmath(1), 'outside_ip': t.outside_ip,
-                               'cgw_inside_ip': t.inside_cidr | ansible.utils.ipmath(2), 'aws_bgp_asn': evpn_aws_vpn_bgp_asn | int}) -%}
-      {%- endfor -%}
-      {{ peers }}
-  no_log: true
+- name: Prepare the numbered IPsec peers
+  ansible.builtin.import_tasks: ipsec_peers.yml
 
 - name: Install the AWS Child SA link-state hook
   ansible.builtin.copy:

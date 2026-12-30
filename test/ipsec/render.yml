@@ -10,13 +10,6 @@
   vars_files:
     - ../../ansible/roles/evpn_onprem_appliance/vars/main.yml
   vars:
-    _evpn_onprem_appliance_ipsec_peers: >-
-      {%- set peers = [] -%}
-      {%- for t in evpn_aws_vpn_tunnels -%}
-      {%- set _ = peers.append({'aws_inside_ip': t.inside_cidr | ansible.utils.ipmath(1),
-                               'cgw_inside_ip': t.inside_cidr | ansible.utils.ipmath(2), 'aws_bgp_asn': evpn_aws_vpn_bgp_asn}) -%}
-      {%- endfor -%}
-      {{ peers }}
     _frr: "{{ lookup('ansible.builtin.template', '../../ansible/roles/evpn_onprem_appliance/templates/frr-onprem-appliance.conf.j2') }}"
     _nm: "{{ lookup('ansible.builtin.template', '../../ansible/roles/evpn_onprem_appliance/templates/nmstate.yml.j2') | from_yaml }}"
     _ipsec: "{{ lookup('ansible.builtin.template', '../../ansible/roles/evpn_onprem_appliance/templates/ega-aws.conf.j2') }}"
@@ -25,6 +18,16 @@
       ansible.builtin.include_role:
         name: "{{ playbook_dir }}/../../ansible/roles/evpn_onprem_appliance"
         tasks_from: preflight
+
+    - name: Supply the tunnels in reverse order
+      ansible.builtin.set_fact:
+        evpn_aws_vpn_tunnels: "{{ evpn_aws_vpn_tunnels | sort(attribute='inside_cidr', reverse=true) }}"
+      no_log: true
+
+    - name: Build the appliance's numbered IPsec peers
+      ansible.builtin.include_role:
+        name: "{{ playbook_dir }}/../../ansible/roles/evpn_onprem_appliance"
+        tasks_from: ipsec_peers
 
     - name: Require a shared ES and anycast gateway with independent VTEPs and VPNs
       ansible.builtin.assert:
@@ -50,13 +53,24 @@
           - "'02:65:67:61:00:01' in (_nm | to_json)"
 
     - name: Require both underlay sessions with this appliance's customer gateway ASN
+      vars:
+        _peer: "{{ _evpn_onprem_appliance_ipsec_peers[_index] }}"
+        _conn: "{{ _ipsec.split('conn ega-aws-')[_index + 1].splitlines() | map('trim') | list }}"
       ansible.builtin.assert:
         that:
           - "('router bgp ' ~ evpn_bgp_asn) in _frr"
           - "('neighbor ' ~ (item.inside_cidr | ansible.utils.ipmath(1)) ~ ' remote-as 64512') in _frr"
-          - "('right=' ~ item.outside_ip) in _ipsec"
-      loop: "{{ evpn_aws_vpn_tunnels }}"
+          - _peer.aws_inside_ip == item.inside_cidr | ansible.utils.ipmath(1)
+          - _peer.cgw_inside_ip == item.inside_cidr | ansible.utils.ipmath(2)
+          - _peer.outside_ip == item.outside_ip
+          - _conn[0] | int == _index + 1
+          - "('ipsec-interface=' ~ (_index + 1)) in _conn"
+          - "('neighbor ' ~ _peer.aws_inside_ip ~ ' description aws-vpn-' ~ (_index + 1)) in _frr"
+          - "('right=' ~ item.outside_ip) in _conn"
+          - "('leftinterface-ip=' ~ _peer.cgw_inside_ip ~ '/30') in _conn"
+      loop: "{{ evpn_aws_vpn_tunnels | sort(attribute='inside_cidr') }}"
       loop_control:
+        index_var: _index
         label: "{{ item.inside_cidr }}"
       no_log: true
 
