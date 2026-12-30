@@ -298,4 +298,4 @@
           - _cidrs | unique | length == 2
         fail_msg: IPsec tunnels require distinct canonical link-local /30 inside networks and distinct eBGP ASNs.
       vars:
-        _cidrs: "{{ evpn_aws_vpn_tunnels | map(attribute='inside_cidr', default=none) | list }}"
+        _cidrs: "{{ evpn_aws_vpn_tunnels | map(attribute='inside_cidr', default=false) | list }}"

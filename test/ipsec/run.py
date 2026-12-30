@@ -2,11 +2,27 @@
 """Render the real IPsec pair and exercise uplink discovery without target or AWS access."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
 import yaml
+
+
+def failure(output, want, host=None):
+    """Match a failed result, or its task title when no_log censors the reason."""
+    for block in output.split("TASK [")[1:]:
+        title, _, results = block.partition("\n")
+        for result in re.finditer(r"^(?:fatal|failed): \[([^\]]+)\].*(?:\n(?: +.*|}))*", results, re.M):
+            if host and result[1] != host:
+                continue
+            if want.startswith("task:"):
+                if title.startswith(f"evpn_onprem_appliance : {want[5:]}]") and '"censored"' in result[0]:
+                    return True
+            elif want in result[0]:
+                return True
+    return False
 
 
 def main():
@@ -18,15 +34,15 @@ def main():
     root = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix="ega-ipsec-pair-") as tmp:
         Path(tmp, "ip").symlink_to(Path(__file__).resolve())
-        env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
+        env = dict(os.environ, ANSIBLE_NOCOLOR="1", PATH=tmp + os.pathsep + os.environ["PATH"],
                    ANSIBLE_ROLES_PATH=str(root / "ansible/roles"))
         failed = 0
 
-        def check(name, args, want, success=False, forbidden=()):
+        def check(name, args, want, success=False, forbidden=(), host=None):
             nonlocal failed
             result = subprocess.run(["ansible-playbook", *args], env=env, capture_output=True, text=True)
             output = result.stdout + result.stderr
-            ok = ((result.returncode == 0) == success and want in output
+            ok = ((result.returncode == 0) == success and (want in output if success else failure(result.stdout, want, host))
                   and not any(text in output for text in forbidden))
             print(("ok  " if ok else "FAIL") + " " + name)
             if not ok:
@@ -152,8 +168,8 @@ def main():
         for field, value, want in (
                 ("evpn_aws_vpn_bgp_asn", 0, "distinct canonical link-local /30 inside networks"),
                 ("evpn_aws_vpn_bgp_asn", 65044, "distinct canonical link-local /30 inside networks"),
-                ("evpn_aws_vpn_customer_gateway_ip", "not-an-address", "Validate the IPsec customer gateway and tunnel count"),
-                ("evpn_aws_vpn_tunnels", [{"inside_cidr": "169.254.10.0/30"}], "Validate the IPsec customer gateway and tunnel count"),
+                ("evpn_aws_vpn_customer_gateway_ip", "not-an-address", "task:Validate the IPsec customer gateway and tunnel count"),
+                ("evpn_aws_vpn_tunnels", [{"inside_cidr": "169.254.10.0/30"}], "task:Validate the IPsec customer gateway and tunnel count"),
                 ("evpn_aws_vpn_tunnels", [{"inside_cidr": "10.0.0.0/30"}, {"inside_cidr": "169.254.11.0/30"}],
                  "distinct canonical link-local /30 inside networks"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], inside_cidr={"invalid": "BAD_TEST_ONLY_PSK!"}), complete[1]],
@@ -169,15 +185,15 @@ def main():
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], outside_ip=complete[1]["outside_ip"]), complete[1]],
                  "valid, distinct tunnel IPv4 outside addresses"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], secret_preshared_key="BAD_TEST_ONLY_PSK!"), complete[1]],
-                 "Validate each IPsec tunnel's key"),
+                 "task:Validate each IPsec tunnel's key"),
                 ("evpn_aws_vpn_tunnels", [dict(complete[0], secret_preshared_key={"invalid": "BAD_TEST_ONLY_PSK!"}), complete[1]],
-                 "Validate each IPsec tunnel's key")):
+                 "task:Validate each IPsec tunnel's key")):
             inventory = yaml.safe_load(fixture.read_text())
             inventory["all"]["children"]["onprem"]["hosts"]["appliance-valid"][field] = value
             inv.write_text(yaml.safe_dump(inventory))
             check("invalid IPsec input stops before any deployment: " + field,
                   ["-i", str(inv), str(root / "ansible/playbooks/deploy.yml"), "--limit", "cloud_infra:onprem"], want,
-                  forbidden=("PLAY [Deploy ", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC", "BAD_TEST_ONLY_PSK"))
+                  host="appliance-valid", forbidden=("PLAY [Deploy ", "UNREACHABLE!", "TEST_ONLY_EGA_IPSEC", "BAD_TEST_ONLY_PSK"))
         # Namespace ping remains a real, failing check, and runs on the edge when present.
         inv.write_text(yaml.safe_dump({"all": {"vars": {"ansible_connection": "local"}, "children": {
             "onprem": {"hosts": {"appliance-a": {}, "appliance-b": {}}},
