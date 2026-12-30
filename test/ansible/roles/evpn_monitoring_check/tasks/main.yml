@@ -52,6 +52,8 @@
     - >-
       'cloud_infra' in group_names or
       (_evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_bgp_received_prefixes_total\\{[^}]*\\} [1-9]') and
+       _evpn_monitoring_check_metrics.content is search(
+         '(?m)^frrk8s_bgp_family_received_prefixes\\{(?=[^}]*\\bafi="l2vpn")(?=[^}]*\\bsafi="evpn")[^}]*\\} [1-9]') and
        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_scrape_success\\{collector="evpn"\\} 1$') and
        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_vni_info\\{[^}]*type="L2"[^}]*\\} 1$') and
        _evpn_monitoring_check_metrics.content is search('(?m)^frrk8s_evpn_l2_remote_vteps\\{[^}]*\\} [1-9]'))
