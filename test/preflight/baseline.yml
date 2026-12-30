@@ -23,7 +23,7 @@
   hosts: onprem
   gather_facts: false
   environment:
-    PING_OUT: "{{ ping_out }}"
+    PING_OUT: "{{ ping_out2 | default(ping_out) if inventory_hostname == 'appliance2' else ping_out }}"
   vars:
     evpn_bgp_ip: 10.44.44.1
   tasks:
