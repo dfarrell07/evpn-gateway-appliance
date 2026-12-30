@@ -126,6 +126,7 @@
 
     - name: Apply the nmstate desired state
       ansible.builtin.command: nmstatectl apply /var/lib/ega/nmstate.yaml
+      register: _evpn_onprem_appliance_nm_apply
       changed_when: true
 
 # A removed NIC can leave a saved profile that nmstatectl show cannot see.

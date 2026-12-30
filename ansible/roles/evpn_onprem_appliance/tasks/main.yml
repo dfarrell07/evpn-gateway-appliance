@@ -9,6 +9,10 @@
 - name: Run the on-prem appliance preflight before changing the appliance
   ansible.builtin.include_tasks: preflight.yml
 
+- name: Check the path to the IPsec endpoints before changing the appliance
+  ansible.builtin.include_tasks: uplink_path.yml
+  when: _evpn_onprem_appliance_multihoming and evpn_transport_type == 'aws_vpn'
+
 - name: Generate/load WireGuard keys
   # include_role (not a playbook_dir-relative path) so this resolves correctly once installed from a collection (ci-bootstrap-spec.md, "Cross-role include").
   ansible.builtin.include_role:
@@ -72,17 +76,53 @@
   when: evpn_transport_type != 'wireguard'
 
 # ── On-prem networking (nmstate) ────────────────────────────────
+# nmstate brings the access link up and verifies it, so the follower that takes it down must not run meanwhile.
 - name: Configure on-prem networking
-  ansible.builtin.include_tasks: nm_networking.yml
+  block:
+    - name: Pause the access link follower
+      ansible.builtin.systemd:
+        name: ega-es-uplink.service
+        state: stopped
+      register: _evpn_onprem_appliance_es_uplink_pause
+      failed_when: >-
+        _evpn_onprem_appliance_es_uplink_pause.failed
+        and 'Could not find' not in (_evpn_onprem_appliance_es_uplink_pause.msg | default(''))
 
-# ── FRR ────────────────────────────────────────────────────────
-- name: Reconcile FRR configuration
-  ansible.builtin.include_role:
-    name: evpn_frr
-  vars:
-    evpn_frr_config_template: frr-onprem-appliance.conf.j2
+    - name: Apply the on-prem network
+      ansible.builtin.include_tasks: nm_networking.yml
+  rescue:
+    - name: Read the existing follower unit after a successful network apply
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/ega-es-uplink.service
+      register: _evpn_onprem_appliance_previous_uplink_unit
+      failed_when: false
+      when:
+        - _evpn_onprem_appliance_multihoming
+        - _evpn_onprem_appliance_nm_apply.rc | default(1) == 0
 
-- name: Create the ES FDB flush directories
+    - name: Resume the previous access link follower after network failure
+      ansible.builtin.systemd:
+        name: ega-es-uplink.service
+        state: started
+        daemon_reload: "{{ _evpn_onprem_appliance_nm_apply.rc | default(1) == 0 }}"
+      register: _evpn_onprem_appliance_es_uplink_resume
+      failed_when: >-
+        _evpn_onprem_appliance_es_uplink_resume.failed
+        and 'Could not find' not in (_evpn_onprem_appliance_es_uplink_resume.msg | default(''))
+      # Profile or VLAN cleanup can fail after nmstate has already released the old NIC.
+      when:
+        - _evpn_onprem_appliance_es_uplink_pause.status.ActiveState | default('') in ['active', 'activating']
+        - >-
+          _evpn_onprem_appliance_nm_apply.rc | default(1) != 0
+          or (_evpn_onprem_appliance_multihoming
+              and ('\nExecStart=/bin/sh /etc/ega/es-uplink.sh ' ~ evpn_trunk_interface ~ ' ')
+                  in (_evpn_onprem_appliance_previous_uplink_unit.content | default('') | b64decode))
+
+    - name: Report the network failure
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg | default('Failed to configure on-prem networking') }}"
+
+- name: Create the ES helper and FRR drop-in directories
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -91,6 +131,52 @@
     - /etc/ega
     - /etc/systemd/system/frr-container.service.d
   when: _evpn_onprem_appliance_multihoming
+
+# FRR asks the kernel to hold the access NIC down while every uplink is down, but Ethernet drivers reject protodown.
+- name: Install the access link follower
+  ansible.builtin.copy:
+    src: ega-es-uplink.sh
+    dest: /etc/ega/es-uplink.sh
+    mode: "0755"
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Install the access link follower service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ega-es-uplink.service
+    content: |
+      [Unit]
+      Description=Follow the EVPN uplink state on the access link
+
+      [Service]
+      ExecStart=/bin/sh /etc/ega/es-uplink.sh {{ evpn_trunk_interface }} {{ _evpn_onprem_appliance_uplinks | join(' ') }}
+      ExecStopPost=/bin/sh /etc/ega/es-uplink.sh {{ evpn_trunk_interface }} --release
+      Restart=always
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  register: _evpn_onprem_appliance_es_uplink_unit
+  when: _evpn_onprem_appliance_multihoming
+
+- name: Follow the EVPN uplink state on the access link
+  ansible.builtin.systemd:
+    name: ega-es-uplink.service
+    daemon_reload: true
+    state: started
+    enabled: true
+  # A check run does not write a new unit, so there may be nothing to start yet.
+  when: _evpn_onprem_appliance_multihoming and not (ansible_check_mode and _evpn_onprem_appliance_es_uplink_unit is changed)
+
+- name: Stop following the uplink state without multihoming
+  ansible.builtin.include_tasks: es_uplink_absent.yml
+  when: not _evpn_onprem_appliance_multihoming
+
+# ── FRR ────────────────────────────────────────────────────────
+- name: Reconcile FRR configuration
+  ansible.builtin.include_role:
+    name: evpn_frr
+  vars:
+    evpn_frr_config_template: frr-onprem-appliance.conf.j2
 
 - name: Install the ES FDB flush helper
   ansible.builtin.copy:

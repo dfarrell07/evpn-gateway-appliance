@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Transport preflight and ping-baseline cases against canned inputs: run.py plays play.yml, deploy.yml,
-provision-aws.yml or baseline.yml per case. The `ping` symlink it creates runs this file as a fake iputils ping that
+provision-aws.yml, baseline.yml or uplink.yml per case. The `ping` symlink it creates runs this file as a fake iputils ping that
 prints the case's canned output, and the `aws` symlink as an AWS CLI that must not be reached. A fake
 kubernetes.core.k8s_info serves the case's cluster objects (FAKE_K8S), or fails as if no cluster were reachable.
 """
@@ -115,6 +115,13 @@ def fake_ping(argv):
     return 1 if not out or " 0 received" in out else 0
 
 
+def fake_ip(argv):
+    """`ip -j route get TARGET`: some targets are behind the access port, anything else behind wan0."""
+    dev = {"192.0.2.7": "trunk-br", "192.0.2.8": "bond9", "192.0.2.9": "eth9"}.get(argv[3], "wan0")
+    print(json.dumps([{"dev": dev}]))
+    return 0
+
+
 def play(tmp, playbook, extra, *args, inventory=os.path.join(HERE, "hosts.yml"), k8s=""):
     """Run playbook with the extra vars and the fake cluster's objects; return (rc, output)."""
     collections = os.pathsep.join([os.path.join(tmp, "collections"), os.path.expanduser("~/.ansible/collections"),
@@ -212,6 +219,36 @@ def main():
         # Under --check, ping does not run and the baseline is not judged.
         rc, out = play(tmp, "baseline.yml", vars_(ping_out=FULL + ", sentinel-ping-ran"), "--check")
         results.append(("baseline under --check", rc != 0 or "sentinel-ping-ran" in out, "success, no ping", rc, out))
+        # The appliance's multihoming preflight refuses a path to AWS over its access port.
+        os.symlink(os.path.abspath(__file__), os.path.join(tmp, "ip"))
+        relay = {"_evpn_onprem_appliance_relays": [{"evpn_bgp_ip_resolved": "192.0.2.9"}], "evpn_bgp_ip": "10.44.44.1"}
+        for name, ttype, extra, want in (
+                ("IPsec endpoint behind a separate uplink", "aws_vpn", {"evpn_aws_vpn_tunnels": [{"outside_ip": "192.0.2.1"}]}, None),
+                ("IPsec endpoint behind the access port", "aws_vpn", {"evpn_aws_vpn_tunnels": [{"outside_ip": "192.0.2.9"}]},
+                 "path to AWS through eth9"),
+                ("IPsec endpoint behind the access bond", "aws_vpn",
+                 {"evpn_aws_vpn_tunnels": [{"outside_ip": "192.0.2.8"}]}, "path to AWS through bond9"),
+                ("IPsec endpoint behind the access bridge", "aws_vpn",
+                 {"evpn_aws_vpn_tunnels": [{"outside_ip": "192.0.2.7"}]}, "path to AWS through trunk-br"),
+                ("relay behind the declared access port", "direct-connect", dict(relay, evpn_direct_connect_uplinks=["eth9"]),
+                 "path to AWS through eth9"),
+                ("Direct Connect keeps the backup when only the primary has routes", "direct-connect",
+                 dict(relay, _evpn_onprem_appliance_relays=[{"evpn_bgp_ip_resolved": "192.0.2.1"}],
+                      evpn_direct_connect_uplinks=["wan0", "wan1"]), 'ok:"msg": "wan0 wan1"'),
+                ("Direct Connect preserves a case-distinct standby after the primary", "direct-connect",
+                 dict(relay, _evpn_onprem_appliance_relays=[{"evpn_bgp_ip_resolved": "192.0.2.1"}],
+                      evpn_direct_connect_uplinks=["wan0", "WAN0", "wan0"]), 'ok:"msg": "wan0 WAN0"'),
+                ("Direct Connect recognizes the primary after a case-distinct standby", "direct-connect",
+                 dict(relay, _evpn_onprem_appliance_relays=[{"evpn_bgp_ip_resolved": "192.0.2.1"}],
+                      evpn_direct_connect_uplinks=["WAN0", "wan0"]), 'ok:"msg": "WAN0 wan0"'),
+                ("Direct Connect rejects an undeclared active uplink", "direct-connect",
+                 dict(relay, _evpn_onprem_appliance_relays=[{"evpn_bgp_ip_resolved": "192.0.2.1"}],
+                      evpn_direct_connect_uplinks=["wan1"]), "missing from evpn_direct_connect_uplinks"),
+                ("Direct Connect rejects an access device in its backup list", "direct-connect",
+                 dict(relay, _evpn_onprem_appliance_relays=[{"evpn_bgp_ip_resolved": "192.0.2.1"}],
+                      evpn_direct_connect_uplinks=["wan0", "eth9"]), "path to AWS through eth9")):
+            rc, out = play(tmp, "uplink.yml", vars_(evpn_transport_type=ttype, **extra))
+            results.append((name, bad(rc, out, want), want, rc, out))
     for name, failed, want, rc, out in results:
         print("%s %s" % ("FAIL" if failed else "ok  ", name))
         if failed:
@@ -230,4 +267,5 @@ def fake_aws(argv):
 
 if __name__ == "__main__":
     NAME = os.path.basename(sys.argv[0])
-    sys.exit(fake_ping(sys.argv[1:]) if NAME == "ping" else fake_aws(sys.argv[1:]) if NAME == "aws" else main())
+    fakes = {"ping": fake_ping, "aws": fake_aws, "ip": fake_ip}
+    sys.exit(fakes[NAME](sys.argv[1:]) if NAME in fakes else main())

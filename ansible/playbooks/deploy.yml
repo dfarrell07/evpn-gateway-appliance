@@ -70,6 +70,13 @@
         tasks_from: validate_ipsec_handoff
       when: evpn_transport_type == 'aws_vpn'
 
+    # Here, not only in the role: a refused appliance must leave the relay and its pair untouched too.
+    - name: Check each appliance's path to the IPsec endpoints before changing any host
+      ansible.builtin.include_role:
+        name: evpn_onprem_appliance
+        tasks_from: uplink_path
+      when: groups['onprem'] | length == 2 and evpn_transport_type == 'aws_vpn'
+
 - name: Deploy cloud infra (EVPN relay + WireGuard)
   hosts: cloud_infra
   become: true

@@ -67,7 +67,7 @@
           - _shared_transport_deploy.rc != 0
           - _shared_transport_deploy.stdout is search('PLAY \[Validate the infra relay inputs\]')
           - _shared_transport_deploy.stdout is search('PLAY \[Validate the on-prem appliance inputs\]')
-          - _shared_transport_deploy.stdout is search('PLAY \[Deploy cloud infra ')
+          - _shared_transport_deploy.stdout is search('PLAY \[Check and load the IPsec handoff')
           - (_shared_transport_deploy.stdout ~ _shared_transport_deploy.stderr) is search('UNREACHABLE!')
         fail_msg: >-
           The shared IPsec selector did not pass preflight and reach the SSH safety barrier:

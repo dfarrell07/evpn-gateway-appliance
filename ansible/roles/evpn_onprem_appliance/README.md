@@ -80,7 +80,7 @@ The role's Libreswan Child SA up/down hook changes the corresponding XFRM link s
 XFRM interface alone does not track SA liveness. Before every pluto start, including crash recovery,
 the service lowers any existing reserved links; new links start down and only the Child SA up hook raises them.
 After Libreswan detects peer loss (DPD), loss
-of both SAs makes FRR protodown the access Ethernet Segment; one surviving tunnel keeps it up.
+of both SAs takes the access link down within seconds; one surviving tunnel keeps it up.
 This does not detect a forwarding failure while both SAs remain established.
 A connection or key change replaces the tunnels one at a time, a down one first, and fails if a tunnel or its
 BGP session is not back within 90 s; later deploys retry until a replacement succeeds. If
@@ -172,6 +172,14 @@ as access ports. Each gateway SVI lives on the corresponding VLAN interface.
 Multihoming adds the appliance bond and Ethernet Segment configuration and
 uses the shared anycast SVI MAC.
 
+When an appliance of a pair loses all its uplinks, its access link goes down, so the switch uses the other
+appliance. FRR asks for this with protodown, which Ethernet drivers reject, so `ega-es-uplink.service` does it.
+All primary and backup paths to AWS must use uplinks separate from the access NIC, its VLANs and bond.
+This includes routes to IPsec endpoints that appear after deployment. A deploy checks the current routes
+to AWS tunnel endpoints and every declared Direct Connect uplink.
+If both appliances lose all uplinks, the stretch gateways are unreachable from the site until one returns.
+A redeploy brings the access link up while it applies the network, even with every uplink down.
+
 With multihoming, the role works around an FRR bug: a MAC learned on the bond before its
 Ethernet Segment attaches is advertised without the ESI. After every FRR container start
 and every deploy, `/etc/ega/es-fdb-flush.sh` waits up to 30 seconds for the bond's local
@@ -225,9 +233,12 @@ yielding ESI `03:02:65:67:61:00:01:00:00:01`. The anycast SVI MAC is
 `02:00:5e:00:00:01`. FRR breaks DF ties using the VTEP address.
 
 Use direct-connect with a unique `evpn_bgp_ip` and `evpn_bgp_asn` on
-each host. For multihoming, the role checks the route to every relay from the
-appliance's BGP address and tracks every distinct uplink in FRR. Each route must
-use an interface other than loopback or the access port.
+each host. For multihoming, set `evpn_direct_connect_uplinks` on each appliance
+to every interface that can carry a route to the relays, including standby
+interfaces. Interface names are case-sensitive. The role checks that each active route
+from the appliance's BGP address uses a declared interface, then checks the device stack
+of every declared interface for an access-port dependency. FRR and the access link
+follower track the whole list. Use interfaces whose carrier reflects uplink availability.
 The relay derives the appliance neighbors from inventory and enables BFD.
 
 For relay HA, place both relays in `cloud_infra` and use the same routed

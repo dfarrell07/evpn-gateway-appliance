@@ -30,6 +30,10 @@ argument_specs:
         required: true
         choices: [wireguard, aws_vpn, direct-connect]
         description: Shared fabric transport selector; Direct Connect's underlay is provided separately.
+      evpn_direct_connect_uplinks:
+        type: list
+        elements: str
+        description: All routed Direct Connect interfaces, including backups. Required on each appliance of a Direct Connect pair.
       evpn_transport_mtu_mode:
         type: str
         choices: [safe, unsafe]

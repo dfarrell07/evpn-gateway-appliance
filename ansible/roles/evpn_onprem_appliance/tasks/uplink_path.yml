@@ -1,0 +1,44 @@
+---
+# IPsec endpoint routes can only be checked after handoff.
+- name: Discover the routes to the AWS tunnel endpoints
+  when: evpn_transport_type == 'aws_vpn'
+  ansible.builtin.command:
+    argv: [ip, -j, route, get, "{{ item }}"]
+  loop: "{{ evpn_aws_vpn_tunnels | map(attribute='outside_ip') | list }}"
+  register: _evpn_onprem_appliance_endpoint_routes
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+# What runs over the access port goes down with it, so holding the port down would cut the way back.
+# Direct Connect preflight has already checked that every active route uses a declared uplink.
+- name: List what carries each path to AWS
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - >-
+        walk() { echo "$1"; for l in /sys/class/net/"$1"/lower_*; do [ ! -e "$l" ] || (walk "${l##*/lower_}"); done; };
+        walk "$1"
+      - sh
+      - "{{ item }}"
+  loop: >-
+    {{ _evpn_onprem_appliance_uplinks if evpn_transport_type == 'direct-connect'
+       else (_evpn_onprem_appliance_endpoint_routes.results
+             | selectattr('rc', 'equalto', 0)
+             | map(attribute='stdout') | map('from_json') | map('first') | map(attribute='dev')
+             | unique(case_sensitive=true) | list) }}
+  register: _evpn_onprem_appliance_uplink_stacks
+  changed_when: false
+  check_mode: false
+
+- name: Require a path to AWS that does not use the physical access port
+  vars:
+    _evpn_onprem_appliance_access: ["{{ evpn_trunk_interface }}", "{{ _evpn_onprem_appliance_trunk_port }}", trunk-br]
+  ansible.builtin.assert:
+    that: item.stdout_lines | intersect(_evpn_onprem_appliance_access) | length == 0
+    fail_msg: >-
+      The path to AWS through {{ item.item }} uses the access port, or a VLAN or bridge on it; use a separate uplink.
+  loop: "{{ _evpn_onprem_appliance_uplink_stacks.results }}"
+  loop_control:
+    label: "{{ item.item }}"

@@ -1,0 +1,20 @@
+---
+# The appliance's multihoming uplink preflight with a fake `ip`; run by run.py.
+- name: Uplink preflight
+  hosts: all
+  gather_facts: false
+  vars:
+    _evpn_onprem_appliance_multihoming: true
+    _evpn_onprem_appliance_trunk_port: bond9
+    evpn_trunk_interface: eth9
+  tasks:
+    - name: Run standalone appliance preflight
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../ansible/roles/evpn_onprem_appliance/tasks/preflight.yml"
+
+    - name: Check IPsec endpoints after handoff
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../ansible/roles/evpn_onprem_appliance/tasks/uplink_path.yml"
+      when: evpn_transport_type == 'aws_vpn'
+
+    - name: Report the devices selected for the follower
+      ansible.builtin.debug:
+        msg: "{{ _evpn_onprem_appliance_uplinks | join(' ') }}"

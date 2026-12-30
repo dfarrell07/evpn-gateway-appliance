@@ -8,9 +8,24 @@
         _evpn_onprem_appliance_uplinks: [ipsec1, ipsec2]
       when: evpn_transport_type == 'aws_vpn'
 
-    - name: Discover the routed uplinks for other transports
-      when: evpn_transport_type != 'aws_vpn'
+    - name: Validate Direct Connect uplinks and routes
+      when: evpn_transport_type == 'direct-connect'
       block:
+        - name: Require the Direct Connect uplink list to include primary and backup paths
+          ansible.builtin.assert:
+            that:
+              - evpn_direct_connect_uplinks | default([]) is sequence
+              - evpn_direct_connect_uplinks | default([]) is not string
+              - evpn_direct_connect_uplinks | default([]) is not mapping
+              - evpn_direct_connect_uplinks | default([]) | length > 0
+              - evpn_direct_connect_uplinks | reject('match', '^[0-9A-Za-z_][0-9A-Za-z_.-]{0,14}$') | list | length == 0
+              - "'lo' not in evpn_direct_connect_uplinks"
+            fail_msg: Set evpn_direct_connect_uplinks to the interface names of all primary and backup Direct Connect paths.
+
+        - name: Select all declared Direct Connect uplinks for tracking
+          ansible.builtin.set_fact:
+            _evpn_onprem_appliance_uplinks: "{{ evpn_direct_connect_uplinks | unique(case_sensitive=true) | list }}"
+
         - name: Discover the EVPN underlay routes before applying network changes
           ansible.builtin.command:
             # Use the VTEP source address so source-based routing selects the uplink.
@@ -28,14 +43,21 @@
           ansible.builtin.assert:
             that:
               - _evpn_onprem_appliance_route.dev | default('') | length > 0
-              - _evpn_onprem_appliance_route.dev not in ['lo', evpn_trunk_interface, _evpn_onprem_appliance_trunk_port]
+              - _evpn_onprem_appliance_route.dev != 'lo'
             fail_msg: "Cannot identify a distinct uplink to {{ item.item }}."
           loop: "{{ _evpn_onprem_appliance_underlay_routes.results }}"
           loop_control:
             label: "{{ item.item }}"
 
-        - name: Remember the discovered EVPN uplinks
-          ansible.builtin.set_fact:
-            _evpn_onprem_appliance_uplinks: >-
-              {{ _evpn_onprem_appliance_underlay_routes.results | map(attribute='stdout') | map('from_json')
-                 | map('first') | map(attribute='dev') | unique | list }}
+        - name: Require the active route to every relay to use a declared Direct Connect uplink
+          vars:
+            _evpn_onprem_appliance_route: "{{ item.stdout | from_json | first }}"
+          ansible.builtin.assert:
+            that: _evpn_onprem_appliance_route.dev in _evpn_onprem_appliance_uplinks
+            fail_msg: "The uplink {{ _evpn_onprem_appliance_route.dev }} to {{ item.item }} is missing from evpn_direct_connect_uplinks."
+          loop: "{{ _evpn_onprem_appliance_underlay_routes.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+        - name: Check the routed path to AWS before changing the appliance
+          ansible.builtin.include_tasks: uplink_path.yml

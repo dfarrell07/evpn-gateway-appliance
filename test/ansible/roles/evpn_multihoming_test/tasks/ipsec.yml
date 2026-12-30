@@ -99,29 +99,25 @@
         - (evpn_multihoming_test_tunnel_tracking.stdout | from_json).uplinkActiveCount == 0
         - "'uplinkDown' in (evpn_multihoming_test_tunnel_tracking.stdout | from_json).protodownReasons | default([])"
 
-    - name: Require appliance A's Ethernet links to remain administratively up before simulating protodown
-      ansible.builtin.command: ip -j link show {{ item }}
+    - name: Require appliance A's management link to remain administratively up
+      ansible.builtin.command: ip -j link show eth0
       delegate_to: appliance-a
-      loop: [eth0, eth1]
       register: evpn_multihoming_test_ethernet_link
       changed_when: false
       failed_when: "evpn_multihoming_test_ethernet_link.rc != 0 or 'UP' not in (evpn_multihoming_test_ethernet_link.stdout | from_json | first).flags"
 
-    # The lab veth does not enforce protodown. Check FRR's request before
-    # manually disconnecting the access link to complete the outage, as in the link-failure test.
-    - name: Take the appliance access link down
-      ansible.builtin.command: ip link set dev {{ access_link }} down
+    - name: Require the appliance to take its access link down
+      ansible.builtin.command: ip -j link show {{ access_link }}
       delegate_to: appliance-a
-      changed_when: true
+      register: evpn_multihoming_test_access_link
+      changed_when: false
+      retries: 15
+      delay: 1
+      until: "'UP' not in (evpn_multihoming_test_access_link.stdout | from_json | first).flags"
 
     - name: Verify convergence and traffic through the surviving appliance
       ansible.builtin.include_tasks: multihoming_failover.yml
   always:
-    - name: Restore the appliance access link
-      ansible.builtin.command: ip link set dev {{ access_link }} up
-      delegate_to: appliance-a
-      changed_when: true
-
     - name: Restore both Libreswan responders even if a fault assertion fails
       ansible.builtin.command: timeout 15 ipsec auto --replace ega-aws-sim-{{ item }}
       delegate_to: tgw
