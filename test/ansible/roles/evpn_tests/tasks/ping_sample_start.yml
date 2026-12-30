@@ -3,9 +3,8 @@
 # ping_sample_args, such as "-I edge-br.100 10.42.1.2". ping_sample_check.yml stops them and fails on a
 # duplicate, or unless every echo but losses whose first and last echo are at most ping_sample_bound seconds apart is
 # answered within 1 s. A path that should survive the fault takes a bound of 0. With ping_sample_grace, the
-# caller creates recovered in each sample's dir once the fault is over, holding the seconds it took to write it
-# after the fault ended (0 when none), and the first reply after the last loss must come within that many
-# seconds of the fault's end. Call it once per direction: ping_samples lists every running sample.
+# caller passes the fault-end epoch as ping_sample_recovered to ping_sample_check. The first reply after
+# the last loss must come within ping_sample_grace seconds. Call once per direction.
 - name: Start a numbered ping sample
   vars:
     _ping_sample_netns: "{{ '--netns ' ~ ping_sample_netns if ping_sample_netns | default('') else '' }}"

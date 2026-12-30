@@ -22,30 +22,23 @@
         relay: "{{ evpn_tests_relay_host.evpn_bgp_ip }}"
         side: cloud
   tasks:
-    - name: Read the relay's neighbors as the earlier plays left them
-      ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
-      register: evpn_tests_relay
-      changed_when: false
+    - name: Check whether this test interrupted the on-prem limit change
+      ansible.builtin.stat:
+        path: /run/ega-test-prefix-limit
+      register: evpn_tests_limit_fault
 
-    # A lost connection can skip a fault's own restore. Write only over what a fault leaves,
-    # so that the assert below still judges the limit the deploy configured.
-    - name: Undo a neighbor shutdown, lowered limit or overflow that an interrupted run left behind
+    - name: Undo an interrupted prefix fault on the on-prem session only
       ansible.builtin.command: >-
         podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
         -c 'no neighbor {{ item.vtep }} shutdown' -c 'address-family l2vpn evpn'
         -c 'neighbor {{ item.vtep }} maximum-prefix {{ evpn_bgp_max_prefix | default(1000) }}'
         -c 'end' -c 'clear bgp {{ item.vtep }}'
+      when: evpn_tests_limit_fault.stat.exists
       vars:
-        evpn_tests_peer: "{{ (evpn_tests_relay.stdout | from_json)[item.vtep] }}"
-      when: >-
-        evpn_tests_peer.adminShutDown | default(false) or evpn_tests_peer.prefixesConfigExceedMax | default(false)
-        or evpn_tests_peer.addressFamilyInfo.l2VpnEvpn.prefixAllowedMax | default(0) == 1
-      loop: "{{ evpn_tests_endpoints }}"
-      loop_control:
-        label: "{{ item.host }}"
+        item: "{{ evpn_tests_endpoints | first }}"
       changed_when: true
 
-    - name: Read the relay's neighbors again
+    - name: Read the relay's neighbors
       ansible.builtin.command: podman exec frr vtysh -c 'show bgp neighbors json'
       register: evpn_tests_relay
       changed_when: false
@@ -54,13 +47,24 @@
       vars:
         evpn_tests_family: "{{ (evpn_tests_relay.stdout | from_json)[item.vtep].addressFamilyInfo.l2VpnEvpn }}"
       ansible.builtin.assert:
-        that: evpn_tests_family.prefixAllowedMax | default(0) == evpn_bgp_max_prefix | default(1000) | int
+        that:
+          - evpn_tests_family.prefixAllowedMax | default(0) == evpn_bgp_max_prefix | default(1000) | int
+          - "'prefixAllowedMaxWarning' not in evpn_tests_family"
+          - "'prefixAllowedRestartIntervalMsecs' not in evpn_tests_family"
         fail_msg: >-
           The relay's maximum-prefix for {{ item.vtep }} is {{ evpn_tests_family.prefixAllowedMax | default('unset') }},
           not {{ evpn_bgp_max_prefix | default(1000) }}.
       loop: "{{ evpn_tests_endpoints }}"
       loop_control:
         label: "{{ item.host }}"
+
+    - name: Undo a shutdown that an interrupted reset left behind
+      ansible.builtin.command: >-
+        podman exec frr vtysh -c 'configure terminal' -c 'router bgp {{ evpn_bgp_asn }}'
+        -c 'no neighbor {{ item.vtep }} shutdown'
+      when: (evpn_tests_relay.stdout | from_json)[item.vtep].adminShutDown | default(false)
+      loop: "{{ evpn_tests_endpoints }}"
+      changed_when: true
 
     - name: Exercise one relay session at a time
       ansible.builtin.include_role:

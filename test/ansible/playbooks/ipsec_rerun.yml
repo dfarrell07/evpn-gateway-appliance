@@ -95,6 +95,9 @@
         _ipsec_ids_after: "{{ ipsec_child_sas | map('regex_replace', ' add_time=.*', '') | list }}"
       ansible.builtin.assert:
         that:
+          - _evpn_onprem_appliance_ipsec_applied is defined
+          - _evpn_onprem_appliance_ipsec_applied is not skipped
+          - _evpn_onprem_appliance_ipsec_applied.rc == 0
           - _ipsec_ids_before | length > 0
           - _ipsec_ids_after | sort == _ipsec_ids_before | sort
           - _ipsec_state.stdout == ipsec_before.state

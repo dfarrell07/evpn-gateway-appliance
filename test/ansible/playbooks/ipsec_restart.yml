@@ -132,20 +132,14 @@
               (_ipsec_bgp.stdout | from_json).get('peers', {}).values() | map(attribute='state')
               | select('equalto', 'Established') | list | length == 2
 
-        # Forwarding that resumes more than the grace after that time fails, so a late route, xfrm or FDB state
-        # is not hidden inside the 200 s bound.
-        - name: Mark the tunnels and sessions back
-          ansible.builtin.shell: python3 {{ item.dir }}/ping_check.py --mark {{ item.dir }} {{ _ipsec_back.stdout }}
-          delegate_to: "{{ item.host }}"
-          loop: "{{ ping_samples }}"
-          changed_when: false
-
         # Judged last: the Child SAs and both BGP sessions are verified first, so a restart that never brought them
         # back fails on that and not on the traffic its tail measured.
         - name: Stop and judge the probes
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_tests
             tasks_from: ping_sample_check
+          vars:
+            ping_sample_recovered: "{{ _ipsec_back.stdout }}"
 
       always:
         - name: Remove the ping sample directories

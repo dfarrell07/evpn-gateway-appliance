@@ -13,11 +13,7 @@ ping_check.py --sample DIR --bound SECONDS [--grace SECONDS] [--strict-start] [-
     With --strict-start, judge from request 1, so loss before the first reply counts.
     With --grace, the caller creates DIR/recovered once the fault is over (for frr_restart_loss, when the restart returns):
     the first reply after the last loss must then arrive within the grace SECONDS of that moment. The file holds
-    the seconds the caller took to write it after that moment, so a delayed marker cannot start the clock late.
-ping_check.py --mark DIR EPOCH
-    Write DIR/recovered for a fault that ended at EPOCH (seconds since 1970 on this host's clock), holding the
-    seconds since then. EPOCH comes from the node that saw the fault end, so that node and the host running this
-    must share one clock source (chrony); a marker that cannot be read as a non-negative number fails the sample.
+    that event's epoch in seconds. The source and sampler need a common clock (chrony).
 """
 
 import math
@@ -66,17 +62,15 @@ def judge_batch(text, expected_count):
     return "unexpected " + ", ".join(extra) if extra else None
 
 
-def marked_at(text, seen):
-    """When the fault ended on the sampler's clock: seen, less the seconds the marker file says it was written late.
-
-    Raise ValueError for a marker that is not a finite, non-negative number of seconds."""
+def marked_at(text):
+    """Read the event epoch, independent of when the marker was published."""
     try:
-        late = float(text.strip())
+        epoch = float(text.strip())
     except ValueError:
-        late = math.nan
-    if not math.isfinite(late) or late < 0:
+        epoch = math.nan
+    if not math.isfinite(epoch) or epoch < 0:
         raise ValueError(f"the recovered marker holds {text.strip()[:40]!r}, not a number of seconds")
-    return seen - late
+    return epoch
 
 
 def resumed_after(arrivals, marker):
@@ -192,7 +186,7 @@ def sample(directory, bound, probe):
             if marker is None and marker_error is None and Path(directory, "recovered").exists():
                 try:
                     recovered = Path(directory, "recovered")
-                    marker = marked_at(recovered.read_text(), recovered.stat().st_mtime)
+                    marker = marked_at(recovered.read_text())
                 except (OSError, ValueError) as err:
                     marker_error = str(err)
             end_at = interrupt_at if last is not None else deadline
@@ -219,18 +213,7 @@ def sample(directory, bound, probe):
     return lines, None, last, resumed_after({seq: when for seq, when in arrivals.items() if seq <= (last or 0)}, marker)
 
 
-def write_marker(directory, event, now=None):
-    """Create directory/recovered holding the seconds since event (epoch seconds, the caller's clock), atomically."""
-    late = max(0.0, (time.time() if now is None else now) - float(event))
-    temporary = Path(directory, "recovered.new")
-    temporary.write_text(f"{late:.3f}\n")
-    temporary.replace(Path(directory, "recovered"))
-
-
 def main(args):
-    if args[:1] == ["--mark"] and len(args) == 3:
-        write_marker(args[1], args[2])
-        return
     if args[:1] == ["--judge"]:
         if len(args) != 2 or not args[1].isdecimal() or int(args[1]) < 1:
             fail("--judge requires a positive expected echo count")

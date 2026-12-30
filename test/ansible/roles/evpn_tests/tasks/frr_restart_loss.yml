@@ -14,6 +14,15 @@
       {{ frr_restart_loss_stretch.subnet | ansible.utils.ipaddr('network')
       | ansible.utils.ipmath(11 if groups.get('edge_hosts', []) | length > 0 else 10) }}
   block:
+    - name: Record the healthy peers in each address family
+      ansible.builtin.command: podman exec frr vtysh -c "show bgp summary json"
+      delegate_to: "{{ frr_restart_loss_node }}"
+      register: _frr_restart_loss_sessions
+      changed_when: false
+      failed_when: >-
+        _frr_restart_loss_sessions.rc != 0 or
+        (_frr_restart_loss_sessions.stdout | from_json).get("l2VpnEvpn", {}).get("peers", {}) | length == 0
+
     - name: Sample the workload VTEP to the on-prem host
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
@@ -49,28 +58,20 @@
       register: _frr_restart_loss_returned
       changed_when: true
 
-    # The fault is over once the restart returns: the grace then bounds the forwarding outage itself. Marking it
-    # after the sessions are back would leave nothing for the grace to measure. The marker holds how many seconds
-    # before this task the restart returned (the node's and the sampler host's clocks are compared), so the delay
-    # in reaching the sampler hosts does not shorten the grace; a marker that is late by a minute still fails a
-    # forwarding outage that lasted a minute. It is renamed into place, so the sampler never reads it half written.
-    - name: Mark the fault over for both samples
-      ansible.builtin.command: >-
-        python3 {{ item.dir }}/ping_check.py --mark {{ item.dir }} {{ _frr_restart_loss_returned.stdout | trim }}
-      delegate_to: "{{ item.host }}"
-      loop: "{{ ping_samples }}"
-      loop_control:
-        label: "{{ item.host }}"
-      changed_when: false
-
     - name: Wait for every BGP session of the restarted FRR to be Established
       ansible.builtin.shell: |
         set -o pipefail
         podman exec frr vtysh -c "show bgp summary json" | python3 -c '
         import json, sys
-        peers = [p for afi in json.load(sys.stdin).values() for p in afi.get("peers", {}).values()]
+        def sessions(summary):
+            return {(afi, peer): info for afi, data in summary.items() for peer, info in data.get("peers", {}).items()}
+        expected = sessions(json.loads(sys.argv[1]))
+        current = sessions(json.load(sys.stdin))
+        if expected.keys() - current.keys():
+            sys.exit("missing sessions: %s" % (expected.keys() - current.keys()))
+        peers = list(current.values())
         bad = [p.get("state") for p in peers if p.get("state") != "Established"]
-        sys.exit("no BGP peers" if not peers else "not established: %s" % bad if bad else 0)'
+        sys.exit("no BGP peers" if not peers else "not established: %s" % bad if bad else 0)' {{ _frr_restart_loss_sessions.stdout | quote }}
       args:
         executable: /bin/bash
       delegate_to: "{{ frr_restart_loss_node }}"
@@ -93,10 +94,12 @@
         timeout: "{{ frr_restart_loss_window }}"
       delegate_to: "{{ frr_restart_loss_node }}"
 
-    - name: Require the echoes of both directions back within {{ frr_restart_loss_bound }} s and none lost after
+    - name: Require both directions back within {{ frr_restart_loss_grace }} s and loss spanning at most {{ frr_restart_loss_bound }} s
       ansible.builtin.include_role:
         name: network.evpn_gateway_test.evpn_tests
         tasks_from: ping_sample_check
+      vars:
+        ping_sample_recovered: "{{ _frr_restart_loss_returned.stdout | trim }}"
   always:
     # A sample that cannot be removed must not keep the fault in place: the restores below still have to run.
     - name: End a ping sample that a failed step left running

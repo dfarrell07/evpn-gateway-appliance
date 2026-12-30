@@ -9,6 +9,15 @@
       ansible.builtin.assert:
         that: ping_samples | default([]) | length > 0
 
+    - name: Publish the recovery epoch atomically on each sampler
+      ansible.builtin.copy:
+        content: "{{ ping_sample_recovered }}\n"
+        dest: "{{ item.dir }}/recovered"
+        mode: "0600"
+      delegate_to: "{{ item.host }}"
+      loop: "{{ ping_samples }}"
+      when: ping_sample_recovered is defined
+
     - name: Start with no failed ping sample
       ansible.builtin.set_fact:
         ping_sample_failures: []

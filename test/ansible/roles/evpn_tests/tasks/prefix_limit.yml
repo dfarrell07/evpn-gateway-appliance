@@ -28,6 +28,12 @@
          and evpn_tests_peer.get('lastNotificationReason') == 'Cease/Maximum Number of Prefixes Reached'
          and 'restartInTimerMsec' not in evpn_tests_peer }}
   block:
+    - name: Mark this relay before lowering the on-prem limit
+      ansible.builtin.file:
+        path: /run/ega-test-prefix-limit
+        state: touch
+        mode: "0600"
+
     # Restart the session so incoming routes cross the limit, as they would in service.
     # Lowering it on an Established peer only rechecks the routes already accepted.
     - name: Lower this neighbor's EVPN limit below its prefix count and restart its session
@@ -93,3 +99,8 @@
           - evpn_tests_peers[evpn_tests_reset.vtep].addressFamilyInfo.l2VpnEvpn.prefixAllowedMax == evpn_tests_max_prefix | int
           - evpn_tests_peers[evpn_tests_other_vtep].bgpState == 'Established'
           - evpn_tests_peers[evpn_tests_other_vtep].connectionsDropped == evpn_tests_control.connectionsDropped
+
+    - name: Forget the injected limit after verifying recovery
+      ansible.builtin.file:
+        path: /run/ega-test-prefix-limit
+        state: absent

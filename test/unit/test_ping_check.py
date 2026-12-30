@@ -239,36 +239,16 @@ class ResumedAfter(unittest.TestCase):
         self.assertEqual(ping_check.resumed_after({1: 100.0, 3: 100.4}, 105.0), 0.0)
 
 
-class WriteMarker(unittest.TestCase):
-    def test_the_marker_holds_the_seconds_since_the_event_and_leaves_no_temporary_file(self):
-        with tempfile.TemporaryDirectory() as directory:
-            ping_check.write_marker(directory, "1000.5", now=1007.0)
-            self.assertEqual(Path(directory, "recovered").read_text(), "6.500\n")
-            self.assertEqual(sorted(path.name for path in Path(directory).iterdir()), ["recovered"])
-
-    def test_an_event_in_the_future_gives_zero(self):
-        with tempfile.TemporaryDirectory() as directory:
-            ping_check.write_marker(directory, "1010", now=1007.0)
-            self.assertEqual(Path(directory, "recovered").read_text(), "0.000\n")
-
-    def test_the_command_line_writes_the_marker(self):
-        with tempfile.TemporaryDirectory() as directory:
-            runner = ("import runpy, sys; from unittest.mock import patch\n"
-                      "with patch('time.time', return_value=1007.0):\n"
-                      "    runpy.run_path(sys.argv.pop(1), run_name='__main__')\n")
-            subprocess.run([sys.executable, "-c", runner, HELPER, "--mark", directory, "1000.5"],
-                           check=True, timeout=10)
-            self.assertEqual(Path(directory, "recovered").read_text(), "6.500\n")
-
-
 class MarkedAt(unittest.TestCase):
-    def test_a_marker_written_late_moves_the_clock_back_by_its_delay(self):
-        self.assertAlmostEqual(ping_check.marked_at("12.5\n", 200.0), 187.5)
+    def test_delayed_publication_cannot_shorten_the_outage(self):
+        # Published three seconds late, with the first post-loss reply twelve seconds after recovery.
+        event = ping_check.marked_at("1000.5\n")
+        self.assertEqual(ping_check.resumed_after({1: 999, 3: 1012.5}, event), 12)
 
     def test_an_empty_unreadable_or_negative_marker_is_an_error(self):
         for text in ("", "\n", "soon", "-3", "nan", "inf"):
             with self.assertRaises(ValueError, msg=text):
-                ping_check.marked_at(text, 200.0)
+                ping_check.marked_at(text)
 
 
 def die_with_parent():
@@ -347,12 +327,12 @@ class Command(unittest.TestCase):
 
     def test_the_sampler_fails_forwarding_back_beyond_the_grace(self):
         # A marker that took 5 s to write puts the end of the fault 5 s before the file: forwarding came back after that.
-        returncode, output = self.run_sample("60", grace=("--grace", "2"), marker="5\n", DROP="3 4 5")
+        returncode, output = self.run_sample("60", grace=("--grace", "2"), marker=str(time.time() - 5), DROP="3 4 5")
         self.assertEqual(returncode, 1, output)
         self.assertIn("beyond the 2 s grace", output)
 
     def test_the_sampler_passes_forwarding_back_within_the_grace(self):
-        returncode, output = self.run_sample("60", grace=("--grace", "10"), marker="0\n", DROP="3 4 5")
+        returncode, output = self.run_sample("60", grace=("--grace", "10"), marker=str(time.time()), DROP="3 4 5")
         self.assertEqual(returncode, 0, output)
 
     def test_lossless_fails_on_a_lost_warm_up_probe(self):

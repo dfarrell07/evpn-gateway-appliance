@@ -51,17 +51,6 @@
           register: evpn_tests_reenabled
           changed_when: true
 
-        # The fault ends here. Marking it only after the sessions and routes are back would leave nothing for the
-        # grace to judge: forwarding has returned by then and the check could not fail. The marker records how long
-        # after the re-enable it is written, so a slow task does not start the grace late.
-        - name: Mark the fault over
-          ansible.builtin.command: >-
-            python3 {{ item.dir }}/ping_check.py --mark {{ item.dir }} {{ evpn_tests_reenabled.stdout_lines | last }}
-          delegate_to: "{{ item.host }}"
-          loop: "{{ ping_samples | default([]) }}"
-          changed_when: false
-          when: evpn_tests_reenabled.stdout_lines | default([]) | length > 0
-
         - name: Wait for both families to negotiate again and remote routes to return
           ansible.builtin.import_tasks: session_state.yml
           vars:
@@ -71,6 +60,8 @@
           ansible.builtin.include_role:
             name: network.evpn_gateway_test.evpn_tests
             tasks_from: ping_sample_check
+          vars:
+            ping_sample_recovered: "{{ evpn_tests_reenabled.stdout_lines | last }}"
       always:
         - name: End a ping sample that a failed step left running
           ansible.builtin.file:

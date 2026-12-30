@@ -43,6 +43,11 @@
   when: evpn_tests_move > 0
   changed_when: true
 
+- name: Require the old owner to have released the address
+  ansible.builtin.assert:
+    that: evpn_tests_release.rc | default(-1) == 0
+  when: evpn_tests_move > 0
+
 - name: Activate the new location after the old host releases its address
   ansible.builtin.include_tasks: announce_host.yml
   when: evpn_tests_move > 0

@@ -49,11 +49,16 @@
     # The plan's "FRR default, no freeze": both VTEPs detect with 5 moves in 180 s and never freeze the MAC.
     - name: Require FRR's default duplicate address detection with no freeze on both VTEPs
       ansible.builtin.script: emulated_state.py dad
+      register: evpn_tests_dad
       delegate_to: "{{ item.host }}"
       loop: "{{ evpn_tests_sites }}"
       loop_control:
         label: "{{ item.host }}"
       changed_when: false
+
+    - name: Require both VTEPs to have answered
+      ansible.builtin.assert:
+        that: evpn_tests_dad.results | selectattr('rc', 'defined') | selectattr('rc', 'eq', 0) | list | length == 2
 
     - name: Set the fresh MAC on the simulated on-prem host and flush the old binding
       ansible.builtin.shell: |
