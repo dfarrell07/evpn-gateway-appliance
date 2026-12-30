@@ -40,8 +40,10 @@ def vars_(**kw):
     return json.dumps(kw)
 
 
-# (name, playbook, extra vars, expected: None for success, "ok:<text>" for success printing text, "stats:<a>|<b>" for
-# success whose final custom statistics hold each text, else a failure message)
+PART_BASELINE = {"10.200.1.10": {"loss_percent": "25", "average_rtt_ms": "12.500"}}
+
+# (name, playbook, extra vars, expected: None for success, "ok:<text>" for success printing text, a dict for
+# the final per-appliance baseline, else a failure message)
 CASES = [
     ("ipsec without the acknowledgment", "play.yml", vars_(ttype="aws_vpn"), "crosses the internet"),
     # -e key=value passes strings.
@@ -86,7 +88,7 @@ CASES = [
     ("baseline, no loss", "baseline.yml", vars_(ping_out=OK), "ok:Baseline to 10.200.1.10: loss 0%, average RTT 1.234 ms"),
     ("baseline, 25% loss", "baseline.yml", vars_(ping_out=PART), "ok:loss 25%, average RTT 12.500 ms"),
     # The run's statistics keep the baseline under the appliance's name, then the workload VTEP's address.
-    ("baseline kept per host and VTEP", "baseline.yml", vars_(ping_out=PART), 'stats:"appliance": {|"10.200.1.10": {'),
+    ("baseline kept per host and VTEP", "baseline.yml", vars_(ping_out=PART), {"appliance": PART_BASELINE}),
     ("baseline, total loss", "baseline.yml", vars_(ping_out="20 packets transmitted, 0 received, +20 errors, 100% packet loss, time 3805ms"),
      "No reply"),
     ("baseline, no output", "baseline.yml", vars_(ping_out=""), "No reply"),
@@ -94,7 +96,7 @@ CASES = [
     # With no peers discovered or listed, a baseline of nothing must not pass.
     ("baseline without workload VTEPs", "baseline.yml", vars_(ping_out=OK, no_workload=True), "No cloud_workload peers"),
     ("baseline kept for every appliance", "baseline.yml", vars_(ping_out=PART, appliances=["appliance", "appliance2"]),
-     'stats:"appliance": {|"appliance2": {'),
+     {"appliance": PART_BASELINE, "appliance2": PART_BASELINE}),
 ]
 
 
@@ -128,11 +130,17 @@ def play(tmp, playbook, extra, *args, inventory=os.path.join(HERE, "hosts.yml"),
 def bad(rc, out, want):
     if want is None:
         return rc != 0
+    if isinstance(want, dict):  # Only the final statistics, not the task results -v prints.
+        run = re.search(r"^\s*RUN: (.+)$", out.partition("CUSTOM STATS")[2], re.M)
+        if rc != 0 or not run:
+            return True
+        try:
+            stats = json.loads(run[1])
+        except json.JSONDecodeError:
+            return True
+        return not isinstance(stats, dict) or stats.get("evpn_health_check_baseline") != want
     if want.startswith("ok:"):
         return rc != 0 or want[3:] not in out
-    if want.startswith("stats:"):  # Only the run's final custom statistics, not the task results -v prints.
-        final = out.rsplit("CUSTOM STATS", 1)[1] if "CUSTOM STATS" in out else ""
-        return rc != 0 or any(k not in final for k in want[6:].split("|"))
     return rc == 0 or want not in out
 
 
